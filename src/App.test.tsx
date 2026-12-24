@@ -1,8 +1,19 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { afterEach, describe, expect, it } from 'vitest'
 import { App } from '@/app/App'
 import { isSupportedBrowser } from '@/app/BrowserCheck'
 import { getEnabledMenuItems } from '@/app/modules'
+
+afterEach(async () => {
+  cleanup()
+  await new Promise((r) => setTimeout(r, 0))
+})
 
 describe('App', () => {
   it('renders the hospital code prompt at / and switches language', () => {

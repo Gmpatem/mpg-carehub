@@ -95,7 +95,7 @@ export function useAuthOverview(
       db.device_settings.get('computer'),
       db.device_settings.get('sync'),
     ]).then(([computerEntry, syncEntry]) => {
-      if (cancelled) return
+      if (cancelled || typeof window === 'undefined') return
       const syncMeta = syncEntry?.value as SyncStateMeta | undefined
       setDeviceMeta({
         hospitalCode: normalized,
