@@ -5,6 +5,9 @@ import { AppShell } from '@/app/AppShell'
 import { BrowserCheck } from '@/app/BrowserCheck'
 import { getEnabledMenuItems, type ModuleSettings } from '@/app/modules'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { initInstallPromptCapture } from '@/sync/device'
+
+initInstallPromptCapture()
 import {
   hospitalPath,
   moduleListToSettings,

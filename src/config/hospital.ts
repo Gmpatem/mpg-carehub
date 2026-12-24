@@ -10,6 +10,7 @@ export interface HospitalBrand {
   shortName: string
   colour: string
   logo?: string
+  icon192?: string
 }
 
 const CODE_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/

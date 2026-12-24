@@ -1,4 +1,5 @@
 import { cn } from 'cn'
+import { deriveHospitalInitials } from '@/lib/brandIcons'
 
 export type HospitalMarkVariant = 'menu' | 'menu-compact' | 'header' | 'login'
 
@@ -101,6 +102,49 @@ export function HospitalMark({
           {shortName}
         </span>
       )}
+    </div>
+  )
+}
+
+export interface AppIconPreviewProps {
+  shortName: string
+  fullName?: string
+  iconUrl?: string
+  caption: string
+  className?: string
+}
+
+export function AppIconPreview({
+  shortName,
+  fullName,
+  iconUrl,
+  caption,
+  className,
+}: AppIconPreviewProps) {
+  const initials = deriveHospitalInitials(fullName ?? shortName, shortName)
+  return (
+    <div
+      data-slot="app-icon-preview"
+      className={cn('flex items-center gap-3', className)}
+    >
+      {iconUrl ? (
+        <img
+          src={iconUrl}
+          alt={shortName}
+          className="size-16 shrink-0 object-contain"
+        />
+      ) : (
+        <div
+          aria-hidden="true"
+          className="flex size-16 shrink-0 items-center justify-center bg-main text-2xl font-bold text-surface"
+        >
+          {initials}
+        </div>
+      )}
+      <div className="flex min-w-0 flex-col">
+        <span className="text-base font-bold text-ink">{shortName}</span>
+        <span className="text-sm text-ink-quiet">{caption}</span>
+      </div>
     </div>
   )
 }

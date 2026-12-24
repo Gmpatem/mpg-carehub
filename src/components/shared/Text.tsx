@@ -78,3 +78,29 @@ export function FactRow({
     </div>
   )
 }
+
+export function NumberedSteps({ items }: { items: readonly string[] }) {
+  return (
+    <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-base text-ink">
+      {items.map((item) => (
+        <li key={item}>{item}</li>
+      ))}
+    </ol>
+  )
+}
+
+export function KeyBadge({ children }: { children: React.ReactNode }) {
+  return (
+    <kbd className="rounded-sm border border-line bg-transparent px-1.5 py-0.5 text-xs font-semibold">
+      {children}
+    </kbd>
+  )
+}
+
+export function CardSectionBox({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-md border border-line bg-page p-4">
+      {children}
+    </div>
+  )
+}

@@ -32,18 +32,28 @@ import { countUnsentOpsForStaff, useAuthOverview } from '@/db/authStore'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { resolveHospitalSettings, useHospitalRecord } from '@/db/hospital'
 import { requestPersistentStorage } from '@/db/persistence'
-import type { LocalStaffAuthRecord } from '@/db/types'
+import type { ComputerConfig, LocalStaffAuthRecord } from '@/db/types'
 import { ChoosePinPage } from '@/features/auth/ChoosePinPage'
+import { ComputerSetupPage } from '@/features/auth/ComputerSetupPage'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 import { LockScreen } from '@/features/auth/LockScreen'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { PersonMenuDialog } from '@/features/auth/PersonMenuDialog'
 import { SetPasswordPage } from '@/features/auth/SetPasswordPage'
 import { ConnectionDialog } from '@/features/sync/ConnectionDialog'
+import { FirstDownloadPage } from '@/features/sync/FirstDownloadPage'
 import { setAppLanguage, type AppLanguage } from '@/i18n'
+import {
+  resolveLandingSubPath,
+  type ComputerDepartment,
+} from '@/rules/computerSetup'
 import { INACTIVITY_LOCK_MS } from '@/rules/pinLockout'
 import { syncDeactivatedStaffFromDb } from '@/sync/auth'
 import { loadHospitalBrand, readCachedHospitalBrand } from '@/sync/brand'
+import {
+  initInstallPromptCapture,
+  registerComputerAndReserveNumbers,
+} from '@/sync/device'
 import { applyPwaUpdate, subscribePwaUpdate } from '@/sync/pwa'
 import {
   disposeHospitalSyncEngine,
@@ -89,6 +99,7 @@ export function AppShell({
 
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
+  const [setupOpen, setSetupOpen] = useState(false)
   const [authSubFlow, setAuthSubFlow] = useState<AuthSubFlow>({
     kind: 'default',
   })
@@ -125,6 +136,7 @@ export function AppShell({
     setStaffDialogOpen(false)
     setMobileMenuOpen(false)
     setSyncDialogOpen(false)
+    setSetupOpen(false)
     setUnlockedStaff(null)
     setAuthSubFlow({ kind: 'default' })
   }, [])
@@ -134,6 +146,7 @@ export function AppShell({
   }, [unlockedStaff, onUnlockedRolesChange])
 
   useEffect(() => {
+    initInstallPromptCapture()
     void requestPersistentStorage()
     const onOnline = () => setBrowserOnline(true)
     const onOffline = () => setBrowserOnline(false)
@@ -327,7 +340,10 @@ export function AppShell({
 
   const knownPeople = authOverview?.knownPeople ?? []
 
-  const navigatePersonToStart = async (person: LocalStaffAuthRecord) => {
+  const navigatePersonToStart = async (
+    person: LocalStaffAuthRecord,
+    departmentOverride?: ComputerDepartment | null,
+  ) => {
     const draft = await readPersonDraft(
       normalizedCode,
       person.staff_id,
@@ -340,15 +356,16 @@ export function AppShell({
       void navigate(hospitalPath(normalizedCode, draftPath), { replace: true })
       return
     }
-    const compDept = authOverview?.computer?.department
-    const deptMatch = compDept
-      ? allowedMenu.find((item) => item.module === compDept)
-      : undefined
-    const targetPath = deptMatch?.path ?? allowedMenu[0]?.path ?? 'cashier'
+    const compDept =
+      departmentOverride ?? authOverview?.computer?.department ?? null
+    const targetPath = resolveLandingSubPath(compDept, allowedMenu)
     void navigate(hospitalPath(normalizedCode, targetPath), { replace: true })
   }
 
   const enterAsPerson = (person: LocalStaffAuthRecord) => {
+    if (!authOverview?.computer) {
+      setSetupOpen(true)
+    }
     setUnlockedStaff(person)
     setAuthSubFlow({ kind: 'default' })
     void navigatePersonToStart(person)
@@ -529,6 +546,56 @@ export function AppShell({
         onSaved={() => setAuthSubFlow({ kind: 'default' })}
       />,
     )
+  }
+
+  if (!initialUnlockedStaff && authOverview !== undefined) {
+    if (setupOpen || !authOverview.computer) {
+      return renderTopStripWrapper(
+        <ComputerSetupPage
+          hospitalCode={normalizedCode}
+          brand={brand}
+          staffRoles={unlockedStaff.roles}
+          hasPharmacy={effectiveModules.pharmacy}
+          existingDevices={authOverview.existingDevices}
+          onSaveComputer={async ({
+            label,
+            department,
+            existingConfig,
+          }: {
+            label: string
+            department: ComputerDepartment
+            existingConfig?: ComputerConfig | null
+          }) =>
+            registerComputerAndReserveNumbers({
+              hospitalCode: normalizedCode,
+              staffId: unlockedStaff.staff_id,
+              clinicId: resolvedHospital?.id ?? '',
+              label,
+              department,
+              existingDeviceId: existingConfig?.device_id,
+              existingDeviceNumber: existingConfig?.device_number,
+            })
+          }
+          onFinished={(savedConfig) => {
+            setSetupOpen(false)
+            void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
+            void navigatePersonToStart(unlockedStaff, savedConfig.department)
+          }}
+        />,
+      )
+    }
+
+    if (!authOverview.initialDownloadDone) {
+      return renderTopStripWrapper(
+        <FirstDownloadPage
+          hospitalCode={normalizedCode}
+          brand={brand}
+          onRetry={() => {
+            void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
+          }}
+        />,
+      )
+    }
   }
 
   const enabledModules = getEnabledMenuItems(

@@ -2,11 +2,18 @@ import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
-import type { ComputerConfig, LocalStaffAuthRecord } from '@/db/types'
+import type {
+  ComputerConfig,
+  DeviceRecord,
+  LocalStaffAuthRecord,
+  SyncStateMeta,
+} from '@/db/types'
 
 export interface AuthOverview {
   knownPeople: LocalStaffAuthRecord[]
   computer: ComputerConfig | null
+  existingDevices: DeviceRecord[]
+  initialDownloadDone: boolean
   adminName: string
 }
 
@@ -51,20 +58,32 @@ export function useAuthOverview(
 
   return useLiveQuery(async () => {
     if (!valid) {
-      return { knownPeople: [], computer: null, adminName: '' }
+      return {
+        knownPeople: [],
+        computer: null,
+        existingDevices: [],
+        initialDownloadDone: false,
+        adminName: '',
+      }
     }
     const db = getHospitalDb(normalized)
-    const [knownPeople, computerEntry, staffRows] = await Promise.all([
-      db.local_staff_auth.orderBy('last_unlocked_at').reverse().toArray(),
-      db.device_settings.get('computer'),
-      db.staff.toArray(),
-    ])
+    const [knownPeople, computerEntry, syncEntry, existingDevices, staffRows] =
+      await Promise.all([
+        db.local_staff_auth.orderBy('last_unlocked_at').reverse().toArray(),
+        db.device_settings.get('computer'),
+        db.device_settings.get('sync'),
+        db.devices.toArray(),
+        db.staff.toArray(),
+      ])
     const activeAdmin = staffRows.find(
       (s) => s.active && s.roles.includes('admin'),
     )
+    const syncMeta = syncEntry?.value as SyncStateMeta | undefined
     return {
       knownPeople,
       computer: (computerEntry?.value as ComputerConfig | undefined) ?? null,
+      existingDevices,
+      initialDownloadDone: Boolean(syncMeta?.initial_download_done),
       adminName: activeAdmin?.full_name ?? '',
     }
   }, [normalized, valid, tick])

@@ -24,6 +24,8 @@ export interface ChoiceProps<T extends string = string> {
   ariaLabel: string
   /** Stretch options equally on one row (e.g. language switcher in menu). */
   equalWidth?: boolean
+  /** Arrange options in a uniform two-column grid. */
+  columns?: 2
   className?: string
 }
 
@@ -33,6 +35,7 @@ export function Choice<T extends string = string>({
   onChange,
   ariaLabel,
   equalWidth = false,
+  columns,
   className,
 }: ChoiceProps<T>) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -58,8 +61,8 @@ export function Choice<T extends string = string>({
       aria-label={ariaLabel}
       data-slot="choice"
       className={cn(
-        'flex items-center gap-2',
-        equalWidth ? 'flex-nowrap' : 'flex-wrap',
+        columns === 2 ? 'grid grid-cols-2 gap-2' : 'flex items-center gap-2',
+        columns !== 2 && (equalWidth ? 'flex-nowrap' : 'flex-wrap'),
         className,
       )}
     >
