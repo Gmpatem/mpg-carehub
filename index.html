@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en" data-brand="teal">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -8,6 +8,14 @@
     <title>MPG Care Hub</title>
     <script>
       ;(function () {
+        var THEME_COLORS = {
+          teal: '#0b6e6e',
+          blue: '#1f5fa8',
+          green: '#2b6e3a',
+          purple: '#65499f',
+          plum: '#8c3563',
+          slate: '#44586a',
+        }
         try {
           var lang = window.localStorage.getItem('mpg-carehub:lang')
           if (lang === 'fr' || lang === 'en') {
@@ -31,13 +39,30 @@
             if (
               cached &&
               typeof cached.colour === 'string' &&
-              /^(teal|blue|green|purple|plum|slate)$/.test(cached.colour)
+              THEME_COLORS[cached.colour]
             ) {
               document.documentElement.setAttribute('data-brand', cached.colour)
+              var themeMeta = document.querySelector('meta[name="theme-color"]')
+              if (themeMeta) {
+                themeMeta.setAttribute('content', THEME_COLORS[cached.colour])
+              }
             }
             if (cached && typeof cached.shortName === 'string') {
               document.title = cached.shortName
             }
+            if (
+              cached &&
+              typeof cached.icon192 === 'string' &&
+              cached.icon192
+            ) {
+              var iconLink = document.createElement('link')
+              iconLink.rel = 'icon'
+              iconLink.type = 'image/png'
+              iconLink.href = cached.icon192
+              document.head.appendChild(iconLink)
+            }
+          } else {
+            document.documentElement.setAttribute('data-brand', 'teal')
           }
           var brandBase = __BRAND_FILES_BASE_URL__.replace(/\/+$/, '')
           var link = document.createElement('link')

@@ -84,7 +84,6 @@ import {
   brandColours,
   type BrandColour,
 } from '@/config/brand'
-import { brandFileUrl } from '@/config/hospital'
 import i18n, { setAppLanguage, type AppLanguage } from '@/i18n'
 import galleryEn from '@/i18n/en/gallery.json'
 import galleryFr from '@/i18n/fr/gallery.json'
@@ -979,7 +978,7 @@ export function GalleryPage() {
               />
               <HospitalMark
                 shortName={t('gallery:states.hospitalWithLogo')}
-                logoUrl={brandFileUrl('palm-valley', 'logo.png')}
+                logoUrl="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='teal'/%3E%3Cpath d='M26 14h12v12h12v12H38v12H26V38H14V26h12z' fill='white'/%3E%3C/svg%3E"
                 variant="menu"
               />
             </div>

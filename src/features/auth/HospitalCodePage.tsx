@@ -15,7 +15,7 @@ import {
   syncManifestLink,
 } from '@/config/hospital'
 import { setAppLanguage, type AppLanguage } from '@/i18n'
-import { loadHospitalBrand } from '@/sync/brand'
+import { loadHospitalBrand, syncFaviconLink } from '@/sync/brand'
 
 export interface HospitalCodePageProps {
   invalidAddress?: boolean
@@ -35,6 +35,7 @@ export function HospitalCodePage({
 
   useEffect(() => {
     syncManifestLink(null)
+    syncFaviconLink(null)
     applyBrandColour(null)
   }, [])
 

@@ -49,7 +49,11 @@ import {
 } from '@/rules/computerSetup'
 import { INACTIVITY_LOCK_MS } from '@/rules/pinLockout'
 import { syncDeactivatedStaffFromDb } from '@/sync/auth'
-import { loadHospitalBrand, readCachedHospitalBrand } from '@/sync/brand'
+import {
+  loadHospitalBrand,
+  readCachedHospitalBrand,
+  syncFaviconLink,
+} from '@/sync/brand'
 import {
   initInstallPromptCapture,
   registerComputerAndReserveNumbers,
@@ -113,6 +117,7 @@ export function AppShell({
     if (cached) {
       applyBrandColour(cached.colour)
       syncManifestLink(normalizedCode)
+      syncFaviconLink(cached.icon192 ?? null)
       return { code: normalizedCode, status: 'ok', brand: cached }
     }
     return {
@@ -248,6 +253,7 @@ export function AppShell({
   useEffect(() => {
     if (!validSyntax) {
       syncManifestLink(null)
+      syncFaviconLink(null)
       applyBrandColour(null)
       return
     }
@@ -259,6 +265,7 @@ export function AppShell({
       if (result.status === 'ok') {
         applyBrandColour(result.brand.colour)
         syncManifestLink(normalizedCode)
+        syncFaviconLink(result.brand.icon192 ?? null)
         document.title = result.brand.shortName
         setBrandState({
           code: normalizedCode,
@@ -267,6 +274,7 @@ export function AppShell({
         })
       } else {
         syncManifestLink(null)
+        syncFaviconLink(null)
         applyBrandColour(null)
         setBrandState({
           code: normalizedCode,

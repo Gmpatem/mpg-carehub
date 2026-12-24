@@ -1,8 +1,11 @@
-import { DEFAULT_BRAND_FILES_BASE_URL } from '@/config/brandUrl'
+import { resolveBrandFilesBaseUrl } from '@/config/brandUrl'
 
-export const BRAND_FILES_BASE_URL = (
-  import.meta.env.VITE_BRAND_FILES_URL || DEFAULT_BRAND_FILES_BASE_URL
-).replace(/\/+$/, '')
+export { resolveBrandFilesBaseUrl }
+
+export const BRAND_FILES_BASE_URL = resolveBrandFilesBaseUrl({
+  explicitBrandUrl: import.meta.env.VITE_BRAND_FILES_URL,
+  supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
+})
 
 export interface HospitalBrand {
   code: string
