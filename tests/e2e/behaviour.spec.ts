@@ -75,7 +75,7 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
     }
   })
 
-  // Open and close each page 50 times across all menu items.
+  // Open and close pages 50 times across all menu entries.
   for (let i = 0; i < 50; i++) {
     const label = navLinks[i % navLinks.length]
     await page.getByRole('link', { name: label }).click()
@@ -98,7 +98,7 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
   expect(after.intervals).toBeLessThanOrEqual(baseline.intervals)
 })
 
-test('switching language changes every visible word in the shell', async ({
+test('switching language changes every visible word in the shell and gallery', async ({
   page,
 }) => {
   await page.goto('/h/palm-valley/')
@@ -113,37 +113,145 @@ test('switching language changes every visible word in the shell', async ({
   ).toBeVisible()
   await expect(page.getByRole('link', { name: 'Caisse' })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Caisse' })).toBeVisible()
+
+  // Design 22: French gallery uses French sample words in EntryTable.
+  await page.goto('/gallery')
+  await expect(page.getByLabel('Service 2', { exact: true })).toHaveValue(
+    'Analyse sanguine',
+  )
 })
 
-test('changing one row of the 50-row gallery table redraws only that row', async ({
+test('changing one row of the 50-row gallery table redraws only that row across all 50 rows', async ({
   page,
 }) => {
   await page.goto('/gallery')
-  const row1 = page.locator('[data-row-id="row-1"]')
-  const row12 = page.locator('[data-row-id="row-12"]')
-  const row50 = page.locator('[data-row-id="row-50"]')
+  const table = page.getByTestId('stillness-table')
 
-  await expect(row1).toHaveAttribute('data-render-count', '1')
-  await expect(row12).toHaveAttribute('data-render-count', '1')
-  await expect(row50).toHaveAttribute('data-render-count', '1')
+  // Check all 50 rows start at render count 1.
+  for (let i = 1; i <= 50; i++) {
+    await expect(table.getByTestId(`data-row-stamp-row-${i}`)).toHaveAttribute(
+      'data-render-count',
+      '1',
+    )
+  }
 
   await page.evaluate(() => {
-    const win = window as unknown as { __row1El: Element | null }
-    win.__row1El = document.querySelector('[data-row-id="row-1"]')
+    const win = window as unknown as {
+      __rowEls: Record<number, Element | null>
+    }
+    const container = document.querySelector('[data-testid="stillness-table"]')
+    win.__rowEls = {}
+    for (let i = 1; i <= 50; i++) {
+      win.__rowEls[i] =
+        container?.querySelector(`[data-row-id="row-${i}"]`) ?? null
+    }
   })
 
   await page.getByTestId('update-row-12').click()
 
-  await expect(row12).toHaveAttribute('data-render-count', '2')
-  await expect(row12).toHaveAttribute('data-highlighted', 'true')
-  await expect(row1).toHaveAttribute('data-render-count', '1')
-  await expect(row50).toHaveAttribute('data-render-count', '1')
+  await expect(table.getByTestId('data-row-stamp-row-12')).toHaveAttribute(
+    'data-render-count',
+    '2',
+  )
+  await expect(table.locator('[data-row-id="row-12"]')).toHaveAttribute(
+    'data-highlighted',
+    'true',
+  )
 
-  const sameDomNode = await page.evaluate(() => {
-    const win = window as unknown as { __row1El: Element | null }
-    return win.__row1El === document.querySelector('[data-row-id="row-1"]')
+  for (let i = 1; i <= 50; i++) {
+    if (i === 12) continue
+    await expect(table.getByTestId(`data-row-stamp-row-${i}`)).toHaveAttribute(
+      'data-render-count',
+      '1',
+    )
+  }
+
+  const allUntouchedDomSame = await page.evaluate(() => {
+    const win = window as unknown as {
+      __rowEls: Record<number, Element | null>
+    }
+    const container = document.querySelector('[data-testid="stillness-table"]')
+    for (let i = 1; i <= 50; i++) {
+      if (i === 12) continue
+      if (
+        win.__rowEls[i] !==
+        (container?.querySelector(`[data-row-id="row-${i}"]`) ?? null)
+      ) {
+        return false
+      }
+    }
+    return true
   })
-  expect(sameDomNode).toBe(true)
+  expect(allUntouchedDomSame).toBe(true)
+})
+
+test('design measurements: 28px strip, 40px table headers, 64px ScanResult, wrapping French menu, and 768px drawer', async ({
+  page,
+}) => {
+  // 1366x768 shell checks
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/h/palm-valley/')
+  await page.getByRole('radio', { name: 'Français' }).click()
+
+  const stripBox = await page.locator('header').first().boundingBox()
+  expect(stripBox?.height).toBe(28)
+
+  // French menu items must not be clipped horizontally.
+  const closeDayTruncated = await page
+    .getByRole('link', { name: 'Clôturer la journée' })
+    .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
+  expect(closeDayTruncated).toBe(false)
+
+  // 1024x700 narrow menu check: "Verrouiller" fits without overflowing 104px menu.
+  await page.setViewportSize({ width: 1024, height: 700 })
+  const lockFits = await page
+    .getByRole('button', { name: 'Verrouiller' })
+    .evaluate((el) => {
+      const aside = el.closest('aside')
+      if (!aside) return false
+      return (
+        el.scrollWidth <= el.clientWidth + 1 &&
+        el.getBoundingClientRect().right <= aside.getBoundingClientRect().right
+      )
+    })
+  expect(lockFits).toBe(true)
+
+  // 768x700 upright tablet: opened menu shows staff name, computer name, and Lock at bottom.
+  await page.setViewportSize({ width: 768, height: 700 })
+  await page.getByRole('button', { name: 'Menu' }).click()
+  const drawer = page.locator('[data-slot="mobile-menu-drawer"]')
+  await expect(drawer.getByText('Grace Ndi')).toBeVisible()
+  await expect(drawer.getByText('Caisse 1')).toBeVisible()
+  await expect(
+    drawer.getByRole('button', { name: 'Verrouiller' }),
+  ).toBeVisible()
+
+  // Gallery checks: 40px table headings, 64px high <=720px wide ScanResult, single feedback holder.
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/gallery')
+  const dataHeaderHeight = await page
+    .locator('[data-slot="data-table"] thead tr')
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().height)
+  expect(dataHeaderHeight).toBe(40)
+
+  const entryHeaderHeight = await page
+    .locator('[data-slot="entry-table"] thead tr')
+    .first()
+    .evaluate((el) => el.getBoundingClientRect().height)
+  expect(entryHeaderHeight).toBe(40)
+
+  await page.getByRole('button', { name: /Scan ok|Scan correct/ }).click()
+  const scanBox = await page.locator('[data-slot="scan-result"]').boundingBox()
+  expect(scanBox?.height).toBe(64)
+  expect((scanBox?.width ?? 999) <= 720).toBe(true)
+
+  // Showing Toast replaces ScanResult (never shown together).
+  await page
+    .getByRole('button', { name: /Show confirmation|Afficher la confirmation/ })
+    .click()
+  await expect(page.locator('[data-slot="toast"]')).toBeVisible()
+  await expect(page.locator('[data-slot="scan-result"]')).toHaveCount(0)
 })
 
 test('shows a clear message on browsers older than Chrome 111', async ({
@@ -168,18 +276,42 @@ test('meets responsiveness limits under 4x CPU throttling', async ({
   const client = await context.newCDPSession(page)
   await client.send('Emulation.setCPUThrottlingRate', { rate: 4 })
 
+  // Measure opening time from navigation start (timeOrigin=0) until heading is painted.
+  await page.addInitScript(() => {
+    const win = window as unknown as { __openPaintedMs?: number }
+    const observer = new MutationObserver(() => {
+      const heading = document.querySelector('h1')
+      if (heading?.textContent?.trim() === 'Cashier') {
+        observer.disconnect()
+        requestAnimationFrame(() => {
+          win.__openPaintedMs = performance.now()
+        })
+      }
+    })
+    observer.observe(document, {
+      childList: true,
+      subtree: true,
+    })
+  })
+
   await page.goto('/h/palm-valley/')
   await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-
-  const openDurationMs = await page.evaluate(() => {
-    const [nav] = performance.getEntriesByType(
-      'navigation',
-    ) as PerformanceNavigationTiming[]
-    return nav ? nav.domContentLoadedEventEnd - nav.startTime : 0
-  })
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () =>
+          (window as unknown as { __openPaintedMs?: number }).__openPaintedMs,
+      ),
+    )
+    .toBeDefined()
+  const openDurationMs = await page.evaluate(
+    () =>
+      (window as unknown as { __openPaintedMs?: number }).__openPaintedMs ??
+      9999,
+  )
   expect(openDurationMs).toBeLessThan(3000)
 
-  // Measure actual in-browser page-open time from link click to heading paint.
+  // Measure page open from menu click event.timeStamp until new heading paints.
   await page.evaluate(() => {
     const win = window as unknown as { __navMs?: number }
     const link = Array.from(document.querySelectorAll('a')).find(
@@ -187,8 +319,8 @@ test('meets responsiveness limits under 4x CPU throttling', async ({
     )
     link?.addEventListener(
       'click',
-      () => {
-        const start = performance.now()
+      (event) => {
+        const start = event.timeStamp
         const observer = new MutationObserver(() => {
           const heading = document.querySelector('h1')
           if (heading?.textContent?.trim() === 'Patients') {
@@ -210,7 +342,7 @@ test('meets responsiveness limits under 4x CPU throttling', async ({
   )
   expect(navDurationMs).toBeLessThan(300)
 
-  // Measure actual in-browser press reaction time from click to DOM + paint.
+  // Measure press reaction from browser event.timeStamp to next paint.
   await page.evaluate(() => {
     const win = window as unknown as { __pressMs?: number }
     const btn = Array.from(document.querySelectorAll('button')).find(
@@ -218,8 +350,8 @@ test('meets responsiveness limits under 4x CPU throttling', async ({
     )
     btn?.addEventListener(
       'click',
-      () => {
-        const start = performance.now()
+      (event) => {
+        const start = event.timeStamp
         requestAnimationFrame(() => {
           win.__pressMs = performance.now() - start
         })

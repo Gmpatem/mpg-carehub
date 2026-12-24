@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#0b6e6e" />
+    <meta name="mpg-carehub" content="app" />
     <title>MPG Care Hub</title>
     <script>
       ;(function () {
@@ -38,10 +39,11 @@
               document.title = cached.shortName
             }
           }
+          var brandBase = __BRAND_FILES_BASE_URL__.replace(/\/+$/, '')
           var link = document.createElement('link')
           link.rel = 'manifest'
           link.href =
-            '/brand/' + encodeURIComponent(code) + '/manifest.webmanifest'
+            brandBase + '/' + encodeURIComponent(code) + '/manifest.webmanifest'
           document.head.appendChild(link)
         } catch (_err) {
           document.documentElement.setAttribute('data-brand', 'teal')

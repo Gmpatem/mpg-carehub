@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { App } from '@/app/App'
 import { isSupportedBrowser } from '@/app/BrowserCheck'
-import { APP_MODULES, getEnabledModules } from '@/app/modules'
+import { DEFAULT_MODULES, getEnabledMenuItems } from '@/app/modules'
 
 describe('App', () => {
   it('renders the hospital code prompt at / and switches language', () => {
@@ -22,13 +22,35 @@ describe('App', () => {
     fireEvent.click(screen.getByRole('radio', { name: 'English' }))
   })
 
-  it('excludes disabled modules from the active module list', () => {
-    const toggled = APP_MODULES.map((m) =>
-      m.id === 'pharmacy' ? { ...m, enabled: false } : m,
-    )
-    const enabled = getEnabledModules(toggled)
+  it('switches pharmacy and inventory together and removes their menu items and routes', async () => {
+    const withoutPharmacy = {
+      ...DEFAULT_MODULES,
+      pharmacy: false,
+      inventory: true,
+    }
+    const enabled = getEnabledMenuItems(withoutPharmacy)
     expect(enabled.some((m) => m.id === 'pharmacy')).toBe(false)
-    expect(enabled.length).toBe(APP_MODULES.length - 1)
+    expect(enabled.some((m) => m.id === 'stock')).toBe(false)
+    expect(enabled.some((m) => m.id === 'close-day')).toBe(true)
+    expect(enabled.some((m) => m.id === 'admitted')).toBe(true)
+
+    window.localStorage.setItem(
+      'mpg-carehub:brand:palm-valley',
+      JSON.stringify({
+        code: 'palm-valley',
+        name: 'Palm Valley Hospital',
+        shortName: 'Palm Valley',
+        colour: 'blue',
+      }),
+    )
+    window.history.pushState({}, '', '/h/palm-valley/pharmacy')
+    render(<App modules={withoutPharmacy} />)
+
+    await waitFor(() => {
+      expect(window.location.pathname).toBe('/h/palm-valley/cashier')
+    })
+    expect(screen.queryByRole('link', { name: 'Pharmacy' })).toBeNull()
+    expect(screen.queryByRole('link', { name: 'Stock' })).toBeNull()
   })
 
   it('flags browsers older than Chrome 111', () => {

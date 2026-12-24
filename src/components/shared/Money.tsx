@@ -10,13 +10,13 @@ export interface MoneyProps {
   locale?: string
   /** Whether to append the currency code after the formatted number. */
   showCurrency?: boolean
-  /** Visual scale matching Design section 4. */
+  /** Visual scale matching Design section 4. "normal" inherits the parent size and weight. */
   size?: 'normal' | 'total' | 'balance'
   className?: string
 }
 
 const sizeClasses: Record<NonNullable<MoneyProps['size']>, string> = {
-  normal: 'text-base font-normal',
+  normal: '',
   total: 'text-lg font-semibold',
   balance: 'text-4xl font-bold',
 }

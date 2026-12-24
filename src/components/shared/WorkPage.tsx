@@ -10,7 +10,9 @@ export interface WorkPageProps {
   headerActions?: React.ReactNode
   /** Optional notice banner at the top of the page content. */
   notice?: React.ReactNode
-  /** Left main workspace (search box, table or form). */
+  /** Optional pinned search box / form controls above the scrollable table area. */
+  controls?: React.ReactNode
+  /** Scrollable left workspace (table or form). */
   children: React.ReactNode
   /** Right 304 px SidePanel (moves under content below 900 px). */
   panel: React.ReactNode
@@ -22,6 +24,7 @@ export function WorkPage({
   subtitle,
   headerActions,
   notice,
+  controls,
   children,
   panel,
   className,
@@ -30,11 +33,11 @@ export function WorkPage({
     <section
       data-slot="work-page"
       className={cn(
-        'flex w-full max-w-content flex-col gap-4 animate-page',
+        'flex min-h-0 w-full max-w-content flex-1 flex-col gap-4 animate-page',
         className,
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-2xl font-bold text-ink">{title}</h1>
           {subtitle ? (
@@ -48,10 +51,13 @@ export function WorkPage({
         ) : null}
       </header>
 
-      {notice}
+      {notice ? <div className="shrink-0">{notice}</div> : null}
 
-      <div className="flex flex-col gap-4 md:flex-row md:items-start">
-        <div className="flex min-w-0 flex-1 flex-col gap-4">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-stretch">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+          {controls ? <div className="shrink-0">{controls}</div> : null}
+          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        </div>
         <div className="w-full shrink-0 md:w-panel">{panel}</div>
       </div>
     </section>

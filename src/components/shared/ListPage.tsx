@@ -10,9 +10,9 @@ export interface ListPageProps {
   action?: React.ReactNode
   /** Optional notice banner at the top of the page content. */
   notice?: React.ReactNode
-  /** Optional search box and filter controls above the table. */
+  /** Optional pinned search box and filter controls above the table. */
   controls?: React.ReactNode
-  /** Full-width table or empty/loading state. */
+  /** Full-width scrollable table or empty/loading state. */
   children: React.ReactNode
   className?: string
 }
@@ -30,11 +30,11 @@ export function ListPage({
     <section
       data-slot="list-page"
       className={cn(
-        'flex w-full max-w-content flex-col gap-4 animate-page',
+        'flex min-h-0 w-full max-w-content flex-1 flex-col gap-4 animate-page',
         className,
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-baseline gap-3">
           <h1 className="text-2xl font-bold text-ink">{title}</h1>
           {subtitle ? (
@@ -44,11 +44,13 @@ export function ListPage({
         {action ? <div className="shrink-0">{action}</div> : null}
       </header>
 
-      {notice}
+      {notice ? <div className="shrink-0">{notice}</div> : null}
 
-      {controls ? <div className="flex flex-col gap-3">{controls}</div> : null}
+      {controls ? (
+        <div className="flex shrink-0 flex-col gap-3">{controls}</div>
+      ) : null}
 
-      <div className="min-w-0">{children}</div>
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</div>
     </section>
   )
 }

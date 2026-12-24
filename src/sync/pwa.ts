@@ -3,6 +3,8 @@ import { Workbox } from 'workbox-window'
 type UpdateListener = (ready: boolean) => void
 
 let updateReady = false
+let reloadRequestedHere = false
+let activatedByOtherWindow = false
 let wbInstance: Workbox | null = null
 const listeners = new Set<UpdateListener>()
 
@@ -10,6 +12,12 @@ function notifyListeners() {
   for (const listener of listeners) {
     listener(updateReady)
   }
+}
+
+function markWaiting() {
+  updateReady = true
+  activatedByOtherWindow = false
+  notifyListeners()
 }
 
 export function initPwaRegistration() {
@@ -26,15 +34,25 @@ export function initPwaRegistration() {
   wbInstance = wb
 
   wb.addEventListener('waiting', () => {
+    markWaiting()
+  })
+
+  wb.addEventListener('controlling', () => {
+    if (reloadRequestedHere) {
+      window.location.reload()
+      return
+    }
+    // Another window applied the update; keep the notice here until pressed.
+    activatedByOtherWindow = true
     updateReady = true
     notifyListeners()
   })
 
-  wb.addEventListener('controlling', () => {
-    window.location.reload()
+  void wb.register().then((registration) => {
+    if (registration?.waiting) {
+      markWaiting()
+    }
   })
-
-  void wb.register()
 }
 
 export function subscribePwaUpdate(listener: UpdateListener): () => void {
@@ -45,7 +63,16 @@ export function subscribePwaUpdate(listener: UpdateListener): () => void {
   }
 }
 
-export function applyPwaUpdate() {
-  if (!wbInstance) return
+export async function applyPwaUpdate() {
+  reloadRequestedHere = true
+  if (!wbInstance || activatedByOtherWindow) {
+    window.location.reload()
+    return
+  }
+  const registration = await navigator.serviceWorker.getRegistration('/')
+  if (!registration?.waiting) {
+    window.location.reload()
+    return
+  }
   wbInstance.messageSkipWaiting()
 }

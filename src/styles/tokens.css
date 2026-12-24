@@ -113,6 +113,7 @@
   --high-row: 52px;
   --high-heading: 40px;
   --high-strip: 28px;
+  --high-scan: 64px;
 
   /* Widths */
   --wide-menu: 208px;
@@ -121,6 +122,7 @@
   --wide-dialog: 560px;
   --wide-login: 400px;
   --wide-content: 1392px;
+  --wide-scan: 720px;
 
   /* Times */
   --time-press: 100ms;

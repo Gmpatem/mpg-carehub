@@ -7,8 +7,10 @@ export interface SyncStatusProps {
   state: SyncStateKind
   /** Short primary label shown at all screen widths. */
   label: string
-  /** Optional extra detail hidden below 1200 px ("Last sync 10:42" or "Saved on this computer"). */
+  /** Optional middle detail hidden below 1200 px ("Last sync 10:42" or "Saved on this computer."). */
   detail?: string
+  /** Optional trailing text shown at all screen widths (e.g. "3 changes waiting"). */
+  trailing?: string
   /** Opens sync details / Needs attention when pressed. */
   onClick?: () => void
   className?: string
@@ -25,6 +27,7 @@ export function SyncStatus({
   state,
   label,
   detail,
+  trailing,
   onClick,
   className,
 }: SyncStatusProps) {
@@ -42,6 +45,7 @@ export function SyncStatus({
     >
       <span>{label}</span>
       {detail ? <span className="hidden lg:inline">{detail}</span> : null}
+      {trailing ? <span>{trailing}</span> : null}
     </button>
   )
 }

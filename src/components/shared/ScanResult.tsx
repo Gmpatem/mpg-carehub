@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { cn } from 'cn'
 import { CheckIcon, InfoIcon, XIcon } from 'lucide-react'
 
@@ -11,6 +11,8 @@ export interface ScanResultProps {
   /** Optional 16 px second line. */
   subtitle?: string
   open: boolean
+  /** Unique key per scan event so identical scans re-trigger timer and sound, while redraws do not. */
+  eventKey?: number | string
   onClose?: () => void
   /** Play browser-synthesized Web Audio tones (default false in demos, true on live scan). */
   playSound?: boolean
@@ -29,10 +31,23 @@ const stayDurationMs: Record<ScanResultKind, number> = {
   bad: 8000,
 }
 
+let sharedAudioContext: AudioContext | null = null
+
+function getSharedAudioContext(): AudioContext | null {
+  if (typeof window === 'undefined' || !window.AudioContext) return null
+  if (!sharedAudioContext || sharedAudioContext.state === 'closed') {
+    sharedAudioContext = new window.AudioContext()
+  }
+  if (sharedAudioContext.state === 'suspended') {
+    void sharedAudioContext.resume().catch(() => {})
+  }
+  return sharedAudioContext
+}
+
 function playScanTone(kind: ScanResultKind) {
-  if (typeof window === 'undefined' || !window.AudioContext) return
   try {
-    const ctx = new window.AudioContext()
+    const ctx = getSharedAudioContext()
+    if (!ctx) return
     const playBeep = (
       freq: number,
       startOffsetSec: number,
@@ -63,17 +78,22 @@ export function ScanResult({
   title,
   subtitle,
   open,
+  eventKey = 0,
   onClose,
   playSound = false,
   className,
 }: ScanResultProps) {
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
   useEffect(() => {
     if (!open) return
     if (playSound) playScanTone(kind)
-    if (!onClose) return
-    const timer = window.setTimeout(onClose, stayDurationMs[kind])
+    const timer = window.setTimeout(() => {
+      onCloseRef.current?.()
+    }, stayDurationMs[kind])
     return () => window.clearTimeout(timer)
-  }, [open, kind, title, subtitle, playSound, onClose])
+  }, [open, eventKey, kind, playSound])
 
   if (!open) return null
 
@@ -85,7 +105,7 @@ export function ScanResult({
       data-slot="scan-result"
       data-kind={kind}
       className={cn(
-        'fixed bottom-6 left-6 z-40 flex min-h-control-lg max-w-dialog items-center gap-3 rounded-md border px-4 py-3 shadow-lg',
+        'pointer-events-auto flex min-h-scan-h w-fit max-w-scan-w items-center gap-3 rounded-md border px-4 py-2 shadow-lg',
         kindClasses[kind],
         className,
       )}

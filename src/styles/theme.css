@@ -42,12 +42,14 @@
   --spacing-row: var(--high-row);
   --spacing-heading: var(--high-heading);
   --spacing-strip: var(--high-strip);
+  --spacing-scan-h: var(--high-scan);
   --spacing-menu: var(--wide-menu);
   --spacing-menu-sm: var(--wide-menu-small);
   --spacing-panel: var(--wide-panel);
   --spacing-dialog: var(--wide-dialog);
   --spacing-login: var(--wide-login);
   --spacing-content: var(--wide-content);
+  --spacing-scan-w: var(--wide-scan);
 
   --color-main: var(--main);
   --color-main-dark: var(--main-dark);

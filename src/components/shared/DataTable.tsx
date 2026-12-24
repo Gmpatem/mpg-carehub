@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useState } from 'react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import {
@@ -52,18 +52,8 @@ function RowInner<T extends { id: string }>({
   highlighted,
   onRowOpen,
 }: MemoRowProps<T>) {
-  const rowRef = useRef<HTMLTableRowElement>(null)
-
-  useEffect(() => {
-    const el = rowRef.current
-    if (!el) return
-    const next = Number(el.dataset.renderCount ?? '0') + 1
-    el.dataset.renderCount = String(next)
-  })
-
   return (
     <TableRow
-      ref={rowRef}
       data-row-id={row.id}
       data-highlighted={highlighted ? 'true' : undefined}
       onClick={onRowOpen ? () => onRowOpen(row) : undefined}
@@ -138,7 +128,7 @@ export function DataTable<T extends { id: string }>({
     >
       <Table>
         <TableHeader>
-          <TableRow className="h-heading">
+          <TableRow variant="heading">
             {columns.map((col) => (
               <TableHead
                 key={col.key}

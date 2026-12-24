@@ -12,7 +12,7 @@
     "money": "Montants",
     "statusAndNotices": "Statuts, synchronisation et messages",
     "table50": "Test de stabilité sur 50 lignes",
-    "entryTable": "Tableau de saisie",
+    "entryTable": "Tableau de saisie (test sur 100 lignes)",
     "overlays": "Fenêtres, confirmations et retours de scan",
     "states": "Vide, chargement, erreur et identité d'hôpital",
     "layouts": "Mises en page"
@@ -108,6 +108,7 @@
     "pending": "Prix à fixer",
     "sampleRow1": "Consultation",
     "sampleRow2": "Analyse sanguine",
+    "sampleRowPrefix": "Service exemple {{index}}",
     "invalidPriceError": "Entrez uniquement des chiffres."
   },
   "overlays": {

@@ -49,12 +49,17 @@ function TableFooter({ className, ...props }: React.ComponentProps<'tfoot'>) {
   )
 }
 
-function TableRow({ className, ...props }: React.ComponentProps<'tr'>) {
+function TableRow({
+  className,
+  variant = 'body',
+  ...props
+}: React.ComponentProps<'tr'> & { variant?: 'body' | 'heading' }) {
   return (
     <tr
       data-slot="table-row"
       className={cn(
-        'h-row border-b border-line-soft transition-colors data-[state=selected]:bg-main-soft',
+        'border-b border-line-soft transition-colors data-[state=selected]:bg-main-soft',
+        variant === 'heading' ? 'h-heading' : 'h-row',
         className,
       )}
       {...props}

@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { CenteredCard } from '@/components/shared/CenteredCard'
@@ -12,6 +12,7 @@ import {
   hospitalPath,
   isValidHospitalCode,
   normalizeHospitalCode,
+  syncManifestLink,
 } from '@/config/hospital'
 import { setAppLanguage, type AppLanguage } from '@/i18n'
 import { loadHospitalBrand } from '@/sync/brand'
@@ -25,21 +26,29 @@ export function HospitalCodePage({
 }: HospitalCodePageProps) {
   const { t, i18n } = useTranslation(['auth', 'common'])
   const navigate = useNavigate()
+  const codeInputRef = useRef<HTMLInputElement>(null)
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | undefined>()
   const [submitting, setSubmitting] = useState(false)
 
   const currentLang: AppLanguage = i18n.language.startsWith('fr') ? 'fr' : 'en'
 
+  useEffect(() => {
+    syncManifestLink(null)
+    applyBrandColour(null)
+  }, [])
+
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault()
     const normalized = normalizeHospitalCode(code)
     if (!normalized) {
       setError(t('auth:hospitalCodeEmptyError'))
+      codeInputRef.current?.focus()
       return
     }
     if (!isValidHospitalCode(normalized)) {
       setError(t('auth:unknownCodeError'))
+      codeInputRef.current?.focus()
       return
     }
 
@@ -50,26 +59,26 @@ export function HospitalCodePage({
 
     if (result.status === 'ok') {
       applyBrandColour(result.brand.colour)
+      syncManifestLink(normalized)
       void navigate(hospitalPath(normalized))
-    } else if (result.status === 'offline') {
+    } else if (result.status === 'connection_error') {
       setError(t('auth:offlineCodeError'))
+      codeInputRef.current?.focus()
     } else {
       setError(t('auth:unknownCodeError'))
+      codeInputRef.current?.focus()
     }
   }
 
   return (
-    <CenteredCard
-      width="login"
-      title={BRAND.productName}
-      footer={BRAND.productName}
-    >
+    <CenteredCard width="login" title={BRAND.productName}>
       {invalidAddress ? (
         <Notice tone="warn" title={t('auth:invalidAddressNotice')} />
       ) : null}
 
       <form onSubmit={handleSubmit} className="flex flex-col gap-4">
         <Field
+          inputRef={codeInputRef}
           label={t('auth:hospitalCodeLabel')}
           help={t('auth:hospitalCodeHelp')}
           value={code}
