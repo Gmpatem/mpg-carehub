@@ -63,7 +63,9 @@ export function FirstDownloadPage({
 
       <Progress value={percent} />
 
-      {!snap.online || snap.lastError || stalled ? (
+      {(!snap.online && snap.phase !== 'receiving') ||
+      snap.lastError ||
+      stalled ? (
         <Notice
           tone="warn"
           title={t('common:shell.downloadingStalled')}

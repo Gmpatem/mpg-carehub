@@ -28,10 +28,11 @@ function runCommand(cmd, args, options = {}) {
   })
 }
 
-function runCommandInherit(cmd, args) {
+function runCommandInherit(cmd, args, options = {}) {
   execFileSync(cmd, args, {
     stdio: 'inherit',
     shell: process.platform === 'win32',
+    ...options,
   })
 }
 
@@ -103,6 +104,23 @@ function isContainerRunning(name) {
   }
 }
 
+function findEdgeRuntimeContainer() {
+  try {
+    const out = runCommand('docker', ['ps', '--format', '{{.Names}}'])
+    const names = out
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    return names.find((name) => /^supabase_edge_runtime_/i.test(name)) ?? null
+  } catch {
+    return null
+  }
+}
+
+function isEdgeRuntimeRunning() {
+  return Boolean(findEdgeRuntimeContainer())
+}
+
 function getSupabaseEnvMap() {
   const out = runCommand('pnpm', ['exec', 'supabase', 'status', '-o', 'env'])
   const map = new Map()
@@ -133,7 +151,7 @@ function ensureLocalEnvFiles() {
   const pubKey = supa.get('PUBLISHABLE_KEY') || ''
   const secKey = supa.get('SECRET_KEY') || ''
   const appUrl = `http://localhost:${PREVIEW_PORT}`
-  const staffDomain = 'staff.local'
+  const staffDomain = 'staff.mpgcarehub.local'
 
   if (needsLocal) {
     writeFileSync(
@@ -396,13 +414,24 @@ async function main() {
   if (!supabaseUp) {
     console.log('Starting local Supabase...')
     try {
-      runCommandInherit('pnpm', [
-        'exec',
-        'supabase',
-        'start',
-        '-x',
-        'imgproxy,logflare,vector,supavisor',
-      ])
+      runCommandInherit(
+        'pnpm',
+        [
+          'exec',
+          'supabase',
+          'start',
+          '-x',
+          'imgproxy,logflare,vector,supavisor',
+        ],
+        {
+          env: {
+            ...process.env,
+            APP_URL: `http://localhost:${PREVIEW_PORT}`,
+            PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+            STAFF_EMAIL_DOMAIN: 'staff.mpgcarehub.local',
+          },
+        },
+      )
       startedSupabase = true
     } catch {
       failOneSentence(
@@ -432,9 +461,12 @@ async function main() {
   let functionsProc = null
   let startedFunctions = false
   const functionsUrl = `${config.supabaseUrl}/functions/v1/brand-files`
-  const functionsAlreadyUp = await isHttpReachable(functionsUrl, 'OPTIONS')
 
-  if (!functionsAlreadyUp) {
+  // When we started Supabase fresh, or when no Edge Functions runtime is up yet,
+  // launch `supabase functions serve --env-file .env.scripts.local` so Edge
+  // Functions always have APP_URL, PUBLIC_SUPABASE_URL and STAFF_EMAIL_DOMAIN.
+  const shouldStartFunctions = startedSupabase || !isEdgeRuntimeRunning()
+  if (shouldStartFunctions) {
     console.log('Starting local Edge Functions...')
     functionsProc = spawn(
       'pnpm',
@@ -452,7 +484,28 @@ async function main() {
       },
     )
     startedFunctions = true
-    const ready = await waitForHttp(functionsUrl, 30_000, 'OPTIONS')
+    let funcLogs = ''
+    functionsProc.stdout?.on('data', (chunk) => {
+      funcLogs += chunk.toString()
+    })
+    functionsProc.stderr?.on('data', (chunk) => {
+      funcLogs += chunk.toString()
+    })
+    const deadline = Date.now() + 30_000
+    let ready = false
+    while (Date.now() < deadline) {
+      if (
+        funcLogs.includes('Serving functions on') &&
+        (await isHttpReachable(functionsUrl, 'OPTIONS'))
+      ) {
+        ready = true
+        break
+      }
+      if (functionsProc.exitCode !== null) {
+        break
+      }
+      await new Promise((r) => setTimeout(r, 400))
+    }
     if (!ready) {
       killProcessTree(functionsProc)
       if (startedSupabase) {
@@ -468,7 +521,20 @@ async function main() {
     }
   }
 
-  const hospitalResult = await ensureSampleHospital(config, recreateNew)
+  let hospitalResult
+  try {
+    hospitalResult = await ensureSampleHospital(config, recreateNew)
+  } catch (err) {
+    if (startedFunctions) killProcessTree(functionsProc)
+    if (startedSupabase) {
+      try {
+        runCommandInherit('pnpm', ['exec', 'supabase', 'stop'])
+      } catch {
+        // Ignore
+      }
+    }
+    throw err
+  }
 
   console.log('Building MPG Care Hub...')
   try {
@@ -510,18 +576,33 @@ async function main() {
 
   const previewProc = spawn(
     process.execPath,
-    [viteBin, 'preview', '--port', String(PREVIEW_PORT), '--strictPort'],
+    [
+      viteBin,
+      'preview',
+      '--host',
+      'localhost',
+      '--port',
+      String(PREVIEW_PORT),
+      '--strictPort',
+    ],
     {
       stdio: 'pipe',
     },
   )
+  let previewErr = ''
+  previewProc.stderr?.on('data', (chunk) => {
+    previewErr += chunk.toString()
+  })
 
   const appAddress = `http://localhost:${PREVIEW_PORT}/h/${HOSPITAL_CODE}/`
   const previewReady = await waitForHttp(
-    `http://127.0.0.1:${PREVIEW_PORT}/`,
+    `http://localhost:${PREVIEW_PORT}/`,
     15_000,
   )
   if (!previewReady) {
+    if (previewErr.trim()) {
+      console.error(previewErr.trim())
+    }
     killProcessTree(previewProc)
     if (startedFunctions) killProcessTree(functionsProc)
     if (startedSupabase) {

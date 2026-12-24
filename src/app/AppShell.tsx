@@ -384,6 +384,18 @@ export function AppShell({
       person.roles,
       Boolean(clinicRecord?.is_sample),
     )
+    const prefix = hospitalPath(normalizedCode)
+    const currentSubPath = location.pathname.startsWith(prefix)
+      ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
+      : ''
+    const isSameLastPerson = knownPeople[0]?.staff_id === person.staff_id
+    if (
+      isSameLastPerson &&
+      currentSubPath &&
+      allowedMenu.some((item) => item.path === currentSubPath)
+    ) {
+      return
+    }
     if (draftPath && allowedMenu.some((item) => item.path === draftPath)) {
       void navigate(hospitalPath(normalizedCode, draftPath), { replace: true })
       return
@@ -580,7 +592,11 @@ export function AppShell({
     )
   }
 
-  if (!initialUnlockedStaff && authOverview !== undefined) {
+  if (!initialUnlockedStaff) {
+    if (authOverview === undefined) {
+      return renderTopStripWrapper(null)
+    }
+
     if (setupOpen || !authOverview.computer) {
       return renderTopStripWrapper(
         <ComputerSetupPage
@@ -617,7 +633,7 @@ export function AppShell({
       )
     }
 
-    if (!authOverview.initialDownloadDone) {
+    if (!authOverview.initialDownloadDone && !syncSnap.initialDownloadDone) {
       return renderTopStripWrapper(
         <FirstDownloadPage
           hospitalCode={normalizedCode}

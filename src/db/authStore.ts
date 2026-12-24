@@ -23,11 +23,7 @@ export async function getKnownStaffAuthList(
   const normalized = normalizeHospitalCode(hospitalCode)
   if (!isValidHospitalCode(normalized)) return []
   const db = getHospitalDb(normalized)
-  const list = await db.local_staff_auth
-    .orderBy('last_unlocked_at')
-    .reverse()
-    .toArray()
-  return list
+  return db.local_staff_auth.orderBy('last_unlocked_at').reverse().toArray()
 }
 
 export async function countUnsentOpsForStaff(
@@ -56,35 +52,80 @@ export function useAuthOverview(
     })
   }, [normalized, valid])
 
-  return useLiveQuery(async () => {
+  const reactiveCore = useLiveQuery(async () => {
     if (!valid) {
       return {
-        knownPeople: [],
-        computer: null,
-        existingDevices: [],
-        initialDownloadDone: false,
+        knownPeople: [] as LocalStaffAuthRecord[],
+        existingDevices: [] as DeviceRecord[],
         adminName: '',
       }
     }
     const db = getHospitalDb(normalized)
-    const [knownPeople, computerEntry, syncEntry, existingDevices, staffRows] =
-      await Promise.all([
-        db.local_staff_auth.orderBy('last_unlocked_at').reverse().toArray(),
-        db.device_settings.get('computer'),
-        db.device_settings.get('sync'),
-        db.devices.toArray(),
-        db.staff.toArray(),
-      ])
+    const [knownPeople, existingDevices, staffRows] = await Promise.all([
+      db.local_staff_auth.orderBy('last_unlocked_at').reverse().toArray(),
+      db.devices.toArray(),
+      db.staff.toArray(),
+    ])
     const activeAdmin = staffRows.find(
       (s) => s.active && s.roles.includes('admin'),
     )
-    const syncMeta = syncEntry?.value as SyncStateMeta | undefined
     return {
       knownPeople,
-      computer: (computerEntry?.value as ComputerConfig | undefined) ?? null,
       existingDevices,
-      initialDownloadDone: Boolean(syncMeta?.initial_download_done),
       adminName: activeAdmin?.full_name ?? '',
     }
   }, [normalized, valid, tick])
+
+  // Read computer/sync metadata outside useLiveQuery so high-frequency device_settings
+  // mutations (e.g. popping reserved_numbers) never trigger re-renders or flicker to undefined.
+  const [deviceMeta, setDeviceMeta] = useState<{
+    hospitalCode: string
+    computer: ComputerConfig | null
+    initialDownloadDone: boolean
+  } | null>(null)
+
+  const devicesLen = reactiveCore?.existingDevices.length ?? 0
+  const metaKey = `${normalized}:${tick}:${devicesLen}`
+
+  useEffect(() => {
+    if (!valid) return
+    let cancelled = false
+    const db = getHospitalDb(normalized)
+    void Promise.all([
+      db.device_settings.get('computer'),
+      db.device_settings.get('sync'),
+    ]).then(([computerEntry, syncEntry]) => {
+      if (cancelled) return
+      const syncMeta = syncEntry?.value as SyncStateMeta | undefined
+      setDeviceMeta({
+        hospitalCode: normalized,
+        computer: (computerEntry?.value as ComputerConfig | undefined) ?? null,
+        initialDownloadDone: Boolean(syncMeta?.initial_download_done),
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [normalized, valid, metaKey])
+
+  if (!valid) {
+    return {
+      knownPeople: [],
+      computer: null,
+      existingDevices: [],
+      initialDownloadDone: false,
+      adminName: '',
+    }
+  }
+  if (!reactiveCore || !deviceMeta || deviceMeta.hospitalCode !== normalized) {
+    return undefined
+  }
+
+  return {
+    knownPeople: reactiveCore.knownPeople,
+    computer: deviceMeta.computer,
+    existingDevices: reactiveCore.existingDevices,
+    initialDownloadDone: deviceMeta.initialDownloadDone,
+    adminName: reactiveCore.adminName,
+  }
 }

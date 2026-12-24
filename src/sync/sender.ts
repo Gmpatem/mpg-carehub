@@ -497,6 +497,22 @@ export class RetryBackoffScheduler {
     }, delayMs)
   }
 
+  schedule(): void {
+    if (this.timerId !== null) return
+    const idx = Math.min(this.failureCount, PUSH_RETRY_DELAYS_MS.length - 1)
+    const delayMs = PUSH_RETRY_DELAYS_MS[idx]
+    this.failureCount += 1
+    this.timerId = globalThis.setTimeout(() => {
+      this.timerId = null
+      void this.triggerNow()
+    }, delayMs)
+  }
+
+  reset(): void {
+    this.resetBackoff()
+    this.clearTimer()
+  }
+
   resetBackoff(): void {
     this.failureCount = 0
   }

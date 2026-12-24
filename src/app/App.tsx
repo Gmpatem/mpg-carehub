@@ -33,6 +33,9 @@ function HospitalRedirect({
   const { code = '' } = useParams()
   const normalized = normalizeHospitalCode(code)
   const clinic = useHospitalRecord(normalized)
+  if (clinic === undefined && !modulesOverride) {
+    return null
+  }
   const effectiveModules =
     modulesOverride ??
     moduleListToSettings(
@@ -66,6 +69,9 @@ function HospitalModuleRoute({
   const { code = '' } = useParams()
   const normalized = normalizeHospitalCode(code)
   const clinic = useHospitalRecord(normalized)
+  if (clinic === undefined && !modulesOverride) {
+    return null
+  }
   const effectiveModules =
     modulesOverride ??
     moduleListToSettings(

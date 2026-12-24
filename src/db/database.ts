@@ -145,12 +145,6 @@ export function notifyHospitalDbChanged(code: string) {
   } catch {
     // Ignore closed channel
   }
-  const listeners = remoteChangeListeners.get(normalized)
-  if (listeners) {
-    for (const listener of listeners) {
-      listener()
-    }
-  }
 }
 
 export function subscribeHospitalDbChanges(

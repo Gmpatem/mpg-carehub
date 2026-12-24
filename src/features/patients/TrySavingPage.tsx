@@ -18,7 +18,11 @@ import {
 } from '@/components/ui/dialog'
 import { normalizeHospitalCode } from '@/config/hospital'
 import { readPersonDraft, savePersonDraft } from '@/db/drafts'
-import { useTrySavingData, type TrySavingRow } from '@/db/trySaving'
+import {
+  readTrySavingMeta,
+  useTrySavingData,
+  type TrySavingRow,
+} from '@/db/trySaving'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { getHospitalSyncEngine } from '@/sync/receiver'
 
@@ -41,10 +45,13 @@ export function TrySavingPage({
 
   const nameInputRef = useRef<HTMLInputElement>(null)
   const renameInputRef = useRef<HTMLInputElement>(null)
+  const latestNameRef = useRef('')
+  const draftTimerRef = useRef<number | null>(null)
+  const postSaveTimerRef = useRef<(() => void) | null>(null)
+  const postSaveTimeoutIdRef = useRef<number | null>(null)
 
   const [name, setName] = useState('')
   const [nameError, setNameError] = useState<string | undefined>()
-  const [saving, setSaving] = useState(false)
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
 
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null)
@@ -53,11 +60,16 @@ export function TrySavingPage({
   const [renaming, setRenaming] = useState(false)
 
   useEffect(() => {
+    latestNameRef.current = name
+  }, [name])
+
+  useEffect(() => {
     if (!normalizedCode || !staffId) return
     let cancelled = false
     void readPersonDraft(normalizedCode, staffId, 'try').then((draft) => {
       if (cancelled || !draft) return
       if (typeof draft.data.name === 'string') {
+        latestNameRef.current = draft.data.name
         setName(draft.data.name)
       }
       if (typeof draft.data.renameTargetId === 'string') {
@@ -78,14 +90,54 @@ export function TrySavingPage({
     nextName: string,
     nextRenameId: string | null,
     nextRenameVal: string,
+    immediate = false,
   ) => {
     if (!normalizedCode || !staffId) return
-    void savePersonDraft(normalizedCode, staffId, 'try', {
-      name: nextName,
-      renameTargetId: nextRenameId,
-      renameValue: nextRenameVal,
-    })
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current)
+      draftTimerRef.current = null
+    }
+    const write = () => {
+      void savePersonDraft(normalizedCode, staffId, 'try', {
+        name: nextName,
+        renameTargetId: nextRenameId,
+        renameValue: nextRenameVal,
+      })
+    }
+    if (immediate) {
+      write()
+      return
+    }
+    draftTimerRef.current = window.setTimeout(() => {
+      draftTimerRef.current = null
+      write()
+    }, 150)
   }
+
+  useEffect(() => {
+    return () => {
+      if (postSaveTimeoutIdRef.current !== null) {
+        window.clearTimeout(postSaveTimeoutIdRef.current)
+        postSaveTimeoutIdRef.current = null
+      }
+      if (postSaveTimerRef.current) {
+        const flush = postSaveTimerRef.current
+        postSaveTimerRef.current = null
+        flush()
+      }
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
+        if (normalizedCode && staffId) {
+          void savePersonDraft(normalizedCode, staffId, 'try', {
+            name: latestNameRef.current,
+            renameTargetId: null,
+            renameValue: '',
+          })
+        }
+      }
+    }
+  }, [normalizedCode, staffId])
 
   const triggerSync = () => {
     if (onTriggerSync) {
@@ -103,37 +155,55 @@ export function TrySavingPage({
       nameInputRef.current?.focus()
       return
     }
-    if (!data?.maker || !data.clinicId) return
-
-    setSaving(true)
-    setNameError(undefined)
-    const id = crypto.randomUUID()
-    try {
-      await enqueueAndApplyOp(normalizedCode, {
-        type: 'patient.create',
-        clinicId: data.clinicId,
-        deviceId: data.deviceId,
-        maker: data.maker,
-        payload: {
-          id,
-          full_name: trimmed,
-          phone: null,
-          sex: 'unknown',
-          birth_date: null,
-          birth_date_is_estimated: false,
-          is_unknown_patient: false,
-          address: null,
-          next_of_kin: null,
-        },
-      })
-      setName('')
-      setHighlightedId(id)
-      persistDraft('', renameTargetId, renameValue)
-      triggerSync()
-      nameInputRef.current?.focus()
-    } finally {
-      setSaving(false)
+    // Cancel any debounced typing write cleanly before starting the patient save tx
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current)
+      draftTimerRef.current = null
     }
+    const resolvedMeta =
+      data?.maker && data.clinicId
+        ? data
+        : await readTrySavingMeta(normalizedCode, staffId)
+    if (!resolvedMeta.maker || !resolvedMeta.clinicId) return
+
+    setNameError(undefined)
+    const savedOp = await enqueueAndApplyOp(normalizedCode, {
+      type: 'patient.create',
+      clinicId: resolvedMeta.clinicId,
+      deviceId: resolvedMeta.deviceId,
+      maker: resolvedMeta.maker,
+      payload: {
+        full_name: trimmed,
+        phone: null,
+        sex: 'unknown',
+        birth_date: null,
+        birth_date_is_estimated: false,
+        is_unknown_patient: false,
+        address: null,
+        next_of_kin: null,
+      },
+    })
+    const id = String(savedOp.payload.id ?? '')
+    setName((prev) => {
+      const nextVal = prev.trim() === trimmed ? '' : prev
+      latestNameRef.current = nextVal
+      return nextVal
+    })
+    setHighlightedId(id)
+    nameInputRef.current?.focus()
+    // Defer background draft write and network sync past the initial 200ms render budget
+    // so IDB/UI work does not compete with painting the new row on slow computers.
+    if (postSaveTimeoutIdRef.current !== null) {
+      window.clearTimeout(postSaveTimeoutIdRef.current)
+    }
+    const flushPostSave = () => {
+      postSaveTimerRef.current = null
+      postSaveTimeoutIdRef.current = null
+      persistDraft(latestNameRef.current, renameTargetId, renameValue, true)
+      triggerSync()
+    }
+    postSaveTimerRef.current = flushPostSave
+    postSaveTimeoutIdRef.current = window.setTimeout(flushPostSave, 180)
   }
 
   const handleSaveRename = async (event: React.FormEvent) => {
@@ -144,16 +214,20 @@ export function TrySavingPage({
       renameInputRef.current?.focus()
       return
     }
-    if (!renameTargetId || !data?.maker || !data.clinicId) return
+    const resolvedMeta =
+      data?.maker && data.clinicId
+        ? data
+        : await readTrySavingMeta(normalizedCode, staffId)
+    if (!renameTargetId || !resolvedMeta.maker || !resolvedMeta.clinicId) return
 
     setRenaming(true)
     setRenameError(undefined)
     try {
       await enqueueAndApplyOp(normalizedCode, {
         type: 'patient.update',
-        clinicId: data.clinicId,
-        deviceId: data.deviceId,
-        maker: data.maker,
+        clinicId: resolvedMeta.clinicId,
+        deviceId: resolvedMeta.deviceId,
+        maker: resolvedMeta.maker,
         payload: {
           id: renameTargetId,
           full_name: trimmed,
@@ -174,65 +248,74 @@ export function TrySavingPage({
     [highlightedId],
   )
 
-  const columns: readonly DataTableColumn<TrySavingRow>[] = [
-    {
-      key: 'number',
-      header: t('patients:columnNumber'),
-      render: (row) => row.patientNumber,
-    },
-    {
-      key: 'patient',
-      header: t('patients:columnPatient'),
-      render: (row) => row.fullName,
-    },
-    {
-      key: 'savedBy',
-      header: t('patients:columnSavedBy'),
-      render: (row) => row.savedByName,
-    },
-    {
-      key: 'status',
-      header: t('patients:columnStatus'),
-      render: (row) => (
-        <Status
-          tone={
-            row.syncStatus === 'saved'
-              ? 'ok'
-              : row.syncStatus === 'waiting'
-                ? 'warn'
-                : 'bad'
-          }
-          label={
-            row.syncStatus === 'saved'
-              ? t('patients:statusSaved')
-              : row.syncStatus === 'waiting'
-                ? t('patients:statusWaiting')
-                : t('patients:statusNotSaved')
-          }
-        />
-      ),
-    },
-    {
-      key: 'actions',
-      header: '',
-      align: 'right',
-      render: (row) => (
-        <Button
-          type="button"
-          variant="other"
-          size="sm"
-          onClick={() => {
-            setRenameTargetId(row.id)
-            setRenameValue(row.fullName)
-            setRenameError(undefined)
-            persistDraft(name, row.id, row.fullName)
-          }}
-        >
-          {t('patients:rename')}
-        </Button>
-      ),
-    },
-  ]
+  const columns: readonly DataTableColumn<TrySavingRow>[] = useMemo(
+    () => [
+      {
+        key: 'number',
+        header: t('patients:columnNumber'),
+        render: (row) => row.patientNumber,
+      },
+      {
+        key: 'patient',
+        header: t('patients:columnPatient'),
+        render: (row) => row.fullName,
+      },
+      {
+        key: 'savedBy',
+        header: t('patients:columnSavedBy'),
+        render: (row) => row.savedByName,
+      },
+      {
+        key: 'status',
+        header: t('patients:columnStatus'),
+        render: (row) => (
+          <Status
+            tone={
+              row.syncStatus === 'saved'
+                ? 'ok'
+                : row.syncStatus === 'waiting'
+                  ? 'warn'
+                  : 'bad'
+            }
+            label={
+              row.syncStatus === 'saved'
+                ? t('patients:statusSaved')
+                : row.syncStatus === 'waiting'
+                  ? t('patients:statusWaiting')
+                  : t('patients:statusNotSaved')
+            }
+          />
+        ),
+      },
+      {
+        key: 'actions',
+        header: '',
+        align: 'right',
+        render: (row) => (
+          <Button
+            type="button"
+            variant="other"
+            size="sm"
+            onClick={() => {
+              setRenameTargetId(row.id)
+              setRenameValue(row.fullName)
+              setRenameError(undefined)
+              if (normalizedCode && staffId) {
+                void savePersonDraft(normalizedCode, staffId, 'try', {
+                  name: latestNameRef.current,
+                  renameTargetId: row.id,
+                  renameValue: row.fullName,
+                })
+              }
+            }}
+          >
+            {t('patients:rename')}
+          </Button>
+        ),
+      },
+    ],
+    [t, normalizedCode, staffId],
+  )
 
   return (
     <>
@@ -258,7 +341,7 @@ export function TrySavingPage({
                   persistDraft(val, renameTargetId, renameValue)
                 }}
               />
-              <Button type="submit" variant="main" loading={saving}>
+              <Button type="submit" variant="main">
                 {t('patients:saveTestPatient')}
               </Button>
             </form>

@@ -56,13 +56,19 @@ export async function enqueueAndApplyOp(
   let needsPatientNumberReplenish = false
   let createdOp!: LocalOpRecord
 
+  const primaryTable =
+    options.type === 'patient.create' || options.type === 'patient.update'
+      ? [db.patients]
+      : options.type === 'service.save'
+        ? [db.services]
+        : options.type === 'product.save'
+          ? [db.products, db.product_units]
+          : options.type === 'barcode.link'
+            ? [db.product_barcodes]
+            : [db.clinics]
+
   const tables = [
-    db.patients,
-    db.services,
-    db.products,
-    db.product_units,
-    db.product_barcodes,
-    db.clinics,
+    ...primaryTable,
     db.local_ops,
     db.pending_marks,
     db.server_shadows,
@@ -95,16 +101,15 @@ export async function enqueueAndApplyOp(
       }
 
       if (options.type === 'patient.create') {
-        const id =
-          typeof payload.id === 'string' && payload.id
-            ? payload.id
-            : crypto.randomUUID()
+        const providedId = typeof payload.id === 'string' && payload.id
+        const id = providedId ? String(payload.id) : crypto.randomUUID()
         payload.id = id
 
         let patientNumber =
           typeof payload.patient_number === 'string'
             ? payload.patient_number.trim()
             : ''
+        let reservedToPut: ReservedNumbersState | null = null
         if (!patientNumber) {
           const entry = await db.device_settings.get('reserved_numbers')
           const reserved = (entry?.value as
@@ -117,23 +122,14 @@ export async function enqueueAndApplyOp(
             throw new Error('no_reserved_patient_numbers')
           }
           patientNumber = formatPatientNumber(nextNum)
-          await db.device_settings.put({
-            key: 'reserved_numbers',
-            value: reserved,
-          })
+          reservedToPut = reserved
           if (reserved.patient.length < 100) {
             needsPatientNumberReplenish = true
           }
         }
         payload.patient_number = patientNumber
 
-        const existing = await db.patients.get(id)
-        await saveShadowIfAbsent(
-          'patients',
-          id,
-          existing as Record<string, unknown> | undefined,
-        )
-
+        const existing = providedId ? await db.patients.get(id) : undefined
         const record: PatientRecord = {
           id,
           clinic_id: options.clinicId,
@@ -163,8 +159,71 @@ export async function enqueueAndApplyOp(
           created_at: createdAt,
           seq: existing?.seq ?? 0,
         }
-        await db.patients.put(record)
         affected.push({ table: 'patients', id })
+
+        if (!existing) {
+          // Fast path for brand-new patient creation inside the same atomic tx
+          createdOp = {
+            op_id: opId,
+            type: options.type,
+            device_id: options.deviceId,
+            created_at: createdAt,
+            payload,
+            maker_staff_id: options.maker.staffId,
+            maker_name: options.maker.fullName,
+            maker_username: options.maker.username,
+            status: 'pending',
+            seq: null,
+            reason: null,
+            detail: null,
+            depends_on_op_id: null,
+            affected_records: affected,
+            retry_after_pull: false,
+            attempts: 0,
+            sent_at: null,
+          }
+          const writes: Array<Promise<unknown>> = [
+            db.patients.put(record),
+            db.server_shadows.put({
+              key: `patients:${id}`,
+              table: 'patients',
+              record_id: id,
+              seq: 0,
+              row: null,
+            }),
+            db.local_ops.put(createdOp),
+            db.pending_marks.put({
+              key: `patients:${id}`,
+              table: 'patients',
+              record_id: id,
+              op_id: opId,
+              status: 'waiting',
+            }),
+          ]
+          if (reservedToPut) {
+            writes.push(
+              db.device_settings.put({
+                key: 'reserved_numbers',
+                value: reservedToPut,
+              }),
+            )
+          }
+          await Promise.all(writes)
+          return
+        }
+
+        if (reservedToPut) {
+          await db.device_settings.put({
+            key: 'reserved_numbers',
+            value: reservedToPut,
+          })
+        }
+        await saveShadowIfAbsent(
+          'patients',
+          id,
+          existing as unknown as Record<string, unknown>,
+        )
+        await db.patients.put(record)
       } else if (options.type === 'patient.update') {
         const id = String(payload.id)
         const existing = await db.patients.get(id)

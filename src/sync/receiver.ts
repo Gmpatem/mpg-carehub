@@ -145,7 +145,9 @@ export class SyncEngine {
     }
   }
 
-  async refreshCountsFromDb(): Promise<void> {
+  async refreshCountsFromDb(
+    extra?: Partial<SyncEngineSnapshot>,
+  ): Promise<void> {
     const db = getHospitalDb(this.hospitalCode)
     const [syncEntry, clockEntry, activeOps, staffAuth] = await Promise.all([
       db.device_settings.get('sync'),
@@ -186,6 +188,7 @@ export class SyncEngine {
       sessionExpiredStaffIds: staffAuth
         .filter((s) => s.session_expired)
         .map((s) => s.staff_id),
+      ...extra,
     })
   }
 
@@ -396,6 +399,7 @@ export class SyncEngine {
           lastError: res.reason,
         })
         await this.refreshCountsFromDb()
+        this.scheduler.schedule()
         return false
       }
 
@@ -432,14 +436,13 @@ export class SyncEngine {
         await this.onStaffDeactivated(applied.deactivatedStaffIds)
       }
 
-      this.updateSnapshot({
+      await this.refreshCountsFromDb({
         online: true,
         lastSeq: res.data.next_seq,
         serverLastSeq: res.data.last_seq,
         initialDownloadDone:
           !res.data.has_more || this.snapshot.initialDownloadDone,
       })
-      await this.refreshCountsFromDb()
 
       if (!res.data.has_more) {
         await clearLaterFlagsAfterPull(this.hospitalCode)
@@ -508,8 +511,8 @@ export class SyncEngine {
     this.updateSnapshot({ phase: 'sending' })
     const pushRes = await flushPendingOps(this.hospitalCode, this.pushTransport)
     if (pushRes.transientFailed) {
-      this.updateSnapshot({ online: false, phase: 'idle' })
-      await this.refreshCountsFromDb()
+      await this.refreshCountsFromDb({ online: false, phase: 'idle' })
+      this.scheduler.schedule()
       return false
     }
 
@@ -524,8 +527,8 @@ export class SyncEngine {
     await flushLocalAppErrors(this.hospitalCode, staffId)
     await pruneOldSentOps(this.hospitalCode)
 
-    this.updateSnapshot({ phase: 'idle', online: true })
-    await this.refreshCountsFromDb()
+    this.scheduler.reset()
+    await this.refreshCountsFromDb({ phase: 'idle', online: true })
     return true
   }
 }

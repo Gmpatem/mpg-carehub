@@ -81,7 +81,11 @@ export async function applyPullPage(
     SyncedTableName,
     Map<string, { seq: number; row: Record<string, unknown> }>
   >()
-  for (const ch of page.changes) {
+  for (let i = 0; i < page.changes.length; i++) {
+    if (i > 0 && i % 300 === 0) {
+      await new Promise((r) => globalThis.setTimeout(r, 0))
+    }
+    const ch = page.changes[i]
     const id = String(ch.row.id ?? '')
     if (!id) continue
     let tableMap = byTable.get(ch.table)
@@ -142,13 +146,17 @@ export async function applyPullPage(
         return
       }
 
-      const [pendingMarks, activeOps] = await Promise.all([
-        db.pending_marks.toArray(),
-        db.local_ops
-          .where('status')
-          .anyOf(['pending', 'sent', 'rejected'])
-          .toArray(),
-      ])
+      const pendingMarks = await db.pending_marks.toArray()
+      const opIds =
+        pendingMarks.length > 0
+          ? Array.from(new Set(pendingMarks.map((m) => m.op_id)))
+          : []
+      const activeOps =
+        opIds.length > 0
+          ? (await db.local_ops.bulkGet(opIds)).filter(
+              (o): o is LocalOpRecord => Boolean(o),
+            )
+          : []
 
       const opById = new Map<string, LocalOpRecord>(
         activeOps.map((o) => [o.op_id, o]),
@@ -182,7 +190,17 @@ export async function applyPullPage(
       for (const [tableName, rowMap] of byTable.entries()) {
         const tbl = db.table(tableName)
         const ids = Array.from(rowMap.keys())
-        const existingRows = await tbl.bulkGet(ids)
+        const skipDiff =
+          !prevMeta.initial_download_done && stillProtectedKeys.size === 0
+        const existingRows: Array<unknown> = []
+        if (!skipDiff) {
+          for (let off = 0; off < ids.length; off += 200) {
+            const chunk = await tbl.bulkGet(ids.slice(off, off + 200))
+            for (const row of chunk) {
+              existingRows.push(row)
+            }
+          }
+        }
         const rowsToPut: Record<string, unknown>[] = []
 
         for (let i = 0; i < ids.length; i++) {
@@ -206,9 +224,11 @@ export async function applyPullPage(
             continue
           }
 
-          const current = existingRows[i] as { seq?: number } | undefined
-          if (current && current.seq === incoming.seq) {
-            continue
+          if (!skipDiff) {
+            const current = existingRows[i] as { seq?: number } | undefined
+            if (current && current.seq === incoming.seq) {
+              continue
+            }
           }
 
           rowsToPut.push(incoming.row)
@@ -216,7 +236,9 @@ export async function applyPullPage(
         }
 
         if (rowsToPut.length > 0) {
-          await tbl.bulkPut(rowsToPut)
+          for (let off = 0; off < rowsToPut.length; off += 100) {
+            await tbl.bulkPut(rowsToPut.slice(off, off + 100))
+          }
         }
       }
 
