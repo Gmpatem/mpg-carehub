@@ -1,0 +1,666 @@
+import { execFileSync, spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { existsSync, writeFileSync } from 'node:fs'
+import net from 'node:net'
+import path from 'node:path'
+import readline from 'node:readline'
+import {
+  createScriptAdminClient,
+  createScriptPublishableClient,
+  generateBrandIconsWithChromium,
+  generateOneTimePassword,
+  publishBrandFilesAsAdmin,
+  requireScriptConfig,
+} from './lib/supabase-script.mjs'
+
+const PREVIEW_PORT = 4173
+const HOSPITAL_CODE = 'palm-valley'
+const HOSPITAL_NAME = 'Palm Valley Hospital'
+const HOSPITAL_SHORT_NAME = 'Palm Valley Hospital'
+const HOSPITAL_COLOUR = 'teal'
+
+function runCommand(cmd, args, options = {}) {
+  return execFileSync(cmd, args, {
+    stdio: 'pipe',
+    encoding: 'utf8',
+    shell: process.platform === 'win32',
+    ...options,
+  })
+}
+
+function runCommandInherit(cmd, args) {
+  execFileSync(cmd, args, {
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+  })
+}
+
+function failOneSentence(message) {
+  console.error(message)
+  process.exit(1)
+}
+
+async function isPortFree(port) {
+  return await new Promise((resolve) => {
+    const server = net.createServer()
+    server.unref()
+    server.on('error', () => resolve(false))
+    server.listen({ port, host: '127.0.0.1' }, () => {
+      server.close(() => resolve(true))
+    })
+  })
+}
+
+function checkTools() {
+  try {
+    runCommand('docker', ['--version'])
+  } catch {
+    failOneSentence(
+      'Docker is not installed; install Docker Desktop, start it, and run pnpm try again.',
+    )
+  }
+
+  try {
+    runCommand('docker', ['info'])
+  } catch {
+    failOneSentence(
+      'Docker Desktop is not running; open Docker Desktop, wait until it is ready, and run pnpm try again.',
+    )
+  }
+
+  const nodeMajor = Number(process.versions.node.split('.')[0])
+  if (nodeMajor !== 24 && nodeMajor !== 26) {
+    failOneSentence(
+      `Node.js 24 or 26 is required (found ${process.versions.node}); switch with "fnm use 24" and run pnpm try again.`,
+    )
+  }
+}
+
+function findKongContainer() {
+  try {
+    const out = runCommand('docker', ['ps', '-a', '--format', '{{.Names}}'])
+    const names = out
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter(Boolean)
+    return names.find((name) => /^supabase_kong_/i.test(name)) ?? null
+  } catch {
+    return null
+  }
+}
+
+function isContainerRunning(name) {
+  try {
+    const out = runCommand('docker', [
+      'inspect',
+      '-f',
+      '{{.State.Running}}',
+      name,
+    ])
+    return out.trim() === 'true'
+  } catch {
+    return false
+  }
+}
+
+function getSupabaseEnvMap() {
+  const out = runCommand('pnpm', ['exec', 'supabase', 'status', '-o', 'env'])
+  const map = new Map()
+  for (const rawLine of out.split(/\r?\n/)) {
+    const line = rawLine.trim()
+    const eq = line.indexOf('=')
+    if (eq <= 0) continue
+    const key = line.slice(0, eq).trim()
+    let val = line.slice(eq + 1).trim()
+    if (val.startsWith('"') && val.endsWith('"')) {
+      val = val.slice(1, -1)
+    }
+    map.set(key, val)
+  }
+  return map
+}
+
+function ensureLocalEnvFiles() {
+  const rootDir = process.cwd()
+  const envLocalPath = path.join(rootDir, '.env.local')
+  const envScriptsPath = path.join(rootDir, '.env.scripts.local')
+  const needsLocal = !existsSync(envLocalPath)
+  const needsScripts = !existsSync(envScriptsPath)
+  if (!needsLocal && !needsScripts) return
+
+  const supa = getSupabaseEnvMap()
+  const apiUrl = supa.get('API_URL') || 'http://127.0.0.1:54321'
+  const pubKey = supa.get('PUBLISHABLE_KEY') || ''
+  const secKey = supa.get('SECRET_KEY') || ''
+  const appUrl = `http://localhost:${PREVIEW_PORT}`
+  const staffDomain = 'staff.local'
+
+  if (needsLocal) {
+    writeFileSync(
+      envLocalPath,
+      [
+        `VITE_SUPABASE_URL=${apiUrl}`,
+        `VITE_SUPABASE_PUBLISHABLE_KEY=${pubKey}`,
+        `VITE_APP_URL=${appUrl}`,
+        `VITE_STAFF_EMAIL_DOMAIN=${staffDomain}`,
+        '',
+      ].join('\n'),
+      'utf8',
+    )
+  }
+  if (needsScripts) {
+    writeFileSync(
+      envScriptsPath,
+      [
+        `SUPABASE_URL=${apiUrl}`,
+        `SUPABASE_SECRET_KEY=${secKey}`,
+        `VITE_SUPABASE_PUBLISHABLE_KEY=${pubKey}`,
+        `APP_URL=${appUrl}`,
+        `STAFF_EMAIL_DOMAIN=${staffDomain}`,
+        '',
+      ].join('\n'),
+      'utf8',
+    )
+  }
+}
+
+async function isHttpReachable(url, method = 'GET') {
+  try {
+    const res = await fetch(url, { method })
+    return res.status > 0
+  } catch {
+    return false
+  }
+}
+
+async function waitForHttp(url, timeoutMs, method = 'GET') {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (await isHttpReachable(url, method)) return true
+    await new Promise((r) => setTimeout(r, 400))
+  }
+  return false
+}
+
+async function removeSampleHospitalIfNew(adminClient, code) {
+  const { data: existing, error } = await adminClient
+    .from('clinics')
+    .select('id, is_sample, staff(user_id)')
+    .eq('code', code)
+    .maybeSingle()
+
+  if (error) throw error
+  if (!existing) return { existed: false }
+
+  if (!existing.is_sample) {
+    failOneSentence(
+      `The hospital "${code}" is not a sample hospital, so pnpm try will never remove or overwrite it.`,
+    )
+  }
+
+  const userIds = Array.isArray(existing.staff)
+    ? existing.staff.map((s) => s.user_id).filter(Boolean)
+    : []
+
+  const { data: files } = await adminClient.storage
+    .from('brand')
+    .list(code, { limit: 100 })
+  if (files && files.length > 0) {
+    await adminClient.storage
+      .from('brand')
+      .remove(files.map((f) => `${code}/${f.name}`))
+  }
+
+  const { error: purgeErr } = await adminClient.rpc(
+    'mpg_remove_sample_clinic',
+    { p_clinic_code: code },
+  )
+  if (purgeErr) throw purgeErr
+
+  for (const uid of userIds) {
+    await adminClient.auth.admin.deleteUser(uid)
+  }
+
+  return { existed: true }
+}
+
+async function ensureSampleHospital(config, recreateNew) {
+  const adminClient = createScriptAdminClient(config)
+
+  if (recreateNew) {
+    await removeSampleHospitalIfNew(adminClient, HOSPITAL_CODE)
+  } else {
+    const { data: existing, error } = await adminClient
+      .from('clinics')
+      .select('id, is_sample')
+      .eq('code', HOSPITAL_CODE)
+      .maybeSingle()
+    if (error) throw error
+    if (existing) {
+      if (!existing.is_sample) {
+        failOneSentence(
+          `The hospital "${HOSPITAL_CODE}" is not a sample hospital and cannot be used by pnpm try.`,
+        )
+      }
+      return { created: false, credentials: [] }
+    }
+  }
+
+  const clinicId = randomUUID()
+  const { error: clinicErr } = await adminClient.from('clinics').insert({
+    id: clinicId,
+    code: HOSPITAL_CODE,
+    name: HOSPITAL_NAME,
+    short_name: HOSPITAL_SHORT_NAME,
+    is_sample: true,
+    main_colour: HOSPITAL_COLOUR,
+    phone: '+237 600 000 100',
+    address: 'Sample Avenue, Douala',
+    receipt_footer: 'Test data - do not use for real patients',
+    paper_width: '80',
+    default_language: 'en',
+    unpaid_dispensing: 'warn',
+    room_charge_rule: 'per_night',
+    expiry_warning_days: 90,
+    country: 'CM',
+    currency: 'XAF',
+    time_zone: 'Africa/Douala',
+    payment_methods: ['cash', 'mtn_momo', 'orange_money'],
+    modules: [
+      'cashier',
+      'patients',
+      'pharmacy',
+      'inventory',
+      'reports',
+      'settings',
+    ],
+    payment_status: 'active',
+    data_version: 1,
+    last_seq: 1,
+    seq: 1,
+  })
+  if (clinicErr) throw clinicErr
+
+  const staffSpecs = [
+    { username: 'admin', full_name: 'Helen Mbua', roles: ['admin'] },
+    { username: 'cashier1', full_name: 'Grace Ndi', roles: ['cashier'] },
+    { username: 'cashier2', full_name: 'Daniel Fon', roles: ['cashier'] },
+  ]
+
+  const credentials = []
+  let adminEmail = ''
+  let adminPassword = ''
+
+  for (const spec of staffSpecs) {
+    const password = generateOneTimePassword()
+    const email = `${spec.username}.${HOSPITAL_CODE}@${config.staffEmailDomain}`
+    const { data: authData, error: authErr } =
+      await adminClient.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
+        user_metadata: { clinic_id: clinicId, username: spec.username },
+      })
+    if (authErr || !authData?.user) {
+      throw new Error(`Failed creating ${spec.username}: ${authErr?.message}`)
+    }
+    const { error: staffErr } = await adminClient.from('staff').insert({
+      id: randomUUID(),
+      clinic_id: clinicId,
+      user_id: authData.user.id,
+      full_name: spec.full_name,
+      username: spec.username,
+      roles: spec.roles,
+      active: true,
+      must_change_password: true,
+      seq: 1,
+    })
+    if (staffErr) throw staffErr
+    credentials.push({
+      username: spec.username,
+      roles: spec.roles.join(', '),
+      password,
+    })
+    if (spec.username === 'admin') {
+      adminEmail = email
+      adminPassword = password
+    }
+  }
+
+  const pubClient = createScriptPublishableClient(config)
+  const { data: signInData, error: signInErr } =
+    await pubClient.auth.signInWithPassword({
+      email: adminEmail,
+      password: adminPassword,
+    })
+  if (signInErr || !signInData.session) {
+    throw new Error(`Failed signing in sample admin: ${signInErr?.message}`)
+  }
+
+  const icons = await generateBrandIconsWithChromium({
+    name: HOSPITAL_NAME,
+    shortName: HOSPITAL_SHORT_NAME,
+    colour: HOSPITAL_COLOUR,
+  })
+  await publishBrandFilesAsAdmin({
+    supabaseUrl: config.supabaseUrl,
+    adminAccessToken: signInData.session.access_token,
+    hospitalCode: HOSPITAL_CODE,
+    icons,
+  })
+
+  return { created: true, credentials }
+}
+
+function killProcessTree(proc) {
+  if (!proc || proc.killed || proc.exitCode !== null) return
+  if (process.platform === 'win32' && proc.pid) {
+    try {
+      execFileSync('taskkill', ['/F', '/T', '/PID', String(proc.pid)], {
+        stdio: 'ignore',
+      })
+      return
+    } catch {
+      // Fallback below
+    }
+  }
+  try {
+    proc.kill('SIGTERM')
+  } catch {
+    // Ignore
+  }
+}
+
+async function main() {
+  const args = process.argv.slice(2)
+  const recreateNew = args.includes('--new')
+
+  checkTools()
+
+  const free4173 = await isPortFree(PREVIEW_PORT)
+  if (!free4173) {
+    failOneSentence(
+      `Port ${PREVIEW_PORT} is already in use; stop the other preview or server using that port and run pnpm try again.`,
+    )
+  }
+
+  let startedSupabase = false
+  let supabaseUp = false
+  try {
+    runCommand('pnpm', ['exec', 'supabase', 'status'])
+    supabaseUp = true
+  } catch {
+    supabaseUp = false
+  }
+
+  if (!supabaseUp) {
+    console.log('Starting local Supabase...')
+    try {
+      runCommandInherit('pnpm', [
+        'exec',
+        'supabase',
+        'start',
+        '-x',
+        'imgproxy,logflare,vector,supavisor',
+      ])
+      startedSupabase = true
+    } catch {
+      failOneSentence(
+        'Could not start local Supabase; check Docker Desktop and free ports, then run pnpm try again.',
+      )
+    }
+  } else {
+    const kong = findKongContainer()
+    if (kong && !isContainerRunning(kong)) {
+      console.log(`Starting stopped Supabase gateway (${kong})...`)
+      runCommand('docker', ['start', kong])
+    }
+  }
+
+  console.log('Applying any new database migrations...')
+  try {
+    runCommandInherit('pnpm', ['exec', 'supabase', 'migration', 'up'])
+  } catch {
+    failOneSentence(
+      'Database migrations failed; inspect supabase/migrations or run "pnpm supabase:reset" if this is a fresh test database.',
+    )
+  }
+
+  ensureLocalEnvFiles()
+  const config = requireScriptConfig({ requireAppAndDomain: true })
+
+  let functionsProc = null
+  let startedFunctions = false
+  const functionsUrl = `${config.supabaseUrl}/functions/v1/brand-files`
+  const functionsAlreadyUp = await isHttpReachable(functionsUrl, 'OPTIONS')
+
+  if (!functionsAlreadyUp) {
+    console.log('Starting local Edge Functions...')
+    functionsProc = spawn(
+      'pnpm',
+      [
+        'exec',
+        'supabase',
+        'functions',
+        'serve',
+        '--env-file',
+        '.env.scripts.local',
+      ],
+      {
+        stdio: 'pipe',
+        shell: process.platform === 'win32',
+      },
+    )
+    startedFunctions = true
+    const ready = await waitForHttp(functionsUrl, 30_000, 'OPTIONS')
+    if (!ready) {
+      killProcessTree(functionsProc)
+      if (startedSupabase) {
+        try {
+          runCommandInherit('pnpm', ['exec', 'supabase', 'stop'])
+        } catch {
+          // Ignore
+        }
+      }
+      failOneSentence(
+        'Local Edge Functions did not start within 30 seconds; run "pnpm supabase:functions" separately to inspect logs.',
+      )
+    }
+  }
+
+  const hospitalResult = await ensureSampleHospital(config, recreateNew)
+
+  console.log('Building MPG Care Hub...')
+  try {
+    runCommandInherit('pnpm', ['build'])
+  } catch {
+    if (startedFunctions) killProcessTree(functionsProc)
+    if (startedSupabase) {
+      try {
+        runCommandInherit('pnpm', ['exec', 'supabase', 'stop'])
+      } catch {
+        // Ignore
+      }
+    }
+    failOneSentence(
+      'Building the web app failed; run "pnpm check" to inspect compiler errors.',
+    )
+  }
+
+  const viteBin = path.join(
+    process.cwd(),
+    'node_modules',
+    'vite',
+    'bin',
+    'vite.js',
+  )
+  if (!existsSync(viteBin)) {
+    if (startedFunctions) killProcessTree(functionsProc)
+    if (startedSupabase) {
+      try {
+        runCommandInherit('pnpm', ['exec', 'supabase', 'stop'])
+      } catch {
+        // Ignore
+      }
+    }
+    failOneSentence(
+      'Vite binary is missing; run "pnpm install" and then run pnpm try again.',
+    )
+  }
+
+  const previewProc = spawn(
+    process.execPath,
+    [viteBin, 'preview', '--port', String(PREVIEW_PORT), '--strictPort'],
+    {
+      stdio: 'pipe',
+    },
+  )
+
+  const appAddress = `http://localhost:${PREVIEW_PORT}/h/${HOSPITAL_CODE}/`
+  const previewReady = await waitForHttp(
+    `http://127.0.0.1:${PREVIEW_PORT}/`,
+    15_000,
+  )
+  if (!previewReady) {
+    killProcessTree(previewProc)
+    if (startedFunctions) killProcessTree(functionsProc)
+    if (startedSupabase) {
+      try {
+        runCommandInherit('pnpm', ['exec', 'supabase', 'stop'])
+      } catch {
+        // Ignore
+      }
+    }
+    failOneSentence(
+      `The app server did not open on port ${PREVIEW_PORT}; check for port conflicts and try again.`,
+    )
+  }
+
+  console.log('')
+  console.log('==============================================================')
+  console.log(`MPG Care Hub ready at: ${appAddress}`)
+  if (hospitalResult.created) {
+    console.log('')
+    console.log('One-time passwords for Palm Valley Hospital (printed once):')
+    for (const c of hospitalResult.credentials) {
+      console.log(`  - ${c.username} (${c.roles}): ${c.password}`)
+    }
+  } else {
+    console.log(
+      'Sample hospital Palm Valley Hospital is already there (use "pnpm try --new" to reset it).',
+    )
+  }
+  console.log('')
+  console.log('Commands while running:')
+  console.log(
+    '  off + Enter   -> stop only the local Supabase gateway (simulate offline)',
+  )
+  console.log('  on  + Enter   -> start the local Supabase gateway again')
+  console.log('  quit + Enter  -> stop what pnpm try started and exit')
+  console.log('==============================================================')
+  console.log('')
+
+  let shuttingDown = false
+  const rl = readline.createInterface({
+    input: process.stdin,
+    output: process.stdout,
+    terminal: process.stdin.isTTY,
+  })
+
+  const cleanup = () => {
+    if (shuttingDown) return
+    shuttingDown = true
+    console.log('\nStopping...')
+    try {
+      rl.close()
+    } catch {
+      // Ignore
+    }
+
+    const kong = findKongContainer()
+    if (kong && !isContainerRunning(kong)) {
+      try {
+        runCommand('docker', ['start', kong])
+      } catch {
+        // Ignore
+      }
+    }
+
+    killProcessTree(previewProc)
+    if (startedFunctions) {
+      killProcessTree(functionsProc)
+    }
+    if (startedSupabase) {
+      try {
+        runCommandInherit('pnpm', ['exec', 'supabase', 'stop'])
+      } catch {
+        // Ignore
+      }
+    }
+    process.exit(0)
+  }
+
+  process.on('SIGINT', cleanup)
+  process.on('SIGTERM', cleanup)
+
+  previewProc.on('exit', (code) => {
+    if (!shuttingDown) {
+      console.error(`App preview exited unexpectedly (${code ?? 0}).`)
+      cleanup()
+    }
+  })
+
+  rl.on('line', (rawLine) => {
+    const cmd = rawLine.trim().toLowerCase()
+    if (!cmd) return
+    if (cmd === 'off') {
+      const kong = findKongContainer()
+      if (!kong) {
+        console.log('Could not find the local Supabase gateway container.')
+        return
+      }
+      try {
+        runCommand('docker', ['stop', kong])
+        console.log('Gateway stopped. The server connection is now off.')
+      } catch (err) {
+        console.error(
+          `Could not stop the local Supabase gateway: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+      return
+    }
+
+    if (cmd === 'on') {
+      const kong = findKongContainer()
+      if (!kong) {
+        console.log('Could not find the local Supabase gateway container.')
+        return
+      }
+      try {
+        runCommand('docker', ['start', kong])
+        console.log('Gateway started. The server connection is back on.')
+      } catch (err) {
+        console.error(
+          `Could not start the local Supabase gateway: ${err instanceof Error ? err.message : String(err)}`,
+        )
+      }
+      return
+    }
+
+    if (cmd === 'quit' || cmd === 'exit') {
+      cleanup()
+    }
+  })
+
+  rl.on('close', () => {
+    if (!shuttingDown) {
+      cleanup()
+    }
+  })
+}
+
+main().catch((err) => {
+  const msg = err instanceof Error ? err.message : String(err)
+  console.error(msg)
+  process.exit(1)
+})
