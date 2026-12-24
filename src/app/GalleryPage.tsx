@@ -1,0 +1,1178 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Choice } from '@/components/shared/Choice'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { EmptyState } from '@/components/shared/EmptyState'
+import {
+  EntryTable,
+  type EntryTableColumn,
+  type EntryTableRowState,
+} from '@/components/shared/EntryTable'
+import { ErrorState } from '@/components/shared/ErrorState'
+import {
+  createFeedbackStore,
+  FeedbackViewport,
+} from '@/components/shared/FeedbackHost'
+import { Field } from '@/components/shared/Field'
+import { HospitalMark } from '@/components/shared/HospitalMark'
+import { ListPage } from '@/components/shared/ListPage'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Money } from '@/components/shared/Money'
+import { Notice } from '@/components/shared/Notice'
+import { PinField } from '@/components/shared/PinField'
+import { Quantity } from '@/components/shared/Quantity'
+import { ReportPage } from '@/components/shared/ReportPage'
+import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
+import { SidePanel } from '@/components/shared/SidePanel'
+import { Status } from '@/components/shared/Status'
+import { SyncStatus } from '@/components/shared/SyncStatus'
+import { WorkPage } from '@/components/shared/WorkPage'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Label } from '@/components/ui/label'
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import { Progress } from '@/components/ui/progress'
+import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
+import { Switch } from '@/components/ui/switch'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip'
+import {
+  applyBrandColour,
+  brandColours,
+  type BrandColour,
+} from '@/config/brand'
+import { brandFileUrl } from '@/config/hospital'
+import i18n, { setAppLanguage, type AppLanguage } from '@/i18n'
+import galleryEn from '@/i18n/en/gallery.json'
+import galleryFr from '@/i18n/fr/gallery.json'
+import { formatMoney } from '@/lib/money'
+
+if (!i18n.hasResourceBundle('en', 'gallery')) {
+  i18n.addResourceBundle('en', 'gallery', galleryEn, true, true)
+}
+if (!i18n.hasResourceBundle('fr', 'gallery')) {
+  i18n.addResourceBundle('fr', 'gallery', galleryFr, true, true)
+}
+
+interface SampleBillRow {
+  id: string
+  index: number
+  visit: string
+  amount: number
+  paid: boolean
+  updated: boolean
+}
+
+interface SampleEntryRow {
+  id: string
+  index: number
+  customName: string | null
+  price: string
+  saved: boolean
+}
+
+function makeSampleRows(): SampleBillRow[] {
+  return Array.from({ length: 50 }, (_, idx) => ({
+    id: `row-${idx + 1}`,
+    index: idx + 1,
+    visit: `V-${String(1800 + idx + 1).padStart(5, '0')}`,
+    amount: (idx + 1) * 500,
+    paid: idx % 2 === 0,
+    updated: false,
+  }))
+}
+
+function makeSampleEntryRows(): SampleEntryRow[] {
+  return Array.from({ length: 100 }, (_, idx) => ({
+    id: `entry-${idx + 1}`,
+    index: idx + 1,
+    customName: null,
+    price: idx % 2 === 0 ? String((idx + 1) * 500) : '',
+    saved: idx % 2 === 0,
+  }))
+}
+
+/** Tracks redraws only inside the dev/test gallery, never in live DataTable. */
+function RowRenderStamp({
+  testId,
+  children,
+}: {
+  testId: string
+  children: React.ReactNode
+}) {
+  const ref = useRef<HTMLSpanElement>(null)
+
+  useEffect(() => {
+    const el = ref.current
+    if (!el) return
+    el.dataset.renderCount = String(Number(el.dataset.renderCount ?? '0') + 1)
+  })
+
+  return (
+    <span ref={ref} data-testid={testId}>
+      {children}
+    </span>
+  )
+}
+
+export function GalleryPage() {
+  const { t, i18n: activeI18n } = useTranslation(['gallery', 'common'])
+  const currentLang: AppLanguage = activeI18n.language.startsWith('fr')
+    ? 'fr'
+    : 'en'
+  const [brandColour, setBrandColour] = useState<BrandColour>(() => {
+    const attr =
+      typeof document !== 'undefined'
+        ? document.documentElement.getAttribute('data-brand')
+        : null
+    return applyBrandColour(attr)
+  })
+
+  const [galleryFeedback] = useState(createFeedbackStore)
+
+  const [nameValue, setNameValue] = useState('')
+  const [phoneValue, setPhoneValue] = useState('')
+  const [amountValue, setAmountValue] = useState('11250')
+  const [notesValue, setNotesValue] = useState('')
+  const [passwordValue, setPasswordValue] = useState('12345678')
+  const [method, setMethod] = useState('cash')
+  const [pinValue, setPinValue] = useState('12')
+  const [searchValue, setSearchValue] = useState('')
+  const [layoutSearchValue, setLayoutSearchValue] = useState('')
+  const [quantityValue, setQuantityValue] = useState(2)
+  const [checked, setChecked] = useState(true)
+  const [soundOn, setSoundOn] = useState(true)
+  const [roomRule, setRoomRule] = useState('night')
+  const [dialogOpen, setDialogOpen] = useState(false)
+
+  const [tableRows, setTableRows] = useState<SampleBillRow[]>(makeSampleRows)
+  const [highlightedIds, setHighlightedIds] = useState<Set<string>>(
+    () => new Set(),
+  )
+
+  const [entryRows, setEntryRows] =
+    useState<SampleEntryRow[]>(makeSampleEntryRows)
+
+  const updateRow12 = () => {
+    setTableRows((prev) =>
+      prev.map((row) =>
+        row.id === 'row-12'
+          ? {
+              ...row,
+              amount: row.amount + 2500,
+              paid: true,
+              updated: true,
+            }
+          : row,
+      ),
+    )
+    setHighlightedIds(new Set(['row-12']))
+  }
+
+  const columns = useMemo<readonly DataTableColumn<SampleBillRow>[]>(
+    () => [
+      {
+        key: 'patient',
+        header: t('gallery:table.colPatient'),
+        render: (row) => (
+          <RowRenderStamp testId={`data-row-stamp-${row.id}`}>
+            {t('gallery:table.patientPrefix', { index: row.index })}
+            {row.updated ? ` (${t('gallery:table.updatedTag')})` : ''}
+          </RowRenderStamp>
+        ),
+      },
+      {
+        key: 'visit',
+        header: t('gallery:table.colVisit'),
+        render: (row) => row.visit,
+      },
+      {
+        key: 'amount',
+        header: t('gallery:table.colAmount'),
+        align: 'right',
+        render: (row) => (
+          <Money amount={row.amount} currency="XAF" locale={currentLang} />
+        ),
+      },
+      {
+        key: 'status',
+        header: t('gallery:table.colStatus'),
+        render: (row) => (
+          <Status
+            tone={row.paid ? 'ok' : 'bad'}
+            label={
+              row.paid ? t('gallery:status.paid') : t('gallery:status.unpaid')
+            }
+          />
+        ),
+      },
+    ],
+    [t, currentLang],
+  )
+
+  const tableTotal = useMemo(
+    () => tableRows.reduce((sum, r) => sum + r.amount, 0),
+    [tableRows],
+  )
+
+  const getEntryName = useCallback(
+    (row: SampleEntryRow) => {
+      if (row.customName !== null) return row.customName
+      if (row.index === 1) return t('gallery:entryTable.sampleRow1')
+      if (row.index === 2) return t('gallery:entryTable.sampleRow2')
+      return t('gallery:entryTable.sampleRowPrefix', { index: row.index })
+    },
+    [t],
+  )
+
+  const entryColumns = useMemo<readonly EntryTableColumn<SampleEntryRow>[]>(
+    () => [
+      {
+        key: 'name',
+        header: t('gallery:entryTable.colName'),
+        getValue: getEntryName,
+        onChange: (rowId, val) =>
+          setEntryRows((prev) =>
+            prev.map((r) => (r.id === rowId ? { ...r, customName: val } : r)),
+          ),
+      },
+      {
+        key: 'price',
+        header: t('gallery:entryTable.colPrice'),
+        align: 'right',
+        inputMode: 'numeric',
+        getValue: (row) => row.price,
+        getError: (row) =>
+          row.price && !/^\d+$/.test(row.price)
+            ? t('gallery:entryTable.invalidPriceError')
+            : undefined,
+        onChange: (rowId, val) =>
+          setEntryRows((prev) =>
+            prev.map((r) =>
+              r.id === rowId
+                ? {
+                    ...r,
+                    price: val,
+                    saved: /^\d+$/.test(val) && !!getEntryName(r),
+                  }
+                : r,
+            ),
+          ),
+      },
+    ],
+    [t, getEntryName],
+  )
+
+  const getEntryRowState = useCallback(
+    (row: SampleEntryRow): EntryTableRowState =>
+      row.saved
+        ? { status: 'saved', statusLabel: t('gallery:entryTable.saved') }
+        : {
+            status: 'pending',
+            statusLabel: t('gallery:entryTable.pending'),
+          },
+    [t],
+  )
+
+  const renderEntryStamp = useCallback(
+    (row: SampleEntryRow) => (
+      <RowRenderStamp testId={`entry-row-stamp-${row.id}`}>{''}</RowRenderStamp>
+    ),
+    [],
+  )
+
+  const searchResults = useMemo<SearchBoxResult[]>(() => {
+    const all: SearchBoxResult[] = [
+      {
+        id: 's-1',
+        name: t('gallery:fields.searchSample1Name'),
+        meta: t('gallery:fields.searchSample1Meta'),
+        trailing: '1,500',
+      },
+      {
+        id: 's-2',
+        name: t('gallery:fields.searchSample2Name'),
+        meta: t('gallery:fields.searchSample2Meta'),
+        trailing: '5,000',
+      },
+      {
+        id: 's-3',
+        name: t('gallery:fields.searchSample3Name'),
+        meta: t('gallery:fields.searchSample3Meta'),
+        trailing: '2,200',
+      },
+    ]
+    const q = searchValue.trim().toLowerCase()
+    if (!q) return all
+    return all.filter((item) => item.name.toLowerCase().includes(q))
+  }, [searchValue, t])
+
+  return (
+    <TooltipProvider>
+      <div className="relative min-h-screen bg-page p-6 text-ink">
+        <div className="mx-auto flex w-full max-w-content flex-col gap-6">
+          <header className="flex flex-wrap items-center justify-between gap-4 rounded-md border border-line bg-surface p-6">
+            <div className="flex flex-col gap-1">
+              <h1 className="text-2xl font-bold text-ink">
+                {t('gallery:title')}
+              </h1>
+              <p className="text-base text-ink-quiet">
+                {t('gallery:subtitle')}
+              </p>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <Choice<BrandColour>
+                ariaLabel={t('gallery:controls.colourLabel')}
+                value={brandColour}
+                onChange={(colour) => {
+                  setBrandColour(applyBrandColour(colour))
+                }}
+                options={brandColours.map((code) => ({
+                  value: code,
+                  label: t(`common:colours.${code}`),
+                  brandColour: code,
+                }))}
+              />
+
+              <Choice<AppLanguage>
+                ariaLabel={t('gallery:controls.languageLabel')}
+                value={currentLang}
+                onChange={(lang) => {
+                  void setAppLanguage(lang)
+                }}
+                options={[
+                  { value: 'en', label: t('common:shell.english') },
+                  { value: 'fr', label: t('common:shell.french') },
+                ]}
+              />
+            </div>
+          </header>
+
+          {/* 1. Buttons */}
+          <section className="flex flex-col gap-3 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.buttons')}
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="main">
+                {t('gallery:buttons.main')}
+              </Button>
+              <Button type="button" variant="main" shortcut="F4">
+                {t('gallery:buttons.mainShortcut')}
+              </Button>
+              <Button type="button" variant="main" size="lg">
+                {t('gallery:buttons.mainLarge')}
+              </Button>
+              <Button
+                type="button"
+                variant="main"
+                loading
+                loadingLabel={t('gallery:buttons.loading')}
+              >
+                {t('gallery:buttons.main')}
+              </Button>
+              <Button type="button" variant="other">
+                {t('gallery:buttons.other')}
+              </Button>
+              <Button type="button" variant="danger">
+                {t('gallery:buttons.danger')}
+              </Button>
+              <Button type="button" variant="main" disabled>
+                {t('gallery:buttons.disabled')}
+              </Button>
+            </div>
+          </section>
+
+          {/* 2. Fields, Choice, PinField, SearchBox */}
+          <section className="flex flex-col gap-4 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.fields')}
+            </h2>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field
+                label={t('gallery:fields.patientName')}
+                help={t('gallery:fields.patientNameHelp')}
+                value={nameValue}
+                onChange={setNameValue}
+              />
+              <Field
+                label={t('gallery:fields.phoneLabel')}
+                help={t('gallery:fields.phoneHelp')}
+                type="tel"
+                value={phoneValue}
+                onChange={setPhoneValue}
+              />
+              <Field
+                label={t('gallery:fields.amountLabel')}
+                help={t('gallery:fields.amountHelp')}
+                type="number-formatted"
+                locale={currentLang}
+                value={amountValue}
+                onChange={setAmountValue}
+              />
+              <Field
+                label={t('gallery:fields.errorFieldLabel')}
+                error={t('gallery:fields.errorFieldMessage')}
+                value="0"
+                onChange={() => {}}
+              />
+              <Field
+                label={t('gallery:fields.passwordLabel')}
+                help={t('gallery:fields.passwordHelp')}
+                type="password"
+                value={passwordValue}
+                onChange={setPasswordValue}
+                showPasswordLabel={t('common:actions.showPassword')}
+                hidePasswordLabel={t('common:actions.hidePassword')}
+              />
+              <Field
+                label={t('gallery:fields.notesLabel')}
+                help={t('gallery:fields.notesHelp')}
+                type="textarea"
+                value={notesValue}
+                onChange={setNotesValue}
+              />
+            </div>
+
+            <Separator />
+
+            <div className="flex flex-wrap items-start justify-between gap-6">
+              <Choice
+                ariaLabel={t('gallery:fields.choiceLabel')}
+                value={method}
+                onChange={setMethod}
+                options={[
+                  { value: 'cash', label: t('gallery:fields.choiceCash') },
+                  { value: 'mtn', label: t('gallery:fields.choiceMtn') },
+                  { value: 'orange', label: t('gallery:fields.choiceOrange') },
+                ]}
+              />
+
+              <PinField
+                label={t('gallery:fields.pinLabel')}
+                value={pinValue}
+                onChange={setPinValue}
+                error={t('gallery:fields.pinError')}
+              />
+            </div>
+
+            <SearchBox
+              label={t('gallery:fields.searchLabel')}
+              placeholder={t('gallery:fields.searchPlaceholder')}
+              value={searchValue}
+              onChange={setSearchValue}
+              results={searchResults}
+              emptyText={t('gallery:fields.searchEmpty')}
+              autoFocus={false}
+              onSelect={() => {}}
+            />
+          </section>
+
+          {/* 3. Select, Checkbox, Switch, RadioGroup, Tabs, Progress, Quantity */}
+          <section className="flex flex-col gap-4 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.controls')}
+            </h2>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <div className="flex flex-col gap-1">
+                <Label>{t('gallery:controls.selectLabel')}</Label>
+                <Select defaultValue="ward">
+                  <SelectTrigger>
+                    <SelectValue
+                      placeholder={t('gallery:controls.selectPlaceholder')}
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ward">
+                      {t('gallery:controls.selectOption1')}
+                    </SelectItem>
+                    <SelectItem value="private">
+                      {t('gallery:controls.selectOption2')}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="flex flex-col gap-2">
+                <Label>{t('gallery:controls.progressLabel')}</Label>
+                <Progress value={68} />
+              </div>
+
+              <div className="flex items-center gap-3">
+                <Checkbox
+                  id="gallery-emergency"
+                  checked={checked}
+                  onCheckedChange={(v) => setChecked(v === true)}
+                />
+                <Label htmlFor="gallery-emergency">
+                  {t('gallery:controls.checkboxLabel')}
+                </Label>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <Switch
+                  id="gallery-sound"
+                  checked={soundOn}
+                  onCheckedChange={setSoundOn}
+                />
+                <Label htmlFor="gallery-sound">
+                  {t('gallery:controls.switchLabel')}
+                </Label>
+              </div>
+
+              <RadioGroup value={roomRule} onValueChange={setRoomRule}>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="night" id="rule-night" />
+                  <Label htmlFor="rule-night">
+                    {t('gallery:controls.radioOption1')}
+                  </Label>
+                </div>
+                <div className="flex items-center gap-2">
+                  <RadioGroupItem value="day" id="rule-day" />
+                  <Label htmlFor="rule-day">
+                    {t('gallery:controls.radioOption2')}
+                  </Label>
+                </div>
+              </RadioGroup>
+
+              <div className="flex flex-wrap items-center gap-6">
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm font-semibold text-ink-quiet">
+                    {t('gallery:controls.quantityLabel')}
+                  </span>
+                  <Quantity
+                    value={quantityValue}
+                    onChange={setQuantityValue}
+                    decreaseLabel={t('common:actions.decreaseQuantity')}
+                    increaseLabel={t('common:actions.increaseQuantity')}
+                    inputLabel={t('common:actions.quantity')}
+                  />
+                </div>
+                <div className="flex flex-col gap-1">
+                  <span className="text-sm font-semibold text-ink-quiet">
+                    {t('gallery:controls.quantityStaticLabel')}
+                  </span>
+                  <Quantity
+                    value={3}
+                    editable={false}
+                    decreaseLabel={t('common:actions.decreaseQuantity')}
+                    increaseLabel={t('common:actions.increaseQuantity')}
+                    inputLabel={t('common:actions.quantity')}
+                  />
+                </div>
+              </div>
+            </div>
+
+            <Tabs defaultValue="services">
+              <TabsList aria-label={t('gallery:controls.tabsLabel')}>
+                <TabsTrigger value="services">
+                  {t('gallery:controls.tabOne')}
+                </TabsTrigger>
+                <TabsTrigger value="drugs">
+                  {t('gallery:controls.tabTwo')}
+                </TabsTrigger>
+                <TabsTrigger value="stock">
+                  {t('gallery:controls.tabThree')}
+                </TabsTrigger>
+              </TabsList>
+              <TabsContent value="services">
+                <p className="text-base text-ink-quiet">
+                  {t('gallery:controls.tabOne')}
+                </p>
+              </TabsContent>
+              <TabsContent value="drugs">
+                <p className="text-base text-ink-quiet">
+                  {t('gallery:controls.tabTwo')}
+                </p>
+              </TabsContent>
+              <TabsContent value="stock">
+                <p className="text-base text-ink-quiet">
+                  {t('gallery:controls.tabThree')}
+                </p>
+              </TabsContent>
+            </Tabs>
+          </section>
+
+          {/* 4. Money */}
+          <section className="flex flex-col gap-3 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">{t('gallery:sections.money')}</h2>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-ink-quiet">
+                  {t('gallery:money.zeroDecimalsLabel')}
+                </span>
+                <Money
+                  amount={11250}
+                  currency="XAF"
+                  locale={currentLang}
+                  showCurrency
+                  size="balance"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-ink-quiet">
+                  {t('gallery:money.twoDecimalsLabel')}
+                </span>
+                <Money
+                  amount={125050}
+                  currency="USD"
+                  locale={currentLang}
+                  showCurrency
+                  size="total"
+                />
+              </div>
+              <div className="flex flex-col gap-1">
+                <span className="text-sm text-ink-quiet">
+                  {t('gallery:money.refundLabel')}
+                </span>
+                <Money
+                  amount={-2000}
+                  currency="XAF"
+                  locale={currentLang}
+                  showCurrency
+                  size="total"
+                />
+              </div>
+            </div>
+            <p className="text-sm text-ink-quiet">
+              {t('gallery:money.tableRuleNote')}
+            </p>
+          </section>
+
+          {/* 5. Status, SyncStatus, Notice */}
+          <section className="flex flex-col gap-4 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.statusAndNotices')}
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <Status tone="ok" label={t('gallery:status.paid')} />
+              <Status tone="warn" label={t('gallery:status.partPaid')} />
+              <Status tone="bad" label={t('gallery:status.unpaid')} />
+              <Status tone="info" label={t('gallery:status.admitted')} />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-4">
+              <SyncStatus
+                state="online"
+                label={t('common:shell.statusOnline')}
+                detail={t('common:shell.statusOnlineDetail', { time: '10:42' })}
+              />
+              <SyncStatus
+                state="sending"
+                label={t('common:shell.statusSending', { count: 3 })}
+              />
+              <SyncStatus
+                state="offline"
+                label={t('common:shell.statusOffline')}
+                detail={t('common:shell.statusOfflineDetail')}
+                trailing={t('common:shell.statusOfflineWaiting', { count: 3 })}
+              />
+              <SyncStatus
+                state="problem"
+                label={t('common:shell.statusProblem', { count: 1 })}
+              />
+            </div>
+
+            <Notice
+              tone="ok"
+              title={t('gallery:status.noticeOkTitle')}
+              body={t('gallery:status.noticeOkBody')}
+            />
+            <Notice
+              tone="warn"
+              title={t('gallery:status.noticeWarnTitle')}
+              body={t('gallery:status.noticeWarnBody')}
+            />
+            <Notice
+              tone="bad"
+              title={t('gallery:status.noticeBadTitle')}
+              body={t('gallery:status.noticeBadBody')}
+            />
+          </section>
+
+          {/* 6. 50-row DataTable stillness check */}
+          <section className="flex flex-col gap-3 rounded-md border border-line bg-surface p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold">
+                {t('gallery:sections.table50')}
+              </h2>
+              <Button
+                type="button"
+                variant="other"
+                onClick={updateRow12}
+                data-testid="update-row-12"
+              >
+                {t('gallery:table.updateRowButton')}
+              </Button>
+            </div>
+            <div data-testid="stillness-table">
+              <DataTable
+                columns={columns}
+                rows={tableRows}
+                highlightedIds={highlightedIds}
+                showMoreLabel={t('common:actions.showMore')}
+                totals={{
+                  patient: t('gallery:table.totalLabel'),
+                  amount: (
+                    <Money
+                      amount={tableTotal}
+                      currency="XAF"
+                      locale={currentLang}
+                    />
+                  ),
+                }}
+              />
+            </div>
+          </section>
+
+          {/* 7. 100-row EntryTable */}
+          <section className="flex flex-col gap-3 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.entryTable')}
+            </h2>
+            <div className="flex max-h-96 flex-col overflow-y-auto">
+              <EntryTable
+                columns={entryColumns}
+                rows={entryRows}
+                statusHeader={t('gallery:entryTable.colStatus')}
+                getRowState={getEntryRowState}
+                renderStatusExtra={renderEntryStamp}
+              />
+            </div>
+          </section>
+
+          {/* 8. Dialogs, Popover, Tooltip, Dropdown, Toast, ScanResult */}
+          <section className="flex flex-col gap-4 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.overlays')}
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
+              <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button type="button" variant="other">
+                    {t('gallery:overlays.openDialog')}
+                  </Button>
+                </DialogTrigger>
+                <DialogContent>
+                  <DialogHeader>
+                    <DialogTitle>
+                      {t('gallery:overlays.dialogTitle')}
+                    </DialogTitle>
+                    <DialogDescription>
+                      {t('gallery:overlays.dialogDesc')}
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="other"
+                      onClick={() => setDialogOpen(false)}
+                    >
+                      {t('common:actions.cancel')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="main"
+                      onClick={() => setDialogOpen(false)}
+                    >
+                      {t('common:actions.save')}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+
+              <AlertDialog>
+                <AlertDialogTrigger asChild>
+                  <Button type="button" variant="other">
+                    {t('gallery:overlays.openAlert')}
+                  </Button>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>
+                      {t('gallery:overlays.alertTitle')}
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      {t('gallery:overlays.alertDesc')}
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel>
+                      {t('common:actions.cancel')}
+                    </AlertDialogCancel>
+                    <AlertDialogAction>
+                      {t('gallery:overlays.confirmDanger')}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button type="button" variant="other">
+                    {t('gallery:overlays.tooltipTrigger')}
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>
+                  {t('gallery:overlays.tooltipBody')}
+                </TooltipContent>
+              </Tooltip>
+
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button type="button" variant="other">
+                    {t('gallery:overlays.popoverTrigger')}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent>
+                  <p>{t('gallery:overlays.popoverBody')}</p>
+                </PopoverContent>
+              </Popover>
+
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="other">
+                    {t('gallery:overlays.menuTrigger')}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent>
+                  <DropdownMenuItem>
+                    {t('gallery:overlays.menuItemOne')}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem>
+                    {t('gallery:overlays.menuItemTwo')}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <Button
+                type="button"
+                variant="other"
+                onClick={() =>
+                  galleryFeedback.showToast({
+                    message: t('gallery:overlays.toastMessage'),
+                    undoLabel: t('common:actions.undo'),
+                    onUndo: () => galleryFeedback.clear(),
+                  })
+                }
+              >
+                {t('gallery:overlays.showToast')}
+              </Button>
+
+              <Button
+                type="button"
+                variant="other"
+                onClick={() =>
+                  galleryFeedback.showScan({
+                    kind: 'ok',
+                    title: t('gallery:overlays.scanOkTitle'),
+                  })
+                }
+              >
+                {t('gallery:overlays.showScanOk')}
+              </Button>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() =>
+                  galleryFeedback.showScan({
+                    kind: 'warn',
+                    title: t('gallery:overlays.scanWarnTitle'),
+                  })
+                }
+              >
+                {t('gallery:overlays.showScanWarn')}
+              </Button>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() =>
+                  galleryFeedback.showScan({
+                    kind: 'bad',
+                    title: t('gallery:overlays.scanBadTitle'),
+                    subtitle: t('gallery:overlays.scanBadSub'),
+                  })
+                }
+              >
+                {t('gallery:overlays.showScanBad')}
+              </Button>
+            </div>
+          </section>
+
+          {/* 9. Empty, Loading, Error & HospitalMark */}
+          <section className="flex flex-col gap-4 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.states')}
+            </h2>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <EmptyState
+                title={t('gallery:states.emptyTitle')}
+                body={t('gallery:states.emptyBody')}
+                action={
+                  <Button type="button" variant="main">
+                    {t('gallery:states.emptyAction')}
+                  </Button>
+                }
+              />
+              <ErrorState
+                title={t('gallery:states.errorTitle')}
+                body={t('gallery:states.errorBody')}
+                action={
+                  <Button type="button" variant="other">
+                    {t('common:actions.tryAgain')}
+                  </Button>
+                }
+              />
+            </div>
+
+            <LoadingRows rows={4} columns={4} />
+
+            <div className="flex flex-wrap items-center gap-8">
+              <HospitalMark
+                shortName={t('gallery:states.hospitalNoLogo')}
+                variant="menu"
+              />
+              <HospitalMark
+                shortName={t('gallery:states.hospitalWithLogo')}
+                logoUrl={brandFileUrl('palm-valley', 'logo.png')}
+                variant="menu"
+              />
+            </div>
+          </section>
+
+          {/* 10. WorkPage, ListPage, ReportPage previews with scrollable table area */}
+          <section className="flex flex-col gap-6 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:sections.layouts')}
+            </h2>
+
+            <div className="flex h-96 flex-col overflow-hidden rounded-md border border-line p-4">
+              <WorkPage
+                title={t('gallery:layouts.workTitle')}
+                subtitle={t('gallery:layouts.workSubtitle')}
+                controls={
+                  <SearchBox
+                    label={t('gallery:fields.searchLabel')}
+                    placeholder={t('gallery:fields.searchPlaceholder')}
+                    value={layoutSearchValue}
+                    onChange={setLayoutSearchValue}
+                    results={searchResults}
+                    emptyText={t('gallery:fields.searchEmpty')}
+                    autoFocus={false}
+                    onSelect={() => {}}
+                  />
+                }
+                panel={
+                  <SidePanel
+                    title={t('gallery:layouts.panelTitle')}
+                    status={{
+                      tone: 'warn',
+                      label: t('gallery:status.partPaid'),
+                    }}
+                    facts={[
+                      {
+                        label: t('gallery:layouts.factTotal'),
+                        value: (
+                          <Money
+                            amount={15000}
+                            currency="XAF"
+                            locale={currentLang}
+                          />
+                        ),
+                      },
+                      {
+                        label: t('gallery:layouts.factPaid'),
+                        value: (
+                          <Money
+                            amount={7750}
+                            currency="XAF"
+                            locale={currentLang}
+                          />
+                        ),
+                      },
+                    ]}
+                    amountLabel={t('gallery:layouts.balanceLabel')}
+                    amountValue={
+                      <Money
+                        amount={7250}
+                        currency="XAF"
+                        locale={currentLang}
+                        showCurrency
+                        size="balance"
+                      />
+                    }
+                    olderDebt={t('gallery:layouts.olderDebt', {
+                      amount: formatMoney(4000, 'XAF', currentLang, true),
+                    })}
+                    actions={
+                      <>
+                        <Button
+                          type="button"
+                          variant="main"
+                          size="lg"
+                          shortcut="F4"
+                        >
+                          {t('gallery:buttons.mainShortcut')}
+                        </Button>
+                        <Button type="button" variant="other">
+                          {t('gallery:buttons.other')}
+                        </Button>
+                      </>
+                    }
+                  />
+                }
+              >
+                <DataTable
+                  columns={columns}
+                  rows={tableRows.slice(0, 20)}
+                  showMoreLabel={t('common:actions.showMore')}
+                />
+              </WorkPage>
+            </div>
+
+            <Separator />
+
+            <div className="flex h-96 flex-col overflow-hidden rounded-md border border-line p-4">
+              <ListPage
+                title={t('gallery:layouts.listTitle')}
+                action={
+                  <Button type="button" variant="main" shortcut="F2">
+                    {t('gallery:layouts.listAction')}
+                  </Button>
+                }
+                controls={
+                  <SearchBox
+                    label={t('gallery:fields.searchLabel')}
+                    placeholder={t('gallery:fields.searchPlaceholder')}
+                    value={layoutSearchValue}
+                    onChange={setLayoutSearchValue}
+                    results={searchResults}
+                    emptyText={t('gallery:fields.searchEmpty')}
+                    autoFocus={false}
+                    onSelect={() => {}}
+                  />
+                }
+              >
+                <DataTable
+                  columns={columns}
+                  rows={tableRows.slice(0, 20)}
+                  showMoreLabel={t('common:actions.showMore')}
+                />
+              </ListPage>
+            </div>
+
+            <Separator />
+
+            <ReportPage
+              title={t('gallery:layouts.reportTitle')}
+              action={
+                <Button type="button" variant="other">
+                  {t('gallery:layouts.reportAction')}
+                </Button>
+              }
+              figures={[
+                {
+                  label: t('gallery:layouts.figureBilled'),
+                  value: (
+                    <Money
+                      amount={185000}
+                      currency="XAF"
+                      locale={currentLang}
+                      showCurrency
+                    />
+                  ),
+                },
+                {
+                  label: t('gallery:layouts.figureReceived'),
+                  value: (
+                    <Money
+                      amount={160000}
+                      currency="XAF"
+                      locale={currentLang}
+                      showCurrency
+                    />
+                  ),
+                },
+                {
+                  label: t('gallery:layouts.figureRefunds'),
+                  value: (
+                    <Money
+                      amount={-5000}
+                      currency="XAF"
+                      locale={currentLang}
+                      showCurrency
+                    />
+                  ),
+                },
+                {
+                  label: t('gallery:layouts.figureNet'),
+                  value: (
+                    <Money
+                      amount={155000}
+                      currency="XAF"
+                      locale={currentLang}
+                      showCurrency
+                    />
+                  ),
+                },
+              ]}
+            >
+              <EmptyState
+                title={t('gallery:states.emptyTitle')}
+                body={t('gallery:states.emptyBody')}
+              />
+            </ReportPage>
+          </section>
+        </div>
+
+        <FeedbackViewport store={galleryFeedback} />
+      </div>
+    </TooltipProvider>
+  )
+}
+export default GalleryPage

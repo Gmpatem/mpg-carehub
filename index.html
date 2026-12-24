@@ -1,9 +1,55 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-brand="teal">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#0b6e6e" />
+    <meta name="mpg-carehub" content="app" />
     <title>MPG Care Hub</title>
+    <script>
+      ;(function () {
+        try {
+          var lang = window.localStorage.getItem('mpg-carehub:lang')
+          if (lang === 'fr' || lang === 'en') {
+            document.documentElement.lang = lang
+          }
+          var match = window.location.pathname.match(/^\/h\/([^/]+)(?:\/|$)/)
+          if (!match) {
+            document.documentElement.setAttribute('data-brand', 'teal')
+            return
+          }
+          var code = decodeURIComponent(match[1]).trim().toLowerCase()
+          if (!/^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/.test(code)) {
+            document.documentElement.setAttribute('data-brand', 'teal')
+            return
+          }
+          var cachedRaw = window.localStorage.getItem(
+            'mpg-carehub:brand:' + code,
+          )
+          if (cachedRaw) {
+            var cached = JSON.parse(cachedRaw)
+            if (
+              cached &&
+              typeof cached.colour === 'string' &&
+              /^(teal|blue|green|purple|plum|slate)$/.test(cached.colour)
+            ) {
+              document.documentElement.setAttribute('data-brand', cached.colour)
+            }
+            if (cached && typeof cached.shortName === 'string') {
+              document.title = cached.shortName
+            }
+          }
+          var brandBase = __BRAND_FILES_BASE_URL__.replace(/\/+$/, '')
+          var link = document.createElement('link')
+          link.rel = 'manifest'
+          link.href =
+            brandBase + '/' + encodeURIComponent(code) + '/manifest.webmanifest'
+          document.head.appendChild(link)
+        } catch (_err) {
+          document.documentElement.setAttribute('data-brand', 'teal')
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="root"></div>

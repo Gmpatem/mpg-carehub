@@ -1,0 +1,24 @@
+/* The only stylesheet the app imports. Order matters. */
+@import 'tailwindcss';
+@import './tokens.css';
+@import './theme.css';
+@import './motion.css';
+@import './states.css';
+
+@font-face {
+  font-family: 'Public Sans';
+  src: url('/fonts/public-sans-latin-wght-normal.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+@layer base {
+  body {
+    background: var(--page);
+    color: var(--ink);
+    font-family: var(--font);
+    font-size: var(--size-normal);
+    line-height: var(--line-normal);
+    font-variant-numeric: tabular-nums;
+  }
+}

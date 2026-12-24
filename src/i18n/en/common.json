@@ -1,0 +1,62 @@
+{
+  "menu": {
+    "cashier": "Cashier",
+    "patients": "Patients",
+    "admitted": "Admitted",
+    "closeDay": "Close the day",
+    "pharmacy": "Pharmacy",
+    "stock": "Stock",
+    "reports": "Reports",
+    "settings": "Settings",
+    "navigationLabel": "Main menu",
+    "openMenu": "Menu",
+    "closeMenu": "Close menu"
+  },
+  "shell": {
+    "testDataBanner": "TEST DATA. Do not enter real patients.",
+    "lock": "Lock",
+    "languageLabel": "Language",
+    "english": "English",
+    "french": "Français",
+    "staffNameSample": "Grace Ndi",
+    "computerNameSample": "Cashier 1",
+    "updateReady": "A new version of this app is ready.",
+    "updateNow": "Update now",
+    "unsupportedTitle": "Please update Chrome to use this app",
+    "unsupportedBody": "This computer is running an older browser. Open Chrome 111 or newer, then visit this address again.",
+    "statusOnline": "Online.",
+    "statusOnlineDetail": "Last sync {{time}}",
+    "statusSending_one": "Sending {{count}} change…",
+    "statusSending_other": "Sending {{count}} changes…",
+    "statusOffline": "Offline.",
+    "statusOfflineDetail": "Saved on this computer.",
+    "statusOfflineWaiting_one": "{{count}} change waiting",
+    "statusOfflineWaiting_other": "{{count}} changes waiting",
+    "statusProblem_one": "{{count}} change needs attention",
+    "statusProblem_other": "{{count}} changes need attention",
+    "syncDetailsTitle": "Connection details",
+    "syncDetailsBody": "Changes made on this computer are saved locally and sent when online."
+  },
+  "actions": {
+    "save": "Save",
+    "cancel": "Cancel",
+    "close": "Close",
+    "undo": "Undo",
+    "showMore": "Show more",
+    "continue": "Continue",
+    "tryAgain": "Try again",
+    "showPassword": "Show",
+    "hidePassword": "Hide",
+    "decreaseQuantity": "Decrease quantity",
+    "increaseQuantity": "Increase quantity",
+    "quantity": "Quantity"
+  },
+  "colours": {
+    "teal": "Teal",
+    "blue": "Blue",
+    "green": "Green",
+    "purple": "Purple",
+    "plum": "Plum",
+    "slate": "Slate"
+  }
+}

@@ -1,0 +1,100 @@
+/* Connects tokens.css to Tailwind and shadcn/ui names.
+   No values here: change them in tokens.css. */
+
+/* Remove Tailwind's own colours, sizes, corners, shadows and animations,
+   so only CareHub's exist. */
+@theme {
+  --color-*: initial;
+  --text-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+  --animate-*: initial;
+  --breakpoint-*: initial;
+
+  --breakpoint-sm: 600px;
+  --breakpoint-md: 900px;
+  --breakpoint-lg: 1200px;
+  --breakpoint-xl: 1600px;
+}
+
+@theme inline {
+  --font-sans: var(--font);
+
+  --text-sm: var(--size-small);
+  --text-sm--line-height: var(--line-small);
+  --text-base: var(--size-normal);
+  --text-base--line-height: var(--line-normal);
+  --text-lg: var(--size-section);
+  --text-lg--line-height: var(--line-section);
+  --text-2xl: var(--size-page);
+  --text-2xl--line-height: var(--line-page);
+  --text-4xl: var(--size-money);
+  --text-4xl--line-height: var(--line-money);
+
+  --radius-sm: var(--corner-small);
+  --radius-md: var(--corner);
+  --radius-lg: var(--corner);
+  --shadow-lg: var(--float);
+
+  --spacing-control-sm: var(--high-small);
+  --spacing-control: var(--high);
+  --spacing-control-lg: var(--high-large);
+  --spacing-row: var(--high-row);
+  --spacing-heading: var(--high-heading);
+  --spacing-strip: var(--high-strip);
+  --spacing-scan-h: var(--high-scan);
+  --spacing-menu: var(--wide-menu);
+  --spacing-menu-sm: var(--wide-menu-small);
+  --spacing-panel: var(--wide-panel);
+  --spacing-dialog: var(--wide-dialog);
+  --spacing-login: var(--wide-login);
+  --spacing-content: var(--wide-content);
+  --spacing-scan-w: var(--wide-scan);
+
+  --color-main: var(--main);
+  --color-main-dark: var(--main-dark);
+  --color-main-soft: var(--main-soft);
+  --color-ink: var(--ink);
+  --color-ink-menu: var(--ink-menu);
+  --color-ink-quiet: var(--ink-quiet);
+  --color-on-main: var(--on-main);
+  --color-page: var(--page);
+  --color-surface: var(--surface);
+  --color-veil: var(--veil);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-line-strong: var(--line-strong);
+  --color-control: var(--control);
+  --color-ok-bg: var(--ok-bg);
+  --color-ok-ink: var(--ok-ink);
+  --color-warn-bg: var(--warn-bg);
+  --color-warn-ink: var(--warn-ink);
+  --color-bad-bg: var(--bad-bg);
+  --color-bad-ink: var(--bad-ink);
+  --color-info-bg: var(--info-bg);
+  --color-info-ink: var(--info-ink);
+  --color-danger: var(--danger);
+  --color-focus: var(--focus);
+  --color-field-ring: var(--field-ring);
+  --color-field-ring-bad: var(--field-ring-bad);
+
+  /* Names shadcn/ui expects */
+  --color-background: var(--page);
+  --color-foreground: var(--ink);
+  --color-card: var(--surface);
+  --color-card-foreground: var(--ink);
+  --color-popover: var(--surface);
+  --color-popover-foreground: var(--ink);
+  --color-primary: var(--main);
+  --color-primary-foreground: var(--on-main);
+  --color-secondary: var(--surface);
+  --color-secondary-foreground: var(--ink);
+  --color-muted: var(--info-bg);
+  --color-muted-foreground: var(--ink-quiet);
+  --color-accent: var(--main-soft);
+  --color-accent-foreground: var(--main-dark);
+  --color-destructive: var(--danger);
+  --color-border: var(--line);
+  --color-input: var(--control);
+  --color-ring: var(--focus);
+}

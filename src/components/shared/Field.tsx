@@ -1,0 +1,165 @@
+import * as React from 'react'
+import { useId, useState } from 'react'
+import { cn } from 'cn'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
+
+export interface FieldProps {
+  /** Always shown above the field. */
+  label: string
+  /** Optional input id (auto-generated when omitted). */
+  id?: string
+  /** Input type; supports "text", "password", "number-formatted", "textarea", etc. */
+  type?: 'text' | 'password' | 'email' | 'tel' | 'number-formatted' | 'textarea'
+  value: string
+  onChange: (value: string) => void
+  onBlur?: () => void
+  /** Optional help line in 14 px quiet ink (also where "Optional" belongs). */
+  help?: string
+  /** Error message in 14 px bold bad-ink; sets aria-invalid and aria-describedby. */
+  error?: string
+  /** Locale used for formatting thousands separators on blur. */
+  locale?: string
+  disabled?: boolean
+  autoFocus?: boolean
+  autoComplete?: string
+  /** Labels for the password Show/Hide button inside the field. */
+  showPasswordLabel?: string
+  hidePasswordLabel?: string
+  className?: string
+  inputRef?: React.Ref<HTMLInputElement>
+  onKeyDown?: React.KeyboardEventHandler<HTMLInputElement | HTMLTextAreaElement>
+}
+
+function formatThousands(raw: string, locale: string): string {
+  const digits = raw.replace(/\D+/g, '')
+  if (!digits) return ''
+  const intlLocale = locale.startsWith('fr') ? 'fr-FR' : 'en-US'
+  return new Intl.NumberFormat(intlLocale, {
+    maximumFractionDigits: 0,
+    useGrouping: true,
+  }).format(Number(digits))
+}
+
+export function Field({
+  label,
+  id,
+  type = 'text',
+  value,
+  onChange,
+  onBlur,
+  help,
+  error,
+  locale = 'en',
+  disabled = false,
+  autoFocus = false,
+  autoComplete,
+  showPasswordLabel,
+  hidePasswordLabel,
+  className,
+  inputRef,
+  onKeyDown,
+}: FieldProps) {
+  const generatedId = useId()
+  const fieldId = id ?? generatedId
+  const helpId = help ? `${fieldId}-help` : undefined
+  const errorId = error ? `${fieldId}-error` : undefined
+  const describedBy = [errorId, helpId].filter(Boolean).join(' ') || undefined
+
+  const [passwordVisible, setPasswordVisible] = useState(false)
+  const [focused, setFocused] = useState(false)
+
+  const displayValue =
+    type === 'number-formatted' && !focused
+      ? formatThousands(value, locale)
+      : value
+
+  return (
+    <div data-slot="field" className={cn('flex flex-col gap-1', className)}>
+      <Label htmlFor={fieldId}>{label}</Label>
+
+      {type === 'textarea' ? (
+        <Textarea
+          id={fieldId}
+          value={value}
+          disabled={disabled}
+          autoFocus={autoFocus}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy}
+          onChange={(event) => onChange(event.target.value)}
+          onBlur={onBlur}
+          onKeyDown={onKeyDown}
+        />
+      ) : (
+        <div className="relative flex items-center">
+          <Input
+            ref={inputRef}
+            id={fieldId}
+            type={
+              type === 'password'
+                ? passwordVisible
+                  ? 'text'
+                  : 'password'
+                : type === 'number-formatted'
+                  ? 'text'
+                  : type
+            }
+            inputMode={type === 'number-formatted' ? 'numeric' : undefined}
+            value={displayValue}
+            disabled={disabled}
+            autoFocus={autoFocus}
+            autoComplete={autoComplete}
+            aria-invalid={error ? true : undefined}
+            aria-describedby={describedBy}
+            className={cn(
+              type === 'number-formatted' && 'text-right tabular-nums',
+              type === 'password' && showPasswordLabel && 'pr-24',
+            )}
+            onFocus={() => {
+              setFocused(true)
+              if (type === 'number-formatted') {
+                onChange(value.replace(/\D+/g, ''))
+              }
+            }}
+            onChange={(event) => {
+              if (type === 'number-formatted') {
+                onChange(event.target.value.replace(/\D+/g, ''))
+              } else {
+                onChange(event.target.value)
+              }
+            }}
+            onBlur={() => {
+              setFocused(false)
+              onBlur?.()
+            }}
+            onKeyDown={onKeyDown}
+          />
+          {type === 'password' && showPasswordLabel && hidePasswordLabel ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setPasswordVisible((prev) => !prev)}
+              className="absolute right-1"
+            >
+              {passwordVisible ? hidePasswordLabel : showPasswordLabel}
+            </Button>
+          ) : null}
+        </div>
+      )}
+
+      {error ? (
+        <p id={errorId} className="text-sm font-bold text-bad-ink">
+          {error}
+        </p>
+      ) : null}
+      {help ? (
+        <p id={helpId} className="text-sm text-ink-quiet">
+          {help}
+        </p>
+      ) : null}
+    </div>
+  )
+}

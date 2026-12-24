@@ -1,0 +1,65 @@
+import type * as React from 'react'
+import { cn } from 'cn'
+
+export interface WorkPageProps {
+  /** Page title (24 px bold). */
+  title: string
+  /** Optional subtitle/patient summary beside or under the title. */
+  subtitle?: React.ReactNode
+  /** Optional top-right secondary actions. */
+  headerActions?: React.ReactNode
+  /** Optional notice banner at the top of the page content. */
+  notice?: React.ReactNode
+  /** Optional pinned search box / form controls above the scrollable table area. */
+  controls?: React.ReactNode
+  /** Scrollable left workspace (table or form). */
+  children: React.ReactNode
+  /** Right 304 px SidePanel (moves under content below 900 px). */
+  panel: React.ReactNode
+  className?: string
+}
+
+export function WorkPage({
+  title,
+  subtitle,
+  headerActions,
+  notice,
+  controls,
+  children,
+  panel,
+  className,
+}: WorkPageProps) {
+  return (
+    <section
+      data-slot="work-page"
+      className={cn(
+        'flex min-h-0 w-full max-w-content flex-1 flex-col gap-4 animate-page',
+        className,
+      )}
+    >
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+        <div className="flex flex-wrap items-baseline gap-3">
+          <h1 className="text-2xl font-bold text-ink">{title}</h1>
+          {subtitle ? (
+            <div className="text-base text-ink-quiet">{subtitle}</div>
+          ) : null}
+        </div>
+        {headerActions ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {headerActions}
+          </div>
+        ) : null}
+      </header>
+
+      {notice ? <div className="shrink-0">{notice}</div> : null}
+
+      <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-stretch">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+          {controls ? <div className="shrink-0">{controls}</div> : null}
+          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+        </div>
+        <div className="w-full shrink-0 md:w-panel">{panel}</div>
+      </div>
+    </section>
+  )
+}
