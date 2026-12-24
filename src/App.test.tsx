@@ -47,7 +47,26 @@ describe('App', () => {
       }),
     )
     window.history.pushState({}, '', '/h/palm-valley/pharmacy')
-    render(<App modules={withoutPharmacy} />)
+    render(
+      <App
+        modules={withoutPharmacy}
+        initialUnlockedStaff={{
+          staff_id: 'staff-1',
+          user_id: 'user-1',
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier', 'pharmacist', 'storekeeper', 'admin'],
+          pin_salt: 's',
+          pin_hash: 'h',
+          failed_pin_attempts: 0,
+          pin_lockout_until: null,
+          last_unlocked_at: '2026-12-24T10:00:00.000Z',
+          last_password_auth_at: '2026-12-24T10:00:00.000Z',
+          session_expired: false,
+          session_storage_key: 'test-key',
+        }}
+      />,
+    )
 
     await waitFor(() => {
       expect(window.location.pathname).toBe('/h/palm-valley/cashier')

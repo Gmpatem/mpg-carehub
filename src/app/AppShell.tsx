@@ -1,7 +1,13 @@
 import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MenuIcon, XIcon } from 'lucide-react'
-import { NavLink, Outlet, useParams } from 'react-router'
+import {
+  NavLink,
+  Outlet,
+  useLocation,
+  useNavigate,
+  useParams,
+} from 'react-router'
 import { cn } from 'cn'
 import { getEnabledMenuItems, type ModuleSettings } from '@/app/modules'
 import { CenteredCard } from '@/components/shared/CenteredCard'
@@ -11,15 +17,8 @@ import { FeedbackViewport } from '@/components/shared/FeedbackHost'
 import { HospitalMark } from '@/components/shared/HospitalMark'
 import { Notice } from '@/components/shared/Notice'
 import { SyncStatus } from '@/components/shared/SyncStatus'
+import { BodyText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { applyBrandColour, BRAND } from '@/config/brand'
 import {
   hospitalPath,
@@ -29,22 +28,70 @@ import {
   syncManifestLink,
   type HospitalBrand,
 } from '@/config/hospital'
+import { countUnsentOpsForStaff, useAuthOverview } from '@/db/authStore'
+import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { resolveHospitalSettings, useHospitalRecord } from '@/db/hospital'
 import { requestPersistentStorage } from '@/db/persistence'
+import type { LocalStaffAuthRecord } from '@/db/types'
+import { ChoosePinPage } from '@/features/auth/ChoosePinPage'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
+import { LockScreen } from '@/features/auth/LockScreen'
+import { LoginPage } from '@/features/auth/LoginPage'
+import { PersonMenuDialog } from '@/features/auth/PersonMenuDialog'
+import { SetPasswordPage } from '@/features/auth/SetPasswordPage'
+import { ConnectionDialog } from '@/features/sync/ConnectionDialog'
 import { setAppLanguage, type AppLanguage } from '@/i18n'
+import { INACTIVITY_LOCK_MS } from '@/rules/pinLockout'
+import { syncDeactivatedStaffFromDb } from '@/sync/auth'
 import { loadHospitalBrand, readCachedHospitalBrand } from '@/sync/brand'
 import { applyPwaUpdate, subscribePwaUpdate } from '@/sync/pwa'
+import {
+  disposeHospitalSyncEngine,
+  getHospitalSyncEngine,
+  useSyncSnapshot,
+} from '@/sync/receiver'
 
-export function AppShell({ modules }: { modules?: ModuleSettings }) {
+type AuthSubFlow =
+  | { kind: 'default' }
+  | { kind: 'login'; prefillUsername?: string }
+  | {
+      kind: 'set_password'
+      username: string
+      oldPassword?: string
+      tempAccessToken?: string
+      staffId?: string
+      isForcedFirstLogin: boolean
+    }
+  | { kind: 'choose_pin'; staffId: string; fromMenu?: boolean }
+
+export function AppShell({
+  modules,
+  initialUnlockedStaff,
+  onUnlockedRolesChange,
+}: {
+  modules?: ModuleSettings
+  initialUnlockedStaff?: LocalStaffAuthRecord
+  onUnlockedRolesChange?: (roles: string[] | undefined) => void
+}) {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const validSyntax = isValidHospitalCode(normalizedCode)
   const { t, i18n } = useTranslation(['common', 'auth'])
+  const navigate = useNavigate()
+  const location = useLocation()
+
   const clinicRecord = useHospitalRecord(normalizedCode)
   const resolvedHospital = clinicRecord
     ? resolveHospitalSettings(clinicRecord)
     : null
+  const authOverview = useAuthOverview(normalizedCode)
+  const syncSnap = useSyncSnapshot(normalizedCode)
+
+  const [unlockedStaff, setUnlockedStaff] =
+    useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
+  const [authSubFlow, setAuthSubFlow] = useState<AuthSubFlow>({
+    kind: 'default',
+  })
 
   const [brandState, setBrandState] = useState<{
     code: string
@@ -64,19 +111,32 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
     }
   })
 
-  const [online, setOnline] = useState(() =>
+  const [browserOnline, setBrowserOnline] = useState(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true,
   )
   const [updateReady, setUpdateReady] = useState(false)
   const [syncDialogOpen, setSyncDialogOpen] = useState(false)
   const [staffDialogOpen, setStaffDialogOpen] = useState(false)
+  const [unsentForStaff, setUnsentForStaff] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
 
+  const lockNow = useCallback(() => {
+    setStaffDialogOpen(false)
+    setMobileMenuOpen(false)
+    setSyncDialogOpen(false)
+    setUnlockedStaff(null)
+    setAuthSubFlow({ kind: 'default' })
+  }, [])
+
+  useEffect(() => {
+    onUnlockedRolesChange?.(unlockedStaff?.roles)
+  }, [unlockedStaff, onUnlockedRolesChange])
+
   useEffect(() => {
     void requestPersistentStorage()
-    const onOnline = () => setOnline(true)
-    const onOffline = () => setOnline(false)
+    const onOnline = () => setBrowserOnline(true)
+    const onOffline = () => setBrowserOnline(false)
     window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
     const unsubscribeUpdate = subscribePwaUpdate(setUpdateReady)
@@ -87,21 +147,90 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
     }
   }, [])
 
+  // Start SyncEngine for valid hospital even while locked so sending/receiving continue
+  useEffect(() => {
+    if (!validSyntax || initialUnlockedStaff) return
+    const engine = getHospitalSyncEngine(normalizedCode, {
+      onStaffDeactivated: async (deactivatedIds) => {
+        await syncDeactivatedStaffFromDb(normalizedCode)
+        if (unlockedStaff && deactivatedIds.includes(unlockedStaff.staff_id)) {
+          lockNow()
+        }
+      },
+    })
+    engine.start()
+    return () => {
+      disposeHospitalSyncEngine(normalizedCode)
+    }
+  }, [
+    normalizedCode,
+    validSyntax,
+    initialUnlockedStaff,
+    unlockedStaff,
+    lockNow,
+  ])
+
+  useEffect(() => {
+    if (!validSyntax || initialUnlockedStaff) return
+    const engine = getHospitalSyncEngine(normalizedCode)
+    const activeId =
+      unlockedStaff?.staff_id ?? authOverview?.knownPeople[0]?.staff_id ?? null
+    engine.setActiveStaffId(activeId)
+    if (resolvedHospital?.id) {
+      engine.setClinicId(resolvedHospital.id)
+    }
+  }, [
+    normalizedCode,
+    validSyntax,
+    initialUnlockedStaff,
+    unlockedStaff?.staff_id,
+    authOverview?.knownPeople,
+    resolvedHospital?.id,
+  ])
+
+  // 10-minute inactivity auto-lock while unlocked
+  useEffect(() => {
+    if (!unlockedStaff || initialUnlockedStaff) return
+    let timerId = window.setTimeout(lockNow, INACTIVITY_LOCK_MS)
+
+    const resetTimer = () => {
+      window.clearTimeout(timerId)
+      timerId = window.setTimeout(lockNow, INACTIVITY_LOCK_MS)
+    }
+
+    const events = ['pointerdown', 'keydown', 'input', 'scroll'] as const
+    for (const ev of events) {
+      window.addEventListener(ev, resetTimer, { passive: true })
+    }
+    return () => {
+      window.clearTimeout(timerId)
+      for (const ev of events) {
+        window.removeEventListener(ev, resetTimer)
+      }
+    }
+  }, [unlockedStaff, initialUnlockedStaff, lockNow])
+
+  // Persist current person's last visited route so PIN unlock restores their screen
+  useEffect(() => {
+    if (!unlockedStaff || initialUnlockedStaff) return
+    const prefix = hospitalPath(normalizedCode)
+    if (!location.pathname.startsWith(prefix)) return
+    const subPath = location.pathname.slice(prefix.length).replace(/^\/+/, '')
+    if (subPath) {
+      void savePersonDraft(
+        normalizedCode,
+        unlockedStaff.staff_id,
+        '__route__',
+        { path: subPath },
+      )
+    }
+  }, [normalizedCode, location.pathname, unlockedStaff, initialUnlockedStaff])
+
   useEffect(() => {
     if (!resolvedHospital) return
     applyBrandColour(resolvedHospital.colour)
     document.title = resolvedHospital.shortName
   }, [resolvedHospital])
-
-  const applyLookup = useCallback(async () => {
-    if (!validSyntax) {
-      syncManifestLink(null)
-      applyBrandColour(null)
-      return
-    }
-    syncManifestLink(normalizedCode)
-    return await loadHospitalBrand(normalizedCode)
-  }, [normalizedCode, validSyntax])
 
   useEffect(() => {
     if (!validSyntax) {
@@ -136,13 +265,20 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
     return () => {
       cancelled = true
     }
-  }, [normalizedCode, validSyntax, retryCount, applyLookup])
+  }, [normalizedCode, validSyntax, retryCount])
+
+  useEffect(() => {
+    if (!staffDialogOpen || !unlockedStaff) return
+    void countUnsentOpsForStaff(normalizedCode, unlockedStaff.staff_id).then(
+      setUnsentForStaff,
+    )
+  }, [staffDialogOpen, normalizedCode, unlockedStaff])
 
   if (!validSyntax || brandState.status === 'not_found') {
     return <HospitalCodePage invalidAddress />
   }
 
-  if (brandState.status === 'connection_error') {
+  if (brandState.status === 'connection_error' && !resolvedHospital) {
     return (
       <CenteredCard width="login" title={BRAND.productName}>
         <ErrorState
@@ -188,8 +324,257 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
       'reports',
       'settings',
     ])
-  const enabledModules = getEnabledMenuItems(effectiveModules)
+
+  const knownPeople = authOverview?.knownPeople ?? []
+
+  const navigatePersonToStart = async (person: LocalStaffAuthRecord) => {
+    const draft = await readPersonDraft(
+      normalizedCode,
+      person.staff_id,
+      '__route__',
+    )
+    const draftPath =
+      typeof draft?.data?.path === 'string' ? draft.data.path : ''
+    const allowedMenu = getEnabledMenuItems(effectiveModules, person.roles)
+    if (draftPath && allowedMenu.some((item) => item.path === draftPath)) {
+      void navigate(hospitalPath(normalizedCode, draftPath), { replace: true })
+      return
+    }
+    const compDept = authOverview?.computer?.department
+    const deptMatch = compDept
+      ? allowedMenu.find((item) => item.module === compDept)
+      : undefined
+    const targetPath = deptMatch?.path ?? allowedMenu[0]?.path ?? 'cashier'
+    void navigate(hospitalPath(normalizedCode, targetPath), { replace: true })
+  }
+
+  const enterAsPerson = (person: LocalStaffAuthRecord) => {
+    setUnlockedStaff(person)
+    setAuthSubFlow({ kind: 'default' })
+    void navigatePersonToStart(person)
+  }
+
   const currentLang: AppLanguage = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const effectiveOnline = syncSnap.online || browserOnline
+
+  const renderTopStripWrapper = (content: React.ReactNode) => (
+    <div className="flex min-h-screen flex-col bg-page text-ink">
+      <header className="flex h-strip shrink-0 items-center justify-between border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink">
+        <span>{t('shell.testDataBanner')}</span>
+        {updateReady ? (
+          <Button
+            type="button"
+            variant="main"
+            size="sm"
+            onClick={() => {
+              void applyPwaUpdate()
+            }}
+          >
+            {t('shell.updateNow')}
+          </Button>
+        ) : null}
+      </header>
+      {content}
+    </div>
+  )
+
+  if (!unlockedStaff) {
+    if (authOverview === undefined) {
+      return renderTopStripWrapper(null)
+    }
+
+    if (authSubFlow.kind === 'set_password') {
+      return renderTopStripWrapper(
+        <SetPasswordPage
+          hospitalCode={normalizedCode}
+          username={authSubFlow.username}
+          initialOldPassword={authSubFlow.oldPassword}
+          tempAccessToken={authSubFlow.tempAccessToken}
+          staffId={authSubFlow.staffId}
+          isForcedFirstLogin={authSubFlow.isForcedFirstLogin}
+          onBack={
+            authSubFlow.isForcedFirstLogin
+              ? undefined
+              : () => setAuthSubFlow({ kind: 'default' })
+          }
+          onComplete={(res) => {
+            if (!res.hasPin) {
+              setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
+            } else {
+              const person: LocalStaffAuthRecord = {
+                staff_id: res.staff.id,
+                user_id: res.staff.user_id,
+                username: res.staff.username,
+                full_name: res.staff.full_name,
+                roles: res.staff.roles,
+                pin_salt: '',
+                pin_hash: '',
+                failed_pin_attempts: 0,
+                pin_lockout_until: null,
+                last_unlocked_at: new Date().toISOString(),
+                last_password_auth_at: new Date().toISOString(),
+                session_expired: false,
+                session_storage_key: '',
+              }
+              enterAsPerson(person)
+            }
+          }}
+        />,
+      )
+    }
+
+    if (authSubFlow.kind === 'choose_pin') {
+      return renderTopStripWrapper(
+        <ChoosePinPage
+          hospitalCode={normalizedCode}
+          staffId={authSubFlow.staffId}
+          onCancel={
+            authSubFlow.fromMenu
+              ? () => setAuthSubFlow({ kind: 'default' })
+              : undefined
+          }
+          onSaved={() => {
+            const person = knownPeople.find(
+              (p) => p.staff_id === authSubFlow.staffId,
+            )
+            if (person) {
+              enterAsPerson(person)
+            } else {
+              setAuthSubFlow({ kind: 'default' })
+            }
+          }}
+        />,
+      )
+    }
+
+    if (authSubFlow.kind === 'login' || knownPeople.length === 0) {
+      return renderTopStripWrapper(
+        <LoginPage
+          hospitalCode={normalizedCode}
+          brand={brand}
+          initialUsername={
+            authSubFlow.kind === 'login' ? authSubFlow.prefillUsername : ''
+          }
+          hasKnownPeople={knownPeople.length > 0}
+          onBackToNames={() => setAuthSubFlow({ kind: 'default' })}
+          onMustChangePassword={(info) =>
+            setAuthSubFlow({
+              kind: 'set_password',
+              username: info.username,
+              oldPassword: info.oldPassword,
+              tempAccessToken: info.tempAccessToken,
+              isForcedFirstLogin: true,
+            })
+          }
+          onAuthenticated={(res) => {
+            if (!res.hasPin) {
+              setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
+            } else {
+              const person: LocalStaffAuthRecord = {
+                staff_id: res.staff.id,
+                user_id: res.staff.user_id,
+                username: res.staff.username,
+                full_name: res.staff.full_name,
+                roles: res.staff.roles,
+                pin_salt: '',
+                pin_hash: '',
+                failed_pin_attempts: 0,
+                pin_lockout_until: null,
+                last_unlocked_at: new Date().toISOString(),
+                last_password_auth_at: new Date().toISOString(),
+                session_expired: false,
+                session_storage_key: '',
+              }
+              enterAsPerson(person)
+            }
+          }}
+        />,
+      )
+    }
+
+    return renderTopStripWrapper(
+      <LockScreen
+        hospitalCode={normalizedCode}
+        brand={brand}
+        people={knownPeople}
+        online={effectiveOnline}
+        onUnlocked={(person) => enterAsPerson(person)}
+        onSomeoneElse={(prefillUsername) =>
+          setAuthSubFlow({ kind: 'login', prefillUsername })
+        }
+      />,
+    )
+  }
+
+  // Voluntary Change Password / Change PIN triggered while already unlocked
+  if (authSubFlow.kind === 'set_password') {
+    return renderTopStripWrapper(
+      <SetPasswordPage
+        hospitalCode={normalizedCode}
+        username={authSubFlow.username}
+        staffId={authSubFlow.staffId}
+        isForcedFirstLogin={false}
+        onBack={() => setAuthSubFlow({ kind: 'default' })}
+        onComplete={() => setAuthSubFlow({ kind: 'default' })}
+      />,
+    )
+  }
+
+  if (authSubFlow.kind === 'choose_pin') {
+    return renderTopStripWrapper(
+      <ChoosePinPage
+        hospitalCode={normalizedCode}
+        staffId={authSubFlow.staffId}
+        onCancel={() => setAuthSubFlow({ kind: 'default' })}
+        onSaved={() => setAuthSubFlow({ kind: 'default' })}
+      />,
+    )
+  }
+
+  const enabledModules = getEnabledMenuItems(
+    effectiveModules,
+    unlockedStaff.roles,
+  )
+  const deviceLabel =
+    authOverview?.computer?.label ?? t('shell.computerNameSample')
+  const deviceId = authOverview?.computer?.device_id ?? ''
+  const clinicId = resolvedHospital?.id ?? ''
+
+  const syncStatusState =
+    syncSnap.problemCount > 0
+      ? 'problem'
+      : syncSnap.phase === 'sending'
+        ? 'sending'
+        : syncSnap.online
+          ? 'online'
+          : 'offline'
+
+  const formattedLastSync = syncSnap.lastSyncAt
+    ? new Date(syncSnap.lastSyncAt).toLocaleTimeString(
+        currentLang === 'fr' ? 'fr-FR' : 'en-US',
+        { hour: '2-digit', minute: '2-digit' },
+      )
+    : t('shell.connectionNever')
+
+  const syncLabel =
+    syncStatusState === 'problem'
+      ? t('shell.statusProblem', { count: syncSnap.problemCount })
+      : syncStatusState === 'sending'
+        ? t('shell.statusSending', {
+            count: Math.max(1, syncSnap.waitingCount),
+          })
+        : syncStatusState === 'online'
+          ? t('shell.statusOnline')
+          : t('shell.statusOffline')
+
+  const syncDetail =
+    syncStatusState === 'online'
+      ? t('shell.statusOnlineDetail', { time: formattedLastSync })
+      : syncStatusState === 'offline'
+        ? syncSnap.waitingCount > 0
+          ? `${t('shell.statusOfflineDetail')} ${t('shell.statusOfflineWaiting', { count: syncSnap.waitingCount })}`
+          : t('shell.statusOfflineDetail')
+        : undefined
 
   const renderNavLinks = (compact: boolean) => (
     <nav
@@ -261,17 +646,16 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
             className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
           >
             <span className="text-base font-semibold text-ink">
-              {t('shell.staffNameSample')}
+              {unlockedStaff.full_name}
             </span>
-            <span className="text-sm text-ink-quiet">
-              {t('shell.computerNameSample')}
-            </span>
+            <span className="text-sm text-ink-quiet">{deviceLabel}</span>
           </button>
 
           <Button
             type="button"
             variant="other"
             size="sm"
+            onClick={lockNow}
             className="w-full md:px-1.5 lg:px-3"
           >
             {t('shell.lock')}
@@ -319,13 +703,9 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
           </div>
 
           <SyncStatus
-            state={online ? 'online' : 'offline'}
-            label={online ? t('shell.statusOnline') : t('shell.statusOffline')}
-            detail={
-              online
-                ? t('shell.statusOnlineDetail', { time: '10:42' })
-                : t('shell.statusOfflineDetail')
-            }
+            state={syncStatusState}
+            label={syncLabel}
+            detail={syncDetail}
             onClick={() => setSyncDialogOpen(true)}
           />
         </header>
@@ -345,17 +725,16 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
                   className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <span className="text-base font-semibold text-ink">
-                    {t('shell.staffNameSample')}
+                    {unlockedStaff.full_name}
                   </span>
-                  <span className="text-sm text-ink-quiet">
-                    {t('shell.computerNameSample')}
-                  </span>
+                  <span className="text-sm text-ink-quiet">{deviceLabel}</span>
                 </button>
 
                 <Button
                   type="button"
                   variant="other"
                   size="sm"
+                  onClick={lockNow}
                   className="w-full"
                 >
                   {t('shell.lock')}
@@ -406,56 +785,68 @@ export function AppShell({ modules }: { modules?: ModuleSettings }) {
         </div>
       </div>
 
-      {/* Sync details dialog */}
-      <Dialog open={syncDialogOpen} onOpenChange={setSyncDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('shell.syncDetailsTitle')}</DialogTitle>
-            <DialogDescription>{t('shell.syncDetailsBody')}</DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => setSyncDialogOpen(false)}
-            >
-              {t('actions.close')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Connection details & Needs attention dialog */}
+      <ConnectionDialog
+        open={syncDialogOpen}
+        onOpenChange={setSyncDialogOpen}
+        hospitalCode={normalizedCode}
+        clinicId={clinicId}
+        deviceId={deviceId}
+        currentStaff={{
+          staffId: unlockedStaff.staff_id,
+          username: unlockedStaff.username,
+          fullName: unlockedStaff.full_name,
+          roles: unlockedStaff.roles,
+        }}
+        onReauthRequested={(_staffId, username) => {
+          setUnlockedStaff(null)
+          setAuthSubFlow({ kind: 'login', prefillUsername: username })
+        }}
+      />
 
-      {/* Person / language dialog (used at 900-1199 px and on name click) */}
-      <Dialog open={staffDialogOpen} onOpenChange={setStaffDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('shell.staffNameSample')}</DialogTitle>
-            <DialogDescription>
-              {t('shell.computerNameSample')}
-            </DialogDescription>
-          </DialogHeader>
-          <Choice<AppLanguage>
-            ariaLabel={t('shell.languageLabel')}
-            value={currentLang}
-            onChange={(lang) => {
-              void setAppLanguage(lang)
-            }}
-            options={[
-              { value: 'en', label: t('shell.english') },
-              { value: 'fr', label: t('shell.french') },
-            ]}
-          />
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => setStaffDialogOpen(false)}
-            >
-              {t('actions.close')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {/* Person menu dialog */}
+      <PersonMenuDialog
+        open={staffDialogOpen}
+        onOpenChange={setStaffDialogOpen}
+        hospitalCode={normalizedCode}
+        staff={{
+          staffId: unlockedStaff.staff_id,
+          username: unlockedStaff.username,
+          fullName: unlockedStaff.full_name,
+          roles: unlockedStaff.roles,
+        }}
+        deviceName={deviceLabel}
+        unsentCount={unsentForStaff}
+        online={effectiveOnline}
+        onChangePin={() =>
+          setAuthSubFlow({
+            kind: 'choose_pin',
+            staffId: unlockedStaff.staff_id,
+            fromMenu: true,
+          })
+        }
+        onChangePassword={() =>
+          setAuthSubFlow({
+            kind: 'set_password',
+            username: unlockedStaff.username,
+            staffId: unlockedStaff.staff_id,
+            isForcedFirstLogin: false,
+          })
+        }
+        onLock={lockNow}
+        onSignedOut={() => {
+          void clearPersonDraft(
+            normalizedCode,
+            unlockedStaff.staff_id,
+            '__route__',
+          )
+          lockNow()
+        }}
+      />
+
+      <BodyText className="hidden" aria-hidden="true">
+        {brand.shortName}
+      </BodyText>
     </div>
   )
 }

@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { lazy, Suspense } from 'react'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from '@/app/AppShell'
@@ -10,6 +11,7 @@ import {
   normalizeHospitalCode,
 } from '@/config/hospital'
 import { useHospitalRecord } from '@/db/hospital'
+import type { LocalStaffAuthRecord } from '@/db/types'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 
 const includeGallery = import.meta.env.DEV || import.meta.env.MODE === 'test'
@@ -20,8 +22,10 @@ const LazyGalleryPage = includeGallery
 
 function HospitalRedirect({
   modulesOverride,
+  activeRoles,
 }: {
   modulesOverride?: ModuleSettings
+  activeRoles?: readonly string[]
 }) {
   const { code = '' } = useParams()
   const normalized = normalizeHospitalCode(code)
@@ -38,16 +42,19 @@ function HospitalRedirect({
         'settings',
       ],
     )
-  const firstPath = getEnabledMenuItems(effectiveModules)[0]?.path ?? 'cashier'
+  const firstPath =
+    getEnabledMenuItems(effectiveModules, activeRoles)[0]?.path ?? 'cashier'
   return <Navigate to={hospitalPath(normalized, firstPath)} replace />
 }
 
 function HospitalModuleRoute({
   entry,
   modulesOverride,
+  activeRoles,
 }: {
   entry: ReturnType<typeof getEnabledMenuItems>[number]
   modulesOverride?: ModuleSettings
+  activeRoles?: readonly string[]
 }) {
   const { code = '' } = useParams()
   const normalized = normalizeHospitalCode(code)
@@ -64,7 +71,7 @@ function HospitalModuleRoute({
         'settings',
       ],
     )
-  const enabled = getEnabledMenuItems(effectiveModules)
+  const enabled = getEnabledMenuItems(effectiveModules, activeRoles)
   if (!enabled.some((item) => item.id === entry.id)) {
     const firstPath = enabled[0]?.path ?? 'cashier'
     return <Navigate to={hospitalPath(normalized, firstPath)} replace />
@@ -74,9 +81,13 @@ function HospitalModuleRoute({
 
 export interface AppProps {
   modules?: ModuleSettings
+  initialUnlockedStaff?: LocalStaffAuthRecord
 }
 
-export function App({ modules }: AppProps) {
+export function App({ modules, initialUnlockedStaff }: AppProps) {
+  const [unlockedRoles, setUnlockedRoles] = useState<string[] | undefined>(
+    initialUnlockedStaff?.roles,
+  )
   const allMenuItems = getEnabledMenuItems({
     cashier: true,
     patients: true,
@@ -93,10 +104,24 @@ export function App({ modules }: AppProps) {
           <Routes>
             <Route path="/" element={<HospitalCodePage />} />
 
-            <Route path="/h/:code" element={<AppShell modules={modules} />}>
+            <Route
+              path="/h/:code"
+              element={
+                <AppShell
+                  modules={modules}
+                  initialUnlockedStaff={initialUnlockedStaff}
+                  onUnlockedRolesChange={setUnlockedRoles}
+                />
+              }
+            >
               <Route
                 index
-                element={<HospitalRedirect modulesOverride={modules} />}
+                element={
+                  <HospitalRedirect
+                    modulesOverride={modules}
+                    activeRoles={unlockedRoles}
+                  />
+                }
               />
               {allMenuItems.map((entry) => (
                 <Route
@@ -106,13 +131,19 @@ export function App({ modules }: AppProps) {
                     <HospitalModuleRoute
                       entry={entry}
                       modulesOverride={modules}
+                      activeRoles={unlockedRoles}
                     />
                   }
                 />
               ))}
               <Route
                 path="*"
-                element={<HospitalRedirect modulesOverride={modules} />}
+                element={
+                  <HospitalRedirect
+                    modulesOverride={modules}
+                    activeRoles={unlockedRoles}
+                  />
+                }
               />
             </Route>
 

@@ -9,12 +9,12 @@ import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
 
 export const DEFAULT_RPC_TIMEOUT_MS = 20_000
 
-function createIsolatedStorage(storageKey: string) {
+function createIsolatedStorage() {
   return {
     getItem(key: string): string | null {
       if (typeof window === 'undefined') return null
       try {
-        return window.localStorage.getItem(`${storageKey}:${key}`)
+        return window.localStorage.getItem(key)
       } catch {
         return null
       }
@@ -22,7 +22,7 @@ function createIsolatedStorage(storageKey: string) {
     setItem(key: string, value: string): void {
       if (typeof window === 'undefined') return
       try {
-        window.localStorage.setItem(`${storageKey}:${key}`, value)
+        window.localStorage.setItem(key, value)
       } catch {
         // Ignore storage quota errors
       }
@@ -30,7 +30,7 @@ function createIsolatedStorage(storageKey: string) {
     removeItem(key: string): void {
       if (typeof window === 'undefined') return
       try {
-        window.localStorage.removeItem(`${storageKey}:${key}`)
+        window.localStorage.removeItem(key)
       } catch {
         // Ignore storage errors
       }
@@ -91,7 +91,7 @@ export function getStaffSupabaseClient(
   const client = createClient(supabaseUrl, supabasePublishableKey, {
     auth: {
       storageKey,
-      storage: createIsolatedStorage(storageKey),
+      storage: createIsolatedStorage(),
       persistSession: true,
       autoRefreshToken: false,
       detectSessionInUrl: false,
@@ -128,11 +128,21 @@ export async function saveStaffSession(
   staffId: string,
   session: Session,
 ): Promise<void> {
+  const storageKey = staffSessionStorageKey(hospitalCode, staffId)
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(session))
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+  for (const key of staffClients.keys()) {
+    if (key.startsWith(`${storageKey}:`)) {
+      staffClients.delete(key)
+    }
+  }
   const client = getStaffSupabaseClient(hospitalCode, staffId)
-  await client.auth.setSession({
-    access_token: session.access_token,
-    refresh_token: session.refresh_token,
-  })
+  await client.auth.getSession()
 }
 
 export function clearStoredStaffSession(
@@ -141,18 +151,9 @@ export function clearStoredStaffSession(
 ): void {
   const storageKey = staffSessionStorageKey(hospitalCode, staffId)
   if (typeof window !== 'undefined') {
-    const prefix = `${storageKey}:`
     try {
-      const toRemove: string[] = []
-      for (let i = 0; i < window.localStorage.length; i++) {
-        const k = window.localStorage.key(i)
-        if (k && k.startsWith(prefix)) {
-          toRemove.push(k)
-        }
-      }
-      for (const k of toRemove) {
-        window.localStorage.removeItem(k)
-      }
+      window.localStorage.removeItem(storageKey)
+      window.localStorage.removeItem(`${storageKey}-user`)
     } catch {
       // Ignore storage errors
     }
