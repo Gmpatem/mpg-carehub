@@ -10,6 +10,7 @@ test('gallery and app shell match baseline screenshots', async ({ page }) => {
   await expect(
     page.getByRole('heading', { name: 'Design system gallery' }),
   ).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Saving…' })).toBeVisible()
   if (process.env.CI) {
     await expect(page).toHaveScreenshot('gallery-en.png', { fullPage: true })
   }

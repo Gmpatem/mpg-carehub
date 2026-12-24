@@ -171,7 +171,7 @@ export function AppShell({
   const renderNavLinks = (compact: boolean) => (
     <nav
       aria-label={t('menu.navigationLabel')}
-      className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto"
+      className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
     >
       {enabledModules.map((mod) => {
         const Icon = mod.Icon
@@ -307,78 +307,80 @@ export function AppShell({
           />
         </header>
 
-        {/* Mobile / upright tablet drawer */}
-        {mobileMenuOpen ? (
-          <div
-            data-slot="mobile-menu-drawer"
-            className="flex shrink-0 flex-col gap-3 border-b border-line bg-surface p-3 md:hidden"
-          >
-            {renderNavLinks(false)}
-            <div className="flex flex-col gap-2 border-t border-line-soft pt-3">
-              <button
-                type="button"
-                onClick={() => setStaffDialogOpen(true)}
-                className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
-              >
-                <span className="text-base font-semibold text-ink">
-                  {t('shell.staffNameSample')}
-                </span>
-                <span className="text-sm text-ink-quiet">
-                  {t('shell.computerNameSample')}
-                </span>
-              </button>
+        {/* Scrollable page area + floating drawer & feedback overlay */}
+        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+          {mobileMenuOpen ? (
+            <div
+              data-slot="mobile-menu-drawer"
+              className="absolute inset-x-0 top-0 z-30 flex max-h-full flex-col gap-3 overflow-hidden border-b border-line bg-surface p-3 shadow-lg md:hidden"
+            >
+              {renderNavLinks(false)}
+              <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft pt-3">
+                <button
+                  type="button"
+                  onClick={() => setStaffDialogOpen(true)}
+                  className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+                >
+                  <span className="text-base font-semibold text-ink">
+                    {t('shell.staffNameSample')}
+                  </span>
+                  <span className="text-sm text-ink-quiet">
+                    {t('shell.computerNameSample')}
+                  </span>
+                </button>
 
-              <Button
-                type="button"
-                variant="other"
-                size="sm"
-                className="w-full"
-              >
-                {t('shell.lock')}
-              </Button>
+                <Button
+                  type="button"
+                  variant="other"
+                  size="sm"
+                  className="w-full"
+                >
+                  {t('shell.lock')}
+                </Button>
 
-              <Choice<AppLanguage>
-                ariaLabel={t('shell.languageLabel')}
-                value={currentLang}
-                equalWidth
-                onChange={(lang) => {
-                  void setAppLanguage(lang)
-                }}
-                options={[
-                  { value: 'en', label: t('shell.english') },
-                  { value: 'fr', label: t('shell.french') },
-                ]}
-              />
+                <Choice<AppLanguage>
+                  ariaLabel={t('shell.languageLabel')}
+                  value={currentLang}
+                  equalWidth
+                  onChange={(lang) => {
+                    void setAppLanguage(lang)
+                  }}
+                  options={[
+                    { value: 'en', label: t('shell.english') },
+                    { value: 'fr', label: t('shell.french') },
+                  ]}
+                />
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
 
-        <main className="relative flex min-h-0 flex-1 flex-col overflow-y-auto">
-          <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
-            {updateReady ? (
-              <Notice
-                tone="info"
-                title={t('shell.updateReady')}
-                action={
-                  <Button
-                    type="button"
-                    variant="main"
-                    size="sm"
-                    onClick={() => {
-                      void applyPwaUpdate()
-                    }}
-                  >
-                    {t('shell.updateNow')}
-                  </Button>
-                }
-              />
-            ) : null}
+          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+            <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
+              {updateReady ? (
+                <Notice
+                  tone="info"
+                  title={t('shell.updateReady')}
+                  action={
+                    <Button
+                      type="button"
+                      variant="main"
+                      size="sm"
+                      onClick={() => {
+                        void applyPwaUpdate()
+                      }}
+                    >
+                      {t('shell.updateNow')}
+                    </Button>
+                  }
+                />
+              ) : null}
 
-            <Outlet />
-          </div>
+              <Outlet />
+            </div>
+          </main>
 
           <FeedbackViewport />
-        </main>
+        </div>
       </div>
 
       {/* Sync details dialog */}

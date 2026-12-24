@@ -179,7 +179,7 @@ export function GalleryPage() {
   const [notesValue, setNotesValue] = useState('')
   const [passwordValue, setPasswordValue] = useState('12345678')
   const [method, setMethod] = useState('cash')
-  const [pinValue, setPinValue] = useState('12')
+  const [pinValue, setPinValue] = useState('')
   const [searchValue, setSearchValue] = useState('')
   const [layoutSearchValue, setLayoutSearchValue] = useState('')
   const [quantityValue, setQuantityValue] = useState(2)
@@ -991,7 +991,7 @@ export function GalleryPage() {
               {t('gallery:sections.layouts')}
             </h2>
 
-            <div className="flex h-96 flex-col overflow-hidden rounded-md border border-line p-4">
+            <div className="flex h-144 flex-col overflow-hidden rounded-md border border-line p-4">
               <WorkPage
                 title={t('gallery:layouts.workTitle')}
                 subtitle={t('gallery:layouts.workSubtitle')}
@@ -1170,7 +1170,10 @@ export function GalleryPage() {
           </section>
         </div>
 
-        <FeedbackViewport store={galleryFeedback} />
+        <FeedbackViewport
+          store={galleryFeedback}
+          className="fixed inset-x-0 bottom-6 z-40"
+        />
       </div>
     </TooltipProvider>
   )

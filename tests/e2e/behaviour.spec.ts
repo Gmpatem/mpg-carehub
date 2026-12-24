@@ -369,3 +369,123 @@ test('meets responsiveness limits under 4x CPU throttling', async ({
   )
   expect(pressDurationMs).toBeLessThan(100)
 })
+
+test('step 1 review points: floating feedback, short-window menu scrolling with 2px gap, PinField gap, button width, and taller gallery WorkPage', async ({
+  page,
+  browser,
+}) => {
+  // 1 & 2. AppShell menu item spacing (2px), short-window menu scrolling (768x650 and 390x700)
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/h/palm-valley/')
+  const desktopNavGap = await page
+    .locator('aside nav:visible')
+    .first()
+    .evaluate((el) => getComputedStyle(el).rowGap)
+  expect(desktopNavGap).toBe('2px')
+
+  // FeedbackViewport must sit outside scrolling <main>
+  const feedbackInsideMain = await page.evaluate(() => {
+    const main = document.querySelector('main')
+    return Boolean(main?.querySelector('[data-slot="feedback-viewport"]'))
+  })
+  expect(feedbackInsideMain).toBe(false)
+
+  for (const vp of [
+    { width: 768, height: 650 },
+    { width: 390, height: 700 },
+    { width: 390, height: 500 },
+  ]) {
+    await page.setViewportSize(vp)
+    await page.getByRole('button', { name: 'Menu' }).click()
+    const drawer = page.locator('[data-slot="mobile-menu-drawer"]')
+    const navGap = await drawer
+      .locator('nav')
+      .evaluate((el) => getComputedStyle(el).rowGap)
+    expect(navGap).toBe('2px')
+
+    const navOverflow = await drawer
+      .locator('nav')
+      .evaluate((el) => getComputedStyle(el).overflowY)
+    expect(navOverflow).toBe('auto')
+
+    const frBox = await drawer
+      .getByRole('radio', { name: 'Français' })
+      .boundingBox()
+    expect(frBox).not.toBeNull()
+    expect((frBox?.y ?? 0) + (frBox?.height ?? 0)).toBeLessThanOrEqual(
+      vp.height,
+    )
+    await page.getByRole('button', { name: 'Menu' }).click()
+  }
+
+  // 3. FeedbackViewport floats on long scrolled Gallery page without moving content,
+  //    PinField uses 8px gap and empty error boxes, and WorkPage container does not clip SidePanel.
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await page.goto('/gallery')
+
+  const pinGap = await page
+    .locator('[data-slot="pin-field"] > div')
+    .first()
+    .evaluate((el) => getComputedStyle(el).columnGap)
+  expect(pinGap).toBe('8px')
+
+  const workLayoutMetrics = await page
+    .locator('[data-slot="work-page"]')
+    .first()
+    .evaluate((el) => {
+      const container = el.parentElement
+      const panel = el.querySelector('[data-slot="side-panel"]')
+      if (!container || !panel) return null
+      return {
+        containerHeight: container.getBoundingClientRect().height,
+        panelBottom: panel.getBoundingClientRect().bottom,
+        containerBottom: container.getBoundingClientRect().bottom,
+      }
+    })
+  expect(workLayoutMetrics).not.toBeNull()
+  expect(workLayoutMetrics!.containerHeight).toBeGreaterThanOrEqual(500)
+  expect(workLayoutMetrics!.panelBottom).toBeLessThanOrEqual(
+    workLayoutMetrics!.containerBottom + 1,
+  )
+
+  // Scroll down on Gallery to "Scan ok" and show feedback: scroll position & heights stay identical
+  const scanBtn = page.getByRole('button', { name: 'Scan ok' })
+  await scanBtn.scrollIntoViewIfNeeded()
+  const beforeScroll = await page.evaluate(() => ({
+    scrollY: window.scrollY,
+    scrollHeight: document.documentElement.scrollHeight,
+  }))
+  await scanBtn.click()
+  const scanRect = await page.locator('[data-slot="scan-result"]').boundingBox()
+  expect(scanRect).not.toBeNull()
+  expect((scanRect?.y ?? 0) + (scanRect?.height ?? 0)).toBeLessThanOrEqual(768)
+  const afterScroll = await page.evaluate(() => ({
+    scrollY: window.scrollY,
+    scrollHeight: document.documentElement.scrollHeight,
+  }))
+  expect(afterScroll.scrollY).toBe(beforeScroll.scrollY)
+  expect(afterScroll.scrollHeight).toBe(beforeScroll.scrollHeight)
+
+  // 4. Working button keeps width and delays ring for 300ms
+  const noSwContext = await browser.newContext({ serviceWorkers: 'block' })
+  const codePage = await noSwContext.newPage()
+  await codePage.route('**/delay-hospital/brand.json', async (route) => {
+    await new Promise((r) => setTimeout(r, 800))
+    await route.fulfill({ status: 404, body: '' })
+  })
+  await codePage.goto('/')
+  const continueBtn = codePage.locator('form button[type="submit"]')
+  const widthBefore = (await continueBtn.boundingBox())!.width
+  await codePage.getByLabel('Hospital code').fill('delay-hospital')
+  await continueBtn.click()
+  // Immediately after click (< 300ms), button is disabled, keeps width, no working ring yet
+  await expect(continueBtn).toBeDisabled()
+  const widthDuring = (await continueBtn.boundingBox())!.width
+  expect(Math.abs(widthDuring - widthBefore)).toBeLessThanOrEqual(1)
+  await expect(continueBtn).not.toHaveAttribute('data-working', 'true')
+  // After 300ms, working ring + label show and width stays unchanged
+  await expect(continueBtn).toHaveAttribute('data-working', 'true')
+  const widthWorking = (await continueBtn.boundingBox())!.width
+  expect(Math.abs(widthWorking - widthBefore)).toBeLessThanOrEqual(1)
+  await noSwContext.close()
+})

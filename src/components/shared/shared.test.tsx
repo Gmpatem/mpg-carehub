@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { App } from '@/app/App'
+import { Choice } from '@/components/shared/Choice'
 import {
   EntryTable,
   type EntryTableColumn,
@@ -12,8 +13,10 @@ import {
   FeedbackViewport,
 } from '@/components/shared/FeedbackHost'
 import { Money } from '@/components/shared/Money'
+import { PinField } from '@/components/shared/PinField'
 import { ScanResult } from '@/components/shared/ScanResult'
 import { Toast } from '@/components/shared/Toast'
+import { Button } from '@/components/ui/button'
 
 interface RowItem {
   id: string
@@ -277,7 +280,131 @@ describe('Shared components review requirements', () => {
     const input = screen.getByLabelText('Hospital code')
     input.blur()
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
-
     expect(document.activeElement).toBe(input)
+
+    fireEvent.change(input, { target: { value: '   ' } })
+    input.blur()
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('shows working ring on Button only after 300 ms while locking clicks immediately', () => {
+    vi.useFakeTimers()
+
+    function LoadingHarness() {
+      const [loading, setLoading] = useState(false)
+      return (
+        <Button
+          type="button"
+          variant="main"
+          loading={loading}
+          loadingLabel="Saving…"
+          onClick={() => setLoading(true)}
+        >
+          Save
+        </Button>
+      )
+    }
+
+    render(<LoadingHarness />)
+    const btn = screen.getByRole('button', { name: 'Save' })
+    fireEvent.click(btn)
+
+    expect(btn).toBeDisabled()
+    expect(btn).not.toHaveAttribute('data-working', 'true')
+    expect(screen.queryByText('Saving…')).toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(250)
+    })
+    expect(btn).not.toHaveAttribute('data-working', 'true')
+    expect(screen.queryByText('Saving…')).toBeNull()
+
+    act(() => {
+      vi.advanceTimersByTime(50)
+    })
+    expect(btn).toHaveAttribute('data-working', 'true')
+    expect(screen.getByText('Saving…')).toBeVisible()
+  })
+
+  it('clears and focuses PinField after an error and uses 8 px box gap', () => {
+    function PinHarness() {
+      const [pin, setPin] = useState('')
+      const [error, setError] = useState<string | undefined>()
+      return (
+        <PinField
+          label="PIN"
+          value={pin}
+          onChange={setPin}
+          onComplete={() => setError('Wrong PIN. 3 tries left.')}
+          error={error}
+        />
+      )
+    }
+
+    const { container } = render(<PinHarness />)
+    const boxRow = container.querySelector('[data-slot="pin-field"] > div')
+    expect(boxRow?.className).toContain('gap-2')
+    expect(boxRow?.className).not.toContain('gap-3')
+
+    const input = screen.getByLabelText('PIN')
+    input.focus()
+    fireEvent.change(input, { target: { value: '1234' } })
+
+    expect(screen.getByText('Wrong PIN. 3 tries left.')).toBeInTheDocument()
+    expect((input as HTMLInputElement).value).toBe('')
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('supports arrow keys and one Tab stop in Choice', () => {
+    function ChoiceHarness() {
+      const [val, setVal] = useState('cash')
+      return (
+        <Choice
+          ariaLabel="Payment method"
+          value={val}
+          onChange={setVal}
+          options={[
+            { value: 'cash', label: 'Cash' },
+            { value: 'mtn', label: 'MTN MoMo' },
+            { value: 'orange', label: 'Orange Money', disabled: true },
+            { value: 'card', label: 'Bank' },
+          ]}
+        />
+      )
+    }
+
+    render(<ChoiceHarness />)
+    const cash = screen.getByRole('radio', { name: 'Cash' })
+    const mtn = screen.getByRole('radio', { name: 'MTN MoMo' })
+    const orange = screen.getByRole('radio', { name: 'Orange Money' })
+    const bank = screen.getByRole('radio', { name: 'Bank' })
+
+    expect(cash).toHaveAttribute('tabindex', '0')
+    expect(mtn).toHaveAttribute('tabindex', '-1')
+    expect(orange).toHaveAttribute('tabindex', '-1')
+    expect(bank).toHaveAttribute('tabindex', '-1')
+
+    cash.focus()
+    fireEvent.keyDown(cash, { key: 'ArrowRight' })
+    expect(mtn).toHaveAttribute('aria-checked', 'true')
+    expect(mtn).toHaveAttribute('tabindex', '0')
+    expect(cash).toHaveAttribute('tabindex', '-1')
+    expect(document.activeElement).toBe(mtn)
+
+    // Skips disabled 'orange' option
+    fireEvent.keyDown(mtn, { key: 'ArrowRight' })
+    expect(bank).toHaveAttribute('aria-checked', 'true')
+    expect(document.activeElement).toBe(bank)
+
+    // Wraps to first
+    fireEvent.keyDown(bank, { key: 'ArrowRight' })
+    expect(cash).toHaveAttribute('aria-checked', 'true')
+    expect(document.activeElement).toBe(cash)
+
+    // ArrowLeft wraps back to last enabled
+    fireEvent.keyDown(cash, { key: 'ArrowLeft' })
+    expect(bank).toHaveAttribute('aria-checked', 'true')
+    expect(document.activeElement).toBe(bank)
   })
 })
