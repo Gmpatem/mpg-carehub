@@ -22,6 +22,11 @@ describe('Stage 2 Part 1 Zod op schemas', () => {
     expect(
       pushOpsBatchSchema.safeParse({ ops: Array(51).fill(sampleOp) }).success,
     ).toBe(false)
+    expect(
+      pushOpsBatchSchema.safeParse({
+        ops: [{ ...sampleOp, device_id: null }],
+      }).success,
+    ).toBe(false)
   })
 
   it('validates patient.create and patient.update', () => {
@@ -148,5 +153,18 @@ describe('Stage 2 Part 1 Zod op schemas', () => {
         expiry_warning_days: 90,
       }).success,
     ).toBe(true)
+
+    expect(
+      parseOpPayload('clinic.save', {
+        name: 'Very Long Hospital Name For Testing',
+        short_name: 'A'.repeat(31),
+        main_colour: 'teal',
+        paper_width: '80',
+        default_language: 'en',
+        unpaid_dispensing: 'warn',
+        room_charge_rule: 'per_night',
+        expiry_warning_days: 90,
+      }).success,
+    ).toBe(false)
   })
 })

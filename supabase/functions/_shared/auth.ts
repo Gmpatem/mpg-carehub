@@ -36,6 +36,15 @@ export function getSupabaseSecretKey(): string {
   return key
 }
 
+export function getSupabasePublicKey(): string {
+  return (
+    Deno.env.get('SUPABASE_PUBLISHABLE_KEY')?.trim() ||
+    Deno.env.get('SB_PUBLISHABLE_KEY')?.trim() ||
+    Deno.env.get('SUPABASE_ANON_KEY')?.trim() ||
+    getSupabaseSecretKey()
+  )
+}
+
 export function createAdminClient(): SupabaseClient {
   return createClient(requireEnv('SUPABASE_URL'), getSupabaseSecretKey(), {
     auth: {
@@ -48,6 +57,8 @@ export function createAdminClient(): SupabaseClient {
 const HOSPITAL_CODE_RE = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/
 
 export interface AuthenticatedStaffContext {
+  jwt: string
+  userEmail: string
   staff: {
     id: string
     clinic_id: string
@@ -56,6 +67,7 @@ export interface AuthenticatedStaffContext {
     username: string
     roles: string[]
     active: boolean
+    must_change_password: boolean
   }
   clinic: {
     id: string
@@ -73,7 +85,8 @@ export interface AuthenticatedStaffContext {
 export async function authenticateStaffAction(
   req: Request,
   adminClient: SupabaseClient,
-  requiredAction: string,
+  requiredAction: string | null,
+  options: { allowMustChangePassword?: boolean } = {},
 ): Promise<
   { ok: true; context: AuthenticatedStaffContext } | { ok: false; response: Response }
 > {
@@ -114,7 +127,9 @@ export async function authenticateStaffAction(
 
   const { data: staffRow, error: staffErr } = await adminClient
     .from('staff')
-    .select('id, clinic_id, user_id, full_name, username, roles, active')
+    .select(
+      'id, clinic_id, user_id, full_name, username, roles, active, must_change_password',
+    )
     .eq('user_id', userData.user.id)
     .maybeSingle()
 
@@ -156,25 +171,39 @@ export async function authenticateStaffAction(
     }
   }
 
-  const { data: permRows, error: permErr } = await adminClient
-    .from('role_permissions')
-    .select('action')
-    .in('role_code', staffRow.roles)
-    .eq('action', requiredAction)
-
-  if (permErr || !permRows || permRows.length === 0) {
+  if (!options.allowMustChangePassword && staffRow.must_change_password) {
     return {
       ok: false,
       response: jsonResponse(403, {
-        error: 'forbidden',
-        message: 'Your role cannot perform this action.',
+        error: 'password_change_required',
+        message: 'You must set your own password before performing this action.',
       }),
+    }
+  }
+
+  if (requiredAction !== null) {
+    const { data: permRows, error: permErr } = await adminClient
+      .from('role_permissions')
+      .select('action')
+      .in('role_code', staffRow.roles)
+      .eq('action', requiredAction)
+
+    if (permErr || !permRows || permRows.length === 0) {
+      return {
+        ok: false,
+        response: jsonResponse(403, {
+          error: 'forbidden',
+          message: 'Your role cannot perform this action.',
+        }),
+      }
     }
   }
 
   return {
     ok: true,
     context: {
+      jwt,
+      userEmail: userData.user.email ?? '',
       staff: staffRow,
       clinic: clinicRow,
     },

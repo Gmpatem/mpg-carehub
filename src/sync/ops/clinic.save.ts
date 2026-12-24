@@ -6,7 +6,7 @@ const DATA_IMAGE_PNG_OR_JPEG =
 
 export const clinicSavePayloadSchema = z.strictObject({
   name: z.string().trim().min(1).max(200),
-  short_name: z.string().trim().min(1).max(80),
+  short_name: z.string().trim().min(1).max(30),
   logo: z
     .string()
     .max(72000)

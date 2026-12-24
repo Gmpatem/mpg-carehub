@@ -5,6 +5,8 @@ import { patientUpdatePayloadSchema } from '@/sync/ops/patient.update'
 import { productSavePayloadSchema } from '@/sync/ops/product.save'
 import { serviceSavePayloadSchema } from '@/sync/ops/service.save'
 
+export { OP_REASONS, type OpReasonCode } from '@/sync/ops/reasons'
+
 export const OP_PAYLOAD_SCHEMAS = {
   'patient.create': patientCreatePayloadSchema,
   'patient.update': patientUpdatePayloadSchema,

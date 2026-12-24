@@ -1,7 +1,9 @@
+import { createClient } from 'npm:@supabase/supabase-js@2'
 import {
   authenticateStaffAction,
   corsHeaders,
   createAdminClient,
+  getSupabasePublicKey,
   jsonResponse,
   requireEnv,
 } from '../_shared/auth.ts'
@@ -9,6 +11,11 @@ import {
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,39}$/
 
 type StaffAdminBody =
+  | {
+      action: 'set_own_password'
+      old_password: string
+      new_password: string
+    }
   | {
       action: 'create'
       full_name: string
@@ -84,14 +91,99 @@ Deno.serve(async (req) => {
 
   let adminClient: ReturnType<typeof createAdminClient>
   let staffEmailDomain: string
+  let supabaseUrl: string
   try {
     adminClient = createAdminClient()
+    supabaseUrl = requireEnv('SUPABASE_URL')
     staffEmailDomain = requireEnv('STAFF_EMAIL_DOMAIN').toLowerCase()
   } catch (err) {
     return jsonResponse(500, {
       error: 'server_misconfigured',
       message: err instanceof Error ? err.message : 'Server configuration error',
     })
+  }
+
+  let body: StaffAdminBody
+  try {
+    body = (await req.json()) as StaffAdminBody
+  } catch {
+    return jsonResponse(400, {
+      error: 'invalid_json',
+      message: 'Request body must be valid JSON.',
+    })
+  }
+
+  if (body.action === 'set_own_password') {
+    const selfAuth = await authenticateStaffAction(req, adminClient, null, {
+      allowMustChangePassword: true,
+    })
+    if (!selfAuth.ok) {
+      return selfAuth.response
+    }
+    const { staff: actor, clinic, jwt, userEmail } = selfAuth.context
+
+    if (typeof body.old_password !== 'string' || !body.old_password) {
+      return jsonResponse(400, {
+        error: 'invalid_old_password',
+        message: 'Current password is required.',
+      })
+    }
+    const pwError = validatePassword(body.new_password)
+    if (pwError) {
+      return jsonResponse(400, { error: 'weak_password', message: pwError })
+    }
+    if (body.new_password === body.old_password) {
+      return jsonResponse(400, {
+        error: 'password_must_differ',
+        message: 'New password must be different from the old password.',
+      })
+    }
+
+    const emailToVerify =
+      userEmail || `${actor.username}.${clinic.code}@${staffEmailDomain}`
+    const verifyClient = createClient(supabaseUrl, getSupabasePublicKey(), {
+      auth: { persistSession: false, autoRefreshToken: false },
+    })
+    const { error: checkErr } = await verifyClient.auth.signInWithPassword({
+      email: emailToVerify,
+      password: body.old_password,
+    })
+    if (checkErr) {
+      return jsonResponse(400, {
+        error: 'invalid_old_password',
+        message: 'Current password is incorrect.',
+      })
+    }
+
+    const { error: updateErr } = await adminClient.auth.admin.updateUserById(
+      actor.user_id,
+      { password: body.new_password },
+    )
+    if (updateErr) {
+      return jsonResponse(400, {
+        error: 'password_update_failed',
+        message: updateErr.message,
+      })
+    }
+
+    // End all other logins for this staff member
+    await adminClient.auth.admin.signOut(jwt, 'others')
+
+    const { data: updated, error: rpcErr } = await adminClient.rpc(
+      'admin_set_own_password',
+      {
+        p_clinic_id: clinic.id,
+        p_staff_id: actor.id,
+      },
+    )
+    if (rpcErr) {
+      return jsonResponse(400, {
+        error: 'password_update_failed',
+        message: rpcErr.message,
+      })
+    }
+
+    return jsonResponse(200, { staff: updated })
   }
 
   const authResult = await authenticateStaffAction(
@@ -103,16 +195,6 @@ Deno.serve(async (req) => {
     return authResult.response
   }
   const { staff: actor, clinic } = authResult.context
-
-  let body: StaffAdminBody
-  try {
-    body = (await req.json()) as StaffAdminBody
-  } catch {
-    return jsonResponse(400, {
-      error: 'invalid_json',
-      message: 'Request body must be valid JSON.',
-    })
-  }
 
   if (body.action === 'create') {
     const fullName =
@@ -195,7 +277,8 @@ Deno.serve(async (req) => {
     body.action === 'set_active' ||
     body.action === 'deactivate'
   ) {
-    const targetId = typeof body.staff_id === 'string' ? body.staff_id.trim() : ''
+    const targetId =
+      typeof body.staff_id === 'string' ? body.staff_id.trim() : ''
     if (!targetId) {
       return jsonResponse(400, {
         error: 'invalid_staff_id',
@@ -229,6 +312,7 @@ Deno.serve(async (req) => {
         'admin_set_staff_roles',
         {
           p_clinic_id: clinic.id,
+          p_actor_staff_id: actor.id,
           p_staff_id: target.id,
           p_roles: roleCheck.roles,
         },
@@ -261,6 +345,7 @@ Deno.serve(async (req) => {
         'admin_mark_staff_password_reset',
         {
           p_clinic_id: clinic.id,
+          p_actor_staff_id: actor.id,
           p_staff_id: target.id,
           p_must_change_password: body.must_change_password ?? true,
         },
@@ -279,6 +364,7 @@ Deno.serve(async (req) => {
       'admin_set_staff_active',
       {
         p_clinic_id: clinic.id,
+        p_actor_staff_id: actor.id,
         p_staff_id: target.id,
         p_active: nextActive,
       },

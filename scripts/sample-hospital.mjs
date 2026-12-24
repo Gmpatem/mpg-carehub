@@ -10,19 +10,23 @@ import {
 } from './lib/supabase-script.mjs'
 
 async function removeHospital(adminClient, code) {
-  const { data: staffRows } = await adminClient
+  const { data: existingClinic, error: fetchErr } = await adminClient
     .from('clinics')
-    .select('id, code, staff(user_id)')
+    .select('id, code, is_sample, staff(user_id)')
     .eq('code', code)
     .maybeSingle()
 
-  if (!staffRows) {
+  if (fetchErr) throw fetchErr
+  if (!existingClinic) {
     console.log(`Hospital "${code}" does not exist.`)
     return
   }
+  if (!existingClinic.is_sample) {
+    throw new Error(`Refusing to delete real (non-sample) hospital "${code}".`)
+  }
 
-  const userIds = Array.isArray(staffRows.staff)
-    ? staffRows.staff.map((s) => s.user_id).filter(Boolean)
+  const userIds = Array.isArray(existingClinic.staff)
+    ? existingClinic.staff.map((s) => s.user_id).filter(Boolean)
     : []
 
   const { data: bucketFiles } = await adminClient.storage
@@ -58,10 +62,16 @@ async function createSampleStaffAndClinic(
 ) {
   const existing = await adminClient
     .from('clinics')
-    .select('id')
+    .select('id, is_sample')
     .eq('code', code)
     .maybeSingle()
+
   if (existing.data) {
+    if (!existing.data.is_sample) {
+      throw new Error(
+        `Refusing to overwrite existing non-sample hospital "${code}".`,
+      )
+    }
     await removeHospital(adminClient, code)
   }
 
@@ -71,6 +81,7 @@ async function createSampleStaffAndClinic(
     code,
     name,
     short_name: shortName,
+    is_sample: true,
     main_colour: colour,
     phone: '+237 600 000 100',
     address: 'Sample Medical Road, Douala',
@@ -163,6 +174,40 @@ async function createSampleStaffAndClinic(
   return { clinicId, adminCreds }
 }
 
+async function seedBatched(
+  adminClient,
+  clinicId,
+  { products, patients, visits, billItems, payments },
+) {
+  const stepCall = async (step, offset, count) => {
+    const { data, error } = await adminClient.rpc('mpg_seed_sample_step', {
+      p_clinic_id: clinicId,
+      p_step: step,
+      p_offset: offset,
+      p_count: count,
+      p_total_patients: patients,
+      p_total_visits: visits,
+    })
+    if (error) throw error
+    return data
+  }
+
+  await stepCall('init', 0, 0)
+
+  const runChunks = async (step, total, chunkSize) => {
+    for (let offset = 0; offset < total; offset += chunkSize) {
+      const count = Math.min(chunkSize, total - offset)
+      await stepCall(step, offset, count)
+    }
+  }
+
+  await runChunks('products', products, 2000)
+  await runChunks('patients', patients, 5000)
+  await runChunks('visits', visits, 10000)
+  await runChunks('bill_items', billItems, 20000)
+  await runChunks('payments', payments, 20000)
+}
+
 async function main() {
   const args = parseCliArgs()
   const mode = (args.mode || 'small').trim().toLowerCase()
@@ -187,16 +232,14 @@ async function main() {
         colour: 'teal',
       },
     )
-    const { data, error } = await adminClient.rpc('mpg_seed_sample_hospital', {
-      p_clinic_id: clinicId,
-      p_patient_count: 25,
-      p_visit_count: 40,
-      p_item_count: 80,
-      p_payment_count: 35,
-      p_product_count: 15,
+    await seedBatched(adminClient, clinicId, {
+      products: 15,
+      patients: 25,
+      visits: 40,
+      billItems: 80,
+      payments: 35,
     })
-    if (error) throw error
-    console.log(`Small sample hospital created: ${code}`, data)
+    console.log(`Small sample hospital created: ${code}`)
     console.log(
       `Admin login: ${adminCreds.username} / one-time password: ${adminCreds.password}`,
     )
@@ -215,16 +258,16 @@ async function main() {
         colour: 'blue',
       },
     )
-    const { data, error } = await adminClient.rpc('mpg_seed_sample_hospital', {
-      p_clinic_id: clinicId,
-      p_patient_count: 20000,
-      p_visit_count: 60000,
-      p_item_count: 200000,
-      p_payment_count: 80000,
-      p_product_count: 2000,
+    await seedBatched(adminClient, clinicId, {
+      products: 2000,
+      patients: 20000,
+      visits: 60000,
+      billItems: 200000,
+      payments: 80000,
     })
-    if (error) throw error
-    console.log(`Full benchmark sample hospital created: ${code}`, data)
+    console.log(
+      `Full benchmark sample hospital created: ${code} (20k patients, 60k visits, 200k items, 80k payments, 2k products)`,
+    )
     console.log(
       `Admin login: ${adminCreds.username} / one-time password: ${adminCreds.password}`,
     )

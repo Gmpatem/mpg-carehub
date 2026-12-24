@@ -140,6 +140,7 @@ Deno.serve(async (req) => {
     req,
     adminClient,
     'brand.manage',
+    { allowMustChangePassword: true },
   )
   if (!authResult.ok) {
     return authResult.response

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { createInterface } from 'node:readline/promises'
+import { stdin, stdout } from 'node:process'
 import {
   createScriptAdminClient,
   createScriptPublishableClient,
@@ -9,13 +11,51 @@ import {
   requireScriptConfig,
 } from './lib/supabase-script.mjs'
 
+async function resolveShortName(name, providedShortName) {
+  if (typeof providedShortName === 'string' && providedShortName.trim()) {
+    const trimmed = providedShortName.trim()
+    if (trimmed.length > 30) {
+      throw new Error(
+        `--short-name must be at most 30 characters (got ${trimmed.length}).`,
+      )
+    }
+    return trimmed
+  }
+
+  if (name.length <= 30) {
+    return name
+  }
+
+  if (!stdin.isTTY) {
+    throw new Error(
+      `Hospital name exceeds 30 characters (${name.length}); pass --short-name (at most 30 characters).`,
+    )
+  }
+
+  const rl = createInterface({ input: stdin, output: stdout })
+  try {
+    while (true) {
+      const answer = (
+        await rl.question(
+          `Hospital name is ${name.length} characters. Enter short name (1-30 chars): `,
+        )
+      ).trim()
+      if (answer.length >= 1 && answer.length <= 30) {
+        return answer
+      }
+      console.error('Short name must be between 1 and 30 characters.')
+    }
+  } finally {
+    rl.close()
+  }
+}
+
 async function main() {
   const args = parseCliArgs()
   const config = requireScriptConfig({ requireAppAndDomain: true })
 
   const code = (args.code || '').trim().toLowerCase()
   const name = (args.name || '').trim()
-  const shortName = (args['short-name'] || name).trim()
   const colour = (args.colour || 'teal').trim().toLowerCase()
   const timezone = (args.timezone || 'Africa/Douala').trim()
   const currency = (args.currency || 'XAF').trim().toUpperCase()
@@ -27,15 +67,18 @@ async function main() {
     .map((m) => m.trim())
     .filter(Boolean)
   const hasPharmacy = args['no-pharmacy'] !== 'true'
+  const isSample = args.sample === 'true'
   const adminName = (args['admin-name'] || 'Hospital Admin').trim()
   const adminUsername = (args['admin-username'] || 'admin').trim().toLowerCase()
 
   if (!code || !name) {
     console.error(
-      'Usage: node scripts/create-hospital.mjs --code <code> --name "<Hospital Name>" [--short-name "..."] [--colour teal|blue|green|purple|plum|slate] [--timezone Africa/Douala] [--currency XAF] [--payment-methods cash,mtn_momo,orange_money] [--no-pharmacy] [--admin-name "..."] [--admin-username admin]',
+      'Usage: node scripts/create-hospital.mjs --code <code> --name "<Hospital Name>" [--short-name "..."] [--colour teal|blue|green|purple|plum|slate] [--timezone Africa/Douala] [--currency XAF] [--payment-methods cash,mtn_momo,orange_money] [--no-pharmacy] [--admin-name "..."] [--admin-username admin] [--sample]',
     )
     process.exit(1)
   }
+
+  const shortName = await resolveShortName(name, args['short-name'])
 
   const modules = hasPharmacy
     ? ['cashier', 'patients', 'pharmacy', 'inventory', 'reports', 'settings']
@@ -70,6 +113,7 @@ async function main() {
       code,
       name,
       short_name: shortName,
+      is_sample: isSample,
       main_colour: colour,
       country,
       currency,
@@ -95,6 +139,12 @@ async function main() {
       seq: 1,
     })
     if (staffErr) throw staffErr
+
+    if (args['simulate-failure'] === 'true') {
+      throw new Error(
+        'Simulated halfway failure after creating clinic and admin',
+      )
+    }
 
     const pubClient = createScriptPublishableClient(config)
     const { data: signInData, error: signInErr } =
@@ -123,9 +173,33 @@ async function main() {
     console.log(`Admin username: ${adminUsername}`)
     console.log(`One-time password (shown once): ${password}`)
   } catch (err) {
-    await adminClient.from('staff').delete().eq('id', staffId)
-    await adminClient.from('clinics').delete().eq('id', clinicId)
-    await adminClient.auth.admin.deleteUser(createdAuth.user.id)
+    const cleanupErrors = []
+    try {
+      const { error: dbCleanupErr } = await adminClient.rpc(
+        'mpg_cleanup_failed_hospital_setup',
+        { p_clinic_id: clinicId },
+      )
+      if (dbCleanupErr) cleanupErrors.push(dbCleanupErr.message)
+    } catch (cleanupEx) {
+      cleanupErrors.push(
+        cleanupEx instanceof Error ? cleanupEx.message : String(cleanupEx),
+      )
+    }
+
+    try {
+      const { error: authCleanupErr } = await adminClient.auth.admin.deleteUser(
+        createdAuth.user.id,
+      )
+      if (authCleanupErr) cleanupErrors.push(authCleanupErr.message)
+    } catch (cleanupEx) {
+      cleanupErrors.push(
+        cleanupEx instanceof Error ? cleanupEx.message : String(cleanupEx),
+      )
+    }
+
+    if (cleanupErrors.length > 0) {
+      console.error(`Cleanup failed after error: ${cleanupErrors.join('; ')}`)
+    }
     throw err
   }
 }

@@ -12,22 +12,63 @@ export interface RenderedHospitalIcons {
   iconMaskable512: Uint8Array
 }
 
+const SMALL_CONNECTOR_WORDS = new Set([
+  'of',
+  'the',
+  'and',
+  'for',
+  'in',
+  'to',
+  'at',
+  'by',
+  'de',
+  'du',
+  'des',
+  'la',
+  'le',
+  'les',
+  'et',
+  'en',
+  'au',
+  'aux',
+  'd',
+  'l',
+])
+
+function normalizeConnectorToken(token: string): string {
+  return token
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+}
+
 export function deriveHospitalInitials(
   name: string,
   shortName?: string | null,
 ): string {
-  const source = (shortName?.trim() || name.trim()).replace(
-    /[^a-zA-Z0-9\s-]/g,
-    ' ',
+  const source = (shortName?.trim() || name.trim())
+    .replace(/['’]/g, ' ')
+    .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
+  const rawWords = source.split(/[\s-]+/).filter(Boolean)
+  const significant = rawWords.filter(
+    (word) => !SMALL_CONNECTOR_WORDS.has(normalizeConnectorToken(word)),
   )
-  const words = source.split(/[\s-]+/).filter(Boolean)
+  const words = significant.length > 0 ? significant : rawWords
+
   if (words.length >= 2) {
-    return `${words[0][0]}${words[1][0]}`.toUpperCase()
+    const first = Array.from(words[0])[0] ?? ''
+    const second = Array.from(words[1])[0] ?? ''
+    return `${first}${second}`.toLocaleUpperCase('fr')
   }
   if (words.length === 1) {
-    return words[0].slice(0, 2).toUpperCase()
+    const first = Array.from(words[0])[0] ?? ''
+    return first.toLocaleUpperCase('fr')
   }
-  return 'MC'
+  return 'M'
+}
+
+export function canUseLogoInIcon(width: number, height: number): boolean {
+  return width > 0 && height > 0 && width <= height * 2
 }
 
 function loadImageElement(src: string): Promise<HTMLImageElement> {
@@ -42,7 +83,7 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
 
 async function renderSingleIconPng(
   size: number,
-  paddingRatio: number,
+  logoBoxRatio: number,
   options: DrawHospitalIconsInput,
   loadedLogo: HTMLImageElement | null,
 ): Promise<Uint8Array> {
@@ -54,15 +95,15 @@ async function renderSingleIconPng(
     throw new Error('2D canvas context unavailable')
   }
 
-  if (
-    loadedLogo &&
-    loadedLogo.naturalWidth > 0 &&
-    loadedLogo.naturalHeight > 0
-  ) {
+  const useLogo =
+    loadedLogo !== null &&
+    canUseLogoInIcon(loadedLogo.naturalWidth, loadedLogo.naturalHeight)
+
+  if (useLogo && loadedLogo) {
     ctx.fillStyle = options.whiteHex
     ctx.fillRect(0, 0, size, size)
 
-    const maxBox = size * (1 - paddingRatio * 2)
+    const maxBox = size * logoBoxRatio
     const scale = Math.min(
       maxBox / loadedLogo.naturalWidth,
       maxBox / loadedLogo.naturalHeight,
@@ -77,9 +118,8 @@ async function renderSingleIconPng(
     ctx.fillRect(0, 0, size, size)
 
     const initials = deriveHospitalInitials(options.name, options.shortName)
-    const fontScale = paddingRatio >= 0.18 ? 0.34 : 0.42
     ctx.fillStyle = options.whiteHex
-    ctx.font = `700 ${Math.round(size * fontScale)}px "Public Sans", "Segoe UI", system-ui, sans-serif`
+    ctx.font = `700 ${Math.round(size * 0.4)}px "Public Sans", "Segoe UI", system-ui, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(initials, size / 2, size / 2 + Math.round(size * 0.02))
@@ -107,9 +147,9 @@ export async function renderHospitalBrandIcons(
     : null
 
   const [icon192, icon512, iconMaskable512] = await Promise.all([
-    renderSingleIconPng(192, 0.1, options, loadedLogo),
-    renderSingleIconPng(512, 0.1, options, loadedLogo),
-    renderSingleIconPng(512, 0.2, options, loadedLogo),
+    renderSingleIconPng(192, 0.8, options, loadedLogo),
+    renderSingleIconPng(512, 0.8, options, loadedLogo),
+    renderSingleIconPng(512, 0.56, options, loadedLogo),
   ])
 
   return { icon192, icon512, iconMaskable512 }
