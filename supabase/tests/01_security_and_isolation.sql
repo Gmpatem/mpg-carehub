@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(17);
 
 -- Helper: create two isolated hospitals with auth users + staff
 do $$
@@ -36,10 +36,10 @@ begin
     (v_ca, 'pgtap-a', 'Hospital A', 'Hosp A'),
     (v_cb, 'pgtap-b', 'Hospital B', 'Hosp B');
 
-  insert into public.staff (id, clinic_id, user_id, full_name, username, roles, active, seq) values
-    (v_sa_admin, v_ca, v_ua_admin, 'Admin A', 'admina', array['admin'], true, 1),
-    (v_sa_cashier, v_ca, v_ua_cashier, 'Cashier A', 'cashiera', array['cashier'], true, 2),
-    (v_sb_admin, v_cb, v_ub_admin, 'Admin B', 'adminb', array['admin'], true, 1);
+  insert into public.staff (id, clinic_id, user_id, full_name, username, roles, active, must_change_password, seq) values
+    (v_sa_admin, v_ca, v_ua_admin, 'Admin A', 'admina', array['admin'], true, false, 1),
+    (v_sa_cashier, v_ca, v_ua_cashier, 'Cashier A', 'cashiera', array['cashier'], true, false, 2),
+    (v_sb_admin, v_cb, v_ub_admin, 'Admin B', 'adminb', array['admin'], true, false, 1);
 
   insert into public.devices (id, clinic_id, device_number, label, department, created_by, seq) values
     (v_dev_b, v_cb, 1, 'Cashier B1', 'cashier', v_sb_admin, 2);
@@ -156,16 +156,16 @@ end $$;
 select pass('Anon cannot select from any table in public (checked dynamically)');
 
 -- 5. Active Hospital A Admin cannot read ANY Hospital B row across every discovered clinic table
+--    AND fails if any clinic table is missing RLS policies or Hospital B test fixture rows
 do $$
 declare
   v_tbl text;
   v_has_clinic_id boolean;
+  v_pol_count integer;
+  v_b_count bigint;
   v_count bigint;
   v_cb uuid := 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb1';
 begin
-  perform set_config('role', 'authenticated', true);
-  perform set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}', true);
-
   for v_tbl in
     select tablename from pg_tables
     where schemaname = 'public'
@@ -181,6 +181,32 @@ begin
       raise exception 'Table public.% lacks clinic_id protection column', v_tbl;
     end if;
 
+    select count(*) into v_pol_count
+    from pg_policies
+    where schemaname = 'public' and tablename = v_tbl;
+
+    if v_pol_count = 0 then
+      raise exception 'Table public.% has no RLS policies', v_tbl;
+    end if;
+
+    execute format('select count(*) from public.%I where clinic_id = $1', v_tbl)
+      into v_b_count
+      using v_cb;
+
+    if v_b_count = 0 then
+      raise exception 'Table public.% has zero Hospital B fixture rows so isolation test cannot verify it', v_tbl;
+    end if;
+  end loop;
+
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}', true);
+
+  for v_tbl in
+    select tablename from pg_tables
+    where schemaname = 'public'
+      and tablename not in ('roles', 'role_permissions', 'app_errors')
+    order by tablename
+  loop
     execute format('select count(*) from public.%I where clinic_id = $1', v_tbl)
       into v_count
       using v_cb;
@@ -200,7 +226,7 @@ begin
 
   perform set_config('role', 'postgres', true);
 end $$;
-select pass('Hospital A cannot read Hospital B across every discovered table or app_errors');
+select pass('Hospital A cannot read Hospital B across every discovered table (and rejects empty/unprotected tables)');
 
 -- 6. Authenticated staff cannot INSERT, UPDATE, or DELETE directly in ANY public table
 do $$
@@ -285,6 +311,42 @@ select throws_ok(
   'P0001',
   'cannot_remove_last_admin',
   'Database trigger refuses deactivating last active Admin'
+);
+
+-- 13-17. Staff with must_change_password = true is refused direct reads, pull_changes, push_ops, register_device, reserve_numbers
+update public.staff set must_change_password = true where id = 'aaaaaaaa-1111-4111-8111-000000000001';
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"aaaaaaaa-0000-4000-8000-000000000001","role":"authenticated"}';
+
+select throws_ok(
+  $$select count(*) from public.patients$$,
+  '42501',
+  'password_change_required',
+  'Direct table read refused with password_change_required'
+);
+select throws_ok(
+  $$select public.pull_changes('pgtap-a', 0, 10)$$,
+  '42501',
+  'password_change_required',
+  'pull_changes refused with password_change_required'
+);
+select throws_ok(
+  $$select public.register_device('pgtap-a', 'Desk', 'cashier')$$,
+  '42501',
+  'password_change_required',
+  'register_device refused with password_change_required'
+);
+select throws_ok(
+  $$select public.reserve_numbers('pgtap-a', 'patient', 10)$$,
+  '42501',
+  'password_change_required',
+  'reserve_numbers refused with password_change_required'
+);
+select throws_ok(
+  $$select public.push_ops('pgtap-a', '[]'::jsonb, now())$$,
+  '42501',
+  'password_change_required',
+  'push_ops refused with password_change_required'
 );
 
 select * from finish();

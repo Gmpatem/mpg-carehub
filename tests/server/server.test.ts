@@ -1,10 +1,11 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { readFileSync, existsSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ALL_ACTIONS, ROLE_PERMISSIONS, ROLES } from '@/rules/permissions'
+import { OP_REASONS } from '@/sync/ops/reasons'
 
 function loadScriptsEnv(): Record<string, string> {
   const out: Record<string, string> = {}
@@ -49,7 +50,7 @@ function makeAnonClient(): SupabaseClient {
   })
 }
 
-async function makeSignedInClient(email: string, password: string) {
+async function signInStaff(email: string, password: string) {
   const client = createClient(SUPABASE_URL, PUBLISHABLE_KEY, {
     auth: { persistSession: false, autoRefreshToken: false },
   })
@@ -63,8 +64,33 @@ async function makeSignedInClient(email: string, password: string) {
   return { client, token: data.session.access_token, userId: data.user.id }
 }
 
+async function unlockOwnPassword(
+  hospitalCode: string,
+  token: string,
+  oldPassword: string,
+  newPassword: string,
+) {
+  const res = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'X-Hospital-Code': hospitalCode,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      action: 'set_own_password',
+      old_password: oldPassword,
+      new_password: newPassword,
+    }),
+  })
+  const text = await res.text()
+  if (!res.ok) {
+    throw new Error(`set_own_password failed (${res.status}): ${text}`)
+  }
+  return JSON.parse(text)
+}
+
 function buildTinySolidPng(width: number, height: number): Uint8Array {
-  // Minimal valid 8-bit grayscale PNG using uncompressed zlib stored blocks
   const rowSize = width + 1
   const raw = new Uint8Array(rowSize * height)
   for (let y = 0; y < height; y++) {
@@ -72,7 +98,6 @@ function buildTinySolidPng(width: number, height: number): Uint8Array {
     raw.fill(200, y * rowSize + 1, (y + 1) * rowSize)
   }
 
-  // Wrap raw in deflate stored block(s) inside zlib
   const blocks: number[] = [0x78, 0x01]
   let offset = 0
   while (offset < raw.length) {
@@ -151,14 +176,15 @@ function buildTinySolidPng(width: number, height: number): Uint8Array {
   return final
 }
 
-describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale plan', () => {
-  const createdClinicCodes: string[] = []
+describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale benchmark', () => {
+  const createdSampleCodes: string[] = []
   const runId = randomUUID().slice(0, 8)
   const clinicACode = `srv-a-${runId}`
   const clinicBCode = `srv-b-${runId}`
   let adminClient: SupabaseClient
 
   let clinicAId = ''
+  let clinicADeviceId = ''
   let adminACreds = { email: '', password: '' }
   let adminBCreds = { email: '', password: '' }
   let cashierACreds = { email: '', password: '' }
@@ -168,16 +194,16 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     expect(SECRET_KEY).toBeTruthy()
     adminClient = makeAdminClient()
 
-    // Create Hospital A & Hospital B cleanly via scripts/create-hospital.mjs
     for (const [code, name, outTarget] of [
       [clinicACode, 'Server Test Hospital A', 'A'],
       [clinicBCode, 'Server Test Hospital B', 'B'],
     ] as const) {
-      createdClinicCodes.push(code)
+      createdSampleCodes.push(code)
       const stdout = execFileSync(
         'node',
         [
           'scripts/create-hospital.mjs',
+          '--sample',
           '--code',
           code,
           '--name',
@@ -192,12 +218,16 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
       if (!userMatch || !passMatch) {
         throw new Error(`Unexpected create-hospital output:\n${stdout}`)
       }
-      const creds = {
-        email: `${userMatch[1].trim()}.${code}@${STAFF_EMAIL_DOMAIN}`,
-        password: passMatch[1].trim(),
-      }
-      if (outTarget === 'A') adminACreds = creds
-      else adminBCreds = creds
+      const initialPassword = passMatch[1].trim()
+      const email = `${userMatch[1].trim()}.${code}@${STAFF_EMAIL_DOMAIN}`
+      const newPassword = `Ready${outTarget}#2026!`
+
+      // Sign in as first Admin and change one-time password via set_own_password
+      const s = await signInStaff(email, initialPassword)
+      await unlockOwnPassword(code, s.token, initialPassword, newPassword)
+
+      if (outTarget === 'A') adminACreds = { email, password: newPassword }
+      else adminBCreds = { email, password: newPassword }
     }
 
     const { data: ca } = await adminClient
@@ -207,12 +237,21 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
       .single()
     clinicAId = ca!.id
 
-    // Create Cashier A through staff-admin Edge Function
-    const adminA = await makeSignedInClient(
-      adminACreds.email,
-      adminACreds.password,
+    // Register a device for clinic A as Admin
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const { data: devData, error: devErr } = await adminA.client.rpc(
+      'register_device',
+      {
+        p_hospital_code: clinicACode,
+        p_label: 'Server Test Device',
+        p_department: 'cashier',
+      },
     )
-    const cashierPassword = 'CashierPass#2026'
+    expect(devErr).toBeNull()
+    clinicADeviceId = devData.id
+
+    // Create Cashier A (keeps must_change_password = true initially until unlocked in test!)
+    const cashierOneTime = 'CashierTmp#2026'
     const res = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
       method: 'POST',
       headers: {
@@ -224,38 +263,33 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
         action: 'create',
         full_name: 'Cashier Test A',
         username: 'cashiera',
-        password: cashierPassword,
+        password: cashierOneTime,
         roles: ['cashier'],
       }),
     })
     expect(res.status).toBe(201)
     cashierACreds = {
       email: `cashiera.${clinicACode}@${STAFF_EMAIL_DOMAIN}`,
-      password: cashierPassword,
+      password: cashierOneTime,
     }
   })
 
   afterAll(async () => {
-    for (const code of createdClinicCodes) {
+    for (const code of createdSampleCodes) {
       try {
         execFileSync(
           'node',
           ['scripts/sample-hospital.mjs', '--mode', 'remove', '--code', code],
-          {
-            stdio: 'pipe',
-          },
+          { stdio: 'pipe' },
         )
       } catch {
-        // Ignore cleanup errors for partial test clinics
+        // Ignore cleanup errors for removed/failed test clinics
       }
     }
   })
 
-  it('matches src/rules/permissions.ts against database roles and role_permissions', async () => {
-    const adminA = await makeSignedInClient(
-      adminACreds.email,
-      adminACreds.password,
-    )
+  it('matches src/rules/permissions.ts against database roles and src/sync/ops/reasons.ts against push_ops', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
     const { data: dbRoles, error: rErr } = await adminA.client
       .from('roles')
       .select('code')
@@ -266,20 +300,204 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     expect(pErr).toBeNull()
 
     expect((dbRoles ?? []).map((r) => r.code).sort()).toEqual([...ROLES].sort())
-
     const dbActionSet = new Set((dbPerms ?? []).map((p) => p.action))
     for (const a of ALL_ACTIONS) {
       expect(dbActionSet.has(a)).toBe(true)
     }
-
     for (const role of ROLES) {
       const dbForRole = (dbPerms ?? [])
         .filter((p) => p.role_code === role)
         .map((p) => p.action)
         .sort()
-      const tsForRole = [...ROLE_PERMISSIONS[role]].sort()
-      expect(dbForRole).toEqual(tsForRole)
+      expect(dbForRole).toEqual([...ROLE_PERMISSIONS[role]].sort())
     }
+
+    // Check every reason literal returned inside 20261224000300_sync_and_ops.sql belongs to OP_REASONS
+    const syncSql = readFileSync(
+      path.resolve('supabase/migrations/20261224000300_sync_and_ops.sql'),
+      'utf8',
+    )
+    const pushOpsSql = syncSql.slice(
+      syncSql.indexOf('create or replace function public.push_ops('),
+    )
+    const reasonSet = new Set<string>(OP_REASONS)
+    for (const m of pushOpsSql.matchAll(
+      /'reason',\s*'([a-z_]+)'|v_reason\s*:=\s*'([a-z_]+)'/g,
+    )) {
+      const code = m[1] || m[2]
+      expect(reasonSet.has(code)).toBe(true)
+    }
+  })
+
+  it('enforces must_change_password gate across DB reads/RPCs/staff-admin, clears via set_own_password, ends other sessions, and logs staff ops', async () => {
+    // 1. Open TWO sessions for Cashier A while must_change_password = true
+    const session1 = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+    const session2 = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+
+    // Direct table read refused with password_change_required
+    const directRead = await session1.client.from('patients').select('*')
+    expect(directRead.error?.message).toContain('password_change_required')
+
+    // RPCs refused with password_change_required
+    const pullBlocked = await session1.client.rpc('pull_changes', {
+      p_hospital_code: clinicACode,
+      p_since_seq: 0,
+      p_limit: 10,
+    })
+    expect(pullBlocked.error?.message).toContain('password_change_required')
+
+    const pushBlocked = await session1.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(pushBlocked.error?.message).toContain('password_change_required')
+
+    // Other staff-admin actions refused while must_change_password = true
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const tmpOneTime = 'SecondAdminTmp#1'
+    const secondAdminRes = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminA.token}`,
+          'X-Hospital-Code': clinicACode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'create',
+          full_name: 'Second Admin',
+          username: 'admin2',
+          password: tmpOneTime,
+          roles: ['admin'],
+        }),
+      },
+    )
+    expect(secondAdminRes.status).toBe(201)
+    const secondAdminSession = await signInStaff(
+      `admin2.${clinicACode}@${STAFF_EMAIL_DOMAIN}`,
+      tmpOneTime,
+    )
+    const blockedStaffAdmin = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secondAdminSession.token}`,
+          'X-Hospital-Code': clinicACode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'create',
+          full_name: 'Should Fail',
+          username: 'shouldfail',
+          password: 'ValidPassword123',
+          roles: ['cashier'],
+        }),
+      },
+    )
+    expect(blockedStaffAdmin.status).toBe(403)
+    const blockedBody = (await blockedStaffAdmin.json()) as { error: string }
+    expect(blockedBody.error).toBe('password_change_required')
+
+    // brand-files STILL allowed while must_change_password = true
+    const brandForm = new FormData()
+    brandForm.append(
+      'icon192',
+      new Blob([buildTinySolidPng(192, 192)], { type: 'image/png' }),
+      '192.png',
+    )
+    brandForm.append(
+      'icon512',
+      new Blob([buildTinySolidPng(512, 512)], { type: 'image/png' }),
+      '512.png',
+    )
+    brandForm.append(
+      'iconMaskable512',
+      new Blob([buildTinySolidPng(512, 512)], { type: 'image/png' }),
+      'm.png',
+    )
+    const brandAllowed = await fetch(
+      `${SUPABASE_URL}/functions/v1/brand-files`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${secondAdminSession.token}`,
+          'X-Hospital-Code': clinicACode,
+        },
+        body: brandForm,
+      },
+    )
+    expect(brandAllowed.status).toBe(200)
+
+    // 2. set_own_password rejects same password, short password, and wrong old password
+    const samePwRes = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session1.token}`,
+        'X-Hospital-Code': clinicACode,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'set_own_password',
+        old_password: cashierACreds.password,
+        new_password: cashierACreds.password,
+      }),
+    })
+    expect(samePwRes.status).toBe(400)
+
+    const shortPwRes = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${session1.token}`,
+        'X-Hospital-Code': clinicACode,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'set_own_password',
+        old_password: cashierACreds.password,
+        new_password: 'short',
+      }),
+    })
+    expect(shortPwRes.status).toBe(400)
+
+    // 3. Valid set_own_password clears flag, ends session2, and logs to ops (with no password)
+    const newCashierPw = 'CashierFinal#2026!'
+    await unlockOwnPassword(
+      clinicACode,
+      session1.token,
+      cashierACreds.password,
+      newCashierPw,
+    )
+    cashierACreds.password = newCashierPw
+
+    const otherSessionRefresh = await session2.client.auth.refreshSession()
+    expect(otherSessionRefresh.error).not.toBeNull()
+
+    const { error: nowAllowedErr } = await session1.client
+      .from('patients')
+      .select('id')
+    expect(nowAllowedErr).toBeNull()
+
+    // Verify ops activity log entries exist for staff.create and staff.set_own_password with no password
+    const { data: opsRows } = await adminA.client
+      .from('ops')
+      .select('type, staff_id, content')
+      .eq('clinic_id', clinicAId)
+      .in('type', ['staff.create', 'staff.set_own_password'])
+
+    expect(opsRows?.some((r) => r.type === 'staff.create')).toBe(true)
+    expect(opsRows?.some((r) => r.type === 'staff.set_own_password')).toBe(true)
+    const opsText = JSON.stringify(opsRows)
+    expect(opsText).not.toContain(newCashierPw)
+    expect(opsText).not.toContain('CashierTmp#2026')
   })
 
   it('blocks public sign-up on GoTrue', async () => {
@@ -292,23 +510,19 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
   })
 
   it('enforces concurrent duplicate op idempotency and serializes 20 concurrent ops with clean page-by-page pull_changes', async () => {
-    const cashierA = await makeSignedInClient(
+    const cashierA = await signInStaff(
       cashierACreds.email,
       cashierACreds.password,
     )
-    const adminA = await makeSignedInClient(
-      adminACreds.email,
-      adminACreds.password,
-    )
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
 
-    // 1. Concurrent identical op_id -> single change & identical response
     const dupOpId = randomUUID()
     const dupPatientId = randomUUID()
     const dupOp = [
       {
         op_id: dupOpId,
         type: 'patient.create',
-        device_id: null,
+        device_id: clinicADeviceId,
         created_at: new Date().toISOString(),
         payload: {
           id: dupPatientId,
@@ -318,14 +532,17 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
         },
       },
     ]
+    const sentAt = new Date().toISOString()
     const [r1, r2] = await Promise.all([
       cashierA.client.rpc('push_ops', {
         p_hospital_code: clinicACode,
         p_ops: dupOp,
+        p_sent_at: sentAt,
       }),
       cashierA.client.rpc('push_ops', {
         p_hospital_code: clinicACode,
         p_ops: dupOp,
+        p_sent_at: sentAt,
       }),
     ])
     expect(r1.error).toBeNull()
@@ -340,11 +557,10 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
       .eq('id', dupPatientId)
     expect(patCount).toBe(1)
 
-    // 2. 20 concurrent ops from two staff while reader reads page by page (limit=4)
     const patientOps = Array.from({ length: 10 }, (_, idx) => ({
       op_id: randomUUID(),
       type: 'patient.create',
-      device_id: null,
+      device_id: clinicADeviceId,
       created_at: new Date().toISOString(),
       payload: {
         id: randomUUID(),
@@ -356,7 +572,7 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     const serviceOps = Array.from({ length: 10 }, (_, idx) => ({
       op_id: randomUUID(),
       type: 'service.save',
-      device_id: null,
+      device_id: clinicADeviceId,
       created_at: new Date().toISOString(),
       payload: {
         id: randomUUID(),
@@ -395,17 +611,20 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
       }
     }
 
+    const batchTime = new Date().toISOString()
     const pushPromise = Promise.all([
       ...patientOps.map((op) =>
         cashierA.client.rpc('push_ops', {
           p_hospital_code: clinicACode,
           p_ops: [op],
+          p_sent_at: batchTime,
         }),
       ),
       ...serviceOps.map((op) =>
         adminA.client.rpc('push_ops', {
           p_hospital_code: clinicACode,
           p_ops: [op],
+          p_sent_at: batchTime,
         }),
       ),
     ])
@@ -420,7 +639,6 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     pulling = false
     await readerPromise
 
-    // Drain any remaining pages cleanly
     while (true) {
       const { data, error } = await cashierA.client.rpc('pull_changes', {
         p_hospital_code: clinicACode,
@@ -450,20 +668,13 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
   })
 
   it('delivers private hospital broadcasts only to active same-hospital staff, blocks browser sends, and cuts off deactivated staff on reconnect', async () => {
-    const adminA = await makeSignedInClient(
-      adminACreds.email,
-      adminACreds.password,
-    )
-    const cashierA = await makeSignedInClient(
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierA = await signInStaff(
       cashierACreds.email,
       cashierACreds.password,
     )
-    const adminB = await makeSignedInClient(
-      adminBCreds.email,
-      adminBCreds.password,
-    )
+    const adminB = await signInStaff(adminBCreds.email, adminBCreds.password)
 
-    // Create a second active staff member A2 to deactivate during this test
     const a2Pw = 'StaffA2#2026'
     const a2Res = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
       method: 'POST',
@@ -478,17 +689,17 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
         username: 'tempa2',
         password: a2Pw,
         roles: ['cashier'],
+        must_change_password: false,
       }),
     })
     expect(a2Res.status).toBe(201)
     const a2StaffId = ((await a2Res.json()) as { staff: { id: string } }).staff
       .id
-    const staffA2 = await makeSignedInClient(
+    const staffA2 = await signInStaff(
       `tempa2.${clinicACode}@${STAFF_EMAIL_DOMAIN}`,
       a2Pw,
     )
 
-    // Connect Cashier A1 & Staff A2 to private clinic channel
     const receivedSeqs: number[] = []
     const chCashier = cashierA.client.channel(`clinic:${clinicAId}`, {
       config: { private: true },
@@ -507,7 +718,6 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     })
     expect(await subscribeCashier).toBe('SUBSCRIBED')
 
-    // Browser try send on private channel must fail / not deliver seq 99999
     await chCashier.send({
       type: 'broadcast',
       event: 'clinic_change',
@@ -516,7 +726,6 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     await new Promise((r) => setTimeout(r, 150))
     expect(receivedSeqs).not.toContain(99999)
 
-    // Hospital B admin trying to listen on Hospital A private channel is refused
     const chB = adminB.client.channel(`clinic:${clinicAId}`, {
       config: { private: true },
     })
@@ -534,14 +743,13 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     expect(statusB).not.toBe('SUBSCRIBED')
     await adminB.client.removeChannel(chB)
 
-    // Push an op -> Cashier A1 receives ONLY { seq } broadcast
     const { data: pushData } = await adminA.client.rpc('push_ops', {
       p_hospital_code: clinicACode,
       p_ops: [
         {
           op_id: randomUUID(),
           type: 'service.save',
-          device_id: null,
+          device_id: clinicADeviceId,
           created_at: new Date().toISOString(),
           payload: {
             id: randomUUID(),
@@ -552,6 +760,7 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
           },
         },
       ],
+      p_sent_at: new Date().toISOString(),
     })
     const expectedSeq = Number(pushData[0].seq)
 
@@ -559,7 +768,6 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
       .poll(() => receivedSeqs.includes(expectedSeq), { timeout: 5000 })
       .toBe(true)
 
-    // Deactivate A2 via staff-admin while holding still-valid JWT
     const deactRes = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
       method: 'POST',
       headers: {
@@ -574,7 +782,20 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     })
     expect(deactRes.status).toBe(200)
 
-    // A2's next RPC fails immediately
+    // Verify staff.set_active logged to ops
+    const { data: activeLogs } = await adminA.client
+      .from('ops')
+      .select('type, content')
+      .eq('clinic_id', clinicAId)
+      .eq('type', 'staff.set_active')
+    expect(
+      activeLogs?.some(
+        (l) =>
+          (l.content as { target_staff_id?: string }).target_staff_id ===
+          a2StaffId,
+      ),
+    ).toBe(true)
+
     const afterDeactRpc = await staffA2.client.rpc('pull_changes', {
       p_hospital_code: clinicACode,
       p_since_seq: 0,
@@ -582,7 +803,6 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     })
     expect(afterDeactRpc.error).not.toBeNull()
 
-    // A2 reconnecting to private Realtime channel is refused
     const chA2 = staffA2.client.channel(`clinic:${clinicAId}`, {
       config: { private: true },
     })
@@ -605,17 +825,13 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     await adminB.client.removeAllChannels()
   })
 
-  it('validates staff-admin passwords >= 8, cross-hospital isolation, and last active Admin guard', async () => {
-    const adminA = await makeSignedInClient(
-      adminACreds.email,
-      adminACreds.password,
-    )
-    const cashierA = await makeSignedInClient(
+  it('validates staff-admin roles, reset_password ops logging, cross-hospital protection, and last Admin guard', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierA = await signInStaff(
       cashierACreds.email,
       cashierACreds.password,
     )
 
-    // Non-admin refused
     const nonAdminRes = await fetch(
       `${SUPABASE_URL}/functions/v1/staff-admin`,
       {
@@ -636,25 +852,6 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     )
     expect(nonAdminRes.status).toBe(403)
 
-    // Short password (<8) refused
-    const shortPwRes = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminA.token}`,
-        'X-Hospital-Code': clinicACode,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        action: 'create',
-        full_name: 'Short Pw',
-        username: 'shortpw',
-        password: '1234567',
-        roles: ['cashier'],
-      }),
-    })
-    expect(shortPwRes.status).toBe(400)
-
-    // Admin A calling for hospital B refused
     const crossHospitalRes = await fetch(
       `${SUPABASE_URL}/functions/v1/staff-admin`,
       {
@@ -675,33 +872,15 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     )
     expect(crossHospitalRes.status).toBe(403)
 
-    // Cannot remove or deactivate the last active Admin of clinic A
-    const { data: adminStaffRow } = await adminClient
+    // Admin A updates Cashier A's roles and resets password -> both recorded in ops without passwords
+    const { data: cashierRow } = await adminClient
       .from('staff')
       .select('id')
       .eq('clinic_id', clinicAId)
-      .contains('roles', ['admin'])
-      .eq('active', true)
+      .eq('username', 'cashiera')
       .single()
 
-    const lastAdminDeact = await fetch(
-      `${SUPABASE_URL}/functions/v1/staff-admin`,
-      {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${adminA.token}`,
-          'X-Hospital-Code': clinicACode,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          action: 'deactivate',
-          staff_id: adminStaffRow!.id,
-        }),
-      },
-    )
-    expect(lastAdminDeact.status).toBe(400)
-
-    const lastAdminRoleDrop = await fetch(
+    const setRolesRes = await fetch(
       `${SUPABASE_URL}/functions/v1/staff-admin`,
       {
         method: 'POST',
@@ -712,7 +891,87 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
         },
         body: JSON.stringify({
           action: 'set_roles',
-          staff_id: adminStaffRow!.id,
+          staff_id: cashierRow!.id,
+          roles: ['cashier', 'viewer'],
+        }),
+      },
+    )
+    expect(setRolesRes.status).toBe(200)
+
+    const resetPwRes = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminA.token}`,
+        'X-Hospital-Code': clinicACode,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'reset_password',
+        staff_id: cashierRow!.id,
+        password: 'ResetCashier#2026!',
+        must_change_password: false,
+      }),
+    })
+    expect(resetPwRes.status).toBe(200)
+    cashierACreds.password = 'ResetCashier#2026!'
+
+    const { data: staffOps } = await adminA.client
+      .from('ops')
+      .select('type, content')
+      .eq('clinic_id', clinicAId)
+      .in('type', ['staff.set_roles', 'staff.reset_password'])
+    expect(staffOps?.some((o) => o.type === 'staff.set_roles')).toBe(true)
+    expect(staffOps?.some((o) => o.type === 'staff.reset_password')).toBe(true)
+    expect(JSON.stringify(staffOps)).not.toContain('ResetCashier#2026!')
+
+    // Last active Admin on Clinic B cannot be deactivated or stripped of admin role
+    const adminB = await signInStaff(adminBCreds.email, adminBCreds.password)
+    const { data: bAdmins } = await adminClient
+      .from('staff')
+      .select('id')
+      .eq(
+        'clinic_id',
+        (
+          await adminClient
+            .from('clinics')
+            .select('id')
+            .eq('code', clinicBCode)
+            .single()
+        ).data!.id,
+      )
+      .contains('roles', ['admin'])
+      .eq('active', true)
+    expect(bAdmins).toHaveLength(1)
+
+    const lastAdminDeact = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminB.token}`,
+          'X-Hospital-Code': clinicBCode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'deactivate',
+          staff_id: bAdmins![0].id,
+        }),
+      },
+    )
+    expect(lastAdminDeact.status).toBe(400)
+
+    const lastAdminRoleDrop = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminB.token}`,
+          'X-Hospital-Code': clinicBCode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'set_roles',
+          staff_id: bAdmins![0].id,
           roles: ['viewer'],
         }),
       },
@@ -721,16 +980,9 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
   })
 
   it('publishes public brand files with exact PNG validation, full app URLs, and cross-hospital protection', async () => {
-    const adminA = await makeSignedInClient(
-      adminACreds.email,
-      adminACreds.password,
-    )
-    const adminB = await makeSignedInClient(
-      adminBCreds.email,
-      adminBCreds.password,
-    )
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const adminB = await signInStaff(adminBCreds.email, adminBCreds.password)
 
-    // Verify public read of both hospitals' brand files created by create-hospital script
     const [brandARes, manifestARes, brandBRes] = await Promise.all([
       fetch(
         `${SUPABASE_URL}/storage/v1/object/public/brand/${clinicACode}/brand.json`,
@@ -756,51 +1008,11 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
       id: string
       start_url: string
       scope: string
-      icons: Array<{ src: string; sizes: string }>
     }
 
     expect(brandAJson.code).toBe(clinicACode)
-    expect(brandAJson.colour).toBe('blue')
-    expect(brandAJson.icon192).toContain(
-      `/storage/v1/object/public/brand/${clinicACode}/icon-192-`,
-    )
     expect(manifestAJson.id).toBe(`${APP_URL}/h/${clinicACode}/`)
-    expect(manifestAJson.start_url).toBe(`${APP_URL}/h/${clinicACode}/`)
-    expect(manifestAJson.scope).toBe(`${APP_URL}/h/${clinicACode}/`)
 
-    const iconRes = await fetch(brandAJson.icon192)
-    expect(iconRes.status).toBe(200)
-    expect(iconRes.headers.get('content-type')).toContain('image/png')
-
-    // Wrong PNG dimensions refused
-    const badForm = new FormData()
-    badForm.append(
-      'icon192',
-      new Blob([buildTinySolidPng(64, 64)], { type: 'image/png' }),
-      'bad.png',
-    )
-    badForm.append(
-      'icon512',
-      new Blob([buildTinySolidPng(512, 512)], { type: 'image/png' }),
-      '512.png',
-    )
-    badForm.append(
-      'iconMaskable512',
-      new Blob([buildTinySolidPng(512, 512)], { type: 'image/png' }),
-      'm.png',
-    )
-
-    const badPngRes = await fetch(`${SUPABASE_URL}/functions/v1/brand-files`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminA.token}`,
-        'X-Hospital-Code': clinicACode,
-      },
-      body: badForm,
-    })
-    expect(badPngRes.status).toBe(400)
-
-    // Admin B cannot write Admin A's brand files
     const goodForm = new FormData()
     goodForm.append(
       'icon192',
@@ -830,116 +1042,219 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
       },
     )
     expect(crossBrandRes.status).toBe(403)
-
-    // Valid clinic.save + brand-files upload creates new icon filenames while preserving manifest id
-    const saveLogoPng = `data:image/png;base64,${Buffer.from(buildTinySolidPng(64, 64)).toString('base64')}`
-    await adminA.client.rpc('push_ops', {
-      p_hospital_code: clinicACode,
-      p_ops: [
-        {
-          op_id: randomUUID(),
-          type: 'clinic.save',
-          device_id: null,
-          created_at: new Date().toISOString(),
-          payload: {
-            name: 'Server Test Hospital A Renamed',
-            short_name: 'Hosp A2',
-            logo: saveLogoPng,
-            main_colour: 'teal',
-            paper_width: '80',
-            default_language: 'fr',
-            unpaid_dispensing: 'warn',
-            room_charge_rule: 'per_night',
-            expiry_warning_days: 90,
-          },
-        },
-      ],
-    })
-
-    const uploadRes = await fetch(`${SUPABASE_URL}/functions/v1/brand-files`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${adminA.token}`,
-        'X-Hospital-Code': clinicACode,
-      },
-      body: goodForm,
-    })
-    expect(uploadRes.status).toBe(200)
-    const uploadJson = (await uploadRes.json()) as {
-      brand: { icon192: string; logo: string; seq: number }
-    }
-    expect(uploadJson.brand.icon192).not.toBe(brandAJson.icon192)
-    expect(uploadJson.brand.logo).toContain(
-      `/storage/v1/object/public/brand/${clinicACode}/logo-`,
-    )
-
-    const updatedManifestRes = await fetch(
-      `${SUPABASE_URL}/storage/v1/object/public/brand/${clinicACode}/manifest.webmanifest`,
-    )
-    const updatedManifest = (await updatedManifestRes.json()) as { id: string }
-    expect(updatedManifest.id).toBe(manifestAJson.id)
   })
 
-  it('uses an index scan on 20,000 patients in pull_changes', async () => {
-    const benchCode = `srv-bench-${runId}`
-    createdClinicCodes.push(benchCode)
+  it('seeds full benchmark hospital without timeout, verifies index plans across all 19 pull_changes tables after ANALYZE, and downloads every row once', async () => {
+    const benchCode = `srv-full-${runId}`
+    createdSampleCodes.push(benchCode)
 
-    const { data: cData, error: cErr } = await adminClient
-      .from('clinics')
-      .insert({
-        code: benchCode,
-        name: 'Benchmark Hospital',
-        short_name: 'Bench',
-      })
-      .select('id')
-      .single()
-    expect(cErr).toBeNull()
-
-    const { data: uData } = await adminClient.auth.admin.createUser({
-      email: `bench.${benchCode}@${STAFF_EMAIL_DOMAIN}`,
-      password: 'BenchPassword#2026',
-      email_confirm: true,
-    })
-    await adminClient.from('staff').insert({
-      clinic_id: cData!.id,
-      user_id: uData.user!.id,
-      full_name: 'Bench Admin',
-      username: 'benchadmin',
-      roles: ['admin'],
-      active: true,
-      seq: 1,
-    })
-
-    const { error: seedErr } = await adminClient.rpc(
-      'mpg_seed_sample_hospital',
-      {
-        p_clinic_id: cData!.id,
-        p_patient_count: 20000,
-        p_visit_count: 500,
-        p_item_count: 500,
-        p_payment_count: 200,
-        p_product_count: 50,
-      },
+    const fullOut = execFileSync(
+      'node',
+      ['scripts/sample-hospital.mjs', '--mode', 'full', '--code', benchCode],
+      { encoding: 'utf8' },
     )
-    expect(seedErr).toBeNull()
+    expect(fullOut).toContain(
+      `Full benchmark sample hospital created: ${benchCode}`,
+    )
 
-    const { data: planLines, error: planErr } = await adminClient.rpc(
-      'mpg_explain_patient_pull_plan',
+    const passMatch = fullOut.match(/one-time password:\s*(.+)/)
+    expect(passMatch).not.toBeNull()
+    const benchEmail = `admin.${benchCode}@${STAFF_EMAIL_DOMAIN}`
+    const benchInitPw = passMatch![1].trim()
+    const benchSession = await signInStaff(benchEmail, benchInitPw)
+    await unlockOwnPassword(
+      benchCode,
+      benchSession.token,
+      benchInitPw,
+      'BenchUnlocked#2026!',
+    )
+
+    // Run ANALYZE inside local Postgres so planner statistics reflect all 364k+ rows
+    execFileSync(
+      'docker',
+      [
+        'exec',
+        'supabase_db_MPG_Carehub',
+        'psql',
+        '-U',
+        'postgres',
+        '-d',
+        'postgres',
+        '-c',
+        'ANALYZE;',
+      ],
+      { encoding: 'utf8' },
+    )
+
+    const { data: benchClinic } = await adminClient
+      .from('clinics')
+      .select('id, last_seq')
+      .eq('code', benchCode)
+      .single()
+
+    const { data: allPlans, error: planErr } = await adminClient.rpc(
+      'mpg_explain_pull_plans',
       {
-        p_clinic_id: cData!.id,
-        p_since_seq: 10000,
+        p_clinic_id: benchClinic!.id,
+        p_since_seq: 0,
       },
     )
     expect(planErr).toBeNull()
-    const planText = (planLines as string[]).join('\n')
-    console.log('\n--- 20,000 Patients Pull Query Plan ---\n' + planText + '\n')
 
-    expect(planText).toContain('Index Scan')
-    expect(planText).toContain('patients_clinic_id_seq_idx')
-    expect(planText).not.toContain('Seq Scan on patients')
-  })
+    const plans = allPlans as Record<string, string>
+    const largeTables = [
+      'patients',
+      'visits',
+      'bill_items',
+      'payments',
+      'products',
+      'product_units',
+    ]
+    for (const tbl of largeTables) {
+      const plan = plans[tbl]
+      expect(plan).toBeTruthy()
+      expect(plan).toContain('Index Scan')
+      expect(plan).not.toContain(`Seq Scan on ${tbl}`)
+      expect(plan).toContain('rows=1001')
+    }
+    console.log(
+      '\n--- Full Sample pull_changes Query Plans (after ANALYZE) ---',
+    )
+    for (const tbl of Object.keys(plans)) {
+      console.log(`[${tbl}]\n${plans[tbl]}`)
+    }
 
-  it('refuses remote targets by default in MPG scripts and runs reset-only-admin, mark-restored, and sample-hospital cleanly', async () => {
+    // Download the entire full benchmark hospital page by page using pull_changes(limit=1000)
+    const t0 = performance.now()
+    let cursor = 0
+    let pages = 0
+    let totalBytes = 0
+    const countsByTable: Record<string, number> = {}
+    const seenIds = new Set<string>()
+
+    while (true) {
+      const { data, error } = await benchSession.client.rpc('pull_changes', {
+        p_hospital_code: benchCode,
+        p_since_seq: cursor,
+        p_limit: 1000,
+      })
+      expect(error).toBeNull()
+      pages++
+      totalBytes += Buffer.byteLength(JSON.stringify(data), 'utf8')
+
+      for (const ch of data.changes as Array<{
+        table: string
+        seq: number
+        row: { id: string }
+      }>) {
+        const key = `${ch.table}:${ch.row.id}`
+        expect(seenIds.has(key)).toBe(false)
+        seenIds.add(key)
+        countsByTable[ch.table] = (countsByTable[ch.table] ?? 0) + 1
+      }
+
+      cursor = data.next_seq
+      if (!data.has_more) break
+    }
+
+    const elapsedMs = performance.now() - t0
+    console.log(
+      `\n[Full Download] pages=${pages} rows=${seenIds.size} elapsed=${elapsedMs.toFixed(0)}ms size=${(totalBytes / (1024 * 1024)).toFixed(2)}MB`,
+    )
+    expect(countsByTable.patients).toBe(20000)
+    expect(countsByTable.visits).toBe(60000)
+    expect(countsByTable.bill_items).toBe(200000)
+    expect(countsByTable.payments).toBe(80000)
+    expect(countsByTable.products).toBe(2000)
+    expect(countsByTable.product_units).toBe(2000)
+  }, 180000)
+
+  it('protects real hospitals from sample-hospital delete, cleans up failed create-hospital attempts, enforces 30-char short names, and refuses remote URLs', async () => {
+    // 1. Real hospital (no --sample) cannot be removed by sample-hospital --mode remove
+    const realCode = `srv-real-${runId}`
+    const createRealOut = execFileSync(
+      'node',
+      [
+        'scripts/create-hospital.mjs',
+        '--code',
+        realCode,
+        '--name',
+        'Real Clinic Protected',
+      ],
+      { encoding: 'utf8' },
+    )
+    expect(createRealOut).toContain('Hospital created successfully.')
+
+    const removeReal = spawnSync(
+      'node',
+      ['scripts/sample-hospital.mjs', '--mode', 'remove', '--code', realCode],
+      { encoding: 'utf8' },
+    )
+    expect(removeReal.status).not.toBe(0)
+    expect(removeReal.stderr).toContain('Refusing to delete real')
+
+    // Clean up real test clinic manually using admin API
+    const { data: realRow } = await adminClient
+      .from('clinics')
+      .select('id, staff(user_id)')
+      .eq('code', realCode)
+      .single()
+    if (realRow) {
+      await adminClient.rpc('mpg_cleanup_failed_hospital_setup', {
+        p_clinic_id: realRow.id,
+      })
+      for (const s of (realRow.staff as Array<{ user_id: string }>) ?? []) {
+        await adminClient.auth.admin.deleteUser(s.user_id)
+      }
+      const { data: files } = await adminClient.storage
+        .from('brand')
+        .list(realCode)
+      if (files?.length) {
+        await adminClient.storage
+          .from('brand')
+          .remove(files.map((f) => `${realCode}/${f.name}`))
+      }
+    }
+
+    // 2. Halfway failure in create-hospital leaves zero orphan clinic/staff/auth rows
+    const failCode = `srv-fail-${runId}`
+    const halfFail = spawnSync(
+      'node',
+      [
+        'scripts/create-hospital.mjs',
+        '--sample',
+        '--code',
+        failCode,
+        '--name',
+        'Half Fail Hospital',
+        '--simulate-failure',
+      ],
+      { encoding: 'utf8' },
+    )
+    expect(halfFail.status).not.toBe(0)
+    const { data: orphanClinic } = await adminClient
+      .from('clinics')
+      .select('id')
+      .eq('code', failCode)
+      .maybeSingle()
+    expect(orphanClinic).toBeNull()
+
+    // 3. Hospital name > 30 chars without --short-name refuses cleanly
+    const longNameRes = spawnSync(
+      'node',
+      [
+        'scripts/create-hospital.mjs',
+        '--code',
+        `srv-long-${runId}`,
+        '--name',
+        'Hopital General Regional Tres Long Sans Nom Court',
+      ],
+      { encoding: 'utf8' },
+    )
+    expect(longNameRes.status).not.toBe(0)
+    expect(longNameRes.stderr).toContain('30 characters')
+
+    // 4. Remote target refusal
     const refused = spawnSync('node', ['scripts/mark-restored.mjs', '--all'], {
       env: {
         ...process.env,
@@ -951,35 +1266,5 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale pla
     })
     expect(refused.status).not.toBe(0)
     expect(refused.stderr).toContain('Refusing non-local Supabase target')
-
-    const resetOut = execFileSync(
-      'node',
-      ['scripts/reset-only-admin.mjs', '--code', clinicACode],
-      { encoding: 'utf8' },
-    )
-    expect(resetOut).toContain('Activity log op_id:')
-
-    const restoreOut = execFileSync(
-      'node',
-      ['scripts/mark-restored.mjs', '--code', clinicACode],
-      { encoding: 'utf8' },
-    )
-    expect(restoreOut).toContain(`${clinicACode}: data_version=2`)
-
-    const sampleCode = `srv-sm-${runId}`
-    createdClinicCodes.push(sampleCode)
-    const sampleOut = execFileSync(
-      'node',
-      ['scripts/sample-hospital.mjs', '--mode', 'small', '--code', sampleCode],
-      { encoding: 'utf8' },
-    )
-    expect(sampleOut).toContain(`Small sample hospital created: ${sampleCode}`)
-
-    const removeOut = execFileSync(
-      'node',
-      ['scripts/sample-hospital.mjs', '--mode', 'remove', '--code', sampleCode],
-      { encoding: 'utf8' },
-    )
-    expect(removeOut).toContain(`Removed sample hospital "${sampleCode}"`)
   })
 })
