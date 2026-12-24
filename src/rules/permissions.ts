@@ -19,6 +19,7 @@ export const OP_TYPES = [
   'bill.add_items',
   'bill.cancel_item',
   'bill.set_price',
+  'op.set_aside',
   'payment.record',
   'payment.refund',
   'payment.correct',
@@ -104,6 +105,7 @@ export const ROLE_PERMISSIONS: Readonly<
   viewer: ['ops.read', 'reports.view', 'device.register', 'numbers.reserve'],
   admin: [
     'bill.set_price',
+    'op.set_aside',
     'stock.opening',
     'barcode.link',
     'service.save',

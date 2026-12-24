@@ -167,4 +167,28 @@ describe('Stage 2 Part 1 Zod op schemas', () => {
       }).success,
     ).toBe(false)
   })
+
+  it('validates op.set_aside strict payload and reason', () => {
+    expect(
+      parseOpPayload('op.set_aside', {
+        refused_op_id: VALID_UUID_1,
+        reason: 'Entered on the wrong role, corrected manually',
+        op_type: 'patient.create',
+        op_content: { id: VALID_UUID_2, full_name: 'Jane Doe' },
+        maker_staff_id: VALID_UUID_3,
+        op_device_time: '2026-12-24T10:15:00.000Z',
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('op.set_aside', {
+        refused_op_id: VALID_UUID_1,
+        reason: '   ',
+        op_type: 'patient.create',
+        op_content: { id: VALID_UUID_2 },
+        maker_staff_id: VALID_UUID_3,
+        op_device_time: '2026-12-24T10:15:00.000Z',
+      }).success,
+    ).toBe(false)
+  })
 })
