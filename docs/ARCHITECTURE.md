@@ -22,7 +22,7 @@ Ask in the pull request before adding any other package.
 | --- | --- | --- |
 | `src/app` | Routes, app shell, the one menu list | Everything except Supabase and Dexie packages |
 | `src/features/<area>` | Screens of one area, and parts only that area uses | components, db, sync, rules, i18n, config, lib |
-| `src/components/shared` | Our own components, such as Money and StatusLabel. They get their words as props | components/ui, config, lib |
+| `src/components/shared` | Our own components, such as Money and Status. They get their words as props | components/ui, config, lib |
 | `src/components/ui` | Basic shadcn/ui parts | lib |
 | `src/styles` | `tokens.css` and the files that load it | Nothing |
 | `src/rules` | Calculations and permissions, as plain functions | lib |
@@ -69,7 +69,7 @@ The areas are `auth`, `cashier`, `patients`, `pharmacy`, `inventory`, `reports` 
 - **Hospital settings:** never write a hospital's choice into a screen. No code may test for a hospital, country or currency by name.
 - **Hospital address:** every route sits under `/h/<code>/`. The code is read from the address in one file in `src/config`, and routes, the local database name and the login all use it from there. Never build an address by hand.
 - **The person at work:** one place in `src/sync` knows who is unlocked and holds one login per person. Every op, draft and menu takes the person from there. Nothing about access is tied to the computer.
-- **Modules:** each area is one module with a code. The menu, the routes and `push_ops` all check the business's list of modules.
+- **Modules:** each area is one module with a code. The menu, the routes and `push_ops` all check the business's list of modules. The codes are `cashier`, `patients`, `pharmacy`, `inventory`, `reports` and `settings`. A module can have several menu entries: Close the day belongs to `cashier`, and Admitted belongs to `patients`. Only `pharmacy` and `inventory` can be off, and they are switched together.
 - **Money:** one function in `src/lib` formats amounts from a currency and a language, and one function in `src/rules` works out bill totals. Never write `XAF` in a screen or component.
 - **Permissions:** one table of role and action in `src/rules/permissions.ts`, and one in the database. The database decides. A test fails if the two differ.
 - **Ops:** one file per op, holding its Zod shape and its local change. On the server, `push_ops` checks access and then calls one database function per op.
