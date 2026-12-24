@@ -1,0 +1,133 @@
+/* CareHub design values. This is the only file where a colour, size, corner,
+   shadow or time may be written as a value. Rules: docs/DESIGN.md */
+
+/* Brand colours. Each hospital picks one of these sets in Settings. The html
+   element carries its code: data-brand="blue". Teal is the standard, and is
+   used when the code is missing or unknown. A set has exactly these five
+   values, and check-design.mjs tests that every set is easy to read. */
+:root,
+[data-brand='teal'] {
+  --main: #0b6e6e; /* main button, search box edge, selected edge */
+  --main-dark: #0a5757; /* hover, pressed, links, current menu text */
+  --main-soft: #ddefed; /* current menu item, selected choice */
+  --main-glow: #bfe0dc; /* start colour of a row that just changed */
+  --field-ring: #9ccfcb; /* ring round the field in use */
+}
+
+[data-brand='blue'] {
+  --main: #1f5fa8;
+  --main-dark: #174a85;
+  --main-soft: #e0ebf7;
+  --main-glow: #c3d9f0;
+  --field-ring: #a3c4e6;
+}
+
+[data-brand='green'] {
+  --main: #2b6e3a;
+  --main-dark: #20562c;
+  --main-soft: #e1efe3;
+  --main-glow: #c3dfc8;
+  --field-ring: #a3cdab;
+}
+
+[data-brand='purple'] {
+  --main: #65499f;
+  --main-dark: #4e377f;
+  --main-soft: #ebe6f5;
+  --main-glow: #d6cceb;
+  --field-ring: #bfb0de;
+}
+
+[data-brand='plum'] {
+  --main: #8c3563;
+  --main-dark: #6e274c;
+  --main-soft: #f5e5ed;
+  --main-glow: #e9cbdb;
+  --field-ring: #dbacc5;
+}
+
+[data-brand='slate'] {
+  --main: #44586a;
+  --main-dark: #334453;
+  --main-soft: #e5eaee;
+  --main-glow: #ccd6de;
+  --field-ring: #b0beca;
+}
+
+/* Everything below is the same for every hospital. */
+:root {
+  /* Text */
+  --ink: #14262b;
+  --ink-menu: #33484d;
+  --ink-quiet: #4a5e63;
+  --on-main: #ffffff; /* text on main, danger and ink */
+
+  /* Backgrounds */
+  --page: #f3f7f7;
+  --surface: #ffffff;
+  --veil: rgba(20, 38, 43, 0.6);
+
+  /* Lines */
+  --line: #d5dedf;
+  --line-soft: #e3eaea;
+  --line-strong: #c9d5d6;
+  --control: #6f868a; /* field and button edges */
+
+  /* Meaning */
+  --ok-bg: #e2f3e6;
+  --ok-ink: #1d5b32;
+  --warn-bg: #fff1d6;
+  --warn-ink: #6b3a00;
+  --bad-bg: #fde8e6;
+  --bad-ink: #9b1c1c;
+  --info-bg: #e6ecec;
+  --info-ink: #33484d;
+  --danger: #b3261e;
+
+  /* Keyboard position */
+  --focus: #b45f00; /* buttons, links, choices */
+  --field-ring-bad: #f2b8b5;
+
+  /* Type: size / line */
+  --font: 'Public Sans', 'Segoe UI', system-ui, sans-serif;
+  --size-small: 14px;
+  --line-small: 20px;
+  --size-normal: 16px;
+  --line-normal: 24px;
+  --size-section: 18px;
+  --line-section: 24px;
+  --size-page: 24px;
+  --line-page: 32px;
+  --size-money: 40px;
+  --line-money: 48px;
+
+  /* Shape */
+  --corner: 6px;
+  --corner-small: 4px;
+  --float: 0 8px 24px rgba(20, 38, 43, 0.24);
+
+  /* Heights */
+  --high-small: 44px; /* controls inside table rows */
+  --high: 48px; /* fields and buttons */
+  --high-large: 56px; /* large main button */
+  --high-row: 52px;
+  --high-heading: 40px;
+  --high-strip: 28px;
+
+  /* Widths */
+  --wide-menu: 208px;
+  --wide-menu-small: 104px;
+  --wide-panel: 304px;
+  --wide-dialog: 560px;
+  --wide-login: 400px;
+  --wide-content: 1392px;
+
+  /* Times */
+  --time-press: 100ms;
+  --time-page: 120ms;
+  --time-dialog: 160ms;
+  --time-tick: 220ms;
+  --time-ring: 800ms;
+  --time-glow: 1200ms;
+  --time-breathe: 1400ms;
+}

@@ -1,0 +1,523 @@
+# MPG Care Hub engineering spec
+
+
+This defines what the coding agent must build for the test version. Every rule in it is decided, and changes wait on a list until the current build stage is merged. “MPG Care Hub” is a working name.
+
+## Decisions
+
+Rows marked “Settled” are decided. The others are working defaults, and the agent builds them as written.
+
+| Question | Rule |
+| --- | --- |
+| Can the pharmacy give out drugs on an unpaid outpatient bill? | Settled by Malcom: payment must never hold up care. The pharmacy sees a warning and continues. A hospital can choose “block” for ordinary outpatients, but never for emergencies or admitted patients. |
+| How are room nights charged? | Settled by Malcom: each hospital chooses in Settings. It can charge per night, with the discharge day free, or per day, including the discharge day. New hospitals start with per night. The least is always one charge. |
+| Can the pharmacist add drugs to a bill? | Only for admitted and emergency patients. The cashier adds drugs for ordinary outpatients. |
+| Can the cashier change a price on a bill? | Settled by Malcom: no. Prices are fixed, and what the patient cannot pay stays as a debt. |
+| Does a payment cover certain items or the whole bill? | Settled by Malcom: the whole bill. A bill is unpaid, part-paid or paid. |
+| Is mobile money connected to MTN or Orange? | No. The cashier records the payment and may type its reference. |
+| Do the theatre and wards keep their own drugs? | Settled by Malcom: no. They collect from the pharmacy each time, so the main store and the pharmacy are the only stock places. The pharmacist dispenses to the patient’s visit, and unused items come back as a return. |
+| Who records what was used in an emergency? | Settled by Malcom: the pharmacy records the drugs from the nurse’s paper, and they go on the patient’s bill. By default, the pharmacy also records dressings, gloves and anything else kept in stock, and the cashier adds procedures and other services. |
+| Who can give money back? | Settled by Malcom: the cashier alone, always with a reason. Every refund shows in the daily report. |
+| Can someone buy drugs without being a patient? | Settled by Malcom: yes. They pay the cashier first, on a quick bill with no name needed, and the pharmacy then gives out the drugs. |
+
+## Ground rules
+
+1. **Money** is stored as integers in the currency’s smallest unit. For XAF that is 1 franc, so nothing shows decimals. The currency comes from the hospital’s record.
+2. **Quantities** are whole numbers in the product’s smallest unit, such as a tablet. Packs are multiples of it: 1 box = 100 tablets.
+3. **Payments and stock movements are never edited or deleted.** A mistake is corrected by a new entry with the opposite amount and a reason. The one field set later is a payment’s cash closing.
+4. **Bill items are cancelled, never deleted.** A cancelled item keeps its name, amount, person, time and reason.
+5. **Names and prices are copied onto the bill** when an item is added, so later price changes never alter old bills.
+6. **Totals are always calculated** from items and payments, never typed or stored by a screen. To keep lists fast, the local database keeps a ready-made total for each visit, updated in the same step as its items and payments. It is never synced, can be rebuilt at any time, and a test proves it matches.
+7. **Every record** has a UUID made on the device, a `clinic_id`, who created it and when.
+8. **The hospital day** follows the time zone in the hospital’s record, Africa/Douala in the test version, whatever the computer is set to.
+9. **One visit has one bill.** The visit is the bill, so there is no separate bill table.
+10. **Something that already happened is never refused by the server.** Money taken or drugs given are saved, and any problem is flagged for a person to check.
+
+**Payment and paperwork never hold up care.** Drugs and items can be given first. The patient’s details, the bill and the payment can follow later.
+
+## Data model
+
+The same tables exist in Supabase and, apart from `ops`, in the computer’s local database. All synced tables also carry `clinic_id`, `created_by`, `created_at` and `seq`, the change number used for sync.
+
+### Hospital and people
+
+| Table | Fields |
+| --- | --- |
+| `clinics` | name, code, logo (a small image stored in the record), main colour (a code from the set in docs/DESIGN.md), phone, address, receipt footer, paper width (58, 80 or A4), default language, unpaid dispensing (`warn` or `block`), room charge rule (per night or per day), expiry warning days (default 90), country, currency, time zone, payment methods (list), modules switched on (list), short name, payment status (always active for now), data version, last change number |
+| `staff` | login user id, full name, username, roles (list), active, must change password |
+| `devices` | number, label, department, last seen. The number is never reused. |
+
+### Patients and bills
+
+| Table | Fields |
+| --- | --- |
+| `patients` | patient number, full name, phone (optional), sex, birth date, birth date is estimated, is unknown patient, address, next of kin |
+| `visits` | patient (empty for a walk-in sale), visit number, opened at, is walk-in, buyer name (optional), is emergency, admitted at, room charge rule (copied from the hospital at admission), discharged at |
+| `bed_stays` | visit, room service, bed label, price per night, from, to |
+| `bill_items` | visit, kind (`service`, `product` or `room`), service or product id, name, unit name, unit size, quantity, unit price, amount, given at (when it was used, if earlier than when it was typed), cancelled at, cancelled by, cancel reason |
+| `payments` | visit, receipt number, kind (`payment`, `deposit`, `refund` or `correction`), method (`cash`, `mtn_momo` or `orange_money`), amount, reference, corrects payment, reason, taken at (if earlier than typed), device, closing |
+| `cash_closings` | cashier, device, closed at, expected amount for each payment method, counted cash, difference, note |
+
+`amount` is negative for refunds and for corrections. A refund gives money back. A correction undoes a typing mistake. A payment method is a code checked against the hospital’s own list, not a fixed list in the database.
+
+### Prices and stock
+
+| Table | Fields |
+| --- | --- |
+| `services` | name, category (`consultation`, `lab`, `procedure`, `room` or `other`), price, active |
+| `products` | name, strength, form, category, smallest unit name, low-stock level, active |
+| `product_units` | product, name (such as box), size in smallest units, selling price (empty if not sold this way), active |
+| `product_barcodes` | product, unit (such as box), code (text), active. A product can have several, and a code belongs to one active product in a hospital. |
+| `batches` | product, batch number, expiry date, unit cost (optional) |
+| `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note |
+| `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense |
+| `stock_levels` | product, batch, location, quantity. Only the server changes it, in the same step as the movement. |
+| `dispenses` | visit, bill item, quantity, kind (`dispense` or `return`), given at, reason |
+
+### System
+
+| Table | Fields |
+| --- | --- |
+| `ops` | operation id, type, content, staff, device, time on device, time received, result. This is also the activity log. |
+| `issues` | kind (`stock_below_zero`, `dispensed_twice`, `overpaid` or `clock_wrong`), record, details, resolved at, resolved by |
+
+### Calculated values
+
+- **Bill total** = items that are not cancelled, plus room nights so far for a patient still admitted.
+- **Balance** = bill total minus all payments, refunds and corrections.
+- **Bill status** = `unpaid` when nothing is paid, `part-paid` when some is paid, `paid` when the balance is zero, `credit` when it is below zero.
+- **Visit status** = `admitted` between admission and discharge. A new outpatient bill on a later day opens a new visit. Late items, payments and dispensing can still be added to any older visit, including after discharge.
+- **Room nights** = hospital days between admission and discharge, plus one when the rule is per day. The result is at least one. Each night is charged at the price of the bed the patient was in at midnight, and the discharge day at the price of the last bed. Example: in on Monday, out on Wednesday is 2 charges per night or 3 per day.
+- **Left to dispense** = quantity on the bill item minus quantity given, plus returns.
+
+### Numbers people see
+
+| Number | Example | How it stays unique offline |
+| --- | --- | --- |
+| Patient | P-0142 | Each computer reserves 200 numbers while online, and more when fewer than 100 are left |
+| Visit | V-01873 | Same as patients |
+| Receipt | C1-00042 | Device number plus that device’s own counter, saved in the same step as the payment |
+
+A computer that loses its local data registers again and gets a new device number.
+
+## Roles and access
+
+The server checks every action. Hiding a button is only for tidiness.
+
+| Action | Cashier | Pharmacist | Storekeeper | Viewer | Admin |
+| --- | --- | --- | --- | --- | --- |
+| Register and edit patients | Yes |  |  |  |  |
+| Bill, take payment, refund, correct | Yes |  |  |  |  |
+| Admit, change bed, discharge | Yes |  |  |  |  |
+| Close the cash day | Yes |  |  |  |  |
+| Dispense and take returns |  | Yes |  |  |  |
+| Open an emergency visit, or add drugs to an admitted or emergency patient’s bill |  | Yes |  |  |  |
+| Receive, transfer and count stock |  |  | Yes |  |  |
+| Open reports and the activity log |  |  |  | Yes | Yes |
+| Resolve flagged issues |  |  |  |  | Yes |
+| Manage staff, prices, products and hospital settings |  |  |  |  | Yes |
+
+1. **Reading:** active staff can read their own hospital’s synced records, because the cashier and pharmacy need each other’s data. The `ops` log is only for Viewers and Admins.
+2. **Writing:** the app never writes to tables directly. It sends actions to one database function, `push_ops`, which checks the hospital, active status and role each time. The only other write functions are `register_device` and `reserve_numbers`, which make the same checks and need the internet.
+3. **Hospital separation:** the server takes the hospital from the login, never from what the app sends.
+4. **Deactivated staff** lose access at the next request, because status is read from the `staff` table, not stored in the login token.
+5. **Staff accounts** are created, reset and deactivated by a Supabase Edge Function called `staff-admin`. It needs the internet.
+6. **Username logins:** the app turns hospital code and username into a hidden email on a domain MPG controls. Public sign-up is off.
+7. **At least one active Admin** must always remain in each hospital.
+8. **New hospitals** are created by MPG with a script, not from the app.
+
+### Any person, any computer
+
+Access follows the person, never the computer. Any staff member can use any of the hospital’s computers and sees everything their roles allow. The computer’s department is only a name and a first screen.
+
+1. **What each computer keeps:** every computer holds all of the hospital’s synced data, so anyone can work on it offline. The activity log, error reports and login details of others are never copied to it. A stolen computer therefore holds patient data, so each one needs a Windows password.
+2. **First login on a computer:** username and password, with the internet. The person then chooses a 4-digit PIN for that computer.
+3. **Changing person:** press **Lock**, tap a name, type the PIN. It takes under 3 seconds and works offline. The lock screen lists only people who have logged in on that computer.
+4. **Unfinished work stays with its owner.** A bill draft or half-filled form is saved under that person’s name, and is there when they unlock. Nobody else sees it as their own.
+5. **Every action carries the name of the person who is unlocked.**
+6. **Automatic lock** after 10 minutes without use. Nothing is lost.
+7. **Wrong PIN:** after 5 tries the app waits 1 minute, then longer each time, up to 15 minutes. The password always works with the internet. A forgotten PIN is replaced after a password login.
+8. **The PIN is stored scrambled on that computer only.** It is a quick lock for a shared desk. The server still checks the person’s real login each time something is sent.
+9. **Deactivated staff** disappear from the lock screen as soon as the computer syncs. After 30 days without use on a computer, a person needs their password there again.
+10. **Roles are rows, not fixed in the database.** Adding a role, such as Nurse, means adding its row and its permissions on both sides, then its screens. No table changes. Nurse is on the later list.
+
+## Sync rules
+
+Every button that changes something creates one action, called an op. The app applies it locally at once, then sends it to the server in the background.
+
+### Sending: `push_ops`
+
+1. Saving an op and its local changes happens in one Dexie transaction. New local rows are marked `pending`.
+2. Ops are sent in order, up to 50 at a time, whenever the app is online.
+3. Each op has a UUID. If the server has already handled it, the server returns the first result and changes nothing.
+4. The server handles each op in its own transaction: check access, check the content, write rows, update stock levels, save to `ops`.
+5. Before writing, it locks the hospital’s row in `clinics` and adds one to the change number. Every row written or changed gets that number as `seq`. The lock stops two ops from finishing out of order.
+6. The reply for each op is `ok` with its change number, or `rejected` with a reason.
+7. An op is rejected only when the role, hospital or content is wrong. It then appears under **Needs attention** on that computer and is never thrown away silently.
+8. Two stock or payment facts that disagree are both saved, and the server adds a row to `issues`.
+9. Each op is uploaded under the login of the person who made it. Each person who uses a computer keeps their own login there, so their waiting ops are sent even while someone else is working. Signing out waits until that person’s changes are sent. Without internet, the app offers Lock instead. If a login ends for another reason, the ops wait until that person logs in again.
+
+### Receiving: `pull_changes`
+
+1. The app sends the last change number it holds.
+2. The server returns changed rows from all synced tables in change-number order, about 1,000 at a time. It never splits one change number across two pages.
+3. The app saves the page and the new change number in one Dexie transaction.
+4. A local `pending` mark is cleared only when the received change number has reached the number returned for that op. This prevents stock from being counted twice.
+5. Stock shown on screen = `stock_levels` from the server plus this computer’s own pending movements.
+
+### When to sync
+
+- Right after an op, when the app opens, when the internet returns, and as a safety check every 5 minutes while visible. The check runs every 60 seconds only when the live channel is down.
+- After each saved op, the server sends a Broadcast message with only the new change number on the private channel `clinic:{id}`. Other computers then call `pull_changes`.
+- Only staff of that hospital may join its channel.
+- Failed calls retry after 2, 5, 15 and then 60 seconds.
+
+### List of ops
+
+| Op | Role | What it does |
+| --- | --- | --- |
+| `patient.create`, `patient.update` | Cashier | Adds or edits a patient |
+| `visit.open` | Cashier | Opens a visit, with its first items if any. A pharmacist can also open one, but only as an emergency, for an existing or unknown patient. For an unknown patient, this op also creates the placeholder patient |
+| `visit.move` | Cashier | Moves an unknown patient’s visit or a walk-in sale to a person’s record |
+| `visit.admit` | Cashier | Sets the admission time and first bed |
+| `visit.change_bed` | Cashier | Ends one bed stay and starts another |
+| `visit.discharge` | Cashier | Ends the stay and writes the room charges as bill items |
+| `bill.add_items`, `bill.cancel_item` | Cashier | Adds items, or cancels one with a reason |
+| `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
+| `cash.close` | Cashier | Closes that person’s payments on that device since their last closing |
+| `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
+| `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason |
+| `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
+| `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back |
+| `stock.count` | Storekeeper | Corrects stock to the counted quantity. Needs the internet and no waiting ops. |
+| `stock.opening` | Admin | Loads opening stock, typed by hand. A Storekeeper can also send it |
+| `barcode.link` | Pharmacist, Storekeeper, Admin | Links a barcode to a product and pack. Only an Admin can remove or move one |
+| `service.save`, `product.save`, `clinic.save` | Admin | Adds or edits prices, products and settings |
+| `issue.resolve` | Admin | Marks a flagged issue as checked |
+
+### Special cases
+
+- **Batches:** dispensing uses the earliest expiry first and skips expired batches. One dispense can use several batches.
+- **Not enough stock:** the app warns, and the pharmacist can continue if the drug is really on the shelf, because the count may be wrong. The movement uses the newest unexpired batch. The server saves it and flags `stock_below_zero`.
+- **Cancelling a dispensed item:** blocked until the pharmacy records the return.
+- **Discharge:** the server recalculates room nights and its result wins. A patient can leave with a balance, which stays as a debt. The server flags overpaid only when the patient is not admitted, because a deposit can be more than the bill so far.
+- **Wrong computer clock:** the app warns when it differs from the server by more than five minutes, and the server flags `clock_wrong`.
+- **Large loads:** split into ops of up to 100 rows.
+
+- **Bill drafts:** kept only on the computer that made them and never synced. Taking payment on a draft saves the items first, then the payment, in one local transaction.
+- **Expiry dates:** entered as month and year, and stored as the last day of that month.
+
+## Screens
+
+Staff see only the sections their roles allow, with all their roles in one menu. After login, the computer’s department opens first if the person may use it. Otherwise their own main screen opens.
+
+### On every screen
+
+- Left menu with only the allowed sections, and the staff member’s name always visible.
+- A status label: **Online**, **Offline** or **3 changes waiting**, with the last sync time. Clicking it opens details and Needs attention.
+- English and French switch.
+- One main button per screen, in the main colour.
+- Clear empty, loading and error messages that say what to do next.
+- A **TEST DATA** banner in the test version, and a note in Settings that the app is not the medical record.
+
+### Login
+
+| Screen | Behaviour |
+| --- | --- |
+| Login | Username and password. The hospital comes from the address, so nobody types a hospital code. See Hospital branding for what it shows. |
+| First login | New staff must set their own password before anything else opens. Every password has at least 8 characters, and the server checks this too. |
+| Computer setup | The first login on a computer asks what it is mainly for, such as “Cashier 1”. The app offers Install, then downloads the hospital’s data with a progress bar. |
+
+### Cashier
+
+**Cashier home.** The search box is ready for typing at once. It finds patients by number, name or phone. Below it is today’s list: patient, total, paid, balance and status. The main button is **New bill**.
+
+**New patient.** Four fields: name, phone, sex and age. Age accepts years or months. Phone can be empty. If the phone or a similar name exists, it shows “Is this the same person?” and lets the cashier choose. **Unknown patient** fills in a placeholder name.
+
+**Emergency.** On the New patient page, the cashier can choose **Emergency**. It opens a bill at once for an existing or unknown patient and marks it Emergency. Details, items and payment are added when there is time.
+
+**Settling an emergency.** The cashier adds procedures and other services to the same bill. If they pick a drug, the app says that the pharmacy records drugs for emergencies and shows those already on the bill, then lets them continue. Before payment or discharge, a reminder says to check that all services are on the bill.
+
+**Identifying an unknown patient.** From the bill, the cashier fills in the real details or picks the person’s existing record. Picking a record moves the whole visit, with its items and payments, to that person.
+
+**Late items.** The cashier can open any older or discharged visit and add items used earlier, with the time they were given. Any new balance becomes a debt.
+
+**Walk-in sale.** On the New patient page, the cashier can choose **Walk-in sale**. It opens a bill with no patient record, for drugs and other stock items only, and the buyer’s name is optional. It must be paid in full, because a debt needs a name, so Pay later and Admit are not shown. If the person turns out to need care or credit, the cashier adds their details and it becomes a normal bill. The pharmacy sees it as “Walk-in” with its receipt number, only after it is paid. Walk-in sales never appear in the patient list.
+
+**Bill.** The patient is at the top, with any older debt shown. One search box finds services and drugs, and shows price and pharmacy stock. Enter adds an item with quantity 1. The right side shows total, paid and balance in large numbers. Buttons: **Take payment**, **Admit**, **Print bill**. If the patient already has an open visit, New bill continues it.
+
+**Pay later.** Every bill has this button. It saves the bill, asks for no reason and returns to Cashier home, where the balance shows as unpaid or part-paid. Removing an unsaved item offers Undo for a few seconds.
+
+**Unsaved items.** New items stay as a draft until the cashier takes payment, prints, admits or leaves the bill. In a draft, quantities can be changed and items removed freely. Saving sends them in one op, and only then does the pharmacy see them. After that, the quantity is fixed and removing an item means cancelling it with a reason. The draft is kept in the local database, so a power cut does not lose it: the next time the app opens, Cashier home offers to reopen it. Leaving a draft with no items saves nothing.
+
+**Take payment.** The amount starts as the full balance and can be lowered. Methods are Cash, MTN MoMo and Orange Money. For cash, typing the amount given shows the change due. Saving prints the receipt, then offers Print again, New bill and Back to Cashier. If the person is also a pharmacist, **Dispense now** appears.
+
+**Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip.
+
+**Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so.
+
+### Patients
+
+- **Patient list:** search and open a patient.
+- **Patient page:** details, visits, payments and total debt.
+- **Admitted patients:** bed, days in, total, paid and balance. From here the cashier can take a payment, change bed or discharge.
+- **Admit:** choose room type, type the bed label, and take a deposit now or later.
+- **Discharge:** shows items, room nights, total, paid, balance and last sync time. It warns if the computer is offline or drugs are still to be given, then prints the final bill.
+
+### Pharmacy
+
+- **Waiting list:** bills with drugs left to give, newest activity first, marked Paid, Part-paid or Unpaid. It updates by itself. Search also finds a receipt or patient number.
+- **Dispense:** shows each drug, quantity left, and the batch and expiry the system chose. The main button is **Dispense all**, and quantities can be lowered.
+- **Unpaid outpatient bills:** warned or blocked, following the hospital’s setting. Block applies while the bill has any balance left.
+- **Admitted patients:** the pharmacist can search a drug, add it to the bill and dispense it in one step.
+- **Return:** choose a past dispense, a quantity and a reason.
+
+**Emergency.** The pharmacist can open an emergency visit without waiting for the cashier, add the drugs and dispense them. The visit then appears on Cashier home, marked Emergency, for the details and payment.
+
+**After the emergency.** The pharmacist opens the visit, enters the drugs and stock items from the nurse’s paper with the time they were given, and saves. Each one goes on the bill and lowers pharmacy stock in one step. Items already recorded for that visit stay in view, so nothing is entered twice.
+
+### Inventory
+
+- **Stock list:** product, store quantity, pharmacy quantity, nearest expiry and warnings. Filters: Low, Expiring, Expired and Out of stock.
+- **Product page:** batches, movements, pack sizes and barcodes.
+- **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Batch and expiry are required.
+- **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
+- **Count stock:** choose a location, type counted quantities, see the differences, then save with a note.
+
+### Barcode scanner
+
+A USB scanner works like a keyboard: plug it in and scan. The browser cannot tell whether one is connected, so there is nothing to detect or switch on. Everything a scan does can also be done by searching for the name, so a hospital without a scanner loses nothing.
+
+| Where | What a scan does |
+| --- | --- |
+| Bill and Walk-in sale | Adds one of the scanned pack. Scanning it again raises the quantity of the same unsaved row. The quantity can be typed for loose tablets. |
+| Dispense | Marks the matching drug as checked, such as “1 of 2”. The quantity stays what the bill says, so for loose tablets one scan of the box is enough. |
+| Dispense, emergency or admitted patient | Marks the drug, or adds it as a new row if it is not on the bill |
+| Receive stock | Picks the product and pack, then moves to quantity, batch and expiry. Scanning it again adds one pack to the same unsaved row. |
+| Count stock | Jumps to the product’s row. It never changes the count. |
+| Stock list | Opens the product |
+| Cashier home | Offers to start a walk-in sale with that product |
+| Any other page or dialog | Does nothing, and says where scanning works |
+
+**Giving out drugs**
+
+1. A scan never lowers stock by itself. Stock falls when the pharmacist presses the button to give the drugs out.
+2. A drug that is not on an ordinary bill shows a clear warning and changes nothing.
+3. A scan beyond the quantity on the bill says “Already complete” and changes nothing.
+4. Scanning is never required. If some drugs were scanned and others not, the app names the others once and lets the pharmacist continue.
+
+**Unknown barcode.** The app asks which product and pack it belongs to. A Pharmacist, Storekeeper or Admin links it once, and every computer remembers it. A cashier can search by name instead.
+
+**Telling a scan from typing**
+
+1. One listener for the whole app reads keys wherever the cursor is. Six or more characters, each within 50 milliseconds of the last by the browser’s own event time, ending with Enter or Tab, are a scan. Without an ending key, 8 or more fast digits followed by a 100 millisecond pause are also a scan. A held key never counts.
+2. A scan leaves the field, cursor and open dialog exactly as they were. Characters that reached a field are taken out again, and the scanner’s Enter never presses a button.
+3. The same code read twice within half a second counts once. A later scan counts again.
+4. Nothing is read on the login and lock screens.
+
+**Codes**
+
+1. **French keyboards:** digits are read from the key’s position, not from the character it types, so they are right on AZERTY and QWERTY, with or without Shift.
+2. **Product numbers** of 8, 12, 13 or 14 digits with a correct check digit are stored as 14 digits with zeros in front, so the same product matches whichever way it is printed.
+3. **Square codes with batch data (GS1 DataMatrix or QR):** only the product number is used for now. The batch and expiry are typed.
+4. **Other codes** up to 48 characters are stored as read. Longer ones, such as web links, are refused.
+
+**Test scanner,** in Settings under Computers, shows what was read and says whether it works. It also says what to change when a scanner sends wrong characters or no Enter.
+
+The same page shows short steps as plain text for a scanner that does not work: check that its light is on, unplug it and use another USB port, then scan into Notepad. If digits appear in Notepad, the scanner works and MPG should be told. If not, the scanner or its cable is faulty. Until then, search by name.
+
+A scan shows its result within 100 milliseconds, offline too.
+
+### Reports
+
+All reports use the synced local data, state when it was last updated, and export to Excel.
+
+| Report | Shows |
+| --- | --- |
+| Overview | Money received today and this month, debts, admitted patients, stock warnings |
+| Daily | For any date: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason |
+| Debts | Patients who owe, amount and age of debt |
+| Closings | Every cash closing with its difference |
+| Stock | Stock value where cost is known, low, expiring, and count differences |
+| Activity log | Who did what and when. Needs the internet. |
+| Issues | Flagged problems, which an Admin can mark as checked |
+
+### Settings (Admin)
+
+- **Hospital:** name, short name, logo, main colour, contacts, receipt footer, paper width, language, the unpaid dispensing rule and the room charge rule.
+- **Staff:** add, change roles, reset password and deactivate.
+- **Services and prices**, and **Products and units.**
+- **Setup data:** typed by hand, see Entering services, drugs and stock by hand. There is no import screen. If a hospital agrees and its old system can export its list, MPG loads that file once with a script, and an Admin checks the prices before work starts.
+- **Computers:** list of devices, their labels and when they last synced.
+- **What’s next:** one page describing departments that can be added later.
+
+### Hospital branding
+
+Each hospital can make the app look like its own. An Admin sets the name, logo, address, phone, receipt message and one main colour in Settings, sees a preview, then saves. Saving needs no new version of the app.
+
+- **Main colour:** picked from the tested set in `docs/DESIGN.md`, never typed. The record stores its code. An unknown code falls back to the standard colour. Warning, error and success colours never change.
+- **Logo:** a PNG or JPG file. The app shrinks it on the computer to at most 400 pixels wide and 50 KB, then stores it in the hospital’s record. It reaches every computer through the normal sync, so it works offline, with no file to download. Papers print the hospital’s name, address and phone, not the logo. SVG files are refused, because they can carry code.
+- **Without a logo:** screens show the hospital’s name.
+- **Before the first login on a computer:** the login screen shows the name, logo and colour from the hospital’s brand files, described below.
+- **After the first login:** the computer remembers that hospital’s name, logo and colour, and shows them on the login screen and while the app opens, also offline. They are in place before the first picture appears, so the standard colour never flashes first.
+- **Change of hospital or lost local data:** the login screen uses the brand files again until the next login.
+- **Always MPG Care Hub:** a small “MPG Care Hub” line on the login screen.
+
+### Installed app for each hospital
+
+Each hospital installs the app under its own name and icon, from its own address: `/h/palm-valley/` for a hospital with the code `palm-valley`. All hospitals use the same build and the same static hosting.
+
+1. **Brand files:** each hospital has a public place in Supabase Storage, `brand/<code>/`. It holds the web app manifest, icons at 192 and 512 px, one maskable icon, and `brand.json` with the name, short name, colour code and logo. It holds nothing private. A server function writes these files each time an Admin saves the hospital’s profile, so a new hospital needs no new release.
+2. **Manifest:** `id`, `start_url` and `scope` are the full address of `/h/<code>/`, because the file is served from another address. Icon addresses are full too. The page picks the manifest from its own address before anything else loads. The `id` never changes.
+3. **Every page of the app sits under `/h/<code>/`.** The plain address `/` only asks for the hospital code and opens its address. It cannot be installed, so nobody installs an app without a hospital.
+4. **Unknown code:** the app says that the address is not correct, and does not offer to install.
+5. **One service worker** at `/sw.js` serves all hospitals. It saves the opened hospital’s brand files for offline use.
+6. **Local data is separate:** the local database and the login are named with the hospital code, so two hospitals on one computer never mix. Clearing the browser’s data for the site clears both.
+7. **The login must match the address.** The server refuses a login whose hospital differs from the code in the address.
+8. **A changed icon or name** gets new file names. New computers show it at once. On computers that already have the app, Chrome waits for someone to accept it in the app’s menu, under Review app update. The logo inside the app changes at once.
+9. **The web address is permanent.** A computer’s saved data belongs to the address. Moving to another domain after installation means installing again, and changes not yet sent would be lost. MPG’s own domain must be in place before the first real hospital installs the app.
+
+### Setting up a new hospital
+
+MPG creates each hospital with a script, and the hospital does the rest on the normal Settings pages. A local support person may help, but never needs a password or sees patient data. Setup needs the internet.
+
+1. **MPG runs the script** with the hospital’s code, name, time zone, currency, payment methods, whether it has a pharmacy, and the first Admin’s name. It prints a username and a one-time password. There is no public sign-up. The code is part of the web address, so it is fixed from then on.
+2. **The first Admin logs in,** sets their own password, and fills in Settings: hospital profile, staff, services, drugs and stock.
+3. **Work can start** as soon as the profile and a few prices are in. The rest can be added any day.
+
+**Departments.** Cashier, Patients, Reports and Settings are always on. Without a pharmacy, Pharmacy and Inventory are off, and only MPG can switch them on later. The department sets a computer’s name and the screen it opens first. What a person may do still depends only on their roles.
+
+**Each other computer.** With internet, open the hospital’s address in Chrome, log in, choose what the computer is mainly for, and press **Install**. The choices are Cashier, Pharmacy, Store and Office, with a name such as “Cashier 1”. There is no code to type. Any staff login works, and an Admin can change the choice later.
+
+### Entering services, drugs and stock by hand
+
+Most hospitals start from paper, so typing is the normal way. The first hospital has its drug list on paper, and staff tick and type from it.
+
+1. **Services:** one table with name, category and price. Enter moves to the next row.
+2. **Drugs:** a ready list of common drugs, with strength and form. The person searches, ticks what the hospital has, and adds missing ones by name. Ticked drugs are copied into the hospital’s own list, where everything can be changed.
+3. **Prices, packs and stock:** the ticked drugs become rows with selling price, pack size, quantity in store, quantity in pharmacy and expiry. The batch number is optional for opening stock. Several expiry dates mean several rows.
+4. **Each finished row is saved at once.** Closing the page loses nothing, and the page shows how many drugs still need a price or a count.
+5. **A drug without a price** cannot be added to an ordinary bill, and the message says who can set it. For an emergency or admitted patient it is given out all the same, and goes on the bill as “Price needed” until an Admin sets the price there once (op `bill.set_price`). A drug without a count can be sold and given out, with the normal low-stock warning.
+6. **Who may do it:** an Admin sets names and prices. A Storekeeper can also enter quantities and expiry dates.
+
+**Source of the drug list:** the electronic WHO Model List of Essential Medicines, whose licence (CC BY 3.0 IGO) allows commercial use with credit. The app credits it on the About line in Settings, without the WHO logo and without suggesting that WHO supports the product. It is never used in advertising. Names are generic drug names, which are public property. A pharmacist must check the list before live use. Cameroon’s national list is not copied, because no licence for reusing it was found.
+
+### Printed papers
+
+Receipt, bill, refund or correction slip, final bill and daily closing. The first version has one size only, the one the first hospital’s printer uses. The size is a setting, so the others can be added later without changing the content. Each shows hospital details, patient name and number, date and time, staff name, and document number. Receipts also show total paid so far and balance. Reprints say **COPY**.
+
+## Safety and continuity
+
+Each part says when it is needed. The test version uses invented data only, so items marked “before live use” wait until then.
+
+### Backups and restore
+
+- **Before live use:** the database is on a Supabase plan with daily backups kept for 7 days. MPG also saves one encrypted copy a week outside Supabase. The Free plan has no automatic backups.
+- **Before live use, then every three months:** MPG restores a backup into a separate project, checks that patients, bills, payments and stock match, and notes how long it took.
+- **In the test version (Stage 2):** computers survive a restore. The hospital’s record holds a data version, which changes after every restore. Each computer keeps the ops it has sent for 14 days. When it sees a new data version, it sends again what the server no longer has, then downloads the data afresh. The op IDs prevent doubles.
+
+### Work not yet sent
+
+- Ops leave the computer as soon as there is internet, so only work done since the last connection is at risk.
+- The app asks the browser to keep its data permanently, and shows a clear warning when changes have waited more than 4 hours.
+- If a computer dies before sending, that work is lost from the app. The printed receipts and paper forms are used to enter it again, with the real date and time.
+
+### Paper form
+
+When the power or every computer is down, staff write on a printed form and enter it later.
+
+- An A4 form in English and French, printed blank from Cashier home and Pharmacy. It follows the order of the screens: patient, items with quantity and time given, payment with method and amount, staff name and signature.
+- Entering it uses the normal screens for late items. A payment also has a **taken at** time, so daily reports show the right day. Cash closing still counts it when it is entered.
+
+### Errors reported to MPG
+
+- When something fails, the app saves an error code, the screen, the app version, the computer number, the hospital code and the time. It never includes names, phone numbers, amounts, typed text or the content of a record. Reports wait offline and go to a table called `app_errors`, which only MPG can read.
+- **Before live use:** MPG gets an email when a new kind of error appears, when a hospital has sent nothing for 24 hours, and when a backup is missing.
+
+### Lost access
+
+- **Staff:** an Admin resets the password, and the person sets a new one at the next login. They keep any waiting changes on that computer.
+- **The only Admin:** the app advises having two Admins. If the only one is locked out, MPG resets the password with a script, after calling the hospital on the number in its contract, not a number given by the caller. The reset shows in the activity log.
+
+### Before the first real hospital
+
+- [ ] MPG’s own web address is in place.
+- [ ] Hosting and the database are on plans that allow business use, with backups and one tested restore.
+- [ ] A Cameroonian lawyer has confirmed what Law No. 2024/017 on personal data requires. It applies since 23 June 2026, and published summaries say that hosting data abroad needs prior authorisation. Supabase would hold the data outside Cameroon.
+- [ ] A contract covers who owns the data, who may see it, payment, pausing and how the hospital gets its data back.
+- [ ] The hospital’s Windows version, printers and paper sizes are tested on site.
+- [ ] A French-speaking hospital worker has checked the wording.
+- [ ] Error emails work, and staff have practised with the paper form.
+
+## Look, speed and quality
+
+### Look
+
+The design is locked: “Clear desk”, in white and teal (#0B6E6E). `docs/DESIGN.md` is the only source for colours, type, layout, components and wording. This spec only decides what the app does.
+
+### Keyboard
+
+A full bill can be made without a mouse. F2 opens New bill, F4 opens Take payment, Enter adds or confirms, and Escape goes back.
+
+### How the app behaves
+
+One action changes only the part of the screen it affects. Everything else stays still. Each rule has a test, and a stage that breaks one fails its review.
+
+| Rule | How it is proved |
+| --- | --- |
+| **No page reloads.** Only signing out or pressing Update now may reload the app. | A full patient journey runs with one page load. |
+| **Only the change moves.** Saving, or receiving a change from another computer, redraws only the affected rows and totals. | In a list of 50 rows, changing one redraws that row and the totals, and no other row. |
+| **Local first.** A saved change shows at once from local data. No screen waits for the server, and nothing is fetched again after saving. | With the server answering after 10 seconds, a payment still shows within the limit. |
+| **Only changes travel.** After the first download, sync asks only for what is newer than its last change number. | After one payment, the reply contains only the rows that payment changed. |
+| **No refresh loops.** Receiving a change never sends one, and there is one sync running at a time. Signals that arrive together are answered by one request. | 100 signals in one second cause at most 2 requests. An idle hour with the live channel open causes at most 12. |
+| **Nothing piles up.** Every listener and timer is removed when its screen closes, and lists never grow in memory. | After opening and closing each screen 50 times, the number of listeners and timers is unchanged. |
+| **Never load a whole table.** Lists read one page of 50 by index, and searches return at most 20 results. | No query used by a screen, except a report, reads more than 200 rows. |
+| **Never save twice.** The button locks on the first press, and the op’s ID protects the server. | A double click and a repeated send create one payment. |
+| **Never lose typing.** Incoming changes never clear a field, move the cursor, close a dialog or jump the scroll. | Changes arrive while a form is half filled, and the form, cursor and scroll stay the same. |
+| **Never move what someone is reaching for.** New rows on a live list appear without shifting the row being used. | The selected row stays in the same place when 10 new rows arrive. |
+| **Loading never flashes.** Data already on the computer shows with no spinner. | Moving between screens already downloaded shows no loading state. |
+| **One failure stays small.** An error in one part shows a message there, and the rest keeps working. | A forced error in one panel leaves the menu and the other panels usable. |
+
+### Targets
+
+All are measured on the built app with Chrome slowed down 4 times and the full sample hospital: 20,000 patients, 60,000 visits, 200,000 bill items, 80,000 payments and 2,000 products, all invented.
+
+| Measure | Limit |
+| --- | --- |
+| A button or key shows a reaction | 100 milliseconds |
+| Search results after the last key | 100 milliseconds |
+| Saving a bill or payment, until the change shows, with or without internet | 200 milliseconds |
+| Opening any screen from the menu, except reports | 300 milliseconds |
+| Opening a daily report | 1 second |
+| Longest freeze while 1,000 changes arrive from other computers | 100 milliseconds |
+| Opening the installed app | 3 seconds |
+| First download of the app | 300 KB of compressed JavaScript, with reports and Excel loaded only when opened |
+| Memory added between the 20th and the 200th bill in one sitting | 30 MB |
+| Normal bill, new patient to receipt | 60 seconds for a trained user |
+
+Chrome 111 or newer is required. Older versions see a clear message instead of a broken screen.
+
+### Not in the test version
+
+QR receipts, one-click printing, the local server and mobile money connections. A person’s first login on each computer needs the internet. After that, their PIN works offline.
+
+### Room to grow
+
+The test version is for one hospital in Cameroon. These choices are made now because they would be painful to add later, and they must not add any screen or question for staff:
+
+1. **Modules** are switched on for each business. A module that is off has no menu entry, no route and no accepted ops. The test version has all of them on.
+2. **Country, currency, time zone and payment methods** are set by MPG’s script, and Settings only shows them. So is whether the hospital has a pharmacy, which switches Pharmacy and Inventory on or off.
+3. **One place for bill amounts.** Every total goes through one calculation, so tax or a legal discount can be added there later.
+4. **No code tests for a country, currency or business by name.** Phone numbers and addresses are not forced into a Cameroon format.
+
+**Later list, not to be built:** a Nurse role, scanning with a phone or tablet camera, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, reading batch and expiry from GS1 codes, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
+
+### After the first trial, do not build yet
+
+Malcom moved these out of the first version on December 24, 2026. They come first after the trial.
+
+1. **Setup guide for new hospitals:** a private link from MPG that works once and ends after 7 days, then six saved steps: first Admin, profile, departments and number of computers, staff, services with drugs and stock, computers. A checklist shows each computer as Waiting, Installed or Ready, and MPG sees the progress without any patient data.
+2. **Extra paper sizes:** 58 mm, 80 mm and A4, apart from the one already built.
+3. **When a hospital stops paying:** a notice to Admins for 30 days, then a pause. A pause turns off new ordinary bills, walk-in sales and deliveries. Open visits can be finished, Emergency still works, and viewing, printing and export always work. The pause is in the app only, and the server still accepts what already happened.
+4. **The hospital’s logo on papers,** in black and white, with a setting to turn it off.
+5. **Excel import screens** for services, products and opening stock: a template to download, then every row shown with its errors before anything is saved.
