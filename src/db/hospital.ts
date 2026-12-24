@@ -1,0 +1,88 @@
+import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { applyBrandColour, type BrandColour } from '@/config/brand'
+import {
+  isValidHospitalCode,
+  moduleListToSettings,
+  normalizeHospitalCode,
+  type ModuleSettings,
+} from '@/config/hospital'
+import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
+import type { ClinicRecord } from '@/db/types'
+
+export interface HospitalResolvedSettings {
+  id: string
+  code: string
+  name: string
+  shortName: string
+  colour: BrandColour
+  logo: string | null
+  isSample: boolean
+  currency: string
+  timeZone: string
+  paymentMethods: string[]
+  modules: ModuleSettings
+  unpaidDispensing: 'warn' | 'block'
+  roomChargeRule: 'per_night' | 'per_day'
+  expiryWarningDays: number
+  paperWidth: string
+  defaultLanguage: 'en' | 'fr'
+  dataVersion: number
+  lastSeq: number
+}
+
+export function resolveHospitalSettings(
+  clinic: ClinicRecord,
+): HospitalResolvedSettings {
+  return {
+    id: clinic.id,
+    code: clinic.code,
+    name: clinic.name,
+    shortName: clinic.short_name,
+    colour: applyBrandColour(clinic.main_colour),
+    logo: clinic.logo,
+    isSample: clinic.is_sample,
+    currency: clinic.currency,
+    timeZone: clinic.time_zone,
+    paymentMethods: [...clinic.payment_methods],
+    modules: moduleListToSettings(clinic.modules),
+    unpaidDispensing: clinic.unpaid_dispensing === 'block' ? 'block' : 'warn',
+    roomChargeRule:
+      clinic.room_charge_rule === 'per_day' ? 'per_day' : 'per_night',
+    expiryWarningDays: clinic.expiry_warning_days,
+    paperWidth: clinic.paper_width,
+    defaultLanguage: clinic.default_language === 'fr' ? 'fr' : 'en',
+    dataVersion: clinic.data_version,
+    lastSeq: clinic.last_seq,
+  }
+}
+
+export async function getHospitalRecord(
+  code: string,
+): Promise<ClinicRecord | null> {
+  const normalized = normalizeHospitalCode(code)
+  if (!isValidHospitalCode(normalized)) return null
+  const db = getHospitalDb(normalized)
+  const record = await db.clinics.where('code').equals(normalized).first()
+  return record ?? null
+}
+
+export function useHospitalRecord(
+  code: string,
+): ClinicRecord | null | undefined {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  const [remoteTick, setRemoteTick] = useState(0)
+
+  useEffect(() => {
+    if (!valid) return
+    return subscribeHospitalDbChanges(normalized, () => {
+      setRemoteTick((prev) => prev + 1)
+    })
+  }, [normalized, valid])
+
+  return useLiveQuery(async () => {
+    if (!valid) return null
+    return await getHospitalRecord(normalized)
+  }, [normalized, valid, remoteTick])
+}

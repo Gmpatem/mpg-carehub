@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { App } from '@/app/App'
 import { isSupportedBrowser } from '@/app/BrowserCheck'
-import { DEFAULT_MODULES, getEnabledMenuItems } from '@/app/modules'
+import { getEnabledMenuItems } from '@/app/modules'
 
 describe('App', () => {
   it('renders the hospital code prompt at / and switches language', () => {
@@ -24,9 +24,12 @@ describe('App', () => {
 
   it('switches pharmacy and inventory together and removes their menu items and routes', async () => {
     const withoutPharmacy = {
-      ...DEFAULT_MODULES,
+      cashier: true,
+      patients: true,
       pharmacy: false,
       inventory: true,
+      reports: true,
+      settings: true,
     }
     const enabled = getEnabledMenuItems(withoutPharmacy)
     expect(enabled.some((m) => m.id === 'pharmacy')).toBe(false)

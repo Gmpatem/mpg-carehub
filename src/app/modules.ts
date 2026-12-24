@@ -10,6 +10,11 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
+import {
+  normalizeModuleSettings,
+  type ModuleCode,
+  type ModuleSettings,
+} from '@/config/hospital'
 import { CashierPage } from '@/features/cashier/CashierPage'
 import { CloseDayPage } from '@/features/cashier/CloseDayPage'
 import { StockPage } from '@/features/inventory/StockPage'
@@ -19,36 +24,7 @@ import { PharmacyPage } from '@/features/pharmacy/PharmacyPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 
-export type ModuleCode =
-  'cashier' | 'patients' | 'pharmacy' | 'inventory' | 'reports' | 'settings'
-
-export type ModuleSettings = Record<ModuleCode, boolean>
-
-/** Toggle pharmacy and inventory together here. */
-const HAS_PHARMACY = true
-
-export const DEFAULT_MODULES: ModuleSettings = {
-  cashier: true,
-  patients: true,
-  pharmacy: HAS_PHARMACY,
-  inventory: HAS_PHARMACY,
-  reports: true,
-  settings: true,
-}
-
-export function normalizeModuleSettings(
-  settings: ModuleSettings = DEFAULT_MODULES,
-): ModuleSettings {
-  const hasPharmacy = Boolean(settings.pharmacy && settings.inventory)
-  return {
-    cashier: true,
-    patients: true,
-    pharmacy: hasPharmacy,
-    inventory: hasPharmacy,
-    reports: true,
-    settings: true,
-  }
-}
+export { normalizeModuleSettings, type ModuleCode, type ModuleSettings }
 
 export interface MenuEntry {
   id: string
@@ -127,7 +103,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
 ] as const
 
 export function getEnabledMenuItems(
-  settings: ModuleSettings = DEFAULT_MODULES,
+  settings: ModuleSettings,
 ): readonly MenuEntry[] {
   const normalized = normalizeModuleSettings(settings)
   return APP_MENU_ITEMS.filter((item) => normalized[item.module])

@@ -1,0 +1,194 @@
+import Dexie, { type Table } from 'dexie'
+import { hospitalDbName, normalizeHospitalCode } from '@/config/hospital'
+import type {
+  BatchRecord,
+  BedStayRecord,
+  BillItemRecord,
+  CashClosingRecord,
+  ClinicRecord,
+  DeviceRecord,
+  DeviceSettingRecord,
+  DispenseRecord,
+  DraftRecord,
+  IssueRecord,
+  LocalAppErrorRecord,
+  LocalOpRecord,
+  LocalStaffAuthRecord,
+  PatientRecord,
+  PaymentRecord,
+  PendingMarkRecord,
+  ProductBarcodeRecord,
+  ProductRecord,
+  ProductUnitRecord,
+  ServerShadowRecord,
+  ServiceRecord,
+  StaffRecord,
+  StockDocumentRecord,
+  StockLevelRecord,
+  StockMovementRecord,
+  VisitRecord,
+} from '@/db/types'
+
+export class CareHubDatabase extends Dexie {
+  readonly hospitalCode: string
+
+  clinics!: Table<ClinicRecord, string>
+  staff!: Table<StaffRecord, string>
+  devices!: Table<DeviceRecord, string>
+  patients!: Table<PatientRecord, string>
+  visits!: Table<VisitRecord, string>
+  services!: Table<ServiceRecord, string>
+  products!: Table<ProductRecord, string>
+  product_units!: Table<ProductUnitRecord, string>
+  product_barcodes!: Table<ProductBarcodeRecord, string>
+  bed_stays!: Table<BedStayRecord, string>
+  bill_items!: Table<BillItemRecord, string>
+  cash_closings!: Table<CashClosingRecord, string>
+  payments!: Table<PaymentRecord, string>
+  batches!: Table<BatchRecord, string>
+  stock_documents!: Table<StockDocumentRecord, string>
+  dispenses!: Table<DispenseRecord, string>
+  stock_movements!: Table<StockMovementRecord, string>
+  stock_levels!: Table<StockLevelRecord, string>
+  issues!: Table<IssueRecord, string>
+
+  local_ops!: Table<LocalOpRecord, string>
+  pending_marks!: Table<PendingMarkRecord, string>
+  server_shadows!: Table<ServerShadowRecord, string>
+  drafts!: Table<DraftRecord, string>
+  device_settings!: Table<DeviceSettingRecord, string>
+  local_staff_auth!: Table<LocalStaffAuthRecord, string>
+  local_app_errors!: Table<LocalAppErrorRecord, string>
+
+  constructor(code: string) {
+    const normalized = normalizeHospitalCode(code)
+    super(hospitalDbName(normalized))
+    this.hospitalCode = normalized
+
+    this.version(1).stores({
+      clinics: '&id, code, seq',
+      staff: '&id, clinic_id, user_id, username, active, seq',
+      devices: '&id, clinic_id, device_number, department, seq',
+      patients:
+        '&id, clinic_id, patient_number, full_name, phone, seq, created_at',
+      visits:
+        '&id, clinic_id, patient_id, visit_number, opened_at, admitted_at, discharged_at, seq',
+      services: '&id, clinic_id, category, active, seq',
+      products: '&id, clinic_id, name, active, seq',
+      product_units: '&id, clinic_id, product_id, active, seq',
+      product_barcodes:
+        '&id, clinic_id, product_id, unit_id, code, active, seq',
+      bed_stays: '&id, clinic_id, visit_id, seq',
+      bill_items: '&id, clinic_id, visit_id, seq',
+      cash_closings: '&id, clinic_id, cashier_id, device_id, closed_at, seq',
+      payments:
+        '&id, clinic_id, visit_id, receipt_number, taken_at, closing_id, seq',
+      batches: '&id, clinic_id, product_id, expiry_date, seq',
+      stock_documents: '&id, clinic_id, kind, doc_date, seq',
+      dispenses: '&id, clinic_id, visit_id, bill_item_id, seq',
+      stock_movements: '&id, clinic_id, product_id, batch_id, location, seq',
+      stock_levels:
+        '&id, clinic_id, product_id, batch_id, location, [clinic_id+product_id+location], seq',
+      issues: '&id, clinic_id, kind, record_id, resolved_at, seq',
+
+      local_ops:
+        '&op_id, status, seq, created_at, maker_staff_id, [status+created_at]',
+      pending_marks: '&key, table, record_id, op_id, status',
+      server_shadows: '&key, table, record_id, seq',
+      drafts: '&key, staff_id, screen, updated_at',
+      device_settings: '&key',
+      local_staff_auth: '&staff_id, user_id, username, last_unlocked_at',
+      local_app_errors: '&id, sent_at, occurred_at',
+    })
+  }
+}
+
+const dbInstances = new Map<string, CareHubDatabase>()
+const crossTabChannels = new Map<string, BroadcastChannel>()
+const remoteChangeListeners = new Map<string, Set<() => void>>()
+
+function ensureChannel(code: string): BroadcastChannel | null {
+  if (typeof BroadcastChannel === 'undefined') return null
+  const existing = crossTabChannels.get(code)
+  if (existing) return existing
+  const channel = new BroadcastChannel(`mpg-carehub:db:${code}`)
+  channel.addEventListener('message', (event) => {
+    if (event.data?.type === 'db-changed') {
+      const listeners = remoteChangeListeners.get(code)
+      if (listeners) {
+        for (const listener of listeners) {
+          listener()
+        }
+      }
+    }
+  })
+  crossTabChannels.set(code, channel)
+  return channel
+}
+
+export function getHospitalDb(code: string): CareHubDatabase {
+  const normalized = normalizeHospitalCode(code)
+  let db = dbInstances.get(normalized)
+  if (!db) {
+    db = new CareHubDatabase(normalized)
+    dbInstances.set(normalized, db)
+    ensureChannel(normalized)
+  }
+  return db
+}
+
+export function notifyHospitalDbChanged(code: string) {
+  const normalized = normalizeHospitalCode(code)
+  const channel = ensureChannel(normalized)
+  try {
+    channel?.postMessage({ type: 'db-changed', at: Date.now() })
+  } catch {
+    // Ignore closed channel
+  }
+  const listeners = remoteChangeListeners.get(normalized)
+  if (listeners) {
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+}
+
+export function subscribeHospitalDbChanges(
+  code: string,
+  listener: () => void,
+): () => void {
+  const normalized = normalizeHospitalCode(code)
+  ensureChannel(normalized)
+  let set = remoteChangeListeners.get(normalized)
+  if (!set) {
+    set = new Set()
+    remoteChangeListeners.set(normalized, set)
+  }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set && set.size === 0) {
+      remoteChangeListeners.delete(normalized)
+    }
+  }
+}
+
+export function closeHospitalDb(code: string) {
+  const normalized = normalizeHospitalCode(code)
+  const db = dbInstances.get(normalized)
+  if (db) {
+    db.close()
+    dbInstances.delete(normalized)
+  }
+  const channel = crossTabChannels.get(normalized)
+  if (channel) {
+    channel.close()
+    crossTabChannels.delete(normalized)
+  }
+}
+
+export async function deleteHospitalDb(code: string) {
+  const normalized = normalizeHospitalCode(code)
+  closeHospitalDb(normalized)
+  await Dexie.delete(hospitalDbName(normalized))
+}

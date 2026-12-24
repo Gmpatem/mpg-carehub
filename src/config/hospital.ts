@@ -14,6 +14,40 @@ export interface HospitalBrand {
 
 const CODE_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/
 
+export type ModuleCode =
+  'cashier' | 'patients' | 'pharmacy' | 'inventory' | 'reports' | 'settings'
+
+export type ModuleSettings = Record<ModuleCode, boolean>
+
+export function normalizeModuleSettings(
+  settings: ModuleSettings,
+): ModuleSettings {
+  const hasPharmacy = Boolean(settings.pharmacy && settings.inventory)
+  return {
+    cashier: true,
+    patients: true,
+    pharmacy: hasPharmacy,
+    inventory: hasPharmacy,
+    reports: true,
+    settings: true,
+  }
+}
+
+export function moduleListToSettings(
+  modulesList: readonly string[],
+): ModuleSettings {
+  const set = new Set(modulesList)
+  const hasPharmacy = set.has('pharmacy') && set.has('inventory')
+  return {
+    cashier: true,
+    patients: true,
+    pharmacy: hasPharmacy,
+    inventory: hasPharmacy,
+    reports: true,
+    settings: true,
+  }
+}
+
 export function normalizeHospitalCode(raw: string): string {
   return raw.trim().toLowerCase()
 }

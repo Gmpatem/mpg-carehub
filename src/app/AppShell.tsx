@@ -3,11 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { MenuIcon, XIcon } from 'lucide-react'
 import { NavLink, Outlet, useParams } from 'react-router'
 import { cn } from 'cn'
-import {
-  DEFAULT_MODULES,
-  getEnabledMenuItems,
-  type ModuleSettings,
-} from '@/app/modules'
+import { getEnabledMenuItems, type ModuleSettings } from '@/app/modules'
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { Choice } from '@/components/shared/Choice'
 import { ErrorState } from '@/components/shared/ErrorState'
@@ -28,24 +24,27 @@ import { applyBrandColour, BRAND } from '@/config/brand'
 import {
   hospitalPath,
   isValidHospitalCode,
+  moduleListToSettings,
   normalizeHospitalCode,
   syncManifestLink,
   type HospitalBrand,
 } from '@/config/hospital'
+import { resolveHospitalSettings, useHospitalRecord } from '@/db/hospital'
+import { requestPersistentStorage } from '@/db/persistence'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 import { setAppLanguage, type AppLanguage } from '@/i18n'
 import { loadHospitalBrand, readCachedHospitalBrand } from '@/sync/brand'
 import { applyPwaUpdate, subscribePwaUpdate } from '@/sync/pwa'
 
-export function AppShell({
-  modules = DEFAULT_MODULES,
-}: {
-  modules?: ModuleSettings
-}) {
+export function AppShell({ modules }: { modules?: ModuleSettings }) {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const validSyntax = isValidHospitalCode(normalizedCode)
   const { t, i18n } = useTranslation(['common', 'auth'])
+  const clinicRecord = useHospitalRecord(normalizedCode)
+  const resolvedHospital = clinicRecord
+    ? resolveHospitalSettings(clinicRecord)
+    : null
 
   const [brandState, setBrandState] = useState<{
     code: string
@@ -75,6 +74,7 @@ export function AppShell({
   const [retryCount, setRetryCount] = useState(0)
 
   useEffect(() => {
+    void requestPersistentStorage()
     const onOnline = () => setOnline(true)
     const onOffline = () => setOnline(false)
     window.addEventListener('online', onOnline)
@@ -86,6 +86,12 @@ export function AppShell({
       unsubscribeUpdate()
     }
   }, [])
+
+  useEffect(() => {
+    if (!resolvedHospital) return
+    applyBrandColour(resolvedHospital.colour)
+    document.title = resolvedHospital.shortName
+  }, [resolvedHospital])
 
   const applyLookup = useCallback(async () => {
     if (!validSyntax) {
@@ -156,16 +162,33 @@ export function AppShell({
     )
   }
 
-  const brand =
-    brandState.brand ??
-    ({
-      code: normalizedCode,
-      name: normalizedCode,
-      shortName: normalizedCode,
-      colour: 'teal',
-    } satisfies HospitalBrand)
+  const brand: HospitalBrand = resolvedHospital
+    ? {
+        code: resolvedHospital.code,
+        name: resolvedHospital.name,
+        shortName: resolvedHospital.shortName,
+        colour: resolvedHospital.colour,
+        logo: resolvedHospital.logo ?? undefined,
+      }
+    : (brandState.brand ?? {
+        code: normalizedCode,
+        name: normalizedCode,
+        shortName: normalizedCode,
+        colour: 'teal',
+      })
 
-  const enabledModules = getEnabledMenuItems(modules)
+  const effectiveModules =
+    modules ??
+    resolvedHospital?.modules ??
+    moduleListToSettings([
+      'cashier',
+      'patients',
+      'pharmacy',
+      'inventory',
+      'reports',
+      'settings',
+    ])
+  const enabledModules = getEnabledMenuItems(effectiveModules)
   const currentLang: AppLanguage = i18n.language.startsWith('fr') ? 'fr' : 'en'
 
   const renderNavLinks = (compact: boolean) => (

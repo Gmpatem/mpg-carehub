@@ -1,0 +1,427 @@
+export const SYNCED_TABLES = [
+  'clinics',
+  'staff',
+  'devices',
+  'patients',
+  'visits',
+  'services',
+  'products',
+  'product_units',
+  'product_barcodes',
+  'bed_stays',
+  'bill_items',
+  'cash_closings',
+  'payments',
+  'batches',
+  'stock_documents',
+  'dispenses',
+  'stock_movements',
+  'stock_levels',
+  'issues',
+] as const
+
+export type SyncedTableName = (typeof SYNCED_TABLES)[number]
+
+export interface ClinicRecord {
+  id: string
+  clinic_id: string
+  code: string
+  name: string
+  short_name: string
+  is_sample: boolean
+  logo: string | null
+  main_colour: string
+  phone: string | null
+  address: string | null
+  receipt_footer: string | null
+  paper_width: string
+  default_language: string
+  unpaid_dispensing: string
+  room_charge_rule: string
+  expiry_warning_days: number
+  country: string
+  currency: string
+  time_zone: string
+  payment_methods: string[]
+  modules: string[]
+  payment_status: string
+  data_version: number
+  last_seq: number
+  brand_files_seq: number
+  brand_files_version: number
+  next_patient_seq: number
+  next_visit_seq: number
+  next_device_number: number
+  created_by: string | null
+  created_at: string
+  seq: number
+}
+
+export interface StaffRecord {
+  id: string
+  clinic_id: string
+  user_id: string
+  full_name: string
+  username: string
+  roles: string[]
+  active: boolean
+  must_change_password: boolean
+  created_by: string | null
+  created_at: string
+  seq: number
+}
+
+export interface DeviceRecord {
+  id: string
+  clinic_id: string
+  device_number: number
+  label: string
+  department: 'cashier' | 'pharmacy' | 'store' | 'office'
+  last_seen: string
+  created_by: string | null
+  created_at: string
+  seq: number
+}
+
+export interface PatientRecord {
+  id: string
+  clinic_id: string
+  patient_number: string
+  full_name: string
+  phone: string | null
+  sex: 'male' | 'female' | 'unknown'
+  birth_date: string | null
+  birth_date_is_estimated: boolean
+  is_unknown_patient: boolean
+  address: string | null
+  next_of_kin: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface VisitRecord {
+  id: string
+  clinic_id: string
+  patient_id: string | null
+  visit_number: string
+  opened_at: string
+  is_walk_in: boolean
+  buyer_name: string | null
+  is_emergency: boolean
+  admitted_at: string | null
+  room_charge_rule: string | null
+  discharged_at: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface ServiceRecord {
+  id: string
+  clinic_id: string
+  name: string
+  category: string
+  price: number
+  active: boolean
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface ProductRecord {
+  id: string
+  clinic_id: string
+  name: string
+  strength: string | null
+  form: string | null
+  category: string
+  smallest_unit_name: string
+  low_stock_level: number
+  active: boolean
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface ProductUnitRecord {
+  id: string
+  clinic_id: string
+  product_id: string
+  name: string
+  size: number
+  selling_price: number | null
+  active: boolean
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface ProductBarcodeRecord {
+  id: string
+  clinic_id: string
+  product_id: string
+  unit_id: string
+  code: string
+  active: boolean
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface BedStayRecord {
+  id: string
+  clinic_id: string
+  visit_id: string
+  room_service_id: string
+  bed_label: string
+  price_per_night: number
+  started_at: string
+  ended_at: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface BillItemRecord {
+  id: string
+  clinic_id: string
+  visit_id: string
+  kind: 'service' | 'product' | 'room'
+  service_id: string | null
+  product_id: string | null
+  name: string
+  unit_name: string
+  unit_size: number
+  quantity: number
+  unit_price: number | null
+  amount: number | null
+  given_at: string | null
+  cancelled_at: string | null
+  cancelled_by: string | null
+  cancel_reason: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface CashClosingRecord {
+  id: string
+  clinic_id: string
+  cashier_id: string
+  device_id: string
+  closed_at: string
+  expected_by_method: Record<string, number>
+  counted_cash: number
+  difference: number
+  note: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface PaymentRecord {
+  id: string
+  clinic_id: string
+  visit_id: string
+  receipt_number: string
+  kind: 'payment' | 'deposit' | 'refund' | 'correction'
+  method: string
+  amount: number
+  reference: string | null
+  corrects_payment_id: string | null
+  reason: string | null
+  taken_at: string
+  device_id: string
+  closing_id: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface BatchRecord {
+  id: string
+  clinic_id: string
+  product_id: string
+  batch_number: string
+  expiry_date: string
+  unit_cost: number | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface StockDocumentRecord {
+  id: string
+  clinic_id: string
+  kind: 'delivery' | 'transfer' | 'count' | 'opening'
+  doc_date: string
+  supplier: string | null
+  supplier_invoice: string | null
+  location: string | null
+  note: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface DispenseRecord {
+  id: string
+  clinic_id: string
+  visit_id: string
+  bill_item_id: string
+  quantity: number
+  kind: 'dispense' | 'return'
+  given_at: string
+  reason: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface StockMovementRecord {
+  id: string
+  clinic_id: string
+  product_id: string
+  batch_id: string
+  location: 'store' | 'pharmacy'
+  quantity: number
+  kind: 'delivery' | 'transfer' | 'dispense' | 'return' | 'count' | 'opening'
+  document_id: string | null
+  dispense_id: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface StockLevelRecord {
+  id: string
+  clinic_id: string
+  product_id: string
+  batch_id: string
+  location: 'store' | 'pharmacy'
+  quantity: number
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface IssueRecord {
+  id: string
+  clinic_id: string
+  kind: 'stock_below_zero' | 'dispensed_twice' | 'overpaid' | 'clock_wrong'
+  record_id: string
+  details: Record<string, unknown>
+  resolved_at: string | null
+  resolved_by: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export type LocalOpStatus = 'pending' | 'sent' | 'rejected' | 'set_aside'
+
+export interface AffectedRecordRef {
+  table: SyncedTableName
+  id: string
+}
+
+export interface LocalOpRecord {
+  op_id: string
+  type: string
+  device_id: string
+  created_at: string
+  payload: Record<string, unknown>
+  maker_staff_id: string
+  maker_name: string
+  maker_username: string
+  status: LocalOpStatus
+  seq: number | null
+  reason: string | null
+  detail: string | null
+  depends_on_op_id: string | null
+  affected_records: AffectedRecordRef[]
+  retry_after_pull: boolean
+  attempts: number
+  sent_at: string | null
+}
+
+export interface PendingMarkRecord {
+  key: string
+  table: SyncedTableName
+  record_id: string
+  op_id: string
+  status: 'waiting' | 'rejected'
+}
+
+export interface ServerShadowRecord {
+  key: string
+  table: SyncedTableName
+  record_id: string
+  seq: number
+  row: Record<string, unknown> | null
+}
+
+export interface DraftRecord {
+  key: string
+  staff_id: string
+  screen: string
+  data: Record<string, unknown>
+  updated_at: string
+}
+
+export interface DeviceSettingRecord {
+  key: string
+  value: unknown
+}
+
+export interface ComputerConfig {
+  device_id: string
+  device_number: number
+  label: string
+  department: 'cashier' | 'pharmacy' | 'store' | 'office'
+  clinic_id: string
+  sound_enabled: boolean
+}
+
+export interface SyncStateMeta {
+  last_seq: number
+  data_version: number
+  last_sync_at: string | null
+  initial_download_done: boolean
+  total_estimated_rows: number
+  downloaded_rows: number
+  current_table: string | null
+}
+
+export interface ReservedNumbersState {
+  patient: number[]
+  visit: number[]
+}
+
+export interface LocalStaffAuthRecord {
+  staff_id: string
+  user_id: string
+  username: string
+  full_name: string
+  roles: string[]
+  pin_salt: string
+  pin_hash: string
+  failed_pin_attempts: number
+  pin_lockout_until: string | null
+  last_unlocked_at: string
+  last_password_auth_at: string
+  session_expired: boolean
+  session_storage_key: string
+}
+
+export interface LocalAppErrorRecord {
+  id: string
+  hospital_code: string
+  device_number: number | null
+  screen: string
+  error_code: string
+  app_version: string
+  occurred_at: string
+  sent_at: string | null
+}
