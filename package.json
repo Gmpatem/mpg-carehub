@@ -15,9 +15,10 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "typecheck": "tsc -b",
+    "check:design": "node scripts/check-design.mjs",
     "test": "vitest run",
-    "test:e2e": "pnpm build && playwright test",
-    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
+    "test:e2e": "pnpm exec tsc -b && pnpm exec vite build --mode test && playwright test",
+    "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:design && pnpm test && pnpm build"
   },
   "dependencies": {
     "@fontsource-variable/public-sans": "^5.3.1",

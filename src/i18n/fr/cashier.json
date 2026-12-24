@@ -1,0 +1,8 @@
+{
+  "title": "Caisse",
+  "emptyTitle": "L'écran de caisse arrive à l'étape suivante",
+  "emptyBody": "La facturation, les paiements et les reçus apparaîtront ici.",
+  "closeDayTitle": "Clôturer la journée",
+  "closeDayEmptyTitle": "La clôture de caisse arrive à l'étape suivante",
+  "closeDayEmptyBody": "La clôture quotidienne des espèces et paiements mobiles apparaîtra ici."
+}

@@ -1,0 +1,79 @@
+import { cn } from 'cn'
+import type { BrandColour } from '@/config/brand'
+
+export interface ChoiceOption<T extends string = string> {
+  /** Machine value of the option. */
+  value: T
+  /** Visible option label. */
+  label: string
+  /** Optional hospital colour code to display a colour dot. */
+  brandColour?: BrandColour
+  /** Optional disabled state for an option. */
+  disabled?: boolean
+}
+
+export interface ChoiceProps<T extends string = string> {
+  /** Two to seven short options. */
+  options: readonly ChoiceOption<T>[]
+  /** Currently selected value. */
+  value: T
+  /** Called when the user selects another option. */
+  onChange: (value: T) => void
+  /** Accessible group label. */
+  ariaLabel: string
+  /** Stretch options equally on one row (e.g. language switcher in menu). */
+  equalWidth?: boolean
+  className?: string
+}
+
+export function Choice<T extends string = string>({
+  options,
+  value,
+  onChange,
+  ariaLabel,
+  equalWidth = false,
+  className,
+}: ChoiceProps<T>) {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={ariaLabel}
+      data-slot="choice"
+      className={cn(
+        'flex items-center gap-2',
+        equalWidth ? 'flex-nowrap' : 'flex-wrap',
+        className,
+      )}
+    >
+      {options.map((option) => {
+        const selected = option.value === value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            role="radio"
+            aria-checked={selected}
+            disabled={option.disabled}
+            onClick={() => onChange(option.value)}
+            className={cn(
+              'inline-flex h-control items-center justify-center gap-2 rounded-md text-base whitespace-nowrap transition-colors duration-100 active:translate-y-px outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-info-bg disabled:text-ink-quiet disabled:border-line',
+              equalWidth ? 'flex-1 px-2' : 'px-4',
+              selected
+                ? 'border-2 border-main bg-main-soft font-bold text-main-dark'
+                : 'border border-control bg-surface font-semibold text-ink hover:bg-page',
+            )}
+          >
+            {option.brandColour ? (
+              <span
+                aria-hidden="true"
+                data-brand={option.brandColour}
+                className="size-3 shrink-0 rounded-full bg-main"
+              />
+            ) : null}
+            <span>{option.label}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}

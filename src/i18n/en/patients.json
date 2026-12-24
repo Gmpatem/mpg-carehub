@@ -1,0 +1,8 @@
+{
+  "title": "Patients",
+  "emptyTitle": "Patient records come in the next stage",
+  "emptyBody": "Patient search, registration, and visit history will appear here.",
+  "admittedTitle": "Admitted",
+  "admittedEmptyTitle": "Admitted patients list comes in the next stage",
+  "admittedEmptyBody": "Current beds, room nights, and discharges will appear here."
+}

@@ -1,0 +1,58 @@
+{
+  "menu": {
+    "cashier": "Caisse",
+    "patients": "Patients",
+    "admitted": "Hospitalisés",
+    "closeDay": "Clôturer la journée",
+    "pharmacy": "Pharmacie",
+    "stock": "Stock",
+    "reports": "Rapports",
+    "settings": "Paramètres",
+    "navigationLabel": "Menu principal",
+    "openMenu": "Menu",
+    "closeMenu": "Fermer le menu"
+  },
+  "shell": {
+    "testDataBanner": "DONNÉES DE TEST. N'entrez pas de vrais patients.",
+    "lock": "Verrouiller",
+    "languageLabel": "Langue",
+    "english": "English",
+    "french": "Français",
+    "staffNameSample": "Grace Ndi",
+    "computerNameSample": "Caisse 1",
+    "updateReady": "Une nouvelle version de cette application est prête.",
+    "updateNow": "Mettre à jour",
+    "unsupportedTitle": "Veuillez mettre Chrome à jour pour utiliser cette application",
+    "unsupportedBody": "Cet ordinateur utilise un navigateur trop ancien. Ouvrez Chrome 111 ou plus récent, puis ouvrez à nouveau cette adresse.",
+    "statusOnline": "En ligne.",
+    "statusOnlineDetail": "Dernière synchro {{time}}",
+    "statusSending": "Envoi de {{count}} modifications…",
+    "statusOffline": "Hors ligne. {{count}} modifications en attente",
+    "statusOfflineDetail": "Enregistré sur cet ordinateur.",
+    "statusProblem": "{{count}} modification à vérifier",
+    "syncDetailsTitle": "Détails de la connexion",
+    "syncDetailsBody": "Les modifications effectuées sur cet ordinateur sont enregistrées localement et envoyées dès que la connexion revient."
+  },
+  "actions": {
+    "save": "Enregistrer",
+    "cancel": "Fermer",
+    "close": "Fermer",
+    "undo": "Annuler",
+    "showMore": "Afficher plus",
+    "continue": "Continuer",
+    "tryAgain": "Réessayer",
+    "showPassword": "Afficher",
+    "hidePassword": "Masquer",
+    "decreaseQuantity": "Diminuer la quantité",
+    "increaseQuantity": "Augmenter la quantité",
+    "quantity": "Quantité"
+  },
+  "colours": {
+    "teal": "Bleu-vert",
+    "blue": "Bleu",
+    "green": "Vert",
+    "purple": "Violet",
+    "plum": "Prune",
+    "slate": "Gris ardoise"
+  }
+}

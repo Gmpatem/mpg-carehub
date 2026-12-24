@@ -1,0 +1,8 @@
+{
+  "title": "Patients",
+  "emptyTitle": "Les dossiers patients arrivent à l'étape suivante",
+  "emptyBody": "La recherche, l'inscription et l'historique des visites apparaîtront ici.",
+  "admittedTitle": "Hospitalisés",
+  "admittedEmptyTitle": "La liste des hospitalisés arrive à l'étape suivante",
+  "admittedEmptyBody": "Les lits, nuitées et sorties apparaîtront ici."
+}

@@ -1,0 +1,201 @@
+import * as React from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { cn } from 'cn'
+import { Button } from '@/components/ui/button'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+export interface DataTableColumn<T extends { id: string }> {
+  key: string
+  header: string
+  align?: 'left' | 'right' | 'center'
+  /** Hide on tablet widths (900-1199 px), e.g. Price column on Bill. */
+  hideOnCompact?: boolean
+  render: (row: T) => React.ReactNode
+}
+
+export interface DataTableProps<T extends { id: string }> {
+  columns: readonly DataTableColumn<T>[]
+  rows: readonly T[]
+  /** Optional totals footer cells keyed by column key. */
+  totals?: Partial<Record<string, React.ReactNode>>
+  /** Row IDs that should play the single glow highlight. */
+  highlightedIds?: ReadonlySet<string>
+  /** Optional click/Enter handler for list rows (renders first cell as an underlined link). */
+  onRowOpen?: (row: T) => void
+  /** Number of rows shown before "Show more" (default 50). */
+  pageSize?: number
+  /** Label for the "Show more" button (required when rows may exceed pageSize). */
+  showMoreLabel?: string
+  /** Empty state rendered inside when rows is empty. */
+  empty?: React.ReactNode
+  className?: string
+}
+
+interface MemoRowProps<T extends { id: string }> {
+  row: T
+  columns: readonly DataTableColumn<T>[]
+  highlighted: boolean
+  onRowOpen?: (row: T) => void
+}
+
+function RowInner<T extends { id: string }>({
+  row,
+  columns,
+  highlighted,
+  onRowOpen,
+}: MemoRowProps<T>) {
+  const rowRef = useRef<HTMLTableRowElement>(null)
+
+  useEffect(() => {
+    const el = rowRef.current
+    if (!el) return
+    const next = Number(el.dataset.renderCount ?? '0') + 1
+    el.dataset.renderCount = String(next)
+  })
+
+  return (
+    <TableRow
+      ref={rowRef}
+      data-row-id={row.id}
+      data-highlighted={highlighted ? 'true' : undefined}
+      onClick={onRowOpen ? () => onRowOpen(row) : undefined}
+      className={cn(
+        highlighted && 'animate-glow',
+        onRowOpen && 'cursor-pointer hover:bg-page',
+      )}
+    >
+      {columns.map((col, index) => {
+        const content = col.render(row)
+        const isFirst = index === 0
+        return (
+          <TableCell
+            key={col.key}
+            className={cn(
+              isFirst && 'font-semibold',
+              col.align === 'right' && 'text-right tabular-nums',
+              col.align === 'center' && 'text-center',
+              col.hideOnCompact && 'hidden lg:table-cell',
+            )}
+          >
+            {isFirst && onRowOpen ? (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation()
+                  onRowOpen(row)
+                }}
+                className="text-left font-semibold underline underline-offset-4 outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+              >
+                {content}
+              </button>
+            ) : (
+              content
+            )}
+          </TableCell>
+        )
+      })}
+    </TableRow>
+  )
+}
+
+const MemoTableRow = memo(RowInner) as typeof RowInner
+
+export function DataTable<T extends { id: string }>({
+  columns,
+  rows,
+  totals,
+  highlightedIds,
+  onRowOpen,
+  pageSize = 50,
+  showMoreLabel,
+  empty,
+  className,
+}: DataTableProps<T>) {
+  const [limit, setLimit] = useState(pageSize)
+
+  if (rows.length === 0 && empty) {
+    return <>{empty}</>
+  }
+
+  const visibleRows = rows.slice(0, limit)
+  const hasMore = rows.length > visibleRows.length
+
+  return (
+    <div
+      data-slot="data-table"
+      className={cn(
+        'overflow-hidden rounded-md border border-line bg-surface',
+        className,
+      )}
+    >
+      <Table>
+        <TableHeader>
+          <TableRow className="h-heading">
+            {columns.map((col) => (
+              <TableHead
+                key={col.key}
+                className={cn(
+                  col.align === 'right' && 'text-right',
+                  col.align === 'center' && 'text-center',
+                  col.hideOnCompact && 'hidden lg:table-cell',
+                )}
+              >
+                {col.header}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {visibleRows.map((row) => (
+            <MemoTableRow
+              key={row.id}
+              row={row}
+              columns={columns}
+              highlighted={highlightedIds?.has(row.id) ?? false}
+              onRowOpen={onRowOpen}
+            />
+          ))}
+        </TableBody>
+        {totals ? (
+          <TableFooter>
+            <TableRow>
+              {columns.map((col) => (
+                <TableCell
+                  key={col.key}
+                  className={cn(
+                    'font-bold',
+                    col.align === 'right' && 'text-right tabular-nums',
+                    col.align === 'center' && 'text-center',
+                    col.hideOnCompact && 'hidden lg:table-cell',
+                  )}
+                >
+                  {totals[col.key] ?? null}
+                </TableCell>
+              ))}
+            </TableRow>
+          </TableFooter>
+        ) : null}
+      </Table>
+
+      {hasMore && showMoreLabel ? (
+        <div className="flex justify-center border-t border-line-soft p-3">
+          <Button
+            type="button"
+            variant="other"
+            onClick={() => setLimit((prev) => prev + pageSize)}
+          >
+            {showMoreLabel}
+          </Button>
+        </div>
+      ) : null}
+    </div>
+  )
+}
