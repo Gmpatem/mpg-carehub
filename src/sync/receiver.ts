@@ -4,6 +4,7 @@ import { getHospitalDb } from '@/db/database'
 import { startSyncLeaderLock } from '@/db/locks'
 import type { ReservedNumbersState, SyncStateMeta } from '@/db/types'
 import { callStaffRpc, getStaffSupabaseClient } from '@/sync/client'
+import { flushLocalAppErrors } from '@/sync/errors'
 import {
   PULL_PAGE_LIMIT,
   PULL_TIMEOUT_MS,
@@ -520,6 +521,7 @@ export class SyncEngine {
     }
 
     await this.maybeReplenishPatientNumbers(staffId)
+    await flushLocalAppErrors(this.hospitalCode, staffId)
     await pruneOldSentOps(this.hospitalCode)
 
     this.updateSnapshot({ phase: 'idle', online: true })

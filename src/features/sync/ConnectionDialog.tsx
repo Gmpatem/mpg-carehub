@@ -255,6 +255,24 @@ export function ConnectionDialog({
                 numeric
               />
 
+              {snap.staleOver4HoursCount > 0 ? (
+                <Notice
+                  tone="warn"
+                  title={t('common:shell.staleOpsWarnTitle', {
+                    count: snap.staleOver4HoursCount,
+                  })}
+                  body={t('common:shell.staleOpsWarnBody')}
+                />
+              ) : null}
+
+              {snap.clockWrong ? (
+                <Notice
+                  tone="warn"
+                  title={t('common:shell.clockWrongWarnTitle')}
+                  body={t('common:shell.clockWrongWarnBody')}
+                />
+              ) : null}
+
               {expiredStaff.map((person) => (
                 <Notice
                   key={person.staff_id}

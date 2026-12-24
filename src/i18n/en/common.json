@@ -56,7 +56,14 @@
     "downloadingTitle": "Getting your hospital's data",
     "downloadingProgress": "{{table}}: {{current}} of {{total}}",
     "downloadingHelp": "This happens once on each computer. Keep this window open. If the internet stops, it continues from here.",
-    "downloadingStalled": "This is taking longer than usual. Check the internet."
+    "downloadingStalled": "This is taking longer than usual. Check the internet.",
+    "staleOpsWarnTitle_one": "{{count}} change has waited more than 4 hours",
+    "staleOpsWarnTitle_other": "{{count}} changes have waited more than 4 hours",
+    "staleOpsWarnBody": "Connect this computer to the internet so saved work can reach the server.",
+    "clockWrongWarnTitle": "The clock on this computer does not match the server",
+    "clockWrongWarnBody": "Set the right date and time on this computer so times on bills and stock are right.",
+    "panelErrorTitle": "This page ran into a problem",
+    "panelErrorBody": "Your saved data is safe. You can try opening this page again or choose another page from the menu."
   },
   "syncTables": {
     "clinics": "Hospital details",

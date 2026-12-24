@@ -56,7 +56,14 @@
     "downloadingTitle": "Chargement des données de votre hôpital",
     "downloadingProgress": "{{table}} : {{current}} sur {{total}}",
     "downloadingHelp": "Cela n'a lieu qu'une seule fois sur cet ordinateur. Gardez cette fenêtre ouverte. Si la connexion s'arrête, le chargement reprendra ici.",
-    "downloadingStalled": "Le chargement prend plus de temps que prévu. Vérifiez la connexion internet."
+    "downloadingStalled": "Le chargement prend plus de temps que prévu. Vérifiez la connexion internet.",
+    "staleOpsWarnTitle_one": "{{count}} modification attend depuis plus de 4 heures",
+    "staleOpsWarnTitle_other": "{{count}} modifications attendent depuis plus de 4 heures",
+    "staleOpsWarnBody": "Connectez cet ordinateur à internet pour que le travail enregistré atteigne le serveur.",
+    "clockWrongWarnTitle": "L'horloge de cet ordinateur ne correspond pas au serveur",
+    "clockWrongWarnBody": "Réglez la bonne date et la bonne heure sur cet ordinateur pour garder des heures exactes.",
+    "panelErrorTitle": "Cette page a rencontré un problème",
+    "panelErrorBody": "Vos données enregistrées sont en sécurité. Réessayez ou choisissez une autre page dans le menu."
   },
   "syncTables": {
     "clinics": "Informations de l'hôpital",

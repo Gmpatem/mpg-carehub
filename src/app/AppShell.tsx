@@ -16,6 +16,7 @@ import { ErrorState } from '@/components/shared/ErrorState'
 import { FeedbackViewport } from '@/components/shared/FeedbackHost'
 import { HospitalMark } from '@/components/shared/HospitalMark'
 import { Notice } from '@/components/shared/Notice'
+import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
 import { SyncStatus } from '@/components/shared/SyncStatus'
 import { BodyText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
@@ -58,6 +59,7 @@ import {
   initInstallPromptCapture,
   registerComputerAndReserveNumbers,
 } from '@/sync/device'
+import { recordLocalAppError } from '@/sync/errors'
 import { applyPwaUpdate, subscribePwaUpdate } from '@/sync/pwa'
 import {
   disposeHospitalSyncEngine,
@@ -870,7 +872,40 @@ export function AppShell({
                 />
               ) : null}
 
-              <Outlet />
+              {syncSnap.staleOver4HoursCount > 0 ? (
+                <Notice
+                  tone="warn"
+                  title={t('shell.staleOpsWarnTitle', {
+                    count: syncSnap.staleOver4HoursCount,
+                  })}
+                  body={t('shell.staleOpsWarnBody')}
+                />
+              ) : null}
+
+              {syncSnap.clockWrong ? (
+                <Notice
+                  tone="warn"
+                  title={t('shell.clockWrongWarnTitle')}
+                  body={t('shell.clockWrongWarnBody')}
+                />
+              ) : null}
+
+              <PanelErrorBoundary
+                resetKey={location.pathname}
+                title={t('shell.panelErrorTitle')}
+                body={t('shell.panelErrorBody')}
+                retryLabel={t('actions.tryAgain')}
+                onErrorCapture={(errorCode) => {
+                  void recordLocalAppError({
+                    hospitalCode: normalizedCode,
+                    deviceNumber: authOverview?.computer?.device_number ?? null,
+                    screen: location.pathname,
+                    errorCode,
+                  })
+                }}
+              >
+                <Outlet />
+              </PanelErrorBoundary>
             </div>
           </main>
 
