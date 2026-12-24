@@ -1,6 +1,5 @@
 -- Stage 2 Part 1: Sync, ops handlers, device registration, number reservation, and app_errors RPC
 
--- Internal helper: check whether a payload JSON object contains only allowed keys
 create or replace function public._assert_json_keys(p_obj jsonb, p_allowed text[])
 returns void
 language plpgsql
@@ -11,7 +10,7 @@ declare
   v_extra text[];
 begin
   if p_obj is null or jsonb_typeof(p_obj) <> 'object' then
-    raise exception 'payload_must_be_object';
+    raise exception 'invalid_content';
   end if;
 
   select array_agg(k) into v_extra
@@ -26,7 +25,7 @@ $$;
 
 revoke all on function public._assert_json_keys(jsonb, text[]) from public, anon, authenticated;
 
--- Internal helper: authenticate caller, check active status, check clinic code from web address
+-- Internal helper: authenticate caller, check active status, hospital match, and password-change flag
 create or replace function public._require_active_clinic_staff(p_hospital_code text)
 returns table (
   staff_id uuid,
@@ -44,6 +43,7 @@ as $$
 declare
   v_uid uuid;
   v_norm_code text;
+  v_rec record;
 begin
   v_uid := auth.uid();
   if v_uid is null then
@@ -55,14 +55,16 @@ begin
     raise exception 'hospital_code_required' using errcode = '42501';
   end if;
 
-  return query
   select
-    s.id,
-    c.id,
-    c.code,
+    s.id as staff_id,
+    c.id as clinic_id,
+    c.code as clinic_code,
     s.roles,
+    s.active,
+    s.must_change_password,
     c.modules,
-    ('admin' = any(s.roles))
+    ('admin' = any(s.roles)) as is_admin
+  into v_rec
   from public.staff s
   join public.clinics c on c.id = s.clinic_id
   where s.user_id = v_uid;
@@ -71,26 +73,31 @@ begin
     raise exception 'staff_not_found' using errcode = '42501';
   end if;
 
-  if not exists (
-    select 1 from public.staff s where s.user_id = v_uid and s.active = true
-  ) then
+  if not v_rec.active then
     raise exception 'staff_inactive' using errcode = '42501';
   end if;
 
-  if not exists (
-    select 1
-    from public.staff s
-    join public.clinics c on c.id = s.clinic_id
-    where s.user_id = v_uid and c.code = v_norm_code
-  ) then
+  if v_rec.clinic_code <> v_norm_code then
     raise exception 'hospital_mismatch' using errcode = '42501';
   end if;
+
+  if v_rec.must_change_password then
+    raise exception 'password_change_required' using errcode = '42501';
+  end if;
+
+  return query
+  select
+    v_rec.staff_id,
+    v_rec.clinic_id,
+    v_rec.clinic_code,
+    v_rec.roles,
+    v_rec.modules,
+    v_rec.is_admin;
 end;
 $$;
 
 revoke all on function public._require_active_clinic_staff(text) from public, anon, authenticated;
 
--- Internal permission helper
 create or replace function public._staff_can(p_staff_id uuid, p_action text)
 returns boolean
 language sql
@@ -104,13 +111,44 @@ as $$
     join public.role_permissions rp on rp.role_code = any(s.roles)
     where s.id = p_staff_id
       and s.active = true
+      and s.must_change_password = false
       and rp.action = p_action
   );
 $$;
 
 revoke all on function public._staff_can(uuid, text) from public, anon, authenticated;
 
--- Individual op handlers (internal, invoked only by push_ops)
+-- Bump patient counter above any higher saved patient_number
+create or replace function public._bump_patient_counter_from_number(
+  p_clinic_id uuid,
+  p_patient_number text
+)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_digits text;
+  v_num bigint;
+begin
+  v_digits := (regexp_match(p_patient_number, '(\d{1,12})$'))[1];
+  if v_digits is null then
+    return;
+  end if;
+  v_num := v_digits::bigint;
+  if v_num >= 1 then
+    update public.clinics
+    set next_patient_seq = v_num + 1
+    where id = p_clinic_id
+      and next_patient_seq <= v_num;
+  end if;
+end;
+$$;
+
+revoke all on function public._bump_patient_counter_from_number(uuid, text) from public, anon, authenticated;
+
+-- Individual op handlers
 
 create or replace function public.op_patient_create(
   p_clinic_id uuid,
@@ -141,10 +179,16 @@ begin
   v_sex := btrim(coalesce(p_payload->>'sex', ''));
 
   if v_id is null or v_patient_number = '' or v_full_name = '' then
-    raise exception 'invalid_patient_payload';
+    raise exception 'invalid_content';
   end if;
   if v_sex not in ('male', 'female', 'unknown') then
-    raise exception 'invalid_patient_sex';
+    raise exception 'invalid_content';
+  end if;
+
+  if exists (
+    select 1 from public.patients p where p.id = v_id and p.clinic_id <> p_clinic_id
+  ) then
+    raise exception 'clinic_conflict';
   end if;
 
   insert into public.patients (
@@ -167,6 +211,8 @@ begin
     p_staff_id,
     p_seq
   );
+
+  perform public._bump_patient_counter_from_number(p_clinic_id, v_patient_number);
 end;
 $$;
 
@@ -186,6 +232,7 @@ as $$
 declare
   v_id uuid;
   v_sex text;
+  v_new_num text;
   v_updated integer;
 begin
   perform public._assert_json_keys(p_payload, array[
@@ -196,14 +243,20 @@ begin
 
   v_id := (p_payload->>'id')::uuid;
   if v_id is null then
-    raise exception 'patient_id_required';
+    raise exception 'invalid_content';
   end if;
 
   if p_payload ? 'sex' then
     v_sex := btrim(coalesce(p_payload->>'sex', ''));
     if v_sex not in ('male', 'female', 'unknown') then
-      raise exception 'invalid_patient_sex';
+      raise exception 'invalid_content';
     end if;
+  end if;
+
+  if exists (
+    select 1 from public.patients p where p.id = v_id and p.clinic_id <> p_clinic_id
+  ) then
+    raise exception 'clinic_conflict';
   end if;
 
   update public.patients
@@ -219,12 +272,15 @@ begin
     next_of_kin = case when p_payload ? 'next_of_kin' then nullif(btrim(p_payload->>'next_of_kin'), '') else next_of_kin end,
     seq = p_seq
   where id = v_id
-    and clinic_id = p_clinic_id;
+    and clinic_id = p_clinic_id
+  returning patient_number into v_new_num;
 
   get diagnostics v_updated = row_count;
   if v_updated = 0 then
     raise exception 'patient_not_found';
   end if;
+
+  perform public._bump_patient_counter_from_number(p_clinic_id, v_new_num);
 end;
 $$;
 
@@ -257,19 +313,19 @@ begin
   v_category := btrim(coalesce(p_payload->>'category', ''));
 
   if jsonb_typeof(p_payload->'price') <> 'number' or (p_payload->'price')::text ~ '\.' then
-    raise exception 'service_price_must_be_integer';
+    raise exception 'invalid_content';
   end if;
   v_price := (p_payload->>'price')::integer;
   v_active := coalesce((p_payload->>'active')::boolean, true);
 
   if v_id is null or v_name = '' or v_price < 0 then
-    raise exception 'invalid_service_payload';
+    raise exception 'invalid_content';
   end if;
 
   if exists (
     select 1 from public.services s where s.id = v_id and s.clinic_id <> p_clinic_id
   ) then
-    raise exception 'service_belongs_to_other_clinic';
+    raise exception 'clinic_conflict';
   end if;
 
   insert into public.services (
@@ -326,17 +382,17 @@ begin
   v_active := coalesce((p_payload->>'active')::boolean, true);
 
   if v_id is null or v_name = '' or v_category = '' or v_smallest = '' or v_low_stock < 0 then
-    raise exception 'invalid_product_payload';
+    raise exception 'invalid_content';
   end if;
 
   if jsonb_typeof(p_payload->'units') <> 'array' or jsonb_array_length(p_payload->'units') = 0 then
-    raise exception 'product_units_required';
+    raise exception 'invalid_content';
   end if;
 
   if exists (
     select 1 from public.products p where p.id = v_id and p.clinic_id <> p_clinic_id
   ) then
-    raise exception 'product_belongs_to_other_clinic';
+    raise exception 'clinic_conflict';
   end if;
 
   insert into public.products (
@@ -375,7 +431,7 @@ begin
 
     v_unit_id := (v_unit->>'id')::uuid;
     if jsonb_typeof(v_unit->'size') <> 'number' or (v_unit->'size')::text ~ '\.' then
-      raise exception 'unit_size_must_be_integer';
+      raise exception 'invalid_content';
     end if;
     v_unit_size := (v_unit->>'size')::integer;
 
@@ -383,7 +439,7 @@ begin
       v_unit_price := null;
     else
       if jsonb_typeof(v_unit->'selling_price') <> 'number' or (v_unit->'selling_price')::text ~ '\.' then
-        raise exception 'unit_selling_price_must_be_integer';
+        raise exception 'invalid_content';
       end if;
       v_unit_price := (v_unit->>'selling_price')::integer;
     end if;
@@ -392,7 +448,7 @@ begin
       select 1 from public.product_units pu
       where pu.id = v_unit_id and (pu.clinic_id <> p_clinic_id or pu.product_id <> v_id)
     ) then
-      raise exception 'unit_belongs_to_other_product_or_clinic';
+      raise exception 'clinic_conflict';
     end if;
 
     insert into public.product_units (
@@ -455,7 +511,7 @@ begin
   v_active := coalesce((p_payload->>'active')::boolean, true);
 
   if v_id is null or v_product_id is null or v_unit_id is null or length(v_code) < 1 or length(v_code) > 48 then
-    raise exception 'invalid_barcode_payload';
+    raise exception 'invalid_content';
   end if;
 
   if not exists (
@@ -474,7 +530,7 @@ begin
 
   if found then
     if v_existing.clinic_id <> p_clinic_id then
-      raise exception 'barcode_wrong_clinic';
+      raise exception 'clinic_conflict';
     end if;
 
     if (not v_active)
@@ -483,7 +539,7 @@ begin
        or v_existing.code <> v_code
     then
       if not p_is_admin then
-        raise exception 'only_admin_can_move_or_remove_barcode';
+        raise exception 'barcode_move_requires_admin';
       end if;
     end if;
 
@@ -499,11 +555,10 @@ begin
 
   if not v_active then
     if not p_is_admin then
-      raise exception 'only_admin_can_remove_barcode';
+      raise exception 'barcode_move_requires_admin';
     end if;
   end if;
 
-  -- Check whether this active code already belongs to another barcode row in this hospital
   select * into v_conflict
   from public.product_barcodes pb
   where pb.clinic_id = p_clinic_id
@@ -512,7 +567,7 @@ begin
 
   if found then
     if not p_is_admin then
-      raise exception 'only_admin_can_move_existing_barcode';
+      raise exception 'barcode_move_requires_admin';
     end if;
     update public.product_barcodes
     set active = false,
@@ -554,7 +609,7 @@ begin
   if p_payload ? 'logo' and jsonb_typeof(p_payload->'logo') <> 'null' then
     v_logo := p_payload->>'logo';
     if v_logo !~ '^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$' or length(v_logo) > 72000 then
-      raise exception 'invalid_logo_format_or_size';
+      raise exception 'invalid_content';
     end if;
   else
     v_logo := null;
@@ -580,10 +635,13 @@ $$;
 
 revoke all on function public.op_clinic_save(uuid, uuid, bigint, jsonb) from public, anon, authenticated;
 
--- Sending: push_ops (up to 50 ops, each in its own subtransaction, locked clinic seq, idempotent)
+-- Sending: push_ops (up to 50 ops, requires p_sent_at and device_id, maps permanent errors to fixed reason codes, returns 'later' for missing restore dependencies, aborts on transient errors)
+drop function if exists public.push_ops(text, jsonb);
+
 create or replace function public.push_ops(
   p_hospital_code text,
-  p_ops jsonb
+  p_ops jsonb,
+  p_sent_at timestamptz
 )
 returns jsonb
 language plpgsql
@@ -598,19 +656,28 @@ declare
   v_device_id uuid;
   v_created_at timestamptz;
   v_payload jsonb;
+  v_existing_clinic_id uuid;
   v_existing_result jsonb;
   v_new_seq bigint;
   v_res jsonb;
   v_results jsonb := '[]'::jsonb;
+  v_sqlstate text;
+  v_constraint text;
+  v_err_msg text;
   v_reason text;
+  v_detail text;
 begin
   select * into v_ctx from public._require_active_clinic_staff(p_hospital_code);
 
+  if p_sent_at is null then
+    raise exception 'sent_at_required' using errcode = '22004';
+  end if;
+
   if p_ops is null or jsonb_typeof(p_ops) <> 'array' then
-    raise exception 'ops_must_be_array';
+    raise exception 'ops_must_be_array' using errcode = '22023';
   end if;
   if jsonb_array_length(p_ops) = 0 or jsonb_array_length(p_ops) > 50 then
-    raise exception 'ops_batch_size_must_be_1_to_50';
+    raise exception 'ops_batch_size_must_be_1_to_50' using errcode = '22023';
   end if;
 
   for v_op in select value from jsonb_array_elements(p_ops)
@@ -630,66 +697,84 @@ begin
       v_device_id := nullif(btrim(coalesce(v_op->>'device_id', '')), '')::uuid;
       v_created_at := (v_op->>'created_at')::timestamptz;
       v_payload := v_op->'payload';
-      if v_op_id is null or v_type = '' or v_payload is null then
-        raise exception 'invalid_op_envelope';
+      if v_op_id is null or v_type = '' or v_payload is null or v_created_at is null then
+        raise exception 'invalid_envelope';
       end if;
     exception when others then
       v_results := v_results || jsonb_build_array(jsonb_build_object(
         'op_id', v_op->>'op_id',
         'status', 'rejected',
-        'reason', sqlerrm
+        'reason', 'invalid_envelope',
+        'detail', 'envelope'
       ));
       continue;
     end;
 
-    -- Fast idempotency check
-    select o.result into v_existing_result
+    -- Fast idempotency / cross-clinic op_id check
+    select o.clinic_id, o.result into v_existing_clinic_id, v_existing_result
     from public.ops o
-    where o.id = v_op_id and o.clinic_id = v_ctx.clinic_id;
+    where o.id = v_op_id;
 
     if found then
-      v_results := v_results || jsonb_build_array(v_existing_result);
+      if v_existing_clinic_id = v_ctx.clinic_id then
+        v_results := v_results || jsonb_build_array(v_existing_result);
+      else
+        v_results := v_results || jsonb_build_array(jsonb_build_object(
+          'op_id', v_op_id,
+          'status', 'rejected',
+          'reason', 'op_id_in_use',
+          'detail', 'other_hospital'
+        ));
+      end if;
       continue;
     end if;
 
-    -- Handle each op in its own subtransaction (savepoint)
+    -- Subtransaction per op
     begin
-      -- Lock hospital row before advancing change number or reading idempotency state under race
       select c.last_seq + 1 into v_new_seq
       from public.clinics c
       where c.id = v_ctx.clinic_id
       for update;
 
-      -- Re-check idempotency after acquiring clinic lock (prevents concurrent duplicate double-apply)
-      select o.result into v_existing_result
+      select o.clinic_id, o.result into v_existing_clinic_id, v_existing_result
       from public.ops o
-      where o.id = v_op_id and o.clinic_id = v_ctx.clinic_id;
+      where o.id = v_op_id;
 
       if found then
-        v_results := v_results || jsonb_build_array(v_existing_result);
+        if v_existing_clinic_id = v_ctx.clinic_id then
+          v_results := v_results || jsonb_build_array(v_existing_result);
+        else
+          v_results := v_results || jsonb_build_array(jsonb_build_object(
+            'op_id', v_op_id,
+            'status', 'rejected',
+            'reason', 'op_id_in_use',
+            'detail', 'other_hospital'
+          ));
+        end if;
         continue;
       end if;
 
-      -- Check active status again and role permission
-      if not public._staff_can(v_ctx.staff_id, v_type) then
-        raise exception 'forbidden_role_for_op: %', v_type;
+      if v_device_id is null then
+        raise exception 'missing_device';
       end if;
 
-      -- Check module enabled for pharmacy/inventory ops
-      if v_type in (
-        'product.save', 'barcode.link', 'dispense.record', 'dispense.return',
-        'stock.receive', 'stock.transfer', 'stock.count', 'stock.opening'
-      ) and not ('pharmacy' = any(v_ctx.modules)) then
-        raise exception 'module_disabled: pharmacy';
-      end if;
-
-      if v_device_id is not null and not exists (
+      if not exists (
         select 1 from public.devices d where d.id = v_device_id and d.clinic_id = v_ctx.clinic_id
       ) then
         raise exception 'unknown_device';
       end if;
 
-      -- Advance clinic seq inside subtransaction (rolled back automatically if handler fails)
+      if not public._staff_can(v_ctx.staff_id, v_type) then
+        raise exception 'forbidden_role';
+      end if;
+
+      if v_type in (
+        'product.save', 'barcode.link', 'dispense.record', 'dispense.return',
+        'stock.receive', 'stock.transfer', 'stock.count', 'stock.opening'
+      ) and not ('pharmacy' = any(v_ctx.modules)) then
+        raise exception 'module_disabled';
+      end if;
+
       update public.clinics
       set last_seq = v_new_seq
       where id = v_ctx.clinic_id;
@@ -708,22 +793,28 @@ begin
         when 'clinic.save' then
           perform public.op_clinic_save(v_ctx.clinic_id, v_ctx.staff_id, v_new_seq, v_payload);
         else
-          raise exception 'unsupported_op_type: %', v_type;
+          raise exception 'unsupported_op';
       end case;
 
-      -- Flag wrong computer clock (> 5 minutes difference)
-      if abs(extract(epoch from (now() - v_created_at))) > 300 then
+      -- Flag wrong computer clock at sending time (>5m skew OR op timestamp later than p_sent_at); max 1 open issue per device
+      if abs(extract(epoch from (now() - p_sent_at))) > 300 or v_created_at > p_sent_at then
         insert into public.issues (
           clinic_id, kind, record_id, details, created_by, seq
         )
         values (
           v_ctx.clinic_id,
           'clock_wrong',
-          v_op_id,
-          jsonb_build_object('device_time', v_created_at, 'server_time', now()),
+          v_device_id,
+          jsonb_build_object(
+            'sent_at', p_sent_at,
+            'server_time', now(),
+            'future_op', v_created_at > p_sent_at
+          ),
           v_ctx.staff_id,
           v_new_seq
-        );
+        )
+        on conflict (clinic_id, record_id) where kind = 'clock_wrong' and resolved_at is null
+        do nothing;
       end if;
 
       v_res := jsonb_build_object(
@@ -741,7 +832,6 @@ begin
         v_new_seq, 'ok', null, v_res
       );
 
-      -- Broadcast only the new change number to the clinic private channel
       perform realtime.send(
         jsonb_build_object('seq', v_new_seq),
         'clinic_change',
@@ -751,12 +841,64 @@ begin
 
       v_results := v_results || jsonb_build_array(v_res);
     exception when others then
-      -- Subtransaction rolled back any clinic seq increment, table writes, and realtime.send
-      v_reason := sqlerrm;
+      get stacked diagnostics
+        v_sqlstate = returned_sqlstate,
+        v_constraint = constraint_name,
+        v_err_msg = message_text;
+
+      -- Transient / infrastructure failure: fail the whole push_ops batch cleanly so the client retries
+      if not (left(v_sqlstate, 2) in ('22', '23') or v_sqlstate = 'P0001') then
+        raise;
+      end if;
+
+      -- Missing restore dependency: reply 'later' without saving in ops
+      if v_err_msg in ('patient_not_found', 'product_or_unit_not_found', 'unknown_device') then
+        v_results := v_results || jsonb_build_array(jsonb_build_object(
+          'op_id', v_op_id,
+          'status', 'later',
+          'reason', v_err_msg,
+          'detail', v_type
+        ));
+        continue;
+      end if;
+
+      -- Map permanent rejection reason cleanly without leaking patient data
+      v_detail := coalesce(nullif(v_constraint, ''), v_type);
+      if v_err_msg in (
+        'forbidden_role',
+        'module_disabled',
+        'unsupported_op',
+        'invalid_envelope',
+        'invalid_content',
+        'missing_device',
+        'number_in_use',
+        'barcode_in_use',
+        'op_id_in_use',
+        'barcode_move_requires_admin',
+        'clinic_conflict'
+      ) then
+        v_reason := v_err_msg;
+      elsif v_sqlstate = '23505' then
+        if v_constraint = 'patients_clinic_id_patient_number_key' then
+          v_reason := 'number_in_use';
+          v_detail := 'patient_number';
+        elsif v_constraint = 'product_barcodes_clinic_active_code_uidx' then
+          v_reason := 'barcode_in_use';
+          v_detail := 'product_barcodes';
+        elsif v_constraint like '%_pkey' then
+          v_reason := 'clinic_conflict';
+        else
+          v_reason := 'invalid_content';
+        end if;
+      else
+        v_reason := 'invalid_content';
+      end if;
+
       v_res := jsonb_build_object(
         'op_id', v_op_id,
         'status', 'rejected',
-        'reason', v_reason
+        'reason', v_reason,
+        'detail', v_detail
       );
 
       begin
@@ -769,9 +911,20 @@ begin
           0, 'rejected', v_reason, v_res
         );
       exception when unique_violation then
-        select o.result into v_res
+        select o.clinic_id, o.result into v_existing_clinic_id, v_existing_result
         from public.ops o
-        where o.id = v_op_id and o.clinic_id = v_ctx.clinic_id;
+        where o.id = v_op_id;
+
+        if found and v_existing_clinic_id = v_ctx.clinic_id then
+          v_res := v_existing_result;
+        else
+          v_res := jsonb_build_object(
+            'op_id', v_op_id,
+            'status', 'rejected',
+            'reason', 'op_id_in_use',
+            'detail', 'other_hospital'
+          );
+        end if;
       end;
 
       v_results := v_results || jsonb_build_array(v_res);
@@ -782,8 +935,8 @@ begin
 end;
 $$;
 
-revoke all on function public.push_ops(text, jsonb) from public, anon;
-grant execute on function public.push_ops(text, jsonb) to authenticated;
+revoke all on function public.push_ops(text, jsonb, timestamptz) from public, anon;
+grant execute on function public.push_ops(text, jsonb, timestamptz) to authenticated;
 
 -- Receiving: pull_changes (never splitting one change number across two pages, index-backed)
 create or replace function public.pull_changes(
@@ -793,7 +946,7 @@ create or replace function public.pull_changes(
 )
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = ''
 as $$
@@ -825,7 +978,6 @@ begin
   ) on commit drop;
   truncate _pull_buf;
 
-  -- Each branch uses (clinic_id, seq) index with LIMIT v_fetch_limit
   insert into _pull_buf (tbl, seq, row_data)
   select tbl, seq, row_data from (
     (select 'clinics'::text as tbl, t.seq, to_jsonb(t) as row_data from public.clinics t where t.clinic_id = v_ctx.clinic_id and t.seq > p_since_seq order by t.seq asc limit v_fetch_limit)
@@ -898,7 +1050,6 @@ begin
     );
   end if;
 
-  -- More than v_limit rows available: inspect the seq of the (v_limit + 1)th row
   select b.seq into v_cutoff_seq
   from _pull_buf b
   order by b.seq asc
@@ -906,7 +1057,6 @@ begin
   limit 1;
 
   if v_cutoff_seq > v_min_seq then
-    -- Trim everything at or above v_cutoff_seq so that v_cutoff_seq is never split across pages
     select coalesce(jsonb_agg(jsonb_build_object('table', b.tbl, 'seq', b.seq, 'row', b.row_data) order by b.seq asc), '[]'::jsonb),
            coalesce(max(b.seq), p_since_seq)
     into v_changes, v_next_seq
@@ -915,7 +1065,6 @@ begin
 
     v_has_more := true;
   else
-    -- Single seq touches more than v_limit rows: return that whole seq transaction without splitting
     truncate _pull_buf;
     insert into _pull_buf (tbl, seq, row_data)
     select 'clinics', t.seq, to_jsonb(t) from public.clinics t where t.clinic_id = v_ctx.clinic_id and t.seq = v_cutoff_seq
@@ -975,16 +1124,18 @@ begin
 end;
 $$;
 
--- Note: pull_changes creates a temp table so it cannot be strictly VOLATILE-less STABLE!
-alter function public.pull_changes(text, bigint, integer) volatile;
 revoke all on function public.pull_changes(text, bigint, integer) from public, anon;
 grant execute on function public.pull_changes(text, bigint, integer) to authenticated;
 
--- Register a computer device (never reuses device numbers)
+-- Register a computer device (supports optional existing id & number for safe post-restore re-registration)
+drop function if exists public.register_device(text, text, text);
+
 create or replace function public.register_device(
   p_hospital_code text,
   p_label text,
-  p_department text
+  p_department text,
+  p_device_id uuid default null,
+  p_device_number integer default null
 )
 returns jsonb
 language plpgsql
@@ -997,6 +1148,8 @@ declare
   v_dept text;
   v_dev_num integer;
   v_new_seq bigint;
+  v_next_dev integer;
+  v_existing_by_id public.devices%rowtype;
   v_device public.devices%rowtype;
 begin
   select * into v_ctx from public._require_active_clinic_staff(p_hospital_code);
@@ -1014,24 +1167,82 @@ begin
     raise exception 'invalid_device_department';
   end if;
 
+  if (p_device_id is null) <> (p_device_number is null) then
+    raise exception 'invalid_device_restore_params';
+  end if;
+
   select next_device_number, last_seq + 1
-  into v_dev_num, v_new_seq
+  into v_next_dev, v_new_seq
   from public.clinics
   where id = v_ctx.clinic_id
   for update;
 
-  update public.clinics
-  set next_device_number = v_dev_num + 1,
-      last_seq = v_new_seq
-  where id = v_ctx.clinic_id;
+  if p_device_id is not null then
+    if p_device_number < 1 then
+      raise exception 'invalid_device_restore_params';
+    end if;
 
-  insert into public.devices (
-    clinic_id, device_number, label, department, created_by, seq
-  )
-  values (
-    v_ctx.clinic_id, v_dev_num, v_label, v_dept, v_ctx.staff_id, v_new_seq
-  )
-  returning * into v_device;
+    select * into v_existing_by_id
+    from public.devices
+    where id = p_device_id;
+
+    if found then
+      if v_existing_by_id.clinic_id <> v_ctx.clinic_id
+         or v_existing_by_id.device_number <> p_device_number
+      then
+        raise exception 'device_conflict';
+      end if;
+
+      update public.clinics
+      set next_device_number = greatest(v_next_dev, p_device_number + 1),
+          last_seq = v_new_seq
+      where id = v_ctx.clinic_id;
+
+      update public.devices
+      set label = v_label,
+          department = v_dept,
+          last_seen = now(),
+          seq = v_new_seq
+      where id = p_device_id
+      returning * into v_device;
+    else
+      if exists (
+        select 1 from public.devices d
+        where d.clinic_id = v_ctx.clinic_id
+          and d.device_number = p_device_number
+      ) then
+        raise exception 'device_number_in_use';
+      end if;
+
+      update public.clinics
+      set next_device_number = greatest(v_next_dev, p_device_number + 1),
+          last_seq = v_new_seq
+      where id = v_ctx.clinic_id;
+
+      insert into public.devices (
+        id, clinic_id, device_number, label, department, created_by, seq
+      )
+      values (
+        p_device_id, v_ctx.clinic_id, p_device_number, v_label, v_dept, v_ctx.staff_id, v_new_seq
+      )
+      returning * into v_device;
+    end if;
+  else
+    v_dev_num := v_next_dev;
+
+    update public.clinics
+    set next_device_number = v_dev_num + 1,
+        last_seq = v_new_seq
+    where id = v_ctx.clinic_id;
+
+    insert into public.devices (
+      clinic_id, device_number, label, department, created_by, seq
+    )
+    values (
+      v_ctx.clinic_id, v_dev_num, v_label, v_dept, v_ctx.staff_id, v_new_seq
+    )
+    returning * into v_device;
+  end if;
 
   perform realtime.send(
     jsonb_build_object('seq', v_new_seq),
@@ -1044,8 +1255,8 @@ begin
 end;
 $$;
 
-revoke all on function public.register_device(text, text, text) from public, anon;
-grant execute on function public.register_device(text, text, text) to authenticated;
+revoke all on function public.register_device(text, text, text, uuid, integer) from public, anon;
+grant execute on function public.register_device(text, text, text, uuid, integer) to authenticated;
 
 -- Reserve patient or visit numbers offline block
 create or replace function public.reserve_numbers(

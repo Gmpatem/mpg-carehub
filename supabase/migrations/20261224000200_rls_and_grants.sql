@@ -19,16 +19,26 @@ as $$
 declare
   v_uid uuid;
   v_clinic_id uuid;
+  v_active boolean;
+  v_must_change boolean;
 begin
   v_uid := auth.uid();
   if v_uid is null then
     return null;
   end if;
 
-  select s.clinic_id into v_clinic_id
+  select s.clinic_id, s.active, s.must_change_password
+  into v_clinic_id, v_active, v_must_change
   from public.staff s
-  where s.user_id = v_uid
-    and s.active = true;
+  where s.user_id = v_uid;
+
+  if not found or not v_active then
+    return null;
+  end if;
+
+  if v_must_change then
+    raise exception 'password_change_required' using errcode = '42501';
+  end if;
 
   return v_clinic_id;
 end;
@@ -59,6 +69,7 @@ begin
     join public.role_permissions rp on rp.role_code = any(s.roles)
     where s.user_id = v_uid
       and s.active = true
+      and s.must_change_password = false
       and rp.action = p_action
   ) into v_allowed;
 

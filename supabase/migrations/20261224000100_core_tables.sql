@@ -82,7 +82,8 @@ create table public.clinics (
   clinic_id uuid generated always as (id) stored,
   code text not null unique check (code ~ '^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$'),
   name text not null check (length(btrim(name)) between 1 and 200),
-  short_name text not null check (length(btrim(short_name)) between 1 and 80),
+  short_name text not null check (length(btrim(short_name)) between 1 and 30),
+  is_sample boolean not null default false,
   logo text check (logo is null or (length(logo) <= 72000 and logo ~ '^data:image/(png|jpeg);base64,[A-Za-z0-9+/=]+$')),
   main_colour text not null default 'teal' check (main_colour in ('teal', 'blue', 'green', 'purple', 'plum', 'slate')),
   phone text check (phone is null or length(btrim(phone)) <= 40),
@@ -597,6 +598,9 @@ create table public.issues (
 );
 
 create index issues_clinic_id_seq_idx on public.issues (clinic_id, seq);
+create unique index issues_open_clock_wrong_per_device_uidx
+  on public.issues (clinic_id, record_id)
+  where kind = 'clock_wrong' and resolved_at is null;
 
 create table public.app_errors (
   id uuid primary key default gen_random_uuid(),
