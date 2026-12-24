@@ -445,11 +445,12 @@ export class SyncEngine {
   }
 
   async pullUntilCaughtUp(staffId: string): Promise<boolean> {
-    return (await this.pullUntilCaughtUpInternal(staffId)) === 'ok'
+    return (await this.pullUntilCaughtUpInternal(staffId, false)) === 'ok'
   }
 
   private async pullUntilCaughtUpInternal(
     staffId: string,
+    skipFinalRefresh = false,
   ): Promise<'ok' | 'transient_error' | 'auth_ended'> {
     const db = getHospitalDb(this.hospitalCode)
     this.updateSnapshot({ phase: 'receiving', lastError: null })
@@ -539,14 +540,16 @@ export class SyncEngine {
         await this.onStaffDeactivated(applied.deactivatedStaffIds)
       }
 
-      await this.refreshCountsFromDb({
-        online: true,
-        needsLogin: false,
-        lastSeq: res.data.next_seq,
-        serverLastSeq: res.data.last_seq,
-        initialDownloadDone:
-          !res.data.has_more || this.snapshot.initialDownloadDone,
-      })
+      if (res.data.has_more || !skipFinalRefresh) {
+        await this.refreshCountsFromDb({
+          online: true,
+          needsLogin: false,
+          lastSeq: res.data.next_seq,
+          serverLastSeq: res.data.last_seq,
+          initialDownloadDone:
+            !res.data.has_more || this.snapshot.initialDownloadDone,
+        })
+      }
 
       if (!res.data.has_more) {
         await clearLaterFlagsAfterPull(this.hospitalCode)
@@ -680,7 +683,7 @@ export class SyncEngine {
     let winningStaffId: string | null = null
     for (const candId of receiveCandidates) {
       if (this.stopped) return false
-      const outcome = await this.pullUntilCaughtUpInternal(candId)
+      const outcome = await this.pullUntilCaughtUpInternal(candId, true)
       if (outcome === 'ok') {
         winningStaffId = candId
         break
@@ -716,16 +719,16 @@ export class SyncEngine {
     }
 
     if (this.stopped) return false
-    await this.maybeReplenishPatientNumbers(winningStaffId)
-    await flushLocalAppErrors(this.hospitalCode, winningStaffId)
-    await pruneOldSentOps(this.hospitalCode)
-
     this.scheduler.reset()
     await this.refreshCountsFromDb({
       phase: 'idle',
       online: true,
       needsLogin: false,
     })
+    if (this.stopped) return false
+    await this.maybeReplenishPatientNumbers(winningStaffId)
+    await flushLocalAppErrors(this.hospitalCode, winningStaffId)
+    await pruneOldSentOps(this.hospitalCode)
     return true
   }
 }

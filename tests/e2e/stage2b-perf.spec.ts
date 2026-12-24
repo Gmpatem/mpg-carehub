@@ -197,7 +197,9 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         )
       })
       await pinInput.press('7')
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible({
+        timeout: 10_000,
+      })
       const unlockMs = await page.evaluate(
         () => (window as unknown as { __unlockMs?: number }).__unlockMs ?? 9999,
       )

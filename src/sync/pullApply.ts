@@ -85,7 +85,7 @@ export async function applyPullPage(
     Map<string, { seq: number; row: Record<string, unknown> }>
   >()
   for (let i = 0; i < page.changes.length; i++) {
-    if (i > 0 && i % 300 === 0) {
+    if (i > 0 && i % 50 === 0) {
       await new Promise((r) => globalThis.setTimeout(r, 0))
     }
     const ch = page.changes[i]
@@ -197,8 +197,8 @@ export async function applyPullPage(
           !prevMeta.initial_download_done && stillProtectedKeys.size === 0
         const existingRows: Array<unknown> = []
         if (!skipDiff) {
-          for (let off = 0; off < ids.length; off += 200) {
-            const chunk = await tbl.bulkGet(ids.slice(off, off + 200))
+          for (let off = 0; off < ids.length; off += 100) {
+            const chunk = await tbl.bulkGet(ids.slice(off, off + 100))
             for (const row of chunk) {
               existingRows.push(row)
             }
@@ -239,14 +239,16 @@ export async function applyPullPage(
         }
 
         if (rowsToPut.length > 0) {
-          for (let off = 0; off < rowsToPut.length; off += 100) {
-            await tbl.bulkPut(rowsToPut.slice(off, off + 100))
+          for (let off = 0; off < rowsToPut.length; off += 50) {
+            await tbl.bulkPut(rowsToPut.slice(off, off + 50))
           }
         }
       }
 
       if (shadowsToPut.length > 0) {
-        await db.server_shadows.bulkPut(shadowsToPut)
+        for (let off = 0; off < shadowsToPut.length; off += 50) {
+          await db.server_shadows.bulkPut(shadowsToPut.slice(off, off + 50))
+        }
       }
 
       const lastTable =
