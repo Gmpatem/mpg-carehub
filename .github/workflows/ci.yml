@@ -42,3 +42,57 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  server-and-db:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: '.nvmrc'
+          cache: 'pnpm'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Start fresh local Supabase
+        run: |
+          pnpm supabase:start
+          eval "$(pnpm exec supabase status -o env)"
+          {
+            echo "SUPABASE_URL=${API_URL}"
+            echo "PUBLIC_SUPABASE_URL=${API_URL}"
+            echo "SUPABASE_SECRET_KEY=${SECRET_KEY}"
+            echo "VITE_SUPABASE_PUBLISHABLE_KEY=${PUBLISHABLE_KEY}"
+            echo "APP_URL=http://localhost:4173"
+            echo "STAFF_EMAIL_DOMAIN=staff.mpgcarehub.local"
+            echo "ALLOW_REMOTE_SUPABASE=false"
+            echo "DB_URL=${DB_URL}"
+          } > .env.scripts.local
+
+      - name: Serve Edge Functions locally
+        run: |
+          nohup pnpm supabase:functions > /tmp/supabase-functions.log 2>&1 &
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:54321/functions/v1/staff-admin || true)
+            if [ "$code" = "400" ] || [ "$code" = "401" ]; then
+              echo "Edge functions ready ($code)"
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/supabase-functions.log
+          exit 1
+
+      - name: Run pgTAP database and server integration tests
+        run: pnpm test:db
