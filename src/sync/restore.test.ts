@@ -1,0 +1,295 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { deleteHospitalDb, getHospitalDb } from '@/db/database'
+import type { LocalOpRecord, PatientRecord, SyncStateMeta } from '@/db/types'
+import { enqueueAndApplyOp } from '@/sync/localApply'
+import type { PullChangesTransport } from '@/sync/receiver'
+import { performDatabaseRestore, pruneOldSentOps } from '@/sync/restore'
+import type { PushOpsTransport } from '@/sync/sender'
+
+const CODE = 'restore-test'
+const CLINIC_ID = '00000000-0000-4000-8000-000000000010'
+const DEVICE_ID = '10000000-0000-4000-8000-000000000007'
+const STAFF_ID = '30000000-0000-4000-8000-000000000001'
+
+function makePatient(
+  id: string,
+  num: string,
+  name: string,
+  seq: number,
+): PatientRecord {
+  return {
+    id,
+    clinic_id: CLINIC_ID,
+    patient_number: num,
+    full_name: name,
+    phone: null,
+    sex: 'female',
+    birth_date: null,
+    birth_date_is_estimated: false,
+    is_unknown_patient: false,
+    address: null,
+    next_of_kin: null,
+    created_by: STAFF_ID,
+    created_at: '2026-12-20T10:00:00.000Z',
+    seq,
+  }
+}
+
+describe('Stage 2b Step 10: database restore recovery and 14-day sent op pruning', () => {
+  beforeEach(async () => {
+    await deleteHospitalDb(CODE)
+  })
+
+  it('prunes sent ops older than 14 days while keeping recent sent, pending, and rejected ops', async () => {
+    const db = getHospitalDb(CODE)
+    const nowMs = Date.parse('2026-12-24T12:00:00.000Z')
+    const baseOp = (
+      id: string,
+      status: LocalOpRecord['status'],
+      createdAt: string,
+    ): LocalOpRecord => ({
+      op_id: id,
+      type: 'patient.create',
+      device_id: DEVICE_ID,
+      created_at: createdAt,
+      payload: {},
+      maker_staff_id: STAFF_ID,
+      maker_name: 'Grace',
+      maker_username: 'grace',
+      status,
+      seq: status === 'sent' ? 10 : null,
+      reason: status === 'rejected' ? 'forbidden_role' : null,
+      detail: null,
+      depends_on_op_id: null,
+      affected_records: [],
+      retry_after_pull: false,
+      attempts: 1,
+      sent_at: createdAt,
+    })
+
+    await db.local_ops.bulkPut([
+      baseOp('old-sent', 'sent', '2026-12-09T11:59:59.000Z'), // 15 days old
+      baseOp('recent-sent', 'sent', '2026-12-11T12:00:00.000Z'), // 13 days old
+      baseOp('old-pending', 'pending', '2026-12-01T08:00:00.000Z'),
+      baseOp('old-rejected', 'rejected', '2026-12-01T08:00:00.000Z'),
+    ])
+
+    const pruned = await pruneOldSentOps(CODE, nowMs)
+    expect(pruned).toBe(1)
+
+    const remaining = await db.local_ops.toArray()
+    expect(remaining.map((o) => o.op_id).sort()).toEqual([
+      'old-pending',
+      'old-rejected',
+      'recent-sent',
+    ])
+  })
+
+  it('re-registers device with same id/number, replays 14-day sent ops under maker logins, reserves fresh numbers, pulls from 0, and removes server-absent rows only at the end', async () => {
+    const db = getHospitalDb(CODE)
+    const nowMs = Date.parse('2026-12-24T12:00:00.000Z')
+
+    await db.device_settings.put({
+      key: 'computer',
+      value: {
+        device_id: DEVICE_ID,
+        device_number: 7,
+        label: 'Cashier 1',
+        department: 'cashier',
+        clinic_id: CLINIC_ID,
+        sound_enabled: true,
+      },
+    })
+    await db.device_settings.put({
+      key: 'reserved_numbers',
+      value: { patient: [101, 102], visit: [50] },
+    })
+    await db.device_settings.put({
+      key: 'sync',
+      value: {
+        last_seq: 120,
+        data_version: 1,
+        last_sync_at: '2026-12-24T10:00:00.000Z',
+        initial_download_done: true,
+        total_estimated_rows: 120,
+        downloaded_rows: 120,
+        current_table: 'patients',
+      } satisfies SyncStateMeta,
+    })
+
+    // Seed local state:
+    // p-keep: in restored server backup
+    // p-lost-during-backup: was only on server > backup cut, NOT in any local recent op -> must disappear AT THE END, not before!
+    // p-replay: created via recent sent op on this computer (5 days ago) -> replayed to server & stays!
+    // p-waiting: pending op waiting locally -> stays protected!
+    await db.patients.bulkPut([
+      makePatient('p-keep', 'P-0001', 'Kept Patient', 10),
+      makePatient('p-ghost', 'P-0099', 'Should Vanish At End', 110),
+      makePatient('p-replay', 'P-0100', 'Replayed Patient', 115),
+    ])
+
+    await db.local_ops.put({
+      op_id: 'op-recent-sent',
+      type: 'patient.create',
+      device_id: DEVICE_ID,
+      created_at: '2026-12-20T10:00:00.000Z',
+      payload: {
+        id: 'p-replay',
+        patient_number: 'P-0100',
+        full_name: 'Replayed Patient',
+        phone: null,
+        sex: 'female',
+        birth_date: null,
+        birth_date_is_estimated: false,
+        is_unknown_patient: false,
+        address: null,
+        next_of_kin: null,
+      },
+      maker_staff_id: STAFF_ID,
+      maker_name: 'Grace',
+      maker_username: 'grace',
+      status: 'sent',
+      seq: 115,
+      reason: null,
+      detail: null,
+      depends_on_op_id: null,
+      affected_records: [{ table: 'patients', id: 'p-replay' }],
+      retry_after_pull: false,
+      attempts: 1,
+      sent_at: '2026-12-20T10:01:00.000Z',
+    })
+
+    await enqueueAndApplyOp(CODE, {
+      opId: 'op-waiting',
+      createdAt: '2026-12-24T11:55:00.000Z',
+      type: 'patient.create',
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      maker: {
+        staffId: STAFF_ID,
+        username: 'grace',
+        fullName: 'Grace',
+      },
+      payload: {
+        id: 'p-waiting',
+        full_name: 'Waiting Offline Patient',
+        phone: null,
+        sex: 'male',
+        birth_date: null,
+        birth_date_is_estimated: false,
+        is_unknown_patient: false,
+        address: null,
+        next_of_kin: null,
+      },
+    })
+
+    const registerDeviceSpy = vi.fn(async () => undefined)
+    const reserveNumbersSpy = vi.fn(async () => ({
+      patient: [301, 302],
+      visit: [201, 202],
+    }))
+    const replayedOps: string[] = []
+    const pushTransport: PushOpsTransport = async ({ makerStaffId, ops }) => {
+      expect(makerStaffId).toBe(STAFF_ID)
+      for (const o of ops) replayedOps.push(o.op_id)
+      return {
+        kind: 'ok',
+        results: ops.map((o, idx) => ({
+          op_id: o.op_id,
+          status: 'ok',
+          seq: 50 + idx,
+        })),
+      }
+    }
+
+    let ghostVisibleMidPull = false
+    const pullTransport: PullChangesTransport = async ({ sinceSeq }) => {
+      if (sinceSeq === 0) {
+        // Before final page completes, p-ghost MUST still exist so users can work meanwhile
+        ghostVisibleMidPull = (await db.patients.get('p-ghost')) !== undefined
+        return {
+          kind: 'ok',
+          data: {
+            data_version: 2,
+            last_seq: 51,
+            next_seq: 25,
+            has_more: true,
+            server_time: '2026-12-24T12:00:00.000Z',
+            changes: [
+              {
+                table: 'patients',
+                seq: 10,
+                row: { ...makePatient('p-keep', 'P-0001', 'Kept Patient', 10) },
+              },
+            ],
+          },
+        }
+      }
+      return {
+        kind: 'ok',
+        data: {
+          data_version: 2,
+          last_seq: 51,
+          next_seq: 51,
+          has_more: false,
+          server_time: '2026-12-24T12:00:00.000Z',
+          changes: [
+            {
+              table: 'patients',
+              seq: 50,
+              row: {
+                ...makePatient('p-replay', 'P-0100', 'Replayed Patient', 50),
+              },
+            },
+            {
+              table: 'patients',
+              seq: 51,
+              row: {
+                ...makePatient(
+                  'p-waiting',
+                  'P-0101',
+                  'Waiting Offline Patient',
+                  51,
+                ),
+              },
+            },
+          ],
+        },
+      }
+    }
+
+    const ok = await performDatabaseRestore({
+      hospitalCode: CODE,
+      newDataVersion: 2,
+      activeStaffId: STAFF_ID,
+      nowMs,
+      registerDeviceFn: registerDeviceSpy,
+      reserveNumbersFn: reserveNumbersSpy,
+      pushTransport,
+      pullTransport,
+    })
+
+    expect(ok).toBe(true)
+    expect(registerDeviceSpy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        device_id: DEVICE_ID,
+        device_number: 7,
+      }),
+    )
+    expect(replayedOps).toEqual(['op-recent-sent', 'op-waiting'])
+    expect(reserveNumbersSpy).toHaveBeenCalledTimes(1)
+    expect(ghostVisibleMidPull).toBe(true)
+
+    expect(await db.patients.get('p-ghost')).toBeUndefined()
+    expect(await db.patients.get('p-keep')).toBeDefined()
+    expect(await db.patients.get('p-replay')).toBeDefined()
+    expect(await db.patients.get('p-waiting')).toBeDefined()
+
+    const reserved = (await db.device_settings.get('reserved_numbers'))?.value
+    expect(reserved).toEqual({ patient: [301, 302], visit: [201, 202] })
+    const syncMeta = (await db.device_settings.get('sync'))
+      ?.value as SyncStateMeta
+    expect(syncMeta.data_version).toBe(2)
+    expect(syncMeta.last_seq).toBe(51)
+  })
+})
