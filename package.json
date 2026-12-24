@@ -16,7 +16,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc -b",
     "test": "vitest run",
-    "test:e2e": "playwright test",
+    "test:e2e": "pnpm build && playwright test",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build"
   },
   "dependencies": {
@@ -36,7 +36,6 @@
     "react-i18next": "^18.0.4",
     "react-router": "^8.5.5",
     "read-excel-file": "^9.3.32",
-    "shadcn": "^4.24.1",
     "write-excel-file": "^4.1.23",
     "zod": "^4.6.7"
   },
