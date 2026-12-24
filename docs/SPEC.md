@@ -54,7 +54,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `patients` | patient number, full name, phone (optional), sex, birth date, birth date is estimated, is unknown patient, address, next of kin |
 | `visits` | patient (empty for a walk-in sale), visit number, opened at, is walk-in, buyer name (optional), is emergency, admitted at, room charge rule (copied from the hospital at admission), discharged at |
 | `bed_stays` | visit, room service, bed label, price per night, from, to |
-| `bill_items` | visit, kind (`service`, `product` or `room`), service or product id, name, unit name, unit size, quantity, unit price, amount, given at (when it was used, if earlier than when it was typed), cancelled at, cancelled by, cancel reason |
+| `bill_items` | visit, kind (`service`, `product` or `room`), service or product id, name, unit name, unit size, quantity, unit price, amount, given at (when it was used, if earlier than when it was typed), cancelled at, cancelled by, cancel reason. Stage 5 adds a link to the item a minus line takes back |
 | `payments` | visit, receipt number, kind (`payment`, `deposit`, `refund` or `correction`), method (`cash`, `mtn_momo` or `orange_money`), amount, reference, corrects payment, reason, taken at (if earlier than typed), device, closing |
 | `cash_closings` | cashier, device, closed at, expected amount for each payment method, counted cash, difference, note |
 
@@ -69,8 +69,8 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `product_units` | product, name (such as box), size in smallest units, selling price (empty if not sold this way), active |
 | `product_barcodes` | product, unit (such as box), code (text), active. A product can have several, and a code belongs to one active product in a hospital. |
 | `batches` | product, batch number, expiry date, unit cost (optional) |
-| `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note |
-| `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense |
+| `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note. Stage 5 adds the kind “given” and an optional department. |
+| `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense. Stage 5 adds the kind “given”. |
 | `stock_levels` | product, batch, location, quantity. Only the server changes it, in the same step as the movement. |
 | `dispenses` | visit, bill item, quantity, kind (`dispense` or `return`), given at, reason |
 
@@ -94,7 +94,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 
 | Number | Example | How it stays unique offline |
 | --- | --- | --- |
-| Patient | P-0142 | Each computer reserves 200 numbers while online, and more when fewer than 100 are left |
+| Patient | P-0142 | Each computer reserves 200 numbers while online, and more when fewer than 100 are left. A saved number moves the hospital’s counter only when it has the app’s own form and is at most 100,000 ahead |
 | Visit | V-01873 | Same as patients |
 | Receipt | C1-00042 | Device number plus that device’s own counter, saved in the same step as the payment |
 
@@ -112,7 +112,7 @@ The server checks every action. Hiding a button is only for tidiness.
 | Close the cash day | Yes |  |  |  |  |
 | Dispense and take returns |  | Yes |  |  |  |
 | Open an emergency visit, or add drugs to an admitted or emergency patient’s bill |  | Yes |  |  |  |
-| Receive, transfer and count stock |  |  | Yes |  |  |
+| Receive, transfer and count stock, and give supplies to departments |  |  | Yes |  |  |
 | Open reports and the activity log |  |  |  | Yes | Yes |
 | Resolve flagged issues |  |  |  |  | Yes |
 | Manage staff, prices, products and hospital settings |  |  |  |  | Yes |
@@ -135,7 +135,7 @@ Access follows the person, never the computer. Any staff member can use any of t
 3. **Changing person:** press **Lock**, tap a name, type the PIN. It takes under 3 seconds and works offline. The lock screen lists only people who have logged in on that computer.
 4. **Unfinished work stays with its owner.** A bill draft or half-filled form is saved under that person’s name, and is there when they unlock. Nobody else sees it as their own.
 5. **Every action carries the name of the person who is unlocked.**
-6. **Automatic lock** after 10 minutes without use. Nothing is lost.
+6. **Automatic lock** after 10 minutes without use. Nothing is lost. The app also starts at the lock screen each time it is opened.
 7. **Wrong PIN:** after 5 tries the app waits 1 minute, then longer each time, up to 15 minutes. The password always works with the internet. A forgotten PIN is replaced after a password login.
 8. **The PIN is stored scrambled on that computer only.** It is a quick lock for a shared desk. The server still checks the person’s real login each time something is sent.
 9. **Deactivated staff** disappear from the lock screen as soon as the computer syncs. After 30 days without use on a computer, a person needs their password there again.
@@ -153,16 +153,17 @@ Every button that changes something creates one action, called an op. The app ap
 4. The server handles each op in its own transaction: check access, check the content, write rows, update stock levels, save to `ops`.
 5. Before writing, it locks the hospital’s row in `clinics` and adds one to the change number. Every row written or changed gets that number as `seq`. The lock stops two ops from finishing out of order.
 6. The reply for each op is `ok` with its change number, or `rejected` with a reason.
-7. An op is rejected only when the role, hospital or content is wrong. It then appears under **Needs attention** on that computer and is never thrown away silently.
-8. Two stock or payment facts that disagree are both saved, and the server adds a row to `issues`.
-9. Each op is uploaded under the login of the person who made it. Each person who uses a computer keeps their own login there, so their waiting ops are sent even while someone else is working. Signing out waits until that person’s changes are sent. Without internet, the app offers Lock instead. If a login ends for another reason, the ops wait until that person logs in again.
+7. An op is rejected only when the role, hospital or content is wrong. It then appears under **Needs attention** on that computer and is never thrown away silently. A server problem never rejects an op: the whole call fails and the app sends it again. If the record an op changes, or its computer, is not there yet, the answer is “later”, nothing is stored, and the app sends it again.
+8. A rejected change is cleared in one of two ways. **Try again**, for the person who made it, sends the same content under a new op UUID, with the same record ids and the original time, after an Admin has fixed the cause, such as a missing role. Changes that depend on each other go again together, in their first order. **Set aside**, for an Admin with a reason, closes it when it should not be sent. Only then does the computer drop the local change and show the server’s version again. The server keeps the rejected change and the reason in the activity log. The set-aside op carries the change itself, so the log is complete even if the server no longer has it. Until one of the two happens, the record stays on that computer, marked as not saved.
+9. Two stock or payment facts that disagree are both saved, and the server adds a row to `issues`.
+10. Each op is uploaded under the login of the person who made it. Each person who uses a computer keeps their own login there, so their waiting ops are sent even while someone else is working. Signing out waits until that person’s changes are sent. Without internet, the app offers Lock instead. If a login ends for another reason, the ops wait until that person logs in again.
 
 ### Receiving: `pull_changes`
 
 1. The app sends the last change number it holds.
-2. The server returns changed rows from all synced tables in change-number order, about 1,000 at a time. It never splits one change number across two pages.
-3. The app saves the page and the new change number in one Dexie transaction.
-4. A local `pending` mark is cleared only when the received change number has reached the number returned for that op. This prevents stock from being counted twice.
+2. The server returns changed rows from all synced tables in change-number order, up to 2,000 at a time. It never splits one change number across two pages.
+3. The app saves the page and the new change number in one Dexie transaction. The first download on a computer shows its progress and continues where a cut connection stopped. Staff start work when it is complete, because half a history would show wrong debts.
+4. A local `pending` mark is cleared only when the received change number has reached the number returned for that op. This prevents stock from being counted twice. A received row never overwrites a change that still waits: the computer keeps the server’s version beside it and shows the waiting change on top.
 5. Stock shown on screen = `stock_levels` from the server plus this computer’s own pending movements.
 
 ### When to sync
@@ -183,12 +184,15 @@ Every button that changes something creates one action, called an op. The app ap
 | `visit.change_bed` | Cashier | Ends one bed stay and starts another |
 | `visit.discharge` | Cashier | Ends the stay and writes the room charges as bill items |
 | `bill.add_items`, `bill.cancel_item` | Cashier | Adds items, or cancels one with a reason |
+| `bill.take_off_return` | Cashier | Takes returned items off the bill with a minus line. Built in Stage 5 |
+| `op.set_aside` | Admin | Closes a rejected change that will not be sent again, with a reason |
 | `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
 | `cash.close` | Cashier | Closes that person’s payments on that device since their last closing |
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
 | `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason |
 | `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
 | `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back |
+| `stock.give` | Storekeeper | Gives supplies from the main store to a department. Built in Stage 5 |
 | `stock.count` | Storekeeper | Corrects stock to the counted quantity. Needs the internet and no waiting ops. |
 | `stock.opening` | Admin | Loads opening stock, typed by hand. A Storekeeper can also send it |
 | `barcode.link` | Pharmacist, Storekeeper, Admin | Links a barcode to a product and pack. Only an Admin can remove or move one |
@@ -200,8 +204,9 @@ Every button that changes something creates one action, called an op. The app ap
 - **Batches:** dispensing uses the earliest expiry first and skips expired batches. One dispense can use several batches.
 - **Not enough stock:** the app warns, and the pharmacist can continue if the drug is really on the shelf, because the count may be wrong. The movement uses the newest unexpired batch. The server saves it and flags `stock_below_zero`.
 - **Cancelling a dispensed item:** blocked until the pharmacy records the return.
+- **Part of an item comes back (Stage 5):** the pharmacy records the return first, such as 2 of 4. The bill then shows “2 returned” on that item with a Take off bill button for the cashier. It adds a line with minus 2 at the same price, linked to the first line, which itself never changes. The cashier can take off only what the pharmacy recorded as returned and is not yet off the bill, and only in the unit it was sold in, so part of a box stays on the bill. If the patient has then paid too much, the cashier gives the money back as a normal refund. A whole item that comes back is cancelled as before.
 - **Discharge:** the server recalculates room nights and its result wins. A patient can leave with a balance, which stays as a debt. The server flags overpaid only when the patient is not admitted, because a deposit can be more than the bill so far.
-- **Wrong computer clock:** the app warns when it differs from the server by more than five minutes, and the server flags `clock_wrong`.
+- **Wrong computer clock:** the app warns when it differs from the server by more than five minutes. The computer sends its time with each call, so work done offline is not mistaken for a wrong clock. Once per computer, the server flags `clock_wrong`.
 - **Large loads:** split into ops of up to 100 rows.
 
 - **Bill drafts:** kept only on the computer that made them and never synced. Taking payment on a draft saves the items first, then the payment, in one local transaction.
@@ -225,7 +230,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 | Screen | Behaviour |
 | --- | --- |
 | Login | Username and password. The hospital comes from the address, so nobody types a hospital code. See Hospital branding for what it shows. |
-| First login | New staff must set their own password before anything else opens. Every password has at least 8 characters, and the server checks this too. |
+| First login | New staff must set their own password before anything else opens, and the server refuses everything else until then. Every password has at least 8 characters, and the server checks this too. Setting a new password ends that person’s logins on other computers. |
 | Computer setup | The first login on a computer asks what it is mainly for, such as “Cashier 1”. The app offers Install, then downloads the hospital’s data with a progress bar. |
 
 ### Cashier
@@ -281,7 +286,9 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 - **Stock list:** product, store quantity, pharmacy quantity, nearest expiry and warnings. Filters: Low, Expiring, Expired and Out of stock.
 - **Product page:** batches, movements, pack sizes and barcodes.
 - **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Batch and expiry are required.
+- **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy or a department. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
 - **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
+- **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, with an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
 - **Count stock:** choose a location, type counted quantities, see the differences, then save with a note.
 
 ### Barcode scanner
@@ -414,7 +421,7 @@ Each part says when it is needed. The test version uses invented data only, so i
 
 - **Before live use:** the database is on a Supabase plan with daily backups kept for 7 days. MPG also saves one encrypted copy a week outside Supabase. The Free plan has no automatic backups.
 - **Before live use, then every three months:** MPG restores a backup into a separate project, checks that patients, bills, payments and stock match, and notes how long it took.
-- **In the test version (Stage 2):** computers survive a restore. The hospital’s record holds a data version, which changes after every restore. Each computer keeps the ops it has sent for 14 days. When it sees a new data version, it sends again what the server no longer has, then downloads the data afresh. The op IDs prevent doubles.
+- **In the test version (Stage 2):** computers survive a restore. The hospital’s record holds a data version, which changes after every restore. Each computer keeps the ops it has sent for 14 days. When it sees a new data version, it sends again what the server no longer has, then downloads the data afresh. The op IDs prevent doubles. Number counters jump ahead after a restore, so no number is given out twice, and a computer the backup does not know registers again under its old number.
 
 ### Work not yet sent
 
