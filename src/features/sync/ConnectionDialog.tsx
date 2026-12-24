@@ -1,0 +1,362 @@
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Field } from '@/components/shared/Field'
+import { Notice } from '@/components/shared/Notice'
+import {
+  BodyText,
+  FactRow,
+  HelpText,
+  SectionHeading,
+} from '@/components/shared/Text'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { useConnectionDialogData } from '@/db/syncState'
+import type { LocalOpRecord } from '@/db/types'
+import { describeOpReason } from '@/sync/opReasonMessages'
+import { getHospitalSyncEngine, useSyncSnapshot } from '@/sync/receiver'
+import { retryRejectedOpChain, setAsideRejectedOpChain } from '@/sync/sender'
+
+export interface ConnectionDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  hospitalCode: string
+  clinicId: string
+  deviceId: string
+  currentStaff: {
+    staffId: string
+    username: string
+    fullName: string
+    roles: string[]
+  } | null
+  onReauthRequested?: (staffId: string, username: string) => void
+}
+
+type SyncRecordSummary =
+  | {
+      key: 'common:syncRecords.patient'
+      params: { name: string; time: string }
+    }
+  | {
+      key: 'common:syncRecords.service'
+      params: { name: string; time: string }
+    }
+  | {
+      key: 'common:syncRecords.product'
+      params: { name: string; time: string }
+    }
+  | {
+      key: 'common:syncRecords.barcode'
+      params: { code: string; time: string }
+    }
+  | { key: 'common:syncRecords.clinic'; params: { time: string } }
+  | { key: 'common:syncRecords.generic'; params: { time: string } }
+
+function getOpSummaryDescriptor(
+  op: LocalOpRecord,
+  locale: string,
+): SyncRecordSummary {
+  const time = new Date(op.created_at).toLocaleTimeString(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  if (op.type === 'patient.create' || op.type === 'patient.update') {
+    const name = String(op.payload.full_name ?? '')
+    return {
+      key: 'common:syncRecords.patient',
+      params: { name: name || '—', time },
+    }
+  }
+  if (op.type === 'service.save') {
+    return {
+      key: 'common:syncRecords.service',
+      params: { name: String(op.payload.name ?? ''), time },
+    }
+  }
+  if (op.type === 'product.save') {
+    return {
+      key: 'common:syncRecords.product',
+      params: { name: String(op.payload.name ?? ''), time },
+    }
+  }
+  if (op.type === 'barcode.link') {
+    return {
+      key: 'common:syncRecords.barcode',
+      params: { code: String(op.payload.code ?? ''), time },
+    }
+  }
+  if (op.type === 'clinic.save') {
+    return { key: 'common:syncRecords.clinic', params: { time } }
+  }
+  return { key: 'common:syncRecords.generic', params: { time } }
+}
+
+export function ConnectionDialog({
+  open,
+  onOpenChange,
+  hospitalCode,
+  clinicId,
+  deviceId,
+  currentStaff,
+  onReauthRequested,
+}: ConnectionDialogProps) {
+  const { t, i18n } = useTranslation(['common'])
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const locale = lang === 'fr' ? 'fr-FR' : 'en-US'
+  const snap = useSyncSnapshot(hospitalCode)
+
+  const [setAsideTarget, setSetAsideTarget] = useState<LocalOpRecord | null>(
+    null,
+  )
+  const [reason, setReason] = useState('')
+  const [reasonError, setReasonError] = useState<string | undefined>()
+  const [submitting, setSubmitting] = useState(false)
+
+  const data = useConnectionDialogData(hospitalCode, open)
+
+  const rejectedOps = data?.rejected ?? []
+  const expiredStaff = data?.expiredStaff ?? []
+  const adminName = data?.adminName ?? ''
+  const isAdmin = Boolean(currentStaff?.roles.includes('admin'))
+
+  const formattedLastSync = snap.lastSyncAt
+    ? new Date(snap.lastSyncAt).toLocaleTimeString(locale, {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : t('common:shell.connectionNever')
+
+  const handleClose = (nextOpen: boolean) => {
+    if (!nextOpen) {
+      setSetAsideTarget(null)
+      setReason('')
+      setReasonError(undefined)
+    }
+    onOpenChange(nextOpen)
+  }
+
+  const formatSummary = (op: LocalOpRecord): string => {
+    const desc = getOpSummaryDescriptor(op, locale)
+    switch (desc.key) {
+      case 'common:syncRecords.patient':
+        return t('common:syncRecords.patient', desc.params)
+      case 'common:syncRecords.service':
+        return t('common:syncRecords.service', desc.params)
+      case 'common:syncRecords.product':
+        return t('common:syncRecords.product', desc.params)
+      case 'common:syncRecords.barcode':
+        return t('common:syncRecords.barcode', desc.params)
+      case 'common:syncRecords.clinic':
+        return t('common:syncRecords.clinic', desc.params)
+      case 'common:syncRecords.generic':
+        return t('common:syncRecords.generic', desc.params)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={handleClose}>
+      <DialogContent>
+        {setAsideTarget ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>{t('common:shell.setAsideTitle')}</DialogTitle>
+            </DialogHeader>
+
+            <div className="flex flex-col gap-3">
+              <BodyText>
+                {formatSummary(setAsideTarget)} — {setAsideTarget.maker_name}
+              </BodyText>
+              <BodyText tone="quiet">{t('common:shell.setAsideBody')}</BodyText>
+              <Field
+                label={t('common:shell.setAsideReasonLabel')}
+                value={reason}
+                error={reasonError}
+                autoFocus
+                onChange={(val) => {
+                  setReason(val)
+                  if (reasonError) setReasonError(undefined)
+                }}
+              />
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                disabled={submitting}
+                onClick={() => {
+                  setSetAsideTarget(null)
+                  setReason('')
+                  setReasonError(undefined)
+                }}
+              >
+                {t('common:shell.goBack')}
+              </Button>
+              <Button
+                type="button"
+                variant="danger"
+                loading={submitting}
+                onClick={async () => {
+                  const trimmed = reason.trim()
+                  if (!trimmed) {
+                    setReasonError(t('common:shell.setAsideReasonError'))
+                    return
+                  }
+                  if (!currentStaff) return
+                  setSubmitting(true)
+                  try {
+                    await setAsideRejectedOpChain(hospitalCode, {
+                      rejectedOpId: setAsideTarget.op_id,
+                      admin: currentStaff,
+                      clinicId,
+                      deviceId,
+                      reason: trimmed,
+                    })
+                    setSetAsideTarget(null)
+                    setReason('')
+                    void getHospitalSyncEngine(hospitalCode).triggerSyncNow()
+                  } finally {
+                    setSubmitting(false)
+                  }
+                }}
+              >
+                {t('common:shell.setAsideButton')}
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>{t('common:shell.syncDetailsTitle')}</DialogTitle>
+            </DialogHeader>
+
+            <div className="flex flex-col gap-3">
+              <FactRow
+                label={t('common:shell.connectionInternet')}
+                value={
+                  snap.online
+                    ? t('common:shell.connectionConnected')
+                    : t('common:shell.connectionOffline')
+                }
+              />
+              <FactRow
+                label={t('common:shell.connectionLastSync')}
+                value={formattedLastSync}
+                numeric
+              />
+              <FactRow
+                label={t('common:shell.connectionWaiting')}
+                value={snap.waitingCount}
+                numeric
+              />
+
+              {expiredStaff.map((person) => (
+                <Notice
+                  key={person.staff_id}
+                  tone="warn"
+                  title={t('common:shell.connectionLoginExpired', {
+                    name: person.full_name,
+                  })}
+                  action={
+                    onReauthRequested ? (
+                      <Button
+                        type="button"
+                        variant="other"
+                        size="sm"
+                        onClick={() => {
+                          handleClose(false)
+                          onReauthRequested(person.staff_id, person.username)
+                        }}
+                      >
+                        {t('common:shell.logInAgain')}
+                      </Button>
+                    ) : undefined
+                  }
+                />
+              ))}
+
+              {rejectedOps.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  <SectionHeading>
+                    {t('common:shell.needsAttentionTitle')}
+                  </SectionHeading>
+                  {rejectedOps.map((op) => {
+                    const isMaker = currentStaff?.staffId === op.maker_staff_id
+
+                    return (
+                      <Notice
+                        key={op.op_id}
+                        tone="bad"
+                        title={formatSummary(op)}
+                        body={`${op.maker_name}: ${describeOpReason(
+                          op.reason,
+                          lang,
+                          { adminName },
+                        )}`}
+                        action={
+                          <div className="flex flex-wrap items-center gap-2">
+                            {isMaker ? (
+                              <Button
+                                type="button"
+                                variant="other"
+                                size="sm"
+                                onClick={async () => {
+                                  await retryRejectedOpChain(
+                                    hospitalCode,
+                                    op.op_id,
+                                  )
+                                  void getHospitalSyncEngine(
+                                    hospitalCode,
+                                  ).triggerSyncNow()
+                                }}
+                              >
+                                {t('common:actions.tryAgain')}
+                              </Button>
+                            ) : null}
+                            {isAdmin ? (
+                              <Button
+                                type="button"
+                                variant="other"
+                                size="sm"
+                                onClick={() => setSetAsideTarget(op)}
+                              >
+                                {t('common:shell.setAsideButton')}
+                              </Button>
+                            ) : null}
+                          </div>
+                        }
+                      />
+                    )
+                  })}
+                  <HelpText>
+                    {isAdmin
+                      ? t('common:shell.needsAttentionAdminHint', {
+                          name: rejectedOps[0]?.maker_name ?? '',
+                        })
+                      : t('common:shell.needsAttentionMakerHint')}
+                  </HelpText>
+                </div>
+              ) : null}
+            </div>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                shortcut="Esc"
+                onClick={() => handleClose(false)}
+              >
+                {t('common:actions.close')}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
