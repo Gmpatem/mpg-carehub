@@ -17,7 +17,13 @@
     "typecheck": "tsc -b",
     "check:design": "node scripts/check-design.mjs",
     "test": "vitest run",
+    "test:db": "supabase test db && vitest run --config vitest.server.config.ts",
     "test:e2e": "pnpm exec tsc -b && pnpm exec vite build --mode test && playwright test",
+    "supabase:start": "supabase start -x imgproxy,logflare,vector,supavisor",
+    "supabase:stop": "supabase stop",
+    "supabase:reset": "supabase db reset",
+    "supabase:status": "supabase status",
+    "supabase:functions": "supabase functions serve --env-file .env.scripts.local",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:design && pnpm test && pnpm build"
   },
   "dependencies": {

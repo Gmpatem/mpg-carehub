@@ -1,0 +1,169 @@
+export const ROLES = [
+  'cashier',
+  'pharmacist',
+  'storekeeper',
+  'viewer',
+  'admin',
+] as const
+
+export type RoleCode = (typeof ROLES)[number]
+
+export const OP_TYPES = [
+  'patient.create',
+  'patient.update',
+  'visit.open',
+  'visit.move',
+  'visit.admit',
+  'visit.change_bed',
+  'visit.discharge',
+  'bill.add_items',
+  'bill.cancel_item',
+  'bill.set_price',
+  'payment.record',
+  'payment.refund',
+  'payment.correct',
+  'cash.close',
+  'dispense.record',
+  'dispense.return',
+  'stock.receive',
+  'stock.transfer',
+  'stock.count',
+  'stock.opening',
+  'barcode.link',
+  'service.save',
+  'product.save',
+  'clinic.save',
+  'issue.resolve',
+] as const
+
+export type OpType = (typeof OP_TYPES)[number]
+
+export const STAGE_2_PART_1_OPS = [
+  'patient.create',
+  'patient.update',
+  'service.save',
+  'product.save',
+  'barcode.link',
+  'clinic.save',
+] as const satisfies readonly OpType[]
+
+export const NON_OP_ACTIONS = [
+  'ops.read',
+  'reports.view',
+  'staff.manage',
+  'brand.manage',
+  'device.register',
+  'numbers.reserve',
+] as const
+
+export type NonOpAction = (typeof NON_OP_ACTIONS)[number]
+export type ActionCode = OpType | NonOpAction
+
+export const ALL_ACTIONS: readonly ActionCode[] = [
+  ...OP_TYPES,
+  ...NON_OP_ACTIONS,
+]
+
+export const ROLE_PERMISSIONS: Readonly<
+  Record<RoleCode, readonly ActionCode[]>
+> = {
+  cashier: [
+    'patient.create',
+    'patient.update',
+    'visit.open',
+    'visit.move',
+    'visit.admit',
+    'visit.change_bed',
+    'visit.discharge',
+    'bill.add_items',
+    'bill.cancel_item',
+    'payment.record',
+    'payment.refund',
+    'payment.correct',
+    'cash.close',
+    'device.register',
+    'numbers.reserve',
+  ],
+  pharmacist: [
+    'visit.open',
+    'dispense.record',
+    'dispense.return',
+    'barcode.link',
+    'device.register',
+    'numbers.reserve',
+  ],
+  storekeeper: [
+    'stock.receive',
+    'stock.transfer',
+    'stock.count',
+    'stock.opening',
+    'barcode.link',
+    'device.register',
+    'numbers.reserve',
+  ],
+  viewer: ['ops.read', 'reports.view', 'device.register', 'numbers.reserve'],
+  admin: [
+    'bill.set_price',
+    'stock.opening',
+    'barcode.link',
+    'service.save',
+    'product.save',
+    'clinic.save',
+    'issue.resolve',
+    'ops.read',
+    'reports.view',
+    'staff.manage',
+    'brand.manage',
+    'device.register',
+    'numbers.reserve',
+  ],
+}
+
+export function roleAllowsAction(
+  roles: readonly string[],
+  action: ActionCode,
+  extraPermissions?: Readonly<Record<string, readonly string[]>>,
+): boolean {
+  for (const role of roles) {
+    const builtIn = (ROLE_PERMISSIONS as Record<string, readonly string[]>)[
+      role
+    ]
+    if (builtIn?.includes(action)) return true
+    const extra = extraPermissions?.[role]
+    if (extra?.includes(action)) return true
+  }
+  return false
+}
+
+export function getAllowedActionsForRoles(
+  roles: readonly string[],
+  extraPermissions?: Readonly<Record<string, readonly string[]>>,
+): Set<string> {
+  const result = new Set<string>()
+  for (const role of roles) {
+    const builtIn = (ROLE_PERMISSIONS as Record<string, readonly string[]>)[
+      role
+    ]
+    if (builtIn) {
+      for (const action of builtIn) result.add(action)
+    }
+    const extra = extraPermissions?.[role]
+    if (extra) {
+      for (const action of extra) result.add(action)
+    }
+  }
+  return result
+}
+
+export function isPharmacyModuleOp(opType: string): boolean {
+  return (
+    opType === 'dispense.record' ||
+    opType === 'dispense.return' ||
+    opType === 'stock.receive' ||
+    opType === 'stock.transfer' ||
+    opType === 'stock.count' ||
+    opType === 'stock.opening' ||
+    opType === 'product.save' ||
+    opType === 'barcode.link'
+  )
+}

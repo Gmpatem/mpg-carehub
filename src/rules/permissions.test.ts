@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest'
+import {
+  ALL_ACTIONS,
+  OP_TYPES,
+  ROLE_PERMISSIONS,
+  ROLES,
+  getAllowedActionsForRoles,
+  isPharmacyModuleOp,
+  roleAllowsAction,
+} from '@/rules/permissions'
+
+describe('permissions rules', () => {
+  it('defines permissions for every standard role using valid actions', () => {
+    const actionSet = new Set<string>(ALL_ACTIONS)
+    for (const role of ROLES) {
+      const allowed = ROLE_PERMISSIONS[role]
+      expect(allowed.length).toBeGreaterThan(0)
+      for (const action of allowed) {
+        expect(actionSet.has(action)).toBe(true)
+      }
+    }
+  })
+
+  it('enforces exact role separation across all roles and ops', () => {
+    expect(roleAllowsAction(['cashier'], 'patient.create')).toBe(true)
+    expect(roleAllowsAction(['cashier'], 'service.save')).toBe(false)
+    expect(roleAllowsAction(['cashier'], 'dispense.record')).toBe(false)
+
+    expect(roleAllowsAction(['pharmacist'], 'dispense.record')).toBe(true)
+    expect(roleAllowsAction(['pharmacist'], 'visit.open')).toBe(true)
+    expect(roleAllowsAction(['pharmacist'], 'patient.create')).toBe(false)
+
+    expect(roleAllowsAction(['storekeeper'], 'stock.receive')).toBe(true)
+    expect(roleAllowsAction(['storekeeper'], 'barcode.link')).toBe(true)
+    expect(roleAllowsAction(['storekeeper'], 'service.save')).toBe(false)
+
+    expect(roleAllowsAction(['viewer'], 'ops.read')).toBe(true)
+    expect(roleAllowsAction(['viewer'], 'reports.view')).toBe(true)
+    for (const op of OP_TYPES) {
+      expect(roleAllowsAction(['viewer'], op)).toBe(false)
+    }
+
+    expect(roleAllowsAction(['admin'], 'service.save')).toBe(true)
+    expect(roleAllowsAction(['admin'], 'product.save')).toBe(true)
+    expect(roleAllowsAction(['admin'], 'clinic.save')).toBe(true)
+    expect(roleAllowsAction(['admin'], 'patient.create')).toBe(false)
+    expect(roleAllowsAction(['admin'], 'payment.record')).toBe(false)
+
+    expect(
+      getAllowedActionsForRoles(['cashier', 'pharmacist']).has(
+        'dispense.record',
+      ),
+    ).toBe(true)
+    expect(
+      roleAllowsAction(['nurse'], 'patient.create', {
+        nurse: ['patient.create'],
+      }),
+    ).toBe(true)
+  })
+
+  it('identifies pharmacy and inventory ops gated by module settings', () => {
+    expect(isPharmacyModuleOp('product.save')).toBe(true)
+    expect(isPharmacyModuleOp('barcode.link')).toBe(true)
+    expect(isPharmacyModuleOp('stock.receive')).toBe(true)
+    expect(isPharmacyModuleOp('dispense.record')).toBe(true)
+    expect(isPharmacyModuleOp('patient.create')).toBe(false)
+    expect(isPharmacyModuleOp('service.save')).toBe(false)
+    expect(isPharmacyModuleOp('clinic.save')).toBe(false)
+  })
+})

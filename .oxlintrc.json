@@ -58,7 +58,7 @@
       }
     },
     {
-      "files": ["tests/**", "src/**/*.test.{ts,tsx}"],
+      "files": ["tests/**", "scripts/**", "src/**/*.test.{ts,tsx}"],
       "rules": {
         "no-restricted-globals": "off",
         "no-restricted-properties": "off",
