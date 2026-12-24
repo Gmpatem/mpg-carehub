@@ -302,6 +302,24 @@ export function AppShell({
   if (brandState.status === 'connection_error' && !resolvedHospital) {
     return (
       <CenteredCard width="login" title={BRAND.productName}>
+        {updateReady ? (
+          <Notice
+            tone="info"
+            title={t('common:shell.updateReady')}
+            action={
+              <Button
+                type="button"
+                variant="main"
+                size="sm"
+                onClick={() => {
+                  void applyPwaUpdate()
+                }}
+              >
+                {t('common:shell.updateNow')}
+              </Button>
+            }
+          />
+        ) : null}
         <ErrorState
           title={t('auth:connectionErrorTitle')}
           body={t('auth:offlineCodeError')}

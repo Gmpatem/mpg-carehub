@@ -1,12 +1,19 @@
 import { Workbox } from 'workbox-window'
 
+export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000
+
 type UpdateListener = (ready: boolean) => void
 
 let updateReady = false
 let reloadRequestedHere = false
 let activatedByOtherWindow = false
 let wbInstance: Workbox | null = null
+let updateIntervalId: number | null = null
+let onlineHandler: (() => void) | null = null
+let inFlightSaves = 0
+
 const listeners = new Set<UpdateListener>()
+const saveFinishWaiters = new Set<() => void>()
 
 function notifyListeners() {
   for (const listener of listeners) {
@@ -18,6 +25,50 @@ function markWaiting() {
   updateReady = true
   activatedByOtherWindow = false
   notifyListeners()
+}
+
+export function beginLocalSave(): void {
+  inFlightSaves += 1
+}
+
+export function endLocalSave(): void {
+  if (inFlightSaves > 0) {
+    inFlightSaves -= 1
+  }
+  if (inFlightSaves === 0) {
+    const waiters = Array.from(saveFinishWaiters)
+    saveFinishWaiters.clear()
+    for (const resolve of waiters) {
+      resolve()
+    }
+  }
+}
+
+export async function waitForLocalSavesToFinish(): Promise<void> {
+  if (inFlightSaves <= 0) return
+  await new Promise<void>((resolve) => {
+    saveFinishWaiters.add(resolve)
+  })
+}
+
+export async function checkForAppUpdate(): Promise<void> {
+  if (
+    !import.meta.env.PROD ||
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator)
+  ) {
+    return
+  }
+  try {
+    if (wbInstance) {
+      await wbInstance.update()
+      return
+    }
+    const reg = await navigator.serviceWorker.getRegistration('/')
+    await reg?.update()
+  } catch {
+    // Offline or check failure — stay silent; next check or reconnect tries again
+  }
 }
 
 export function initPwaRegistration() {
@@ -51,8 +102,19 @@ export function initPwaRegistration() {
   void wb.register().then((registration) => {
     if (registration?.waiting) {
       markWaiting()
+    } else {
+      void checkForAppUpdate()
     }
   })
+
+  onlineHandler = () => {
+    void checkForAppUpdate()
+  }
+  window.addEventListener('online', onlineHandler)
+
+  updateIntervalId = window.setInterval(() => {
+    void checkForAppUpdate()
+  }, UPDATE_CHECK_INTERVAL_MS)
 }
 
 export function subscribePwaUpdate(listener: UpdateListener): () => void {
@@ -63,7 +125,14 @@ export function subscribePwaUpdate(listener: UpdateListener): () => void {
   }
 }
 
-export async function applyPwaUpdate() {
+export async function applyPwaUpdate(onReloadOverride?: () => void) {
+  await waitForLocalSavesToFinish()
+
+  if (onReloadOverride) {
+    onReloadOverride()
+    return
+  }
+
   reloadRequestedHere = true
   if (!wbInstance || activatedByOtherWindow) {
     window.location.reload()
@@ -75,4 +144,27 @@ export async function applyPwaUpdate() {
     return
   }
   wbInstance.messageSkipWaiting()
+}
+
+export function notifyTestUpdateReady(ready: boolean): void {
+  updateReady = ready
+  notifyListeners()
+}
+
+export function resetPwaStateForTest(): void {
+  updateReady = false
+  reloadRequestedHere = false
+  activatedByOtherWindow = false
+  wbInstance = null
+  inFlightSaves = 0
+  saveFinishWaiters.clear()
+  if (updateIntervalId !== null && typeof window !== 'undefined') {
+    window.clearInterval(updateIntervalId)
+    updateIntervalId = null
+  }
+  if (onlineHandler && typeof window !== 'undefined') {
+    window.removeEventListener('online', onlineHandler)
+    onlineHandler = null
+  }
+  listeners.clear()
 }

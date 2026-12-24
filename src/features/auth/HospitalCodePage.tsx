@@ -16,6 +16,7 @@ import {
 } from '@/config/hospital'
 import { setAppLanguage, type AppLanguage } from '@/i18n'
 import { loadHospitalBrand, syncFaviconLink } from '@/sync/brand'
+import { applyPwaUpdate, subscribePwaUpdate } from '@/sync/pwa'
 
 export interface HospitalCodePageProps {
   invalidAddress?: boolean
@@ -30,6 +31,7 @@ export function HospitalCodePage({
   const [code, setCode] = useState('')
   const [error, setError] = useState<string | undefined>()
   const [submitting, setSubmitting] = useState(false)
+  const [updateReady, setUpdateReady] = useState(false)
 
   const currentLang: AppLanguage = i18n.language.startsWith('fr') ? 'fr' : 'en'
 
@@ -37,6 +39,7 @@ export function HospitalCodePage({
     syncManifestLink(null)
     syncFaviconLink(null)
     applyBrandColour(null)
+    return subscribePwaUpdate(setUpdateReady)
   }, [])
 
   const handleSubmit = async (event?: React.FormEvent) => {
@@ -73,6 +76,25 @@ export function HospitalCodePage({
 
   return (
     <CenteredCard width="login" title={BRAND.productName}>
+      {updateReady ? (
+        <Notice
+          tone="info"
+          title={t('common:shell.updateReady')}
+          action={
+            <Button
+              type="button"
+              variant="main"
+              size="sm"
+              onClick={() => {
+                void applyPwaUpdate()
+              }}
+            >
+              {t('common:shell.updateNow')}
+            </Button>
+          }
+        />
+      ) : null}
+
       {invalidAddress ? (
         <Notice tone="warn" title={t('auth:invalidAddressNotice')} />
       ) : null}
