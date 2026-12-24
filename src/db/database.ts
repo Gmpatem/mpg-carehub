@@ -100,6 +100,40 @@ export class CareHubDatabase extends Dexie {
       local_staff_auth: '&staff_id, user_id, username, last_unlocked_at',
       local_app_errors: '&id, sent_at, occurred_at',
     })
+
+    // v2 adds monotonic local_seq on local_ops while keeping all existing local rows
+    this.version(2)
+      .stores({
+        local_ops:
+          '&op_id, status, seq, created_at, local_seq, maker_staff_id, [status+created_at], [status+local_seq]',
+      })
+      .upgrade(async (tx) => {
+        const opsTable = tx.table<LocalOpRecord, string>('local_ops')
+        const settingsTable = tx.table<DeviceSettingRecord, string>(
+          'device_settings',
+        )
+        const existingOps = await opsTable.toArray()
+        existingOps.sort((a, b) => {
+          const timeCmp = a.created_at.localeCompare(b.created_at)
+          return timeCmp !== 0 ? timeCmp : a.op_id.localeCompare(b.op_id)
+        })
+        let nextSeq = 0
+        for (const op of existingOps) {
+          if (typeof op.local_seq === 'number' && op.local_seq > nextSeq) {
+            nextSeq = op.local_seq
+          }
+        }
+        for (const op of existingOps) {
+          if (
+            typeof op.local_seq !== 'number' ||
+            !Number.isFinite(op.local_seq)
+          ) {
+            nextSeq += 1
+            await opsTable.update(op.op_id, { local_seq: nextSeq })
+          }
+        }
+        await settingsTable.put({ key: 'local_op_seq', value: nextSeq })
+      })
   }
 }
 

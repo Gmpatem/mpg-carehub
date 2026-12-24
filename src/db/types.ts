@@ -331,6 +331,7 @@ export interface LocalOpRecord {
   type: string
   device_id: string
   created_at: string
+  local_seq: number
   payload: Record<string, unknown>
   maker_staff_id: string
   maker_name: string
@@ -392,6 +393,18 @@ export interface SyncStateMeta {
   total_estimated_rows: number
   downloaded_rows: number
   current_table: string | null
+}
+
+export type RestoreJobStep =
+  'register_device' | 'replay_ops' | 'reserve_numbers' | 'pulling' | 'cleanup'
+
+export interface RestoreJobState {
+  target_data_version: number
+  step: RestoreJobStep
+  pull_cursor_seq: number
+  server_last_seq: number
+  cutoff_iso: string
+  started_at: string
 }
 
 export interface ReservedNumbersState {

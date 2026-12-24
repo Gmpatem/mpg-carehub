@@ -145,31 +145,29 @@ export function useTrySavingData(
   const rawRows = useLiveQuery(async () => {
     if (!valid) return []
     const db = getHospitalDb(normalized)
-    return db.transaction('r', [db.patients, db.pending_marks], async () => {
-      const [recentPatients, allMarks] = await Promise.all([
-        db.patients.orderBy('created_at').reverse().limit(20).toArray(),
-        db.pending_marks.toArray(),
-      ])
-      if (recentPatients.length === 0) return []
+    const [recentPatients, allMarks] = await Promise.all([
+      db.patients.orderBy('created_at').reverse().limit(20).toArray(),
+      db.pending_marks.toArray(),
+    ])
+    if (recentPatients.length === 0) return []
 
-      const markMap = new Map(allMarks.map((m) => [m.key, m]))
-      return recentPatients.map((p) => {
-        const mark = markMap.get(`patients:${p.id}`)
-        const syncStatus: TryPatientSyncStatus =
-          mark?.status === 'rejected'
-            ? 'not_saved'
-            : mark?.status === 'waiting'
-              ? 'waiting'
-              : 'saved'
-        return {
-          id: p.id,
-          patientNumber: p.patient_number,
-          fullName: p.full_name,
-          createdBy: p.created_by,
-          syncStatus,
-          createdAt: p.created_at,
-        }
-      })
+    const markMap = new Map(allMarks.map((m) => [m.key, m]))
+    return recentPatients.map((p) => {
+      const mark = markMap.get(`patients:${p.id}`)
+      const syncStatus: TryPatientSyncStatus =
+        mark?.status === 'rejected'
+          ? 'not_saved'
+          : mark?.status === 'waiting'
+            ? 'waiting'
+            : 'saved'
+      return {
+        id: p.id,
+        patientNumber: p.patient_number,
+        fullName: p.full_name,
+        createdBy: p.created_by,
+        syncStatus,
+        createdAt: p.created_at,
+      }
     })
   }, [normalized, valid, tick])
 

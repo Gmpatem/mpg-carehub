@@ -299,3 +299,66 @@ test('keeps known hospitals on 500 or HTML portal responses and distinguishes ne
     await deleteE2eHospital(code)
   }
 })
+
+test('Item 13: opens previously unopened lazy area pages and Connection dialog offline via service worker precache', async ({
+  page,
+  context,
+}) => {
+  const code = `lazy-off-${Date.now().toString(36)}`
+  const hosp = await createE2eHospital({
+    code,
+    name: 'Lazy Offline Hospital',
+    shortName: 'Lazy Off',
+    colour: 'teal',
+    staffSpecs: [
+      {
+        username: 'multiuser',
+        full_name: 'Grace Multi',
+        roles: ['cashier', 'pharmacist', 'storekeeper', 'admin'],
+        must_change_password: false,
+      },
+    ],
+  })
+
+  try {
+    await completeBrowserOnboarding(page, {
+      code,
+      username: hosp.staff[0].username,
+      password: hosp.staff[0].password,
+      pin: '1357',
+    })
+    await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+    await waitForServiceWorkerActivated(page)
+
+    // Reload once through the active SW so all precached lazy assets are available offline without ever having opened other areas yet
+    await page.reload()
+    await page.getByRole('button', { name: /Grace Multi/ }).click()
+    await page.locator('[data-slot="pin-field"] input').first().fill('1357')
+    await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+
+    await context.setOffline(true)
+
+    for (const [linkName, headingName] of [
+      ['Patients', 'Patients'],
+      ['Pharmacy', 'Pharmacy'],
+      ['Stock', 'Stock'],
+      ['Reports', 'Reports'],
+      ['Settings', 'Settings'],
+      ['Try saving', 'Try saving'],
+    ] as const) {
+      await page.getByRole('link', { name: linkName, exact: true }).click()
+      await expect(
+        page.getByRole('heading', { name: headingName }),
+      ).toBeVisible()
+    }
+
+    await page
+      .getByRole('button', { name: /Offline|Online|Login needed|attention/i })
+      .first()
+      .click()
+    await expect(page.getByRole('dialog')).toBeVisible()
+  } finally {
+    await context.setOffline(false)
+    await deleteE2eHospital(code)
+  }
+})

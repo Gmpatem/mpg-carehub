@@ -266,4 +266,279 @@ describe('Stage 2b Step 5: Receiving engine', () => {
     await engine.waitForIdle()
     vi.useRealTimers()
   })
+
+  it('Item 6: treats staff_inactive on pull or push as immediate deactivation, removes from lock screen, fires onStaffDeactivated, and preserves unsent ops', async () => {
+    const db = getHospitalDb('recv-test')
+    await db.device_settings.put({
+      key: 'reserved_numbers',
+      value: { patient: [500, 501], visit: [10] },
+    })
+    await db.local_staff_auth.put({
+      staff_id: CASHIER_1.staffId,
+      user_id: CASHIER_1.userId,
+      username: CASHIER_1.username,
+      full_name: CASHIER_1.fullName,
+      roles: ['cashier'],
+      pin_salt: 's',
+      pin_hash: 'h',
+      failed_pin_attempts: 0,
+      pin_lockout_until: null,
+      last_unlocked_at: '2026-12-24T09:00:00.000Z',
+      last_password_auth_at: '2026-12-24T09:00:00.000Z',
+      session_expired: false,
+      session_storage_key: 'k1',
+    })
+    const op = await enqueueAndApplyOp('recv-test', {
+      type: 'patient.create',
+      maker: CASHIER_1,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      payload: { full_name: 'Deactivated Mid-Work Op', sex: 'female' },
+    })
+
+    const deactivatedNotified: string[][] = []
+    const engine = new SyncEngine('recv-test', {
+      onStaffDeactivated: (ids) => {
+        deactivatedNotified.push(ids)
+      },
+      pushTransport: async () => ({
+        kind: 'auth_ended',
+        reason: 'staff_inactive',
+      }),
+      pullTransport: async () => ({
+        kind: 'auth_ended',
+        reason: 'staff_inactive',
+      }),
+    })
+    engine.setActiveStaffId(CASHIER_1.staffId)
+    await engine.triggerSyncNow()
+
+    expect(deactivatedNotified.flat()).toContain(CASHIER_1.staffId)
+    expect(await db.local_staff_auth.get(CASHIER_1.staffId)).toBeUndefined()
+    expect(await db.local_ops.get(op.op_id)).toBeDefined()
+  })
+
+  it('Item 7: falls back to another working login on this computer to receive, and flags needsLogin when none remain', async () => {
+    const db = getHospitalDb('recv-test')
+    const STAFF_2 = '30000000-0000-4000-8000-000000000002'
+    await db.local_staff_auth.bulkPut([
+      {
+        staff_id: CASHIER_1.staffId,
+        user_id: CASHIER_1.userId,
+        username: CASHIER_1.username,
+        full_name: CASHIER_1.fullName,
+        roles: ['cashier'],
+        pin_salt: 's',
+        pin_hash: 'h',
+        failed_pin_attempts: 0,
+        pin_lockout_until: null,
+        last_unlocked_at: '2026-12-24T10:00:00.000Z',
+        last_password_auth_at: '2026-12-24T10:00:00.000Z',
+        session_expired: false,
+        session_storage_key: 'k1',
+      },
+      {
+        staff_id: STAFF_2,
+        user_id: '31000000-0000-4000-8000-000000000002',
+        username: 'cashier2',
+        full_name: 'Daniel Fon',
+        roles: ['cashier'],
+        pin_salt: 's',
+        pin_hash: 'h',
+        failed_pin_attempts: 0,
+        pin_lockout_until: null,
+        last_unlocked_at: '2026-12-24T09:00:00.000Z',
+        last_password_auth_at: '2026-12-24T09:00:00.000Z',
+        session_expired: false,
+        session_storage_key: 'k2',
+      },
+    ])
+
+    const triedStaffIds: string[] = []
+    let failAllAuth = false
+    const engine = new SyncEngine('recv-test', {
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport: async ({ staffId, sinceSeq }) => {
+        triedStaffIds.push(staffId)
+        if (staffId === CASHIER_1.staffId || failAllAuth) {
+          await db.local_staff_auth.update(staffId, { session_expired: true })
+          return { kind: 'auth_ended', reason: 'invalid_jwt' }
+        }
+        return {
+          kind: 'ok',
+          data: {
+            data_version: 1,
+            last_seq: sinceSeq,
+            next_seq: sinceSeq,
+            has_more: false,
+            server_time: '2026-12-24T10:00:00.000Z',
+            changes: [],
+          },
+        }
+      },
+    })
+    engine.setActiveStaffId(CASHIER_1.staffId)
+    await engine.triggerSyncNow()
+
+    expect(triedStaffIds).toEqual([CASHIER_1.staffId, STAFF_2])
+    expect(engine.getSnapshot().online).toBe(true)
+    expect((engine.getSnapshot() as { needsLogin?: boolean }).needsLogin).toBe(
+      false,
+    )
+
+    // When all logins on this computer have ended, needsLogin is true and online is false
+    failAllAuth = true
+    await engine.triggerSyncNow()
+    expect(engine.getSnapshot().online).toBe(false)
+    expect((engine.getSnapshot() as { needsLogin?: boolean }).needsLogin).toBe(
+      true,
+    )
+  })
+
+  it('Item 9: stopping SyncEngine halts multi-page pull loops cleanly and guarantees at most one pull runs at a time', async () => {
+    const db = getHospitalDb('recv-test')
+    await db.local_staff_auth.put({
+      staff_id: CASHIER_1.staffId,
+      user_id: CASHIER_1.userId,
+      username: CASHIER_1.username,
+      full_name: CASHIER_1.fullName,
+      roles: ['cashier'],
+      pin_salt: 's',
+      pin_hash: 'h',
+      failed_pin_attempts: 0,
+      pin_lockout_until: null,
+      last_unlocked_at: '2026-12-24T10:00:00.000Z',
+      last_password_auth_at: '2026-12-24T10:00:00.000Z',
+      session_expired: false,
+      session_storage_key: 'k1',
+    })
+
+    let markPage1Started!: () => void
+    const page1Started = new Promise<void>((r) => {
+      markPage1Started = r
+    })
+    let releasePage1!: () => void
+    const page1Gate = new Promise<void>((r) => {
+      releasePage1 = r
+    })
+    const sinceSeqs: number[] = []
+    let concurrent = 0
+    let maxConcurrent = 0
+
+    const engine = new SyncEngine('recv-test', {
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport: async ({ sinceSeq }) => {
+        concurrent += 1
+        if (concurrent > maxConcurrent) maxConcurrent = concurrent
+        sinceSeqs.push(sinceSeq)
+        try {
+          if (sinceSeq === 0) {
+            markPage1Started()
+            await page1Gate
+            return {
+              kind: 'ok',
+              data: {
+                data_version: 1,
+                last_seq: 100,
+                next_seq: 40,
+                has_more: true,
+                server_time: '2026-12-24T10:00:00.000Z',
+                changes: [],
+              },
+            }
+          }
+          return {
+            kind: 'ok',
+            data: {
+              data_version: 1,
+              last_seq: 100,
+              next_seq: 100,
+              has_more: false,
+              server_time: '2026-12-24T10:00:00.000Z',
+              changes: [],
+            },
+          }
+        } finally {
+          concurrent -= 1
+        }
+      },
+    })
+
+    engine.setActiveStaffId(CASHIER_1.staffId)
+    const runPromise = engine.triggerSyncNow()
+    await page1Started
+
+    // Stop engine while page 1 is still in flight -> must NOT request page 2!
+    engine.stop()
+    releasePage1()
+    await runPromise
+
+    expect(maxConcurrent).toBe(1)
+    expect(sinceSeqs).toEqual([0])
+  })
+
+  it('Item 16: SyncEngine does not reserve numbers before computer setup completes', async () => {
+    const db = getHospitalDb('recv-test')
+    await db.local_staff_auth.put({
+      staff_id: CASHIER_1.staffId,
+      user_id: CASHIER_1.userId,
+      username: CASHIER_1.username,
+      full_name: CASHIER_1.fullName,
+      roles: ['cashier'],
+      pin_salt: 's',
+      pin_hash: 'h',
+      failed_pin_attempts: 0,
+      pin_lockout_until: null,
+      last_unlocked_at: '2026-12-24T10:00:00.000Z',
+      last_password_auth_at: '2026-12-24T10:00:00.000Z',
+      session_expired: false,
+      session_storage_key: 'k1',
+    })
+    window.localStorage.setItem(
+      `mpg-carehub:auth:recv-test:${CASHIER_1.staffId}`,
+      JSON.stringify({
+        access_token: 'tok',
+        refresh_token: 'ref',
+        expires_in: 3600,
+        expires_at: Math.floor(Date.now() / 1000) + 3600,
+        token_type: 'bearer',
+        user: { id: CASHIER_1.userId },
+      }),
+    )
+
+    const reserveCalls: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('reserve_numbers')) {
+          reserveCalls.push(url)
+        }
+        return new Response(JSON.stringify({ start: 1, end: 200 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+
+    const engine = new SyncEngine('recv-test', {
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport: async ({ sinceSeq }) => ({
+        kind: 'ok',
+        data: {
+          data_version: 1,
+          last_seq: sinceSeq,
+          next_seq: sinceSeq,
+          has_more: false,
+          server_time: '2026-12-24T10:00:00.000Z',
+          changes: [],
+        },
+      }),
+    })
+
+    engine.setActiveStaffId(CASHIER_1.staffId)
+    await engine.triggerSyncNow()
+
+    expect(reserveCalls).toHaveLength(0)
+  })
 })

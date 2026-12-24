@@ -6,6 +6,7 @@ import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { Field } from '@/components/shared/Field'
 import { ListPage } from '@/components/shared/ListPage'
+import { Notice } from '@/components/shared/Notice'
 import { Status } from '@/components/shared/Status'
 import { HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
@@ -23,8 +24,11 @@ import {
   useTrySavingData,
   type TrySavingRow,
 } from '@/db/trySaving'
+import { useSubmitLock } from '@/lib/useSubmitLock'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { getHospitalSyncEngine } from '@/sync/receiver'
+
+const EMPTY_ROWS: readonly TrySavingRow[] = []
 
 export interface TrySavingPageProps {
   staffIdOverride?: string
@@ -52,12 +56,14 @@ export function TrySavingPage({
 
   const [name, setName] = useState('')
   const [nameError, setNameError] = useState<string | undefined>()
+  const [saveError, setSaveError] = useState<string | undefined>()
   const [highlightedId, setHighlightedId] = useState<string | null>(null)
 
   const [renameTargetId, setRenameTargetId] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [renameError, setRenameError] = useState<string | undefined>()
-  const [renaming, setRenaming] = useState(false)
+  const { submitting: savingNew, runLocked: runNewLocked } = useSubmitLock()
+  const { submitting: renaming, runLocked: runRenameLocked } = useSubmitLock()
 
   useEffect(() => {
     latestNameRef.current = name
@@ -68,17 +74,30 @@ export function TrySavingPage({
     let cancelled = false
     void readPersonDraft(normalizedCode, staffId, 'try').then((draft) => {
       if (cancelled || !draft) return
-      if (typeof draft.data.name === 'string') {
-        latestNameRef.current = draft.data.name
-        setName(draft.data.name)
+      const restoredName =
+        typeof draft.data.name === 'string' ? draft.data.name : ''
+      const restoredRenameId =
+        typeof draft.data.renameTargetId === 'string'
+          ? draft.data.renameTargetId
+          : null
+      if (restoredName) {
+        latestNameRef.current = restoredName
+        setName(restoredName)
       }
-      if (typeof draft.data.renameTargetId === 'string') {
-        setRenameTargetId(draft.data.renameTargetId)
+      if (restoredRenameId) {
+        setRenameTargetId(restoredRenameId)
         setRenameValue(
           typeof draft.data.renameValue === 'string'
             ? draft.data.renameValue
             : '',
         )
+        window.requestAnimationFrame(() => {
+          renameInputRef.current?.focus()
+        })
+      } else if (restoredName) {
+        window.requestAnimationFrame(() => {
+          nameInputRef.current?.focus()
+        })
       }
     })
     return () => {
@@ -149,103 +168,137 @@ export function TrySavingPage({
 
   const handleSaveNew = async (event: React.FormEvent) => {
     event.preventDefault()
-    const trimmed = name.trim()
-    if (!trimmed) {
-      setNameError(t('patients:testPatientNameRequired'))
-      nameInputRef.current?.focus()
-      return
-    }
-    // Cancel any debounced typing write cleanly before starting the patient save tx
-    if (draftTimerRef.current !== null) {
-      window.clearTimeout(draftTimerRef.current)
-      draftTimerRef.current = null
-    }
-    const resolvedMeta =
-      data?.maker && data.clinicId
-        ? data
-        : await readTrySavingMeta(normalizedCode, staffId)
-    if (!resolvedMeta.maker || !resolvedMeta.clinicId) return
+    await runNewLocked(async () => {
+      const trimmed = name.trim()
+      if (!trimmed) {
+        setNameError(t('patients:testPatientNameRequired'))
+        nameInputRef.current?.focus()
+        return
+      }
+      // Cancel any debounced typing write cleanly before starting the patient save tx
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
+      }
+      const resolvedMeta =
+        data?.maker && data.clinicId
+          ? data
+          : await readTrySavingMeta(normalizedCode, staffId)
+      if (!resolvedMeta.maker || !resolvedMeta.clinicId) {
+        setSaveError(t('patients:saveFailed'))
+        return
+      }
 
-    setNameError(undefined)
-    const savedOp = await enqueueAndApplyOp(normalizedCode, {
-      type: 'patient.create',
-      clinicId: resolvedMeta.clinicId,
-      deviceId: resolvedMeta.deviceId,
-      maker: resolvedMeta.maker,
-      payload: {
-        full_name: trimmed,
-        phone: null,
-        sex: 'unknown',
-        birth_date: null,
-        birth_date_is_estimated: false,
-        is_unknown_patient: false,
-        address: null,
-        next_of_kin: null,
-      },
+      setNameError(undefined)
+      setSaveError(undefined)
+      let savedOp
+      try {
+        savedOp = await enqueueAndApplyOp(normalizedCode, {
+          type: 'patient.create',
+          clinicId: resolvedMeta.clinicId,
+          deviceId: resolvedMeta.deviceId,
+          maker: resolvedMeta.maker,
+          payload: {
+            full_name: trimmed,
+            phone: null,
+            sex: 'unknown',
+            birth_date: null,
+            birth_date_is_estimated: false,
+            is_unknown_patient: false,
+            address: null,
+            next_of_kin: null,
+          },
+        })
+      } catch (err) {
+        if (
+          err instanceof Error &&
+          err.message === 'no_reserved_patient_numbers'
+        ) {
+          setSaveError(t('patients:noReservedPatientNumbers'))
+        } else {
+          setSaveError(t('patients:saveFailed'))
+        }
+        return
+      }
+
+      const id = String(savedOp.payload.id ?? '')
+      setName((prev) => {
+        const nextVal = prev.trim() === trimmed ? '' : prev
+        latestNameRef.current = nextVal
+        return nextVal
+      })
+      setHighlightedId(id)
+      nameInputRef.current?.focus()
+      // Defer background draft write and network sync past the initial 200ms render budget
+      // so IDB/UI work does not compete with painting the new row on slow computers.
+      if (postSaveTimeoutIdRef.current !== null) {
+        window.clearTimeout(postSaveTimeoutIdRef.current)
+      }
+      const flushPostSave = () => {
+        postSaveTimerRef.current = null
+        postSaveTimeoutIdRef.current = null
+        persistDraft(latestNameRef.current, renameTargetId, renameValue, true)
+        triggerSync()
+      }
+      postSaveTimerRef.current = flushPostSave
+      postSaveTimeoutIdRef.current = window.setTimeout(flushPostSave, 180)
     })
-    const id = String(savedOp.payload.id ?? '')
-    setName((prev) => {
-      const nextVal = prev.trim() === trimmed ? '' : prev
-      latestNameRef.current = nextVal
-      return nextVal
-    })
-    setHighlightedId(id)
-    nameInputRef.current?.focus()
-    // Defer background draft write and network sync past the initial 200ms render budget
-    // so IDB/UI work does not compete with painting the new row on slow computers.
-    if (postSaveTimeoutIdRef.current !== null) {
-      window.clearTimeout(postSaveTimeoutIdRef.current)
-    }
-    const flushPostSave = () => {
-      postSaveTimerRef.current = null
-      postSaveTimeoutIdRef.current = null
-      persistDraft(latestNameRef.current, renameTargetId, renameValue, true)
-      triggerSync()
-    }
-    postSaveTimerRef.current = flushPostSave
-    postSaveTimeoutIdRef.current = window.setTimeout(flushPostSave, 180)
   }
 
   const handleSaveRename = async (event: React.FormEvent) => {
     event.preventDefault()
-    const trimmed = renameValue.trim()
-    if (!trimmed) {
-      setRenameError(t('patients:testPatientNameRequired'))
-      renameInputRef.current?.focus()
-      return
-    }
-    const resolvedMeta =
-      data?.maker && data.clinicId
-        ? data
-        : await readTrySavingMeta(normalizedCode, staffId)
-    if (!renameTargetId || !resolvedMeta.maker || !resolvedMeta.clinicId) return
+    await runRenameLocked(async () => {
+      const trimmed = renameValue.trim()
+      if (!trimmed) {
+        setRenameError(t('patients:testPatientNameRequired'))
+        renameInputRef.current?.focus()
+        return
+      }
+      const resolvedMeta =
+        data?.maker && data.clinicId
+          ? data
+          : await readTrySavingMeta(normalizedCode, staffId)
+      if (!renameTargetId || !resolvedMeta.maker || !resolvedMeta.clinicId) {
+        setRenameError(t('patients:saveFailed'))
+        return
+      }
 
-    setRenaming(true)
-    setRenameError(undefined)
-    try {
-      await enqueueAndApplyOp(normalizedCode, {
-        type: 'patient.update',
-        clinicId: resolvedMeta.clinicId,
-        deviceId: resolvedMeta.deviceId,
-        maker: resolvedMeta.maker,
-        payload: {
-          id: renameTargetId,
-          full_name: trimmed,
-        },
-      })
-      setHighlightedId(renameTargetId)
-      setRenameTargetId(null)
-      setRenameValue('')
-      persistDraft(name, null, '')
-      triggerSync()
-    } finally {
-      setRenaming(false)
-    }
+      setRenameError(undefined)
+      try {
+        await enqueueAndApplyOp(normalizedCode, {
+          type: 'patient.update',
+          clinicId: resolvedMeta.clinicId,
+          deviceId: resolvedMeta.deviceId,
+          maker: resolvedMeta.maker,
+          payload: {
+            id: renameTargetId,
+            full_name: trimmed,
+          },
+        })
+        setHighlightedId(renameTargetId)
+        setRenameTargetId(null)
+        setRenameValue('')
+        persistDraft(name, null, '')
+        triggerSync()
+      } catch {
+        setRenameError(t('patients:saveFailed'))
+      }
+    })
   }
 
   const highlightedSet = useMemo(
     () => (highlightedId ? new Set([highlightedId]) : undefined),
     [highlightedId],
+  )
+
+  const emptyState = useMemo(
+    () => (
+      <EmptyState
+        title={t('patients:tryEmptyTitle')}
+        body={t('patients:tryEmptyBody')}
+      />
+    ),
+    [t],
   )
 
   const columns: readonly DataTableColumn<TrySavingRow>[] = useMemo(
@@ -338,26 +391,23 @@ export function TrySavingPage({
                 onChange={(val) => {
                   setName(val)
                   if (nameError) setNameError(undefined)
+                  if (saveError) setSaveError(undefined)
                   persistDraft(val, renameTargetId, renameValue)
                 }}
               />
-              <Button type="submit" variant="main">
+              <Button type="submit" variant="main" disabled={savingNew}>
                 {t('patients:saveTestPatient')}
               </Button>
             </form>
+            {saveError ? <Notice tone="bad" title={saveError} /> : null}
           </div>
         }
       >
         <DataTable
           columns={columns}
-          rows={data?.rows ?? []}
+          rows={data?.rows ?? EMPTY_ROWS}
           highlightedIds={highlightedSet}
-          empty={
-            <EmptyState
-              title={t('patients:tryEmptyTitle')}
-              body={t('patients:tryEmptyBody')}
-            />
-          }
+          empty={emptyState}
         />
       </ListPage>
 

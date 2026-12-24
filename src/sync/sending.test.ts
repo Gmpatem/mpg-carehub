@@ -400,4 +400,190 @@ describe('Stage 2b Step 4: Sending engine', () => {
       vi.useRealTimers()
     }
   })
+
+  it('Item 1: stops round on transient error and holds back dependent ops after rejected, later, or auth_ended batches', async () => {
+    const db = await seedTestDb('send-test')
+    const patientId = '66666666-6666-4666-8666-666666666666'
+    await db.patients.put({
+      id: patientId,
+      clinic_id: CLINIC_ID,
+      patient_number: 'P-0200',
+      full_name: 'Initial Patient',
+      phone: null,
+      sex: 'female',
+      birth_date: null,
+      birth_date_is_estimated: false,
+      is_unknown_patient: false,
+      address: null,
+      next_of_kin: null,
+      created_by: CASHIER_2.staffId,
+      created_at: '2026-12-24T07:00:00.000Z',
+      seq: 10,
+    })
+
+    // Case A: Daniel renames P, then Grace renames P -> Daniel's batch gets 503 -> Grace's batch MUST NOT run in same round
+    const danielOp = await enqueueAndApplyOp('send-test', {
+      type: 'patient.update',
+      maker: CASHIER_2,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      payload: { id: patientId, full_name: 'Daniel Rename' },
+    })
+    const graceOp = await enqueueAndApplyOp('send-test', {
+      type: 'patient.update',
+      maker: CASHIER_1,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      payload: { id: patientId, full_name: 'Grace Rename' },
+    })
+    expect(graceOp.depends_on_op_id).toBe(danielOp.op_id)
+
+    const sentBatches: string[][] = []
+    const res503 = await flushPendingOps('send-test', async ({ ops }) => {
+      sentBatches.push(ops.map((o) => o.op_id))
+      return { kind: 'transient_error', reason: '503 Service Unavailable' }
+    })
+    expect(res503.transientFailed).toBe(true)
+    expect(sentBatches).toHaveLength(1)
+    expect(sentBatches[0]).toEqual([danielOp.op_id])
+
+    // Case B: Daniel's batch fails with 'rejected' (or 'later' / 'auth_ended'), Grace has graceOp (dependent on danielOp) + graceOtherOp (unrelated)
+    const graceOtherOp = await enqueueAndApplyOp('send-test', {
+      type: 'patient.create',
+      maker: CASHIER_1,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      payload: { full_name: 'Unrelated Patient', sex: 'male' },
+    })
+
+    const sentAfterReject: string[][] = []
+    await flushPendingOps('send-test', async ({ makerStaffId, ops }) => {
+      sentAfterReject.push(ops.map((o) => o.op_id))
+      if (makerStaffId === CASHIER_2.staffId) {
+        return {
+          kind: 'ok',
+          results: ops.map((o) => ({
+            op_id: o.op_id,
+            status: 'rejected',
+            reason: 'forbidden_role',
+          })),
+        }
+      }
+      return {
+        kind: 'ok',
+        results: ops.map((o) => ({ op_id: o.op_id, status: 'ok', seq: 99 })),
+      }
+    })
+    expect(sentAfterReject).toEqual([[danielOp.op_id], [graceOtherOp.op_id]])
+  })
+
+  it('Item 2: orders ops by monotonic local_seq rather than wall-clock created_at (even when clock moves backward)', async () => {
+    const db = await seedTestDb('send-test')
+    const p1 = '77777777-7777-4777-8777-777777777777'
+    await db.patients.put({
+      id: p1,
+      clinic_id: CLINIC_ID,
+      patient_number: 'P-0300',
+      full_name: 'Seeded',
+      phone: null,
+      sex: 'male',
+      birth_date: null,
+      birth_date_is_estimated: false,
+      is_unknown_patient: false,
+      address: null,
+      next_of_kin: null,
+      created_by: CASHIER_1.staffId,
+      created_at: '2026-12-24T07:00:00.000Z',
+      seq: 1,
+    })
+
+    const opFirst = await enqueueAndApplyOp('send-test', {
+      type: 'patient.update',
+      maker: CASHIER_1,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      createdAt: '2026-12-24T12:00:00.000Z',
+      payload: { id: p1, full_name: 'First At Noon' },
+    })
+    // Simulate clock moved back 2 hours before second edit
+    const opSecond = await enqueueAndApplyOp('send-test', {
+      type: 'patient.update',
+      maker: CASHIER_2,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      createdAt: '2026-12-24T10:00:00.000Z',
+      payload: { id: p1, full_name: 'Second Clock Back' },
+    })
+
+    expect((opFirst as { local_seq?: number }).local_seq).toBe(1)
+    expect((opSecond as { local_seq?: number }).local_seq).toBe(2)
+
+    const sendOrder: string[] = []
+    await flushPendingOps('send-test', async ({ ops }) => {
+      sendOrder.push(...ops.map((o) => o.op_id))
+      return {
+        kind: 'ok',
+        results: ops.map((o, i) => ({
+          op_id: o.op_id,
+          status: 'ok',
+          seq: 100 + i,
+        })),
+      }
+    })
+    expect(sendOrder).toEqual([opFirst.op_id, opSecond.op_id])
+  })
+
+  it('Item 11: validates op.set_aside payload (<=240 chars) via Zod before deleting local op or shadow', async () => {
+    const db = await seedTestDb('send-test')
+    const p1 = '88888888-8888-4888-8888-888888888888'
+    await db.patients.put({
+      id: p1,
+      clinic_id: CLINIC_ID,
+      patient_number: 'P-0400',
+      full_name: 'Original Name',
+      phone: null,
+      sex: 'male',
+      birth_date: null,
+      birth_date_is_estimated: false,
+      is_unknown_patient: false,
+      address: null,
+      next_of_kin: null,
+      created_by: CASHIER_1.staffId,
+      created_at: '2026-12-24T07:00:00.000Z',
+      seq: 5,
+    })
+
+    const badOp = await enqueueAndApplyOp('send-test', {
+      type: 'patient.update',
+      maker: ADMIN_1,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      payload: { id: p1, full_name: 'Rejected Edit' },
+    })
+    await flushPendingOps('send-test', async ({ ops }) => ({
+      kind: 'ok',
+      results: ops.map((o) => ({
+        op_id: o.op_id,
+        status: 'rejected',
+        reason: 'forbidden_role',
+      })),
+    }))
+
+    await expect(
+      setAsideRejectedOpChain('send-test', {
+        rejectedOpId: badOp.op_id,
+        admin: ADMIN_1,
+        clinicId: CLINIC_ID,
+        deviceId: DEVICE_ID,
+        reason: 'r'.repeat(241),
+      }),
+    ).rejects.toThrow()
+
+    // Rejected op, mark, and edited patient row stay untouched when reason fails Zod check
+    expect((await db.local_ops.get(badOp.op_id))?.status).toBe('rejected')
+    expect((await db.pending_marks.get(`patients:${p1}`))?.status).toBe(
+      'rejected',
+    )
+    expect((await db.patients.get(p1))?.full_name).toBe('Rejected Edit')
+  })
 })

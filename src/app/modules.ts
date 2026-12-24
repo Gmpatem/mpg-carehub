@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react'
+import { lazy, type ComponentType } from 'react'
 import {
   BarChart3,
   BedDouble,
@@ -17,15 +17,67 @@ import {
   type ModuleSettings,
 } from '@/config/hospital'
 import type { RoleCode } from '@/rules/permissions'
-import { CashierPage } from '@/features/cashier/CashierPage'
-import { CloseDayPage } from '@/features/cashier/CloseDayPage'
-import { StockPage } from '@/features/inventory/StockPage'
-import { AdmittedPage } from '@/features/patients/AdmittedPage'
-import { PatientsPage } from '@/features/patients/PatientsPage'
-import { TrySavingPage } from '@/features/patients/TrySavingPage'
-import { PharmacyPage } from '@/features/pharmacy/PharmacyPage'
-import { ReportsPage } from '@/features/reports/ReportsPage'
-import { SettingsPage } from '@/features/settings/SettingsPage'
+
+const ROUTE_LOADERS = {
+  cashier: () =>
+    import('@/features/cashier/CashierPage').then((m) => ({
+      default: m.CashierPage,
+    })),
+  'close-day': () =>
+    import('@/features/cashier/CloseDayPage').then((m) => ({
+      default: m.CloseDayPage,
+    })),
+  stock: () =>
+    import('@/features/inventory/StockPage').then((m) => ({
+      default: m.StockPage,
+    })),
+  admitted: () =>
+    import('@/features/patients/AdmittedPage').then((m) => ({
+      default: m.AdmittedPage,
+    })),
+  patients: () =>
+    import('@/features/patients/PatientsPage').then((m) => ({
+      default: m.PatientsPage,
+    })),
+  try: () =>
+    import('@/features/patients/TrySavingPage').then((m) => ({
+      default: m.TrySavingPage,
+    })),
+  pharmacy: () =>
+    import('@/features/pharmacy/PharmacyPage').then((m) => ({
+      default: m.PharmacyPage,
+    })),
+  reports: () =>
+    import('@/features/reports/ReportsPage').then((m) => ({
+      default: m.ReportsPage,
+    })),
+  settings: () =>
+    import('@/features/settings/SettingsPage').then((m) => ({
+      default: m.SettingsPage,
+    })),
+} as const
+
+export function preloadMenuRoute(subPath: string): Promise<void> {
+  const loader = ROUTE_LOADERS[subPath as keyof typeof ROUTE_LOADERS]
+  if (!loader) return Promise.resolve()
+  const pending: Array<Promise<unknown>> = [loader()]
+  // Load shared route wrappers concurrently so an opened area page never chains 2-3 RTTs
+  if (subPath !== 'reports' && subPath !== 'settings') {
+    pending.push(import('@/components/shared/ListPage'))
+    pending.push(import('@/components/shared/EmptyState'))
+  }
+  return Promise.all(pending).then(() => undefined)
+}
+
+const CashierPage = lazy(ROUTE_LOADERS.cashier)
+const CloseDayPage = lazy(ROUTE_LOADERS['close-day'])
+const StockPage = lazy(ROUTE_LOADERS.stock)
+const AdmittedPage = lazy(ROUTE_LOADERS.admitted)
+const PatientsPage = lazy(ROUTE_LOADERS.patients)
+const TrySavingPage = lazy(ROUTE_LOADERS.try)
+const PharmacyPage = lazy(ROUTE_LOADERS.pharmacy)
+const ReportsPage = lazy(ROUTE_LOADERS.reports)
+const SettingsPage = lazy(ROUTE_LOADERS.settings)
 
 export { normalizeModuleSettings, type ModuleCode, type ModuleSettings }
 

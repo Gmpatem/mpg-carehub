@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSubmitLock } from '@/lib/useSubmitLock'
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { Choice } from '@/components/shared/Choice'
 import { Field } from '@/components/shared/Field'
@@ -63,7 +64,7 @@ export function ComputerSetupPage({
   const [manualName, setManualName] = useState('')
   const [nameError, setNameError] = useState<string | undefined>()
   const [saveError, setSaveError] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const { submitting: saving, runLocked: runSaveLocked } = useSubmitLock()
   const [savedConfig, setSavedConfig] = useState<ComputerConfig | null>(null)
   const [installedLocally, setInstalledLocally] = useState(false)
 
@@ -95,7 +96,6 @@ export function ComputerSetupPage({
     trimmedLabel: string,
   ): Promise<ComputerConfig | null> => {
     setSaveError(false)
-    setSaving(true)
     try {
       const saved = await onSaveComputer(
         savedConfig
@@ -114,8 +114,6 @@ export function ComputerSetupPage({
     } catch {
       setSaveError(true)
       return null
-    } finally {
-      setSaving(false)
     }
   }
 
@@ -131,46 +129,50 @@ export function ComputerSetupPage({
   }
 
   const handleInstallClick = async () => {
-    const trimmed = validateName()
-    if (!trimmed) return
+    await runSaveLocked(async () => {
+      const trimmed = validateName()
+      if (!trimmed) return
 
-    const promptObj = activePrompt
-    // Trigger Chrome install dialog synchronously inside the user gesture before awaiting storage/RPC
-    const promptTriggerPromise = promptObj ? promptObj.prompt() : null
-    const savePromise = saveComputerNow(trimmed)
+      const promptObj = activePrompt
+      // Trigger Chrome install dialog synchronously inside the user gesture before awaiting storage/RPC
+      const promptTriggerPromise = promptObj ? promptObj.prompt() : null
+      const savePromise = saveComputerNow(trimmed)
 
-    if (!promptObj) {
-      const saved = await savePromise
-      if (saved) {
-        onFinished(saved)
-      }
-      return
-    }
-
-    try {
-      await promptTriggerPromise
-      const choice = await promptObj.userChoice
-      consumeCapturedInstallPrompt()
-      const saved = await savePromise
-      if (choice.outcome === 'accepted') {
-        markAppInstalled()
-        setInstalledLocally(true)
+      if (!promptObj) {
+        const saved = await savePromise
         if (saved) {
           onFinished(saved)
         }
+        return
       }
-    } catch {
-      await savePromise
-    }
+
+      try {
+        await promptTriggerPromise
+        const choice = await promptObj.userChoice
+        consumeCapturedInstallPrompt()
+        const saved = await savePromise
+        if (choice.outcome === 'accepted') {
+          markAppInstalled()
+          setInstalledLocally(true)
+          if (saved) {
+            onFinished(saved)
+          }
+        }
+      } catch {
+        await savePromise
+      }
+    })
   }
 
   const handleContinueClick = async () => {
-    const trimmed = validateName()
-    if (!trimmed) return
-    const saved = await saveComputerNow(trimmed)
-    if (saved) {
-      onFinished(saved)
-    }
+    await runSaveLocked(async () => {
+      const trimmed = validateName()
+      if (!trimmed) return
+      const saved = await saveComputerNow(trimmed)
+      if (saved) {
+        onFinished(saved)
+      }
+    })
   }
 
   const handleFormSubmit = (event: React.FormEvent) => {

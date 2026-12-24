@@ -26,13 +26,15 @@ const LazyGalleryPage = includeGallery
 function HospitalRedirect({
   modulesOverride,
   activeRoles,
+  clinicIsSample,
 }: {
   modulesOverride?: ModuleSettings
   activeRoles?: readonly string[]
+  clinicIsSample?: boolean
 }) {
   const { code = '' } = useParams()
   const normalized = normalizeHospitalCode(code)
-  const clinic = useHospitalRecord(normalized)
+  const clinic = useHospitalRecord(modulesOverride ? '' : normalized)
   if (clinic === undefined && !modulesOverride) {
     return null
   }
@@ -52,7 +54,7 @@ function HospitalRedirect({
     getEnabledMenuItems(
       effectiveModules,
       activeRoles,
-      Boolean(clinic?.is_sample),
+      clinicIsSample ?? Boolean(clinic?.is_sample),
     )[0]?.path ?? 'cashier'
   return <Navigate to={hospitalPath(normalized, firstPath)} replace />
 }
@@ -61,14 +63,16 @@ function HospitalModuleRoute({
   entry,
   modulesOverride,
   activeRoles,
+  clinicIsSample,
 }: {
   entry: ReturnType<typeof getEnabledMenuItems>[number]
   modulesOverride?: ModuleSettings
   activeRoles?: readonly string[]
+  clinicIsSample?: boolean
 }) {
   const { code = '' } = useParams()
   const normalized = normalizeHospitalCode(code)
-  const clinic = useHospitalRecord(normalized)
+  const clinic = useHospitalRecord(modulesOverride ? '' : normalized)
   if (clinic === undefined && !modulesOverride) {
     return null
   }
@@ -87,13 +91,17 @@ function HospitalModuleRoute({
   const enabled = getEnabledMenuItems(
     effectiveModules,
     activeRoles,
-    Boolean(clinic?.is_sample),
+    clinicIsSample ?? Boolean(clinic?.is_sample),
   )
   if (!enabled.some((item) => item.id === entry.id)) {
     const firstPath = enabled[0]?.path ?? 'cashier'
     return <Navigate to={hospitalPath(normalized, firstPath)} replace />
   }
-  return <entry.Component />
+  return (
+    <Suspense fallback={null}>
+      <entry.Component />
+    </Suspense>
+  )
 }
 
 export interface AppProps {
@@ -105,6 +113,11 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
   const [unlockedRoles, setUnlockedRoles] = useState<string[] | undefined>(
     initialUnlockedStaff?.roles,
   )
+  const [clinicState, setClinicState] = useState<{
+    modules: ModuleSettings
+    isSample: boolean
+  } | null>(null)
+  const effectiveRouteModules = modules ?? clinicState?.modules
   const allMenuItems = getEnabledMenuItems(
     {
       cashier: true,
@@ -132,6 +145,7 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
                   modules={modules}
                   initialUnlockedStaff={initialUnlockedStaff}
                   onUnlockedRolesChange={setUnlockedRoles}
+                  onClinicModulesChange={setClinicState}
                 />
               }
             >
@@ -139,8 +153,9 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
                 index
                 element={
                   <HospitalRedirect
-                    modulesOverride={modules}
+                    modulesOverride={effectiveRouteModules}
                     activeRoles={unlockedRoles}
+                    clinicIsSample={clinicState?.isSample}
                   />
                 }
               />
@@ -151,8 +166,9 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
                   element={
                     <HospitalModuleRoute
                       entry={entry}
-                      modulesOverride={modules}
+                      modulesOverride={effectiveRouteModules}
                       activeRoles={unlockedRoles}
+                      clinicIsSample={clinicState?.isSample}
                     />
                   }
                 />
@@ -161,8 +177,9 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
                 path="*"
                 element={
                   <HospitalRedirect
-                    modulesOverride={modules}
+                    modulesOverride={effectiveRouteModules}
                     activeRoles={unlockedRoles}
+                    clinicIsSample={clinicState?.isSample}
                   />
                 }
               />

@@ -9,6 +9,8 @@
   "trySavingHelp": "Les dossiers sont enregistrés tout de suite sur cet ordinateur, puis envoyés au serveur. Hôpitaux de démonstration uniquement.",
   "testPatientNameLabel": "Nom du patient test",
   "testPatientNameRequired": "Entrez d'abord un nom.",
+  "noReservedPatientNumbers": "Connectez-vous une fois à internet pour obtenir de nouveaux numéros de patient.",
+  "saveFailed": "Impossible d'enregistrer sur cet ordinateur. Réessayez.",
   "saveTestPatient": "Enregistrer un patient test",
   "rename": "Renommer",
   "renameDialogTitle": "Renommer le patient test",

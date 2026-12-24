@@ -3,7 +3,14 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { startSyncLeaderLock } from '@/db/locks'
 import type { ReservedNumbersState, SyncStateMeta } from '@/db/types'
-import { callStaffRpc, getStaffSupabaseClient } from '@/sync/client'
+import {
+  callStaffRpc,
+  deactivateStaffLocally,
+  ensureFreshStaffSession,
+  getStaffSupabaseClient,
+  isStaffInactiveReason,
+  readStoredStaffSession,
+} from '@/sync/client'
 import { flushLocalAppErrors } from '@/sync/errors'
 import {
   PULL_PAGE_LIMIT,
@@ -16,7 +23,11 @@ import {
   type PullChangesTransport,
   type PullChangesTransportResult,
 } from '@/sync/pullApply'
-import { performDatabaseRestore, pruneOldSentOps } from '@/sync/restore'
+import {
+  getActiveRestoreJob,
+  performDatabaseRestore,
+  pruneOldSentOps,
+} from '@/sync/restore'
 import {
   RetryBackoffScheduler,
   clearLaterFlagsAfterPull,
@@ -51,8 +62,10 @@ export interface SyncEngineSnapshot {
   currentTable: string | null
   waitingCount: number
   problemCount: number
+  deactivatedOpsCount: number
   staleOver4HoursCount: number
   clockWrong: boolean
+  needsLogin: boolean
   sessionExpiredStaffIds: string[]
   channelConnected: boolean
   dataVersionChanged: boolean
@@ -66,16 +79,16 @@ export interface SyncEngineOptions {
     previousVersion: number,
     serverVersion: number,
   ) => Promise<void>
-  onStaffDeactivated?: (staffIds: string[]) => Promise<void>
+  onStaffDeactivated?: (staffIds: string[]) => void | Promise<void>
   isPageVisible?: () => boolean
 }
 
 export class SyncEngine {
   readonly hospitalCode: string
-  private readonly pullTransport: PullChangesTransport
-  private readonly pushTransport?: PushOpsTransport
-  private readonly onRestoreDetected?: SyncEngineOptions['onRestoreDetected']
-  private readonly onStaffDeactivated?: SyncEngineOptions['onStaffDeactivated']
+  private pullTransport: PullChangesTransport
+  private pushTransport?: PushOpsTransport
+  private onRestoreDetected?: SyncEngineOptions['onRestoreDetected']
+  private onStaffDeactivated?: SyncEngineOptions['onStaffDeactivated']
   private readonly isPageVisible: () => boolean
 
   private activeStaffId: string | null = null
@@ -88,6 +101,8 @@ export class SyncEngine {
   private stopLeaderLock: (() => void) | null = null
   private syncInFlight: Promise<boolean> | null = null
   private realtimeUnsubscribe: (() => void) | null = null
+  private realtimeConnectSeq = 0
+  private stopped = false
   private scheduler: RetryBackoffScheduler
   private listeners = new Set<() => void>()
 
@@ -118,8 +133,10 @@ export class SyncEngine {
       currentTable: null,
       waitingCount: 0,
       problemCount: 0,
+      deactivatedOpsCount: 0,
       staleOver4HoursCount: 0,
       clockWrong: false,
+      needsLogin: false,
       sessionExpiredStaffIds: [],
       channelConnected: false,
       dataVersionChanged: false,
@@ -132,6 +149,20 @@ export class SyncEngine {
   subscribe = (listener: () => void): (() => void) => {
     this.listeners.add(listener)
     return () => this.listeners.delete(listener)
+  }
+
+  setHandlers(
+    options: Pick<
+      SyncEngineOptions,
+      'onRestoreDetected' | 'onStaffDeactivated'
+    >,
+  ): void {
+    if (options.onRestoreDetected !== undefined) {
+      this.onRestoreDetected = options.onRestoreDetected
+    }
+    if (options.onStaffDeactivated !== undefined) {
+      this.onStaffDeactivated = options.onStaffDeactivated
+    }
   }
 
   getSnapshot = (): SyncEngineSnapshot => {
@@ -149,23 +180,34 @@ export class SyncEngine {
     extra?: Partial<SyncEngineSnapshot>,
   ): Promise<void> {
     const db = getHospitalDb(this.hospitalCode)
-    const [syncEntry, clockEntry, activeOps, staffAuth] = await Promise.all([
-      db.device_settings.get('sync'),
-      db.device_settings.get('clock_check'),
-      db.local_ops.where('status').anyOf(['pending', 'rejected']).toArray(),
-      db.local_staff_auth.toArray(),
-    ])
+    const [syncEntry, clockEntry, activeOps, staffAuth, staffRows] =
+      await Promise.all([
+        db.device_settings.get('sync'),
+        db.device_settings.get('clock_check'),
+        db.local_ops.where('status').anyOf(['pending', 'rejected']).toArray(),
+        db.local_staff_auth.toArray(),
+        db.staff.toArray(),
+      ])
     const meta = syncEntry?.value as SyncStateMeta | undefined
     const clock = clockEntry?.value as { clock_wrong?: boolean } | undefined
     const nowMs = Date.now()
     const fourHoursMs = 4 * 60 * 60 * 1000
+    const staffById = new Map(staffRows.map((s) => [s.id, s]))
+    const authIds = new Set(staffAuth.map((s) => s.staff_id))
 
     let waitingCount = 0
     let problemCount = 0
+    let deactivatedOpsCount = 0
     let staleOver4HoursCount = 0
     for (const op of activeOps) {
       if (op.status === 'pending') {
         waitingCount += 1
+        if (
+          staffById.get(op.maker_staff_id)?.active === false ||
+          !authIds.has(op.maker_staff_id)
+        ) {
+          deactivatedOpsCount += 1
+        }
         const ageMs = nowMs - new Date(op.created_at).getTime()
         if (ageMs > fourHoursMs) {
           staleOver4HoursCount += 1
@@ -175,6 +217,12 @@ export class SyncEngine {
       }
     }
 
+    const sessionExpiredStaffIds = staffAuth
+      .filter((s) => s.session_expired)
+      .map((s) => s.staff_id)
+    const hasWorkingAuth = staffAuth.some((s) => !s.session_expired)
+    const computedNeedsLogin = staffAuth.length > 0 && !hasWorkingAuth
+
     this.updateSnapshot({
       lastSyncAt: meta?.last_sync_at ?? null,
       lastSeq: meta?.last_seq ?? 0,
@@ -183,11 +231,11 @@ export class SyncEngine {
       currentTable: meta?.current_table ?? null,
       waitingCount,
       problemCount,
+      deactivatedOpsCount,
       staleOver4HoursCount,
       clockWrong: Boolean(clock?.clock_wrong),
-      sessionExpiredStaffIds: staffAuth
-        .filter((s) => s.session_expired)
-        .map((s) => s.staff_id),
+      needsLogin: extra?.needsLogin ?? computedNeedsLogin,
+      sessionExpiredStaffIds,
       ...extra,
     })
   }
@@ -240,6 +288,7 @@ export class SyncEngine {
   }
 
   start(): void {
+    this.stopped = false
     if (this.stopLeaderLock) return
     void this.refreshCountsFromDb()
     this.stopLeaderLock = startSyncLeaderLock(
@@ -288,6 +337,7 @@ export class SyncEngine {
   }
 
   stop(): void {
+    this.stopped = true
     this.stopLeaderLock?.()
     this.stopLeaderLock = null
     this.cleanupLeaderResources()
@@ -311,45 +361,73 @@ export class SyncEngine {
   }
 
   private reconnectRealtimeIfReady(): void {
+    this.realtimeConnectSeq += 1
+    const seq = this.realtimeConnectSeq
     this.realtimeUnsubscribe?.()
     this.realtimeUnsubscribe = null
     if (!this.clinicId || !this.activeStaffId) {
       this.setChannelConnected(false)
       return
     }
-    try {
-      const client = getStaffSupabaseClient(
-        this.hospitalCode,
-        this.activeStaffId,
-      )
-      const ch = client.channel(`clinic:${this.clinicId}`, {
-        config: { private: true },
-      })
-      ch.on('broadcast', { event: 'clinic_change' }, (msg) => {
-        const seq =
-          typeof msg.payload?.seq === 'number' ? msg.payload.seq : undefined
-        this.handleRealtimeSignal(seq)
-      }).subscribe((status) => {
-        if (status === 'SUBSCRIBED') {
-          this.setChannelConnected(true)
-        } else if (
-          status === 'CHANNEL_ERROR' ||
-          status === 'TIMED_OUT' ||
-          status === 'CLOSED'
+    const staffId = this.activeStaffId
+    const clinicId = this.clinicId
+    const subscribeWithToken = async () => {
+      try {
+        const stored = readStoredStaffSession(this.hospitalCode, staffId)
+        let accessToken = stored?.access_token ?? null
+        const expiresAtMs = (stored?.expires_at ?? 0) * 1000
+        if (
+          !accessToken ||
+          (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000)
         ) {
-          this.setChannelConnected(false)
+          const ensured = await ensureFreshStaffSession(
+            this.hospitalCode,
+            staffId,
+          )
+          if (ensured.ok) {
+            accessToken = ensured.session.access_token
+          }
         }
-      })
-      this.realtimeUnsubscribe = () => {
+        if (this.stopped || seq !== this.realtimeConnectSeq) return
+
+        const client = getStaffSupabaseClient(this.hospitalCode, staffId)
+        if (accessToken) {
+          await client.realtime.setAuth(accessToken)
+        }
+        if (this.stopped || seq !== this.realtimeConnectSeq) return
+
+        const ch = client.channel(`clinic:${clinicId}`, {
+          config: { private: true },
+        })
+        ch.on('broadcast', { event: 'clinic_change' }, (msg) => {
+          const changeSeq =
+            typeof msg.payload?.seq === 'number' ? msg.payload.seq : undefined
+          this.handleRealtimeSignal(changeSeq)
+        }).subscribe((status) => {
+          if (this.stopped || seq !== this.realtimeConnectSeq) return
+          if (status === 'SUBSCRIBED') {
+            this.setChannelConnected(true)
+          } else if (
+            status === 'CHANNEL_ERROR' ||
+            status === 'TIMED_OUT' ||
+            status === 'CLOSED'
+          ) {
+            this.setChannelConnected(false)
+          }
+        })
+        this.realtimeUnsubscribe = () => {
+          this.setChannelConnected(false)
+          void client.removeChannel(ch)
+        }
+      } catch {
         this.setChannelConnected(false)
-        void client.removeChannel(ch)
       }
-    } catch {
-      this.setChannelConnected(false)
     }
+    void subscribeWithToken()
   }
 
   async triggerSyncNow(): Promise<boolean> {
+    if (this.stopped) return false
     if (this.syncInFlight) return this.syncInFlight
     const promise = this.runSyncCycle().finally(() => {
       if (this.syncInFlight === promise) {
@@ -367,10 +445,19 @@ export class SyncEngine {
   }
 
   async pullUntilCaughtUp(staffId: string): Promise<boolean> {
+    return (await this.pullUntilCaughtUpInternal(staffId)) === 'ok'
+  }
+
+  private async pullUntilCaughtUpInternal(
+    staffId: string,
+  ): Promise<'ok' | 'transient_error' | 'auth_ended'> {
     const db = getHospitalDb(this.hospitalCode)
     this.updateSnapshot({ phase: 'receiving', lastError: null })
 
     while (true) {
+      if (this.stopped) {
+        return 'transient_error'
+      }
       const syncEntry = await db.device_settings.get('sync')
       const sinceSeq =
         (syncEntry?.value as SyncStateMeta | undefined)?.last_seq ?? 0
@@ -382,25 +469,35 @@ export class SyncEngine {
         limit: PULL_PAGE_LIMIT,
       })
 
-      if (res.kind === 'auth_ended') {
-        this.updateSnapshot({
-          online: true,
-          phase: 'idle',
-          lastError: res.reason,
-        })
-        await this.refreshCountsFromDb()
-        return false
+      if (this.stopped) {
+        return 'transient_error'
       }
 
-      if (res.kind === 'transient_error') {
-        this.updateSnapshot({
+      if (res.kind === 'auth_ended') {
+        if (isStaffInactiveReason(res.reason)) {
+          await deactivateStaffLocally(this.hospitalCode, [staffId])
+          await this.onStaffDeactivated?.([staffId])
+        } else {
+          await db.local_staff_auth.update(staffId, { session_expired: true })
+        }
+        await this.refreshCountsFromDb({
           online: false,
           phase: 'idle',
           lastError: res.reason,
         })
-        await this.refreshCountsFromDb()
-        this.scheduler.schedule()
-        return false
+        return 'auth_ended'
+      }
+
+      if (res.kind === 'transient_error') {
+        await this.refreshCountsFromDb({
+          online: false,
+          phase: 'idle',
+          lastError: res.reason,
+        })
+        if (!this.stopped) {
+          this.scheduler.schedule()
+        }
+        return 'transient_error'
       }
 
       const applied = await applyPullPage(this.hospitalCode, res.data)
@@ -415,21 +512,27 @@ export class SyncEngine {
           hospitalCode: this.hospitalCode,
           newDataVersion: res.data.data_version,
           activeStaffId: staffId,
+          shouldAbort: () => this.stopped,
           pushTransport: this.pushTransport,
           pullTransport: this.pullTransport,
         })
+        if (this.stopped) return 'transient_error'
         if (this.onRestoreDetected) {
           await this.onRestoreDetected(
             applied.previousDataVersion,
             res.data.data_version,
           )
         }
-        this.updateSnapshot({
+        await this.refreshCountsFromDb({
           dataVersionChanged: !restored,
           phase: 'idle',
+          online: restored,
+          needsLogin: false,
         })
-        await this.refreshCountsFromDb()
-        return restored
+        if (!restored && !this.stopped) {
+          this.scheduler.schedule()
+        }
+        return restored ? 'ok' : 'transient_error'
       }
 
       if (applied.deactivatedStaffIds.length > 0 && this.onStaffDeactivated) {
@@ -438,6 +541,7 @@ export class SyncEngine {
 
       await this.refreshCountsFromDb({
         online: true,
+        needsLogin: false,
         lastSeq: res.data.next_seq,
         serverLastSeq: res.data.last_seq,
         initialDownloadDone:
@@ -446,13 +550,15 @@ export class SyncEngine {
 
       if (!res.data.has_more) {
         await clearLaterFlagsAfterPull(this.hospitalCode)
-        return true
+        return 'ok'
       }
     }
   }
 
   private async maybeReplenishPatientNumbers(staffId: string): Promise<void> {
     const db = getHospitalDb(this.hospitalCode)
+    const computerEntry = await db.device_settings.get('computer')
+    if (!computerEntry?.value) return
     const authRec = await db.local_staff_auth.get(staffId)
     if (!authRec || authRec.session_expired) return
     const entry = await db.device_settings.get('reserved_numbers')
@@ -491,44 +597,135 @@ export class SyncEngine {
     })
   }
 
+  private async getReceiveCandidates(): Promise<string[]> {
+    const db = getHospitalDb(this.hospitalCode)
+    const allAuth = await db.local_staff_auth
+      .orderBy('last_unlocked_at')
+      .reverse()
+      .toArray()
+    const valid = allAuth.filter((s) => !s.session_expired)
+    const ordered: string[] = []
+    if (this.activeStaffId) {
+      const preferred = valid.find((s) => s.staff_id === this.activeStaffId)
+      if (preferred) {
+        ordered.push(preferred.staff_id)
+      } else if (allAuth.length === 0) {
+        const staffRow = await db.staff.get(this.activeStaffId)
+        if (!staffRow || staffRow.active) {
+          ordered.push(this.activeStaffId)
+        }
+      }
+    }
+    for (const s of valid) {
+      if (!ordered.includes(s.staff_id)) {
+        ordered.push(s.staff_id)
+      }
+    }
+    return ordered
+  }
+
   private async runSyncCycle(): Promise<boolean> {
+    if (this.stopped) return false
     await this.refreshCountsFromDb()
+    if (this.stopped) return false
 
-    let staffId = this.activeStaffId
-    if (!staffId) {
+    const initialCandidates = await this.getReceiveCandidates()
+    if (initialCandidates.length === 0) {
       const db = getHospitalDb(this.hospitalCode)
-      const latest = await db.local_staff_auth
-        .orderBy('last_unlocked_at')
-        .reverse()
-        .first()
-      staffId = latest?.staff_id ?? null
-    }
-    if (!staffId) {
-      this.updateSnapshot({ phase: 'idle' })
-      return true
+      const count = await db.local_staff_auth.count()
+      await this.refreshCountsFromDb({
+        phase: 'idle',
+        online: false,
+        needsLogin: count > 0,
+      })
+      return count === 0
     }
 
+    const restoreStaffId = initialCandidates[0]
+    // Resume any interrupted database restore job before normal sending/pulling
+    const activeRestore = await getActiveRestoreJob(this.hospitalCode)
+    if (activeRestore) {
+      this.updateSnapshot({ phase: 'receiving', dataVersionChanged: true })
+      const restored = await performDatabaseRestore({
+        hospitalCode: this.hospitalCode,
+        newDataVersion: activeRestore.target_data_version,
+        activeStaffId: restoreStaffId,
+        shouldAbort: () => this.stopped,
+        pushTransport: this.pushTransport,
+        pullTransport: this.pullTransport,
+      })
+      if (this.stopped) return false
+      if (!restored) {
+        await this.refreshCountsFromDb({ online: false, phase: 'idle' })
+        if (!this.stopped) this.scheduler.schedule()
+        return false
+      }
+      this.updateSnapshot({ dataVersionChanged: false })
+    }
+
+    if (this.stopped) return false
     this.updateSnapshot({ phase: 'sending' })
     const pushRes = await flushPendingOps(this.hospitalCode, this.pushTransport)
+    if (pushRes.deactivatedStaffIds.length > 0 && this.onStaffDeactivated) {
+      await this.onStaffDeactivated(pushRes.deactivatedStaffIds)
+    }
+    if (this.stopped) return false
     if (pushRes.transientFailed) {
       await this.refreshCountsFromDb({ online: false, phase: 'idle' })
-      this.scheduler.schedule()
+      if (!this.stopped) this.scheduler.schedule()
       return false
     }
 
-    const pullOk = await this.pullUntilCaughtUp(staffId)
-    if (!pullOk) return false
-
-    if (pushRes.laterCount > 0) {
-      await flushPendingOps(this.hospitalCode, this.pushTransport)
+    const receiveCandidates = await this.getReceiveCandidates()
+    let winningStaffId: string | null = null
+    for (const candId of receiveCandidates) {
+      if (this.stopped) return false
+      const outcome = await this.pullUntilCaughtUpInternal(candId)
+      if (outcome === 'ok') {
+        winningStaffId = candId
+        break
+      }
+      if (outcome === 'transient_error') {
+        return false
+      }
     }
 
-    await this.maybeReplenishPatientNumbers(staffId)
-    await flushLocalAppErrors(this.hospitalCode, staffId)
+    if (this.stopped) return false
+    if (!winningStaffId) {
+      const db = getHospitalDb(this.hospitalCode)
+      const count = await db.local_staff_auth.count()
+      await this.refreshCountsFromDb({
+        phase: 'idle',
+        online: false,
+        needsLogin: count > 0,
+      })
+      return false
+    }
+
+    if (pushRes.laterCount > 0) {
+      const secondPush = await flushPendingOps(
+        this.hospitalCode,
+        this.pushTransport,
+      )
+      if (
+        secondPush.deactivatedStaffIds.length > 0 &&
+        this.onStaffDeactivated
+      ) {
+        await this.onStaffDeactivated(secondPush.deactivatedStaffIds)
+      }
+    }
+
+    if (this.stopped) return false
+    await this.maybeReplenishPatientNumbers(winningStaffId)
+    await flushLocalAppErrors(this.hospitalCode, winningStaffId)
     await pruneOldSentOps(this.hospitalCode)
 
     this.scheduler.reset()
-    await this.refreshCountsFromDb({ phase: 'idle', online: true })
+    await this.refreshCountsFromDb({
+      phase: 'idle',
+      online: true,
+      needsLogin: false,
+    })
     return true
   }
 }
@@ -544,6 +741,8 @@ export function getHospitalSyncEngine(
   if (!engine) {
     engine = new SyncEngine(normalized, options)
     syncEngines.set(normalized, engine)
+  } else if (options) {
+    engine.setHandlers(options)
   }
   return engine
 }

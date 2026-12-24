@@ -44,6 +44,9 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       })
 
       await page.getByRole('link', { name: 'Try saving' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Try saving' }),
+      ).toBeVisible()
       await context.setOffline(true)
 
       for (let i = 1; i <= 20; i++) {
@@ -220,6 +223,11 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         p1.getByRole('link', { name: 'Try saving' }).click(),
         p2.getByRole('link', { name: 'Try saving' }).click(),
         p3.getByRole('link', { name: 'Try saving' }).click(),
+      ])
+      await Promise.all([
+        expect(p1.getByRole('heading', { name: 'Try saving' })).toBeVisible(),
+        expect(p2.getByRole('heading', { name: 'Try saving' })).toBeVisible(),
+        expect(p3.getByRole('heading', { name: 'Try saving' })).toBeVisible(),
       ])
 
       // Open a second tab in ctx1 -> single push & realtime channel via navigator.locks
@@ -650,6 +658,397 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       })
       await page.waitForTimeout(1200)
       expect(idleHourPulls - beforeBurst).toBeLessThanOrEqual(2)
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('Items 1 & 2: preserves newer offline edit order after 503 failure and across computer clock rollback', async ({
+    browser,
+  }) => {
+    const code = `sync-ord-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Order Clinic',
+      shortName: 'Order Clinic',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Daniel Fon',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+        {
+          username: 'cashier2',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    const admin = makeE2eAdminClient()
+
+    try {
+      await completeBrowserOnboarding(page, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1111',
+      })
+      await page.getByRole('link', { name: 'Try saving' }).click()
+      await page.getByLabel('Test patient name').fill('Initial Shared Name')
+      await page.getByRole('button', { name: 'Save a test patient' }).click()
+      await expect(
+        page
+          .locator('tr', { hasText: 'Initial Shared Name' })
+          .getByText('Saved'),
+      ).toBeVisible({ timeout: 15_000 })
+
+      // Register Grace on the same computer while online
+      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Someone else' }).click()
+      await page.getByLabel('Username').fill(hosp.staff[1].username)
+      await page.getByLabel('Password').fill(hosp.staff[1].password)
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await typePin(page, '2222')
+      await page.locator('[data-slot="pin-field"] input').nth(1).fill('2222')
+      await page.getByRole('button', { name: 'Lock' }).click()
+
+      // Switch back to Daniel, go offline, rename to Daniel Older Edit
+      await page.getByRole('button', { name: /Daniel Fon/ }).click()
+      await typePin(page, '1111')
+      await page.getByRole('link', { name: 'Try saving' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Try saving' }),
+      ).toBeVisible()
+      await ctx.setOffline(true)
+
+      await page
+        .locator('tr', { hasText: 'Initial Shared Name' })
+        .getByRole('button', { name: 'Rename' })
+        .click()
+      await page.getByLabel('New patient name').fill('Daniel Older Edit')
+      await page.getByRole('button', { name: 'Save' }).click()
+      await expect(page.getByText('Daniel Older Edit')).toBeVisible()
+      await page.getByRole('button', { name: 'Lock' }).click()
+
+      // Unlock as Grace, roll computer clock back 2 hours, and rename to Grace Final Edit
+      await page.getByRole('button', { name: /Grace Ndi/ }).click()
+      await typePin(page, '2222')
+      await page.getByRole('link', { name: 'Try saving' }).click()
+
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __origDateNow?: () => number
+          __origToIso?: () => string
+        }
+        w.__origDateNow = Date.now
+        Date.now = () =>
+          (w.__origDateNow ? w.__origDateNow() : 0) - 2 * 3600_000
+        const origIso = Date.prototype.toISOString
+        w.__origToIso = origIso
+        Date.prototype.toISOString = function () {
+          return origIso.call(new Date(this.getTime() - 2 * 3600_000))
+        }
+      })
+      await page
+        .locator('tr', { hasText: 'Daniel Older Edit' })
+        .getByRole('button', { name: 'Rename' })
+        .click()
+      await page.getByLabel('New patient name').fill('Grace Final Edit')
+      await page.getByRole('button', { name: 'Save' }).click()
+      await page.evaluate(() => {
+        const w = window as unknown as {
+          __origDateNow?: () => number
+          __origToIso?: () => string
+        }
+        if (w.__origDateNow) Date.now = w.__origDateNow
+        if (w.__origToIso) Date.prototype.toISOString = w.__origToIso
+      })
+      await expect(page.getByText('Grace Final Edit')).toBeVisible()
+
+      // Fail first push_ops batch with HTTP 503 so retry must still send Daniel before Grace
+      let failedOnce = false
+      await page.route('**/rest/v1/rpc/push_ops', async (route) => {
+        if (!failedOnce) {
+          failedOnce = true
+          await route.fulfill({
+            status: 503,
+            contentType: 'application/json',
+            body: JSON.stringify({ message: 'Service Unavailable' }),
+          })
+          return
+        }
+        await route.continue()
+      })
+
+      await ctx.setOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+
+      await expect(
+        page.locator('tr', { hasText: 'Grace Final Edit' }).getByText('Saved'),
+      ).toBeVisible({ timeout: 20_000 })
+
+      const { data: serverRows } = await admin
+        .from('patients')
+        .select('full_name')
+        .eq('clinic_id', hosp.clinicId)
+      expect(serverRows?.map((r) => r.full_name)).toEqual(['Grace Final Edit'])
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('Item 3: keeps expired stored session through offline outage and syncs on reconnect without re-login', async ({
+    browser,
+  }) => {
+    const code = `sync-exp-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Expired Offline Clinic',
+      shortName: 'Exp Offline',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    const admin = makeE2eAdminClient()
+
+    try {
+      await completeBrowserOnboarding(page, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1111',
+      })
+      await page.getByRole('link', { name: 'Try saving' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Try saving' }),
+      ).toBeVisible()
+
+      // Go offline and expire stored Supabase access token timestamp
+      await ctx.setOffline(true)
+      await page.evaluate((c) => {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i)
+          if (
+            k &&
+            k.startsWith(`mpg-carehub:auth:${c}:`) &&
+            !k.endsWith('-user')
+          ) {
+            const parsed = JSON.parse(window.localStorage.getItem(k) || '{}')
+            parsed.expires_at = Math.floor(Date.now() / 1000) - 600
+            window.localStorage.setItem(k, JSON.stringify(parsed))
+          }
+        }
+      }, code)
+
+      await page.getByLabel('Test patient name').fill('Offline Expired Sync')
+      await page.getByRole('button', { name: 'Save a test patient' }).click()
+      await expect(page.getByText('Offline Expired Sync')).toBeVisible()
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await page.waitForTimeout(500)
+
+      // Must NOT falsely say Login needed while offline
+      await expect(page.getByText('Login needed.')).toHaveCount(0)
+
+      // Reconnect -> refreshes token seamlessly and syncs without re-login
+      await ctx.setOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+
+      await expect(
+        page
+          .locator('tr', { hasText: 'Offline Expired Sync' })
+          .getByText('Saved'),
+      ).toBeVisible({ timeout: 20_000 })
+
+      const { data: rows } = await admin
+        .from('patients')
+        .select('full_name')
+        .eq('clinic_id', hosp.clinicId)
+      expect(rows?.map((r) => r.full_name)).toEqual(['Offline Expired Sync'])
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('Item 4 & Item 9: resumes mid-restore cleanup after reload and keeps at most one pull across 4 lock/unlock cycles', async ({
+    browser,
+  }) => {
+    test.setTimeout(60_000)
+    const code = `sync-res-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Resume LockSync Clinic',
+      shortName: 'Resume Sync',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const admin = makeE2eAdminClient()
+    // Seed 2,050 patients so pull_changes spans 2 pages (2,000 + 50)
+    const keptRows = Array.from({ length: 2049 }, (_, i) => ({
+      id: randomUUID(),
+      clinic_id: hosp.clinicId,
+      patient_number: `P-${String(i + 1).padStart(4, '0')}`,
+      full_name: `Kept Row ${i + 1}`,
+      sex: 'unknown',
+      created_by: hosp.staff[0].staffId,
+      seq: 10 + i,
+    }))
+    const ghostId = randomUUID()
+    keptRows.push({
+      id: ghostId,
+      clinic_id: hosp.clinicId,
+      patient_number: 'P-9999',
+      full_name: 'Ghost Must Vanish',
+      sex: 'unknown',
+      created_by: hosp.staff[0].staffId,
+      seq: 2060,
+    })
+    for (let i = 0; i < keptRows.length; i += 500) {
+      const { error } = await admin
+        .from('patients')
+        .insert(keptRows.slice(i, i + 500))
+      if (error) throw error
+    }
+    await admin
+      .from('clinics')
+      .update({ last_seq: 2060 })
+      .eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+
+    try {
+      await completeBrowserOnboarding(page, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1111',
+      })
+
+      // Item 9: 4 rapid lock/unlock cycles while pull_changes is slow -> <= 1 concurrent pull, no duplicate cursor
+      let inFlight = 0
+      let maxInFlight = 0
+      const cursorsSeen: number[] = []
+      await page.route('**/rest/v1/rpc/pull_changes', async (route) => {
+        inFlight += 1
+        if (inFlight > maxInFlight) maxInFlight = inFlight
+        const body = route.request().postDataJSON() as { p_since_seq?: number }
+        cursorsSeen.push(Number(body?.p_since_seq ?? 0))
+        await new Promise((r) => setTimeout(r, 250))
+        inFlight -= 1
+        await route.continue().catch(() => {})
+      })
+      for (let cycle = 0; cycle < 4; cycle++) {
+        await page.evaluate(() => window.dispatchEvent(new Event('online')))
+        await page.getByRole('button', { name: 'Lock' }).click()
+        await page.getByRole('button', { name: /Grace Ndi/ }).click()
+        await typePin(page, '1111')
+      }
+      await page.unroute('**/rest/v1/rpc/pull_changes')
+      expect(maxInFlight).toBeLessThanOrEqual(1)
+      // At data_version=1 & last_seq=2060, each cycle pulls incrementally (no repeated cursor=0 page scan)
+      expect(cursorsSeen.filter((c) => c === 0).length).toBeLessThanOrEqual(1)
+
+      // Item 4: Simulate restore on server removing ghostId and bumping data_version = 2
+      await admin.from('patients').delete().eq('id', ghostId)
+      await admin
+        .from('clinics')
+        .update({ data_version: 2, last_seq: 2061 })
+        .eq('id', hosp.clinicId)
+
+      let cutPage2 = false
+      await page.route('**/rest/v1/rpc/pull_changes', async (route) => {
+        const body = route.request().postDataJSON() as { p_since_seq?: number }
+        if (!cutPage2 && Number(body?.p_since_seq ?? 0) > 0) {
+          cutPage2 = true
+          await route.abort('failed')
+          return
+        }
+        await route.continue()
+      })
+
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect.poll(() => cutPage2, { timeout: 15_000 }).toBe(true)
+
+      // Close/reload mid-restore, unroute network failure, unlock -> resumes cleanup and removes ghost row!
+      await page.unroute('**/rest/v1/rpc/pull_changes')
+      await page.reload()
+      await page.getByRole('button', { name: /Grace Ndi/ }).click()
+      await typePin(page, '1111')
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+
+      await expect
+        .poll(
+          async () =>
+            page.evaluate(async (c) => {
+              const req = indexedDB.open(`mpg-carehub-${c}`)
+              return await new Promise<boolean>((resolve) => {
+                req.onsuccess = () => {
+                  const db = req.result
+                  const tx = db.transaction('device_settings', 'readonly')
+                  const getJob = tx
+                    .objectStore('device_settings')
+                    .get('restore_job')
+                  getJob.onsuccess = () => {
+                    const syncReq = tx
+                      .objectStore('device_settings')
+                      .get('sync')
+                    syncReq.onsuccess = () => {
+                      const dv = syncReq.result?.value?.data_version
+                      db.close()
+                      resolve(!getJob.result && dv === 2)
+                    }
+                  }
+                }
+              })
+            }, code),
+          { timeout: 20_000 },
+        )
+        .toBe(true)
+
+      const ghostExists = await page.evaluate(
+        async ({ c, gId }) => {
+          const req = indexedDB.open(`mpg-carehub-${c}`)
+          return await new Promise<boolean>((resolve) => {
+            req.onsuccess = () => {
+              const db = req.result
+              const getReq = db
+                .transaction('patients', 'readonly')
+                .objectStore('patients')
+                .get(gId)
+              getReq.onsuccess = () => {
+                const found = Boolean(getReq.result)
+                db.close()
+                resolve(found)
+              }
+            }
+          })
+        },
+        { c: code, gId: ghostId },
+      )
+      expect(ghostExists).toBe(false)
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)

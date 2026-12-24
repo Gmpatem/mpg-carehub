@@ -52,6 +52,7 @@ describe('Stage 2b Step 10: database restore recovery and 14-day sent op pruning
       type: 'patient.create',
       device_id: DEVICE_ID,
       created_at: createdAt,
+      local_seq: 1,
       payload: {},
       maker_staff_id: STAFF_ID,
       maker_name: 'Grace',
@@ -100,6 +101,21 @@ describe('Stage 2b Step 10: database restore recovery and 14-day sent op pruning
         sound_enabled: true,
       },
     })
+    await db.local_staff_auth.put({
+      staff_id: STAFF_ID,
+      user_id: '31000000-0000-4000-8000-000000000001',
+      username: 'grace',
+      full_name: 'Grace',
+      roles: ['cashier'],
+      pin_salt: 'salt',
+      pin_hash: 'hash',
+      failed_pin_attempts: 0,
+      pin_lockout_until: null,
+      last_unlocked_at: '2026-12-24T09:00:00.000Z',
+      last_password_auth_at: '2026-12-24T09:00:00.000Z',
+      session_expired: false,
+      session_storage_key: `auth:${CODE}:${STAFF_ID}`,
+    })
     await db.device_settings.put({
       key: 'reserved_numbers',
       value: { patient: [101, 102], visit: [50] },
@@ -133,6 +149,7 @@ describe('Stage 2b Step 10: database restore recovery and 14-day sent op pruning
       type: 'patient.create',
       device_id: DEVICE_ID,
       created_at: '2026-12-20T10:00:00.000Z',
+      local_seq: 1,
       payload: {
         id: 'p-replay',
         patient_number: 'P-0100',
@@ -291,5 +308,147 @@ describe('Stage 2b Step 10: database restore recovery and 14-day sent op pruning
       ?.value as SyncStateMeta
     expect(syncMeta.data_version).toBe(2)
     expect(syncMeta.last_seq).toBe(51)
+  })
+
+  it('Item 4: saves restore as a resumable job, keeps old data_version until cleanup finishes, resumes from cut cursor, and retries with backoff', async () => {
+    const db = getHospitalDb(CODE)
+    await db.device_settings.put({
+      key: 'computer',
+      value: {
+        device_id: DEVICE_ID,
+        device_number: 7,
+        label: 'Cashier 1',
+        department: 'cashier',
+        clinic_id: CLINIC_ID,
+        sound_enabled: true,
+      },
+    })
+    await db.local_staff_auth.put({
+      staff_id: STAFF_ID,
+      user_id: '31000000-0000-4000-8000-000000000001',
+      username: 'grace',
+      full_name: 'Grace',
+      roles: ['cashier'],
+      pin_salt: 'salt',
+      pin_hash: 'hash',
+      failed_pin_attempts: 0,
+      pin_lockout_until: null,
+      last_unlocked_at: '2026-12-24T09:00:00.000Z',
+      last_password_auth_at: '2026-12-24T09:00:00.000Z',
+      session_expired: false,
+      session_storage_key: `auth:${CODE}:${STAFF_ID}`,
+    })
+    await db.device_settings.put({
+      key: 'sync',
+      value: {
+        last_seq: 120,
+        data_version: 1,
+        last_sync_at: '2026-12-24T10:00:00.000Z',
+        initial_download_done: true,
+        total_estimated_rows: 120,
+        downloaded_rows: 120,
+        current_table: 'patients',
+      } satisfies SyncStateMeta,
+    })
+    await db.patients.bulkPut([
+      makePatient('p-keep', 'P-0001', 'Kept Patient', 10),
+      makePatient('p-ghost', 'P-0099', 'Removed In Backup', 110),
+    ])
+
+    const registerDeviceSpy = vi.fn(async () => undefined)
+    const reserveNumbersSpy = vi.fn(async () => ({
+      patient: [301],
+      visit: [201],
+    }))
+
+    let failPage2 = true
+    const pulledSinceSeqs: number[] = []
+    const pullTransport: PullChangesTransport = async ({ sinceSeq }) => {
+      pulledSinceSeqs.push(sinceSeq)
+      if (sinceSeq === 0) {
+        return {
+          kind: 'ok',
+          data: {
+            data_version: 2,
+            last_seq: 50,
+            next_seq: 25,
+            has_more: true,
+            server_time: '2026-12-24T12:00:00.000Z',
+            changes: [
+              {
+                table: 'patients',
+                seq: 10,
+                row: { ...makePatient('p-keep', 'P-0001', 'Kept Patient', 10) },
+              },
+            ],
+          },
+        }
+      }
+      if (failPage2) {
+        return { kind: 'transient_error', reason: 'network_cut_at_25' }
+      }
+      return {
+        kind: 'ok',
+        data: {
+          data_version: 2,
+          last_seq: 50,
+          next_seq: 50,
+          has_more: false,
+          server_time: '2026-12-24T12:00:00.000Z',
+          changes: [],
+        },
+      }
+    }
+
+    const firstAttempt = await performDatabaseRestore({
+      hospitalCode: CODE,
+      newDataVersion: 2,
+      activeStaffId: STAFF_ID,
+      registerDeviceFn: registerDeviceSpy,
+      reserveNumbersFn: reserveNumbersSpy,
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport,
+    })
+
+    // Cut mid-download: fails, keeps old data_version=1, persists restore_job at pulling cursor=25, keeps p-ghost for now
+    expect(firstAttempt).toBe(false)
+    const midSync = (await db.device_settings.get('sync'))
+      ?.value as SyncStateMeta
+    expect(midSync.data_version).toBe(1)
+    const midJob = (await db.device_settings.get('restore_job'))?.value as
+      | {
+          step?: string
+          pull_cursor_seq?: number
+          target_data_version?: number
+        }
+      | undefined
+    expect(midJob?.step).toBe('pulling')
+    expect(midJob?.pull_cursor_seq).toBe(25)
+    expect(midJob?.target_data_version).toBe(2)
+    expect(await db.patients.get('p-ghost')).toBeDefined()
+
+    // Reconnect and resume from the saved job (as happens after reconnect retry or reopening the app)
+    failPage2 = false
+    const resumed = await performDatabaseRestore({
+      hospitalCode: CODE,
+      newDataVersion: 2,
+      activeStaffId: STAFF_ID,
+      registerDeviceFn: registerDeviceSpy,
+      reserveNumbersFn: reserveNumbersSpy,
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport,
+    })
+
+    expect(resumed).toBe(true)
+    expect(pulledSinceSeqs).toEqual([0, 25, 25])
+    expect(registerDeviceSpy).toHaveBeenCalledTimes(1)
+    expect(reserveNumbersSpy).toHaveBeenCalledTimes(1)
+    expect(await db.patients.get('p-ghost')).toBeUndefined()
+    expect(await db.patients.get('p-keep')).toBeDefined()
+    expect(await db.device_settings.get('restore_job')).toBeUndefined()
+    const finalSync = (await db.device_settings.get('sync'))
+      ?.value as SyncStateMeta
+    expect(finalSync.data_version).toBe(2)
+    expect(finalSync.last_seq).toBe(50)
   })
 })

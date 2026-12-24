@@ -12,20 +12,30 @@ export function useLockoutCountdown(lockoutUntilIso: string | null): {
   remainingMs: number
   formattedRemaining: string
 } {
-  const [nowMs, setNowMs] = useState(() => Date.now())
+  const [anchor, setAnchor] = useState<{ until: string | null; now: number }>(
+    () => ({ until: lockoutUntilIso, now: Date.now() }),
+  )
+  const [tickNowMs, setTickNowMs] = useState(() => Date.now())
 
+  if (anchor.until !== lockoutUntilIso) {
+    const presentMs = Date.now()
+    setAnchor({ until: lockoutUntilIso, now: presentMs })
+    setTickNowMs(presentMs)
+  }
+
+  const effectiveNow = Math.max(anchor.now, tickNowMs)
   const remainingMs = lockoutUntilIso
-    ? Math.max(0, Date.parse(lockoutUntilIso) - nowMs)
+    ? Math.max(0, Date.parse(lockoutUntilIso) - effectiveNow)
     : 0
   const isLockedOut = remainingMs > 0
 
   useEffect(() => {
     if (!isLockedOut) return
     const timer = window.setTimeout(() => {
-      setNowMs(Date.now())
+      setTickNowMs(Date.now())
     }, 1000)
     return () => window.clearTimeout(timer)
-  }, [isLockedOut, nowMs])
+  }, [isLockedOut, effectiveNow])
 
   return {
     isLockedOut,

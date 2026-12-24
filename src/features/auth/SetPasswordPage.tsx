@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSubmitLock } from '@/lib/useSubmitLock'
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { Field } from '@/components/shared/Field'
 import { Notice } from '@/components/shared/Notice'
@@ -44,7 +45,7 @@ export function SetPasswordPage({
   const [newPwError, setNewPwError] = useState<string | undefined>()
   const [confirmError, setConfirmError] = useState<string | undefined>()
   const [bannerError, setBannerError] = useState<string | undefined>()
-  const [submitting, setSubmitting] = useState(false)
+  const { submitting, runLocked } = useSubmitLock()
 
   const handleSubmit = async (event?: React.FormEvent) => {
     event?.preventDefault()
@@ -67,16 +68,17 @@ export function SetPasswordPage({
       return
     }
 
-    setSubmitting(true)
-    const res = await submitOwnPasswordChange({
-      hospitalCode,
-      username,
-      oldPassword,
-      newPassword,
-      accessToken: tempAccessToken,
-      staffId,
-    })
-    setSubmitting(false)
+    const res = await runLocked(() =>
+      submitOwnPasswordChange({
+        hospitalCode,
+        username,
+        oldPassword,
+        newPassword,
+        accessToken: tempAccessToken,
+        staffId,
+      }),
+    )
+    if (!res) return
 
     if (res.status === 'ok') {
       setOldPassword('')

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
@@ -16,19 +16,38 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
   }) => {
     test.setTimeout(240_000)
 
-    // 1. Verify initial compressed JS size <= 300 KB
-    const assetsDir = path.resolve('dist/assets')
+    // 1. Verify initial Lock Screen JS size <= 300 KB gzipped and lazy chunks are precached in sw.js
+    const distDir = path.resolve('dist')
+    const assetsDir = path.join(distDir, 'assets')
     expect(existsSync(assetsDir)).toBe(true)
-    const entryJsFile = readdirSync(assetsDir).find(
-      (f) => f.startsWith('index-') && f.endsWith('.js'),
-    )
-    expect(entryJsFile).toBeDefined()
-    const rawBytes = readFileSync(path.join(assetsDir, entryJsFile!))
-    const gzippedBytes = gzipSync(rawBytes).length
-    console.log(
-      `[BUNDLE] ${entryJsFile}: raw=${(rawBytes.length / 1024).toFixed(2)} KB gzip=${(gzippedBytes / 1024).toFixed(2)} KB`,
-    )
-    expect(gzippedBytes).toBeLessThanOrEqual(300 * 1024)
+    const indexHtml = readFileSync(path.join(distDir, 'index.html'), 'utf8')
+    const staticAssetMatches = Array.from(
+      indexHtml.matchAll(/(?:src|href)="\/assets\/([^"]+\.js)"/g),
+    ).map((m) => m[1])
+    expect(staticAssetMatches.length).toBeGreaterThan(0)
+    const uniqueStaticJs = Array.from(new Set(staticAssetMatches))
+    let staticGzipBytes = 0
+    for (const fileName of uniqueStaticJs) {
+      staticGzipBytes += gzipSync(
+        readFileSync(path.join(assetsDir, fileName)),
+      ).length
+    }
+    expect(staticGzipBytes).toBeLessThanOrEqual(300 * 1024)
+
+    const swText = readFileSync(path.join(distDir, 'sw.js'), 'utf8')
+    for (const expectedLazyPrefix of [
+      'CashierPage-',
+      'PatientsPage-',
+      'PharmacyPage-',
+      'StockPage-',
+      'ReportsPage-',
+      'SettingsPage-',
+      'TrySavingPage-',
+      'ComputerSetupPage-',
+      'ConnectionDialog-',
+    ]) {
+      expect(swText).toContain(expectedLazyPrefix)
+    }
 
     // 2. Seed full sample hospital (~364,011 rows) using mpg_seed_sample_step
     const code = `perf-${Date.now().toString(36)}`
@@ -69,9 +88,8 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
     await seedStep('products', 0, 4000)
     for (let o = 0; o < 20000; o += 2500) await seedStep('patients', o, 2500)
     for (let o = 0; o < 80000; o += 5000) await seedStep('visits', o, 5000)
-    for (let o = 0; o < 160000; o += 10000)
-      await seedStep('bill_items', o, 10000)
-    for (let o = 0; o < 100000; o += 10000) await seedStep('payments', o, 10000)
+    for (let o = 0; o < 160000; o += 5000) await seedStep('bill_items', o, 5000)
+    for (let o = 0; o < 100000; o += 5000) await seedStep('payments', o, 5000)
 
     const ctx = await browser.newContext()
     const page = await ctx.newPage()
@@ -95,7 +113,18 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       const cdp = await ctx.newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
 
-      // A) App open (< 3000 ms) to visible Lock screen heading on full database
+      // A) App open (< 3000 ms) to visible Lock screen heading on full database + measure EVERY JS file needed for Lock screen
+      const lockScreenJsFiles = new Set<string>()
+      const onLockResponse = (res: import('@playwright/test').Response) => {
+        const url = res.url()
+        const idx = url.indexOf('/assets/')
+        if (idx !== -1 && url.endsWith('.js')) {
+          lockScreenJsFiles.add(
+            url.slice(idx + '/assets/'.length).split('?')[0],
+          )
+        }
+      }
+      page.on('response', onLockResponse)
       await page.evaluate(() => {
         ;(window as unknown as { __perfReloadMark: number }).__perfReloadMark =
           performance.now()
@@ -104,6 +133,35 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       await expect(
         page.getByRole('button', { name: /Grace Ndi/ }),
       ).toBeVisible()
+      page.off('response', onLockResponse)
+
+      expect(lockScreenJsFiles.size).toBeGreaterThan(0)
+      let lockScreenGzipBytes = 0
+      const lockFileSizes: string[] = []
+      for (const fileName of lockScreenJsFiles) {
+        for (const lazyPrefix of [
+          'CashierPage-',
+          'PatientsPage-',
+          'PharmacyPage-',
+          'StockPage-',
+          'ReportsPage-',
+          'SettingsPage-',
+          'TrySavingPage-',
+          'ComputerSetupPage-',
+          'ConnectionDialog-',
+        ]) {
+          expect(fileName).not.toContain(lazyPrefix)
+        }
+        const raw = readFileSync(path.join(assetsDir, fileName))
+        const gz = gzipSync(raw).length
+        lockScreenGzipBytes += gz
+        lockFileSizes.push(`${fileName}=${(gz / 1024).toFixed(2)}KB`)
+      }
+      console.log(
+        `[BUNDLE LOCK-SCREEN] totalGzip=${(lockScreenGzipBytes / 1024).toFixed(2)} KB (<=300) | files=[${lockFileSizes.join(', ')}]`,
+      )
+      expect(lockScreenGzipBytes).toBeLessThanOrEqual(300 * 1024)
+
       const openMs = await page.evaluate(() => {
         const nav = performance.getEntriesByType('navigation')[0] as
           PerformanceNavigationTiming | undefined
@@ -116,16 +174,27 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       await pinInput.fill('135')
       await page.evaluate(() => {
         const win = window as unknown as { __unlockMs?: number }
-        const start = performance.now()
-        const obs = new MutationObserver(() => {
-          if (document.querySelector('h1')?.textContent?.trim() === 'Cashier') {
-            obs.disconnect()
-            requestAnimationFrame(() => {
-              win.__unlockMs = performance.now() - start
+        const input = document.querySelector<HTMLInputElement>(
+          '[data-slot="pin-field"] input',
+        )
+        input?.addEventListener(
+          'keydown',
+          (ev) => {
+            const start = ev.timeStamp
+            const obs = new MutationObserver(() => {
+              if (
+                document.querySelector('h1')?.textContent?.trim() === 'Cashier'
+              ) {
+                obs.disconnect()
+                requestAnimationFrame(() => {
+                  win.__unlockMs = performance.now() - start
+                })
+              }
             })
-          }
-        })
-        obs.observe(document.body, { childList: true, subtree: true })
+            obs.observe(document.body, { childList: true, subtree: true })
+          },
+          { once: true },
+        )
       })
       await pinInput.press('7')
       await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()

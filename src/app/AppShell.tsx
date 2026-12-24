@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MenuIcon, XIcon } from 'lucide-react'
 import {
@@ -9,7 +9,11 @@ import {
   useParams,
 } from 'react-router'
 import { cn } from 'cn'
-import { getEnabledMenuItems, type ModuleSettings } from '@/app/modules'
+import {
+  getEnabledMenuItems,
+  preloadMenuRoute,
+  type ModuleSettings,
+} from '@/app/modules'
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { Choice } from '@/components/shared/Choice'
 import { ErrorState } from '@/components/shared/ErrorState'
@@ -34,15 +38,40 @@ import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { resolveHospitalSettings, useHospitalRecord } from '@/db/hospital'
 import { requestPersistentStorage } from '@/db/persistence'
 import type { ComputerConfig, LocalStaffAuthRecord } from '@/db/types'
-import { ChoosePinPage } from '@/features/auth/ChoosePinPage'
-import { ComputerSetupPage } from '@/features/auth/ComputerSetupPage'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 import { LockScreen } from '@/features/auth/LockScreen'
 import { LoginPage } from '@/features/auth/LoginPage'
-import { PersonMenuDialog } from '@/features/auth/PersonMenuDialog'
-import { SetPasswordPage } from '@/features/auth/SetPasswordPage'
-import { ConnectionDialog } from '@/features/sync/ConnectionDialog'
-import { FirstDownloadPage } from '@/features/sync/FirstDownloadPage'
+
+const LazyChoosePinPage = lazy(() =>
+  import('@/features/auth/ChoosePinPage').then((m) => ({
+    default: m.ChoosePinPage,
+  })),
+)
+const LazySetPasswordPage = lazy(() =>
+  import('@/features/auth/SetPasswordPage').then((m) => ({
+    default: m.SetPasswordPage,
+  })),
+)
+const LazyPersonMenuDialog = lazy(() =>
+  import('@/features/auth/PersonMenuDialog').then((m) => ({
+    default: m.PersonMenuDialog,
+  })),
+)
+const LazyFirstDownloadPage = lazy(() =>
+  import('@/features/sync/FirstDownloadPage').then((m) => ({
+    default: m.FirstDownloadPage,
+  })),
+)
+const LazyComputerSetupPage = lazy(() =>
+  import('@/features/auth/ComputerSetupPage').then((m) => ({
+    default: m.ComputerSetupPage,
+  })),
+)
+const LazyConnectionDialog = lazy(() =>
+  import('@/features/sync/ConnectionDialog').then((m) => ({
+    default: m.ConnectionDialog,
+  })),
+)
 import { setAppLanguage, type AppLanguage } from '@/i18n'
 import {
   resolveLandingSubPath,
@@ -84,10 +113,14 @@ export function AppShell({
   modules,
   initialUnlockedStaff,
   onUnlockedRolesChange,
+  onClinicModulesChange,
 }: {
   modules?: ModuleSettings
   initialUnlockedStaff?: LocalStaffAuthRecord
   onUnlockedRolesChange?: (roles: string[] | undefined) => void
+  onClinicModulesChange?: (
+    info: { modules: ModuleSettings; isSample: boolean } | null,
+  ) => void
 }) {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
@@ -106,9 +139,17 @@ export function AppShell({
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
   const [setupOpen, setSetupOpen] = useState(false)
+  const [restoringRoute, setRestoringRoute] = useState(false)
+  const targetRestoreSubPathRef = useRef<string | null>(null)
   const [authSubFlow, setAuthSubFlow] = useState<AuthSubFlow>({
     kind: 'default',
   })
+  const unlockedStaffRef = useRef(unlockedStaff)
+  const restoringRouteRef = useRef(restoringRoute)
+  useEffect(() => {
+    unlockedStaffRef.current = unlockedStaff
+    restoringRouteRef.current = restoringRoute
+  }, [unlockedStaff, restoringRoute])
 
   const [brandState, setBrandState] = useState<{
     code: string
@@ -134,7 +175,9 @@ export function AppShell({
   )
   const [updateReady, setUpdateReady] = useState(false)
   const [syncDialogOpen, setSyncDialogOpen] = useState(false)
+  const [syncDialogLoaded, setSyncDialogLoaded] = useState(false)
   const [staffDialogOpen, setStaffDialogOpen] = useState(false)
+  const [staffDialogLoaded, setStaffDialogLoaded] = useState(false)
   const [unsentForStaff, setUnsentForStaff] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
@@ -144,13 +187,33 @@ export function AppShell({
     setMobileMenuOpen(false)
     setSyncDialogOpen(false)
     setSetupOpen(false)
+    setRestoringRoute(false)
     setUnlockedStaff(null)
     setAuthSubFlow({ kind: 'default' })
-  }, [])
+    if (validSyntax) {
+      void navigate(hospitalPath(normalizedCode), { replace: true })
+    }
+  }, [validSyntax, normalizedCode, navigate])
+  const lockNowRef = useRef(lockNow)
+  useEffect(() => {
+    lockNowRef.current = lockNow
+  }, [lockNow])
 
   useEffect(() => {
     onUnlockedRolesChange?.(unlockedStaff?.roles)
   }, [unlockedStaff, onUnlockedRolesChange])
+
+  useEffect(() => {
+    if (!clinicRecord) {
+      onClinicModulesChange?.(null)
+      return
+    }
+    const resolved = resolveHospitalSettings(clinicRecord)
+    onClinicModulesChange?.({
+      modules: resolved.modules,
+      isSample: Boolean(clinicRecord.is_sample),
+    })
+  }, [clinicRecord, onClinicModulesChange])
 
   useEffect(() => {
     initInstallPromptCapture()
@@ -167,14 +230,15 @@ export function AppShell({
     }
   }, [])
 
-  // Start SyncEngine for valid hospital even while locked so sending/receiving continue
+  // Keep one SyncEngine for the open hospital address regardless of lock/unlock cycles
   useEffect(() => {
     if (!validSyntax || initialUnlockedStaff) return
     const engine = getHospitalSyncEngine(normalizedCode, {
       onStaffDeactivated: async (deactivatedIds) => {
         await syncDeactivatedStaffFromDb(normalizedCode)
-        if (unlockedStaff && deactivatedIds.includes(unlockedStaff.staff_id)) {
-          lockNow()
+        const current = unlockedStaffRef.current
+        if (current && deactivatedIds.includes(current.staff_id)) {
+          lockNowRef.current()
         }
       },
     })
@@ -182,13 +246,7 @@ export function AppShell({
     return () => {
       disposeHospitalSyncEngine(normalizedCode)
     }
-  }, [
-    normalizedCode,
-    validSyntax,
-    initialUnlockedStaff,
-    unlockedStaff,
-    lockNow,
-  ])
+  }, [normalizedCode, validSyntax, initialUnlockedStaff])
 
   useEffect(() => {
     if (!validSyntax || initialUnlockedStaff) return
@@ -230,9 +288,22 @@ export function AppShell({
     }
   }, [unlockedStaff, initialUnlockedStaff, lockNow])
 
+  // Release restoringRoute once React Router's startTransition actually lands on the target path
+  useEffect(() => {
+    if (!restoringRoute || !targetRestoreSubPathRef.current) return
+    const prefix = hospitalPath(normalizedCode)
+    const currentSubPath = location.pathname.startsWith(prefix)
+      ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
+      : ''
+    if (currentSubPath === targetRestoreSubPathRef.current) {
+      targetRestoreSubPathRef.current = null
+      setRestoringRoute(false)
+    }
+  }, [restoringRoute, location.pathname, normalizedCode])
+
   // Persist current person's last visited route so PIN unlock restores their screen
   useEffect(() => {
-    if (!unlockedStaff || initialUnlockedStaff) return
+    if (!unlockedStaff || initialUnlockedStaff || restoringRoute) return
     const prefix = hospitalPath(normalizedCode)
     if (!location.pathname.startsWith(prefix)) return
     const subPath = location.pathname.slice(prefix.length).replace(/^\/+/, '')
@@ -244,7 +315,13 @@ export function AppShell({
         { path: subPath },
       )
     }
-  }, [normalizedCode, location.pathname, unlockedStaff, initialUnlockedStaff])
+  }, [
+    normalizedCode,
+    location.pathname,
+    unlockedStaff,
+    initialUnlockedStaff,
+    restoringRoute,
+  ])
 
   useEffect(() => {
     if (!resolvedHospital) return
@@ -368,17 +445,11 @@ export function AppShell({
 
   const knownPeople = authOverview?.knownPeople ?? []
 
-  const navigatePersonToStart = async (
+  const resolveStartTargetPath = (
     person: LocalStaffAuthRecord,
+    draftPath: string | null | undefined,
     departmentOverride?: ComputerDepartment | null,
-  ) => {
-    const draft = await readPersonDraft(
-      normalizedCode,
-      person.staff_id,
-      '__route__',
-    )
-    const draftPath =
-      typeof draft?.data?.path === 'string' ? draft.data.path : ''
+  ): { currentSubPath: string; targetPath: string } => {
     const allowedMenu = getEnabledMenuItems(
       effectiveModules,
       person.roles,
@@ -388,28 +459,101 @@ export function AppShell({
     const currentSubPath = location.pathname.startsWith(prefix)
       ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
       : ''
-    const isSameLastPerson = knownPeople[0]?.staff_id === person.staff_id
-    if (
-      isSameLastPerson &&
+    const hasValidCurrentRoute = Boolean(
       currentSubPath &&
-      allowedMenu.some((item) => item.path === currentSubPath)
+      allowedMenu.some((item) => item.path === currentSubPath),
+    )
+
+    let targetPath: string
+    if (
+      draftPath &&
+      !hasValidCurrentRoute &&
+      allowedMenu.some((item) => item.path === draftPath)
     ) {
-      return
+      targetPath = draftPath
+    } else if (hasValidCurrentRoute) {
+      targetPath = currentSubPath
+    } else {
+      const compDept =
+        departmentOverride ?? authOverview?.computer?.department ?? null
+      targetPath = resolveLandingSubPath(compDept, allowedMenu)
     }
-    if (draftPath && allowedMenu.some((item) => item.path === draftPath)) {
-      void navigate(hospitalPath(normalizedCode, draftPath), { replace: true })
-      return
-    }
-    const compDept =
-      departmentOverride ?? authOverview?.computer?.department ?? null
-    const targetPath = resolveLandingSubPath(compDept, allowedMenu)
-    void navigate(hospitalPath(normalizedCode, targetPath), { replace: true })
+
+    return { currentSubPath, targetPath }
   }
 
-  const enterAsPerson = (person: LocalStaffAuthRecord) => {
-    if (!authOverview?.computer) {
-      setSetupOpen(true)
+  const navigatePersonToStart = async (
+    person: LocalStaffAuthRecord,
+    departmentOverride?: ComputerDepartment | null,
+  ) => {
+    let navigating = false
+    try {
+      const draft = await readPersonDraft(
+        normalizedCode,
+        person.staff_id,
+        '__route__',
+      )
+      const draftPath =
+        typeof draft?.data?.path === 'string' ? draft.data.path : null
+      const { currentSubPath, targetPath } = resolveStartTargetPath(
+        person,
+        draftPath,
+        departmentOverride,
+      )
+      await preloadMenuRoute(targetPath)
+      if (currentSubPath !== targetPath) {
+        navigating = true
+        targetRestoreSubPathRef.current = targetPath
+        void navigate(hospitalPath(normalizedCode, targetPath), {
+          replace: true,
+        })
+      }
+    } finally {
+      if (!navigating) {
+        targetRestoreSubPathRef.current = null
+        setRestoringRoute(false)
+      }
     }
+  }
+
+  const enterAsPerson = (
+    person: LocalStaffAuthRecord,
+    preloadedDraftPath?: string | null,
+  ) => {
+    if (!authOverview?.computer) {
+      onUnlockedRolesChange?.(person.roles)
+      setSetupOpen(true)
+      setUnlockedStaff(person)
+      setAuthSubFlow({ kind: 'default' })
+      void navigatePersonToStart(person)
+      return
+    }
+    if (preloadedDraftPath !== undefined) {
+      const { currentSubPath, targetPath } = resolveStartTargetPath(
+        person,
+        preloadedDraftPath,
+      )
+      void preloadMenuRoute(targetPath).finally(() => {
+        onUnlockedRolesChange?.(person.roles)
+        if (currentSubPath !== targetPath) {
+          // Hold <Outlet /> for the single React Router transition frame so
+          // HospitalRedirect at /h/<code>/ does not fire and overwrite the draft route
+          targetRestoreSubPathRef.current = targetPath
+          setRestoringRoute(true)
+          void navigate(hospitalPath(normalizedCode, targetPath), {
+            replace: true,
+          })
+        } else {
+          targetRestoreSubPathRef.current = null
+          setRestoringRoute(false)
+        }
+        setUnlockedStaff(person)
+        setAuthSubFlow({ kind: 'default' })
+      })
+      return
+    }
+    onUnlockedRolesChange?.(person.roles)
+    setRestoringRoute(true)
     setUnlockedStaff(person)
     setAuthSubFlow({ kind: 'default' })
     void navigatePersonToStart(person)
@@ -446,65 +590,69 @@ export function AppShell({
 
     if (authSubFlow.kind === 'set_password') {
       return renderTopStripWrapper(
-        <SetPasswordPage
-          hospitalCode={normalizedCode}
-          username={authSubFlow.username}
-          initialOldPassword={authSubFlow.oldPassword}
-          tempAccessToken={authSubFlow.tempAccessToken}
-          staffId={authSubFlow.staffId}
-          isForcedFirstLogin={authSubFlow.isForcedFirstLogin}
-          onBack={
-            authSubFlow.isForcedFirstLogin
-              ? undefined
-              : () => setAuthSubFlow({ kind: 'default' })
-          }
-          onComplete={(res) => {
-            if (!res.hasPin) {
-              setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
-            } else {
-              const person: LocalStaffAuthRecord = {
-                staff_id: res.staff.id,
-                user_id: res.staff.user_id,
-                username: res.staff.username,
-                full_name: res.staff.full_name,
-                roles: res.staff.roles,
-                pin_salt: '',
-                pin_hash: '',
-                failed_pin_attempts: 0,
-                pin_lockout_until: null,
-                last_unlocked_at: new Date().toISOString(),
-                last_password_auth_at: new Date().toISOString(),
-                session_expired: false,
-                session_storage_key: '',
-              }
-              enterAsPerson(person)
+        <Suspense fallback={null}>
+          <LazySetPasswordPage
+            hospitalCode={normalizedCode}
+            username={authSubFlow.username}
+            initialOldPassword={authSubFlow.oldPassword}
+            tempAccessToken={authSubFlow.tempAccessToken}
+            staffId={authSubFlow.staffId}
+            isForcedFirstLogin={authSubFlow.isForcedFirstLogin}
+            onBack={
+              authSubFlow.isForcedFirstLogin
+                ? undefined
+                : () => setAuthSubFlow({ kind: 'default' })
             }
-          }}
-        />,
+            onComplete={(res) => {
+              if (!res.hasPin) {
+                setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
+              } else {
+                const person: LocalStaffAuthRecord = {
+                  staff_id: res.staff.id,
+                  user_id: res.staff.user_id,
+                  username: res.staff.username,
+                  full_name: res.staff.full_name,
+                  roles: res.staff.roles,
+                  pin_salt: '',
+                  pin_hash: '',
+                  failed_pin_attempts: 0,
+                  pin_lockout_until: null,
+                  last_unlocked_at: new Date().toISOString(),
+                  last_password_auth_at: new Date().toISOString(),
+                  session_expired: false,
+                  session_storage_key: '',
+                }
+                enterAsPerson(person)
+              }
+            }}
+          />
+        </Suspense>,
       )
     }
 
     if (authSubFlow.kind === 'choose_pin') {
       return renderTopStripWrapper(
-        <ChoosePinPage
-          hospitalCode={normalizedCode}
-          staffId={authSubFlow.staffId}
-          onCancel={
-            authSubFlow.fromMenu
-              ? () => setAuthSubFlow({ kind: 'default' })
-              : undefined
-          }
-          onSaved={() => {
-            const person = knownPeople.find(
-              (p) => p.staff_id === authSubFlow.staffId,
-            )
-            if (person) {
-              enterAsPerson(person)
-            } else {
-              setAuthSubFlow({ kind: 'default' })
+        <Suspense fallback={null}>
+          <LazyChoosePinPage
+            hospitalCode={normalizedCode}
+            staffId={authSubFlow.staffId}
+            onCancel={
+              authSubFlow.fromMenu
+                ? () => setAuthSubFlow({ kind: 'default' })
+                : undefined
             }
-          }}
-        />,
+            onSaved={() => {
+              const person = knownPeople.find(
+                (p) => p.staff_id === authSubFlow.staffId,
+              )
+              if (person) {
+                enterAsPerson(person)
+              } else {
+                setAuthSubFlow({ kind: 'default' })
+              }
+            }}
+          />
+        </Suspense>,
       )
     }
 
@@ -559,7 +707,9 @@ export function AppShell({
         brand={brand}
         people={knownPeople}
         online={effectiveOnline}
-        onUnlocked={(person) => enterAsPerson(person)}
+        onUnlocked={(person, savedRoutePath) =>
+          enterAsPerson(person, savedRoutePath)
+        }
         onSomeoneElse={(prefillUsername) =>
           setAuthSubFlow({ kind: 'login', prefillUsername })
         }
@@ -570,25 +720,29 @@ export function AppShell({
   // Voluntary Change Password / Change PIN triggered while already unlocked
   if (authSubFlow.kind === 'set_password') {
     return renderTopStripWrapper(
-      <SetPasswordPage
-        hospitalCode={normalizedCode}
-        username={authSubFlow.username}
-        staffId={authSubFlow.staffId}
-        isForcedFirstLogin={false}
-        onBack={() => setAuthSubFlow({ kind: 'default' })}
-        onComplete={() => setAuthSubFlow({ kind: 'default' })}
-      />,
+      <Suspense fallback={null}>
+        <LazySetPasswordPage
+          hospitalCode={normalizedCode}
+          username={authSubFlow.username}
+          staffId={authSubFlow.staffId}
+          isForcedFirstLogin={false}
+          onBack={() => setAuthSubFlow({ kind: 'default' })}
+          onComplete={() => setAuthSubFlow({ kind: 'default' })}
+        />
+      </Suspense>,
     )
   }
 
   if (authSubFlow.kind === 'choose_pin') {
     return renderTopStripWrapper(
-      <ChoosePinPage
-        hospitalCode={normalizedCode}
-        staffId={authSubFlow.staffId}
-        onCancel={() => setAuthSubFlow({ kind: 'default' })}
-        onSaved={() => setAuthSubFlow({ kind: 'default' })}
-      />,
+      <Suspense fallback={null}>
+        <LazyChoosePinPage
+          hospitalCode={normalizedCode}
+          staffId={authSubFlow.staffId}
+          onCancel={() => setAuthSubFlow({ kind: 'default' })}
+          onSaved={() => setAuthSubFlow({ kind: 'default' })}
+        />
+      </Suspense>,
     )
   }
 
@@ -599,49 +753,53 @@ export function AppShell({
 
     if (setupOpen || !authOverview.computer) {
       return renderTopStripWrapper(
-        <ComputerSetupPage
-          hospitalCode={normalizedCode}
-          brand={brand}
-          staffRoles={unlockedStaff.roles}
-          hasPharmacy={effectiveModules.pharmacy}
-          existingDevices={authOverview.existingDevices}
-          onSaveComputer={async ({
-            label,
-            department,
-            existingConfig,
-          }: {
-            label: string
-            department: ComputerDepartment
-            existingConfig?: ComputerConfig | null
-          }) =>
-            registerComputerAndReserveNumbers({
-              hospitalCode: normalizedCode,
-              staffId: unlockedStaff.staff_id,
-              clinicId: resolvedHospital?.id ?? '',
+        <Suspense fallback={null}>
+          <LazyComputerSetupPage
+            hospitalCode={normalizedCode}
+            brand={brand}
+            staffRoles={unlockedStaff.roles}
+            hasPharmacy={effectiveModules.pharmacy}
+            existingDevices={authOverview.existingDevices}
+            onSaveComputer={async ({
               label,
               department,
-              existingDeviceId: existingConfig?.device_id,
-              existingDeviceNumber: existingConfig?.device_number,
-            })
-          }
-          onFinished={(savedConfig) => {
-            setSetupOpen(false)
-            void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
-            void navigatePersonToStart(unlockedStaff, savedConfig.department)
-          }}
-        />,
+              existingConfig,
+            }: {
+              label: string
+              department: ComputerDepartment
+              existingConfig?: ComputerConfig | null
+            }) =>
+              registerComputerAndReserveNumbers({
+                hospitalCode: normalizedCode,
+                staffId: unlockedStaff.staff_id,
+                clinicId: resolvedHospital?.id ?? '',
+                label,
+                department,
+                existingDeviceId: existingConfig?.device_id,
+                existingDeviceNumber: existingConfig?.device_number,
+              })
+            }
+            onFinished={(savedConfig) => {
+              setSetupOpen(false)
+              void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
+              void navigatePersonToStart(unlockedStaff, savedConfig.department)
+            }}
+          />
+        </Suspense>,
       )
     }
 
     if (!authOverview.initialDownloadDone && !syncSnap.initialDownloadDone) {
       return renderTopStripWrapper(
-        <FirstDownloadPage
-          hospitalCode={normalizedCode}
-          brand={brand}
-          onRetry={() => {
-            void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
-          }}
-        />,
+        <Suspense fallback={null}>
+          <LazyFirstDownloadPage
+            hospitalCode={normalizedCode}
+            brand={brand}
+            onRetry={() => {
+              void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
+            }}
+          />
+        </Suspense>,
       )
     }
   }
@@ -656,8 +814,12 @@ export function AppShell({
   const deviceId = authOverview?.computer?.device_id ?? ''
   const clinicId = resolvedHospital?.id ?? ''
 
+  const isUnlockedAdmin = unlockedStaff.roles.includes('admin')
+  const attentionCount =
+    syncSnap.problemCount + (isUnlockedAdmin ? syncSnap.deactivatedOpsCount : 0)
+
   const syncStatusState =
-    syncSnap.problemCount > 0
+    attentionCount > 0 || syncSnap.needsLogin
       ? 'problem'
       : syncSnap.phase === 'sending'
         ? 'sending'
@@ -673,24 +835,32 @@ export function AppShell({
     : t('shell.connectionNever')
 
   const syncLabel =
-    syncStatusState === 'problem'
-      ? t('shell.statusProblem', { count: syncSnap.problemCount })
-      : syncStatusState === 'sending'
-        ? t('shell.statusSending', {
-            count: Math.max(1, syncSnap.waitingCount),
-          })
-        : syncStatusState === 'online'
-          ? t('shell.statusOnline')
-          : t('shell.statusOffline')
+    attentionCount > 0
+      ? t('shell.statusProblem', { count: attentionCount })
+      : syncSnap.needsLogin
+        ? t('shell.statusLoginNeeded')
+        : syncStatusState === 'sending'
+          ? t('shell.statusSending', {
+              count: Math.max(1, syncSnap.waitingCount),
+            })
+          : syncStatusState === 'online'
+            ? t('shell.statusOnline')
+            : t('shell.statusOffline')
 
   const syncDetail =
     syncStatusState === 'online'
       ? t('shell.statusOnlineDetail', { time: formattedLastSync })
       : syncStatusState === 'offline'
-        ? syncSnap.waitingCount > 0
-          ? `${t('shell.statusOfflineDetail')} ${t('shell.statusOfflineWaiting', { count: syncSnap.waitingCount })}`
-          : t('shell.statusOfflineDetail')
+        ? t('shell.statusOfflineDetail')
         : undefined
+
+  const syncTrailing =
+    (syncStatusState === 'online' ||
+      syncStatusState === 'offline' ||
+      syncSnap.needsLogin) &&
+    syncSnap.waitingCount > 0
+      ? t('shell.statusOfflineWaiting', { count: syncSnap.waitingCount })
+      : undefined
 
   const renderNavLinks = (compact: boolean) => (
     <nav
@@ -758,7 +928,10 @@ export function AppShell({
         <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft pt-3">
           <button
             type="button"
-            onClick={() => setStaffDialogOpen(true)}
+            onClick={() => {
+              setStaffDialogLoaded(true)
+              setStaffDialogOpen(true)
+            }}
             className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
           >
             <span className="text-base font-semibold text-ink">
@@ -822,7 +995,11 @@ export function AppShell({
             state={syncStatusState}
             label={syncLabel}
             detail={syncDetail}
-            onClick={() => setSyncDialogOpen(true)}
+            trailing={syncTrailing}
+            onClick={() => {
+              setSyncDialogLoaded(true)
+              setSyncDialogOpen(true)
+            }}
           />
         </header>
 
@@ -837,7 +1014,10 @@ export function AppShell({
               <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft pt-3">
                 <button
                   type="button"
-                  onClick={() => setStaffDialogOpen(true)}
+                  onClick={() => {
+                    setStaffDialogLoaded(true)
+                    setStaffDialogOpen(true)
+                  }}
                   className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
                 >
                   <span className="text-base font-semibold text-ink">
@@ -911,22 +1091,25 @@ export function AppShell({
                 />
               ) : null}
 
-              <PanelErrorBoundary
-                resetKey={location.pathname}
-                title={t('shell.panelErrorTitle')}
-                body={t('shell.panelErrorBody')}
-                retryLabel={t('actions.tryAgain')}
-                onErrorCapture={(errorCode) => {
-                  void recordLocalAppError({
-                    hospitalCode: normalizedCode,
-                    deviceNumber: authOverview?.computer?.device_number ?? null,
-                    screen: location.pathname,
-                    errorCode,
-                  })
-                }}
-              >
-                <Outlet context={{ activeStaffId: unlockedStaff.staff_id }} />
-              </PanelErrorBoundary>
+              {restoringRoute ? null : (
+                <PanelErrorBoundary
+                  resetKey={location.pathname}
+                  title={t('shell.panelErrorTitle')}
+                  body={t('shell.panelErrorBody')}
+                  retryLabel={t('actions.tryAgain')}
+                  onErrorCapture={(errorCode) => {
+                    void recordLocalAppError({
+                      hospitalCode: normalizedCode,
+                      deviceNumber:
+                        authOverview?.computer?.device_number ?? null,
+                      screen: location.pathname,
+                      errorCode,
+                    })
+                  }}
+                >
+                  <Outlet context={{ activeStaffId: unlockedStaff.staff_id }} />
+                </PanelErrorBoundary>
+              )}
             </div>
           </main>
 
@@ -935,63 +1118,71 @@ export function AppShell({
       </div>
 
       {/* Connection details & Needs attention dialog */}
-      <ConnectionDialog
-        open={syncDialogOpen}
-        onOpenChange={setSyncDialogOpen}
-        hospitalCode={normalizedCode}
-        clinicId={clinicId}
-        deviceId={deviceId}
-        currentStaff={{
-          staffId: unlockedStaff.staff_id,
-          username: unlockedStaff.username,
-          fullName: unlockedStaff.full_name,
-          roles: unlockedStaff.roles,
-        }}
-        onReauthRequested={(_staffId, username) => {
-          setUnlockedStaff(null)
-          setAuthSubFlow({ kind: 'login', prefillUsername: username })
-        }}
-      />
+      {syncDialogLoaded || syncDialogOpen ? (
+        <Suspense fallback={null}>
+          <LazyConnectionDialog
+            open={syncDialogOpen}
+            onOpenChange={setSyncDialogOpen}
+            hospitalCode={normalizedCode}
+            clinicId={clinicId}
+            deviceId={deviceId}
+            currentStaff={{
+              staffId: unlockedStaff.staff_id,
+              username: unlockedStaff.username,
+              fullName: unlockedStaff.full_name,
+              roles: unlockedStaff.roles,
+            }}
+            onReauthRequested={(_staffId, username) => {
+              setUnlockedStaff(null)
+              setAuthSubFlow({ kind: 'login', prefillUsername: username })
+            }}
+          />
+        </Suspense>
+      ) : null}
 
       {/* Person menu dialog */}
-      <PersonMenuDialog
-        open={staffDialogOpen}
-        onOpenChange={setStaffDialogOpen}
-        hospitalCode={normalizedCode}
-        staff={{
-          staffId: unlockedStaff.staff_id,
-          username: unlockedStaff.username,
-          fullName: unlockedStaff.full_name,
-          roles: unlockedStaff.roles,
-        }}
-        deviceName={deviceLabel}
-        unsentCount={unsentForStaff}
-        online={effectiveOnline}
-        onChangePin={() =>
-          setAuthSubFlow({
-            kind: 'choose_pin',
-            staffId: unlockedStaff.staff_id,
-            fromMenu: true,
-          })
-        }
-        onChangePassword={() =>
-          setAuthSubFlow({
-            kind: 'set_password',
-            username: unlockedStaff.username,
-            staffId: unlockedStaff.staff_id,
-            isForcedFirstLogin: false,
-          })
-        }
-        onLock={lockNow}
-        onSignedOut={() => {
-          void clearPersonDraft(
-            normalizedCode,
-            unlockedStaff.staff_id,
-            '__route__',
-          )
-          lockNow()
-        }}
-      />
+      {staffDialogLoaded || staffDialogOpen ? (
+        <Suspense fallback={null}>
+          <LazyPersonMenuDialog
+            open={staffDialogOpen}
+            onOpenChange={setStaffDialogOpen}
+            hospitalCode={normalizedCode}
+            staff={{
+              staffId: unlockedStaff.staff_id,
+              username: unlockedStaff.username,
+              fullName: unlockedStaff.full_name,
+              roles: unlockedStaff.roles,
+            }}
+            deviceName={deviceLabel}
+            unsentCount={unsentForStaff}
+            online={effectiveOnline}
+            onChangePin={() =>
+              setAuthSubFlow({
+                kind: 'choose_pin',
+                staffId: unlockedStaff.staff_id,
+                fromMenu: true,
+              })
+            }
+            onChangePassword={() =>
+              setAuthSubFlow({
+                kind: 'set_password',
+                username: unlockedStaff.username,
+                staffId: unlockedStaff.staff_id,
+                isForcedFirstLogin: false,
+              })
+            }
+            onLock={lockNow}
+            onSignedOut={() => {
+              void clearPersonDraft(
+                normalizedCode,
+                unlockedStaff.staff_id,
+                '__route__',
+              )
+              lockNow()
+            }}
+          />
+        </Suspense>
+      ) : null}
 
       <BodyText className="hidden" aria-hidden="true">
         {brand.shortName}

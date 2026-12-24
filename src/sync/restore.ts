@@ -5,6 +5,7 @@ import {
   type ComputerConfig,
   type PendingMarkRecord,
   type ReservedNumbersState,
+  type RestoreJobState,
   type SyncStateMeta,
   type SyncedTableName,
 } from '@/db/types'
@@ -23,6 +24,18 @@ import {
 } from '@/sync/sender'
 
 export const SENT_OP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
+const RESTORE_JOB_KEY = 'restore_job'
+const RESTORE_SEEN_PREFIX = 'restore_seen:'
+
+export async function getActiveRestoreJob(
+  hospitalCode: string,
+): Promise<RestoreJobState | null> {
+  const db = getHospitalDb(normalizeHospitalCode(hospitalCode))
+  const entry = await db.device_settings.get(RESTORE_JOB_KEY)
+  const val = entry?.value as RestoreJobState | undefined
+  if (!val || typeof val.target_data_version !== 'number') return null
+  return val
+}
 
 export async function pruneOldSentOps(
   hospitalCode: string,
@@ -65,6 +78,7 @@ export interface PerformRestoreOptions {
   newDataVersion: number
   activeStaffId: string
   nowMs?: number
+  shouldAbort?: () => boolean
   registerDeviceFn?: (computer: ComputerConfig) => Promise<void>
   reserveNumbersFn?: () => Promise<ReservedNumbersState>
   pushTransport?: PushOpsTransport
@@ -77,146 +91,252 @@ export async function performDatabaseRestore(
   const code = normalizeHospitalCode(options.hospitalCode)
   const db = getHospitalDb(code)
   const nowMs = options.nowMs ?? Date.now()
-  const cutoffIso = new Date(nowMs - SENT_OP_RETENTION_MS).toISOString()
   const pushTransport = options.pushTransport ?? supabasePushTransport
   const pullTransport = options.pullTransport ?? supabasePullTransport
 
-  const computerEntry = await db.device_settings.get('computer')
-  const computer = computerEntry?.value as ComputerConfig | undefined
-
-  if (computer) {
-    if (options.registerDeviceFn) {
-      await options.registerDeviceFn(computer)
-    } else {
-      const regRes = await callStaffRpc(
-        code,
-        options.activeStaffId,
-        'register_device',
-        {
-          p_hospital_code: code,
-          p_label: computer.label,
-          p_department: computer.department,
-          p_device_id: computer.device_id,
-          p_device_number: computer.device_number,
-        },
-        PULL_TIMEOUT_MS,
-      )
-      if (regRes.kind !== 'ok') {
-        return false
-      }
-    }
+  const saveJob = async (job: RestoreJobState) => {
+    await db.device_settings.put({ key: RESTORE_JOB_KEY, value: job })
   }
 
-  // Re-mark sent ops from the last 14 days so server gaps are restored once each under maker's login
-  await db.transaction('rw', [db.local_ops, db.pending_marks], async () => {
-    const recentSent = await db.local_ops
-      .where('status')
-      .equals('sent')
-      .and((op) => op.created_at >= cutoffIso)
-      .toArray()
+  let job = await getActiveRestoreJob(code)
+  if (!job || job.target_data_version !== options.newDataVersion) {
+    await db.device_settings
+      .where('key')
+      .startsWith(RESTORE_SEEN_PREFIX)
+      .delete()
+    job = {
+      target_data_version: options.newDataVersion,
+      step: 'register_device',
+      pull_cursor_seq: 0,
+      server_last_seq: 0,
+      cutoff_iso: new Date(nowMs - SENT_OP_RETENTION_MS).toISOString(),
+      started_at: new Date(nowMs).toISOString(),
+    }
+    await saveJob(job)
+  }
 
-    for (const op of recentSent) {
-      await db.local_ops.update(op.op_id, {
-        status: 'pending',
-        seq: null,
-      })
-      for (const ref of op.affected_records) {
-        const markKey = `${ref.table}:${ref.id}`
-        const existing = await db.pending_marks.get(markKey)
-        if (!existing) {
-          await db.pending_marks.put({
-            key: markKey,
-            table: ref.table,
-            record_id: ref.id,
-            op_id: op.op_id,
-            status: 'waiting',
-          } satisfies PendingMarkRecord)
+  if (job.step === 'register_device') {
+    const computerEntry = await db.device_settings.get('computer')
+    const computer = computerEntry?.value as ComputerConfig | undefined
+
+    if (computer) {
+      if (options.registerDeviceFn) {
+        await options.registerDeviceFn(computer)
+      } else {
+        const regRes = await callStaffRpc(
+          code,
+          options.activeStaffId,
+          'register_device',
+          {
+            p_hospital_code: code,
+            p_label: computer.label,
+            p_department: computer.department,
+            p_device_id: computer.device_id,
+            p_device_number: computer.device_number,
+          },
+          PULL_TIMEOUT_MS,
+        )
+        if (regRes.kind !== 'ok') {
+          return false
         }
       }
     }
-  })
 
-  const pushOutcome = await flushPendingOps(code, pushTransport)
-  if (pushOutcome.transientFailed) {
-    return false
+    // Re-mark sent ops from the last 14 days once when advancing to replay_ops
+    await db.transaction(
+      'rw',
+      [db.local_ops, db.pending_marks, db.device_settings],
+      async () => {
+        const recentSent = await db.local_ops
+          .where('status')
+          .equals('sent')
+          .and((op) => op.created_at >= job!.cutoff_iso)
+          .toArray()
+
+        for (const op of recentSent) {
+          await db.local_ops.update(op.op_id, {
+            status: 'pending',
+            seq: null,
+          })
+          for (const ref of op.affected_records) {
+            const markKey = `${ref.table}:${ref.id}`
+            const existing = await db.pending_marks.get(markKey)
+            if (!existing) {
+              await db.pending_marks.put({
+                key: markKey,
+                table: ref.table,
+                record_id: ref.id,
+                op_id: op.op_id,
+                status: 'waiting',
+              } satisfies PendingMarkRecord)
+            }
+          }
+        }
+        job = { ...job!, step: 'replay_ops' }
+        await db.device_settings.put({ key: RESTORE_JOB_KEY, value: job })
+      },
+    )
   }
 
-  // Drop unused reserved numbers and allocate fresh blocks after replayed records bumped counters
-  let freshReserved: ReservedNumbersState
-  if (options.reserveNumbersFn) {
-    freshReserved = await options.reserveNumbersFn()
-  } else {
-    const [pRes, vRes] = await Promise.all([
-      callStaffRpc<{ start: number; end: number }>(
-        code,
-        options.activeStaffId,
-        'reserve_numbers',
-        { p_hospital_code: code, p_kind: 'patient', p_count: 200 },
-        PULL_TIMEOUT_MS,
-      ),
-      callStaffRpc<{ start: number; end: number }>(
-        code,
-        options.activeStaffId,
-        'reserve_numbers',
-        { p_hospital_code: code, p_kind: 'visit', p_count: 200 },
-        PULL_TIMEOUT_MS,
-      ),
-    ])
-    if (pRes.kind !== 'ok' || !pRes.data || vRes.kind !== 'ok' || !vRes.data) {
+  if (job.step === 'replay_ops') {
+    const pushOutcome = await flushPendingOps(code, pushTransport)
+    if (pushOutcome.transientFailed) {
       return false
     }
-    freshReserved = {
-      patient: expandRange(pRes.data.start, pRes.data.end),
-      visit: expandRange(vRes.data.start, vRes.data.end),
+    job = { ...job, step: 'reserve_numbers' }
+    await saveJob(job)
+  }
+
+  if (job.step === 'reserve_numbers') {
+    // Drop unused reserved numbers and allocate fresh blocks after replayed records bumped counters
+    let freshReserved: ReservedNumbersState
+    if (options.reserveNumbersFn) {
+      freshReserved = await options.reserveNumbersFn()
+    } else {
+      const [pRes, vRes] = await Promise.all([
+        callStaffRpc<{ start: number; end: number }>(
+          code,
+          options.activeStaffId,
+          'reserve_numbers',
+          { p_hospital_code: code, p_kind: 'patient', p_count: 200 },
+          PULL_TIMEOUT_MS,
+        ),
+        callStaffRpc<{ start: number; end: number }>(
+          code,
+          options.activeStaffId,
+          'reserve_numbers',
+          { p_hospital_code: code, p_kind: 'visit', p_count: 200 },
+          PULL_TIMEOUT_MS,
+        ),
+      ])
+      if (
+        pRes.kind !== 'ok' ||
+        !pRes.data ||
+        vRes.kind !== 'ok' ||
+        !vRes.data
+      ) {
+        return false
+      }
+      freshReserved = {
+        patient: expandRange(pRes.data.start, pRes.data.end),
+        visit: expandRange(vRes.data.start, vRes.data.end),
+      }
+    }
+
+    await db.transaction('rw', db.device_settings, async () => {
+      await db.device_settings.put({
+        key: 'reserved_numbers',
+        value: freshReserved,
+      })
+      await db.device_settings
+        .where('key')
+        .startsWith(RESTORE_SEEN_PREFIX)
+        .delete()
+      const syncEntry = await db.device_settings.get('sync')
+      const prevSync = syncEntry?.value as SyncStateMeta | undefined
+      if (prevSync) {
+        await db.device_settings.put({
+          key: 'sync',
+          value: { ...prevSync, last_seq: 0 },
+        })
+      }
+      job = {
+        ...job!,
+        step: 'pulling',
+        pull_cursor_seq: 0,
+      }
+      await db.device_settings.put({ key: RESTORE_JOB_KEY, value: job })
+    })
+  }
+
+  if (job.step === 'pulling') {
+    while (true) {
+      if (options.shouldAbort?.()) return false
+      const pageCursor = job.pull_cursor_seq
+      const res = await pullTransport({
+        hospitalCode: code,
+        staffId: options.activeStaffId,
+        sinceSeq: pageCursor,
+        limit: PULL_PAGE_LIMIT,
+      })
+
+      if (options.shouldAbort?.() || res.kind !== 'ok') {
+        return false
+      }
+
+      if (res.data.data_version !== job.target_data_version) {
+        // Server was restored again mid-download -> restart for newest version
+        await db.device_settings.delete(RESTORE_JOB_KEY)
+        return performDatabaseRestore({
+          ...options,
+          newDataVersion: res.data.data_version,
+        })
+      }
+
+      const pageSeen: Partial<Record<SyncedTableName, string[]>> = {}
+      const pageSeenSets = new Map<SyncedTableName, Set<string>>()
+      for (const ch of res.data.changes) {
+        const id = String(ch.row.id ?? '')
+        if (!id) continue
+        let set = pageSeenSets.get(ch.table)
+        if (!set) {
+          set = new Set()
+          pageSeenSets.set(ch.table, set)
+        }
+        set.add(id)
+      }
+      for (const [tblName, set] of pageSeenSets.entries()) {
+        pageSeen[tblName] = Array.from(set)
+      }
+
+      await applyPullPage(code, res.data, {
+        allowDataVersionChange: true,
+        preserveDataVersion: true,
+      })
+
+      const nextStep = res.data.has_more ? 'pulling' : 'cleanup'
+      await db.transaction('rw', db.device_settings, async () => {
+        await db.device_settings.put({
+          key: `${RESTORE_SEEN_PREFIX}${pageCursor}`,
+          value: pageSeen,
+        })
+        job = {
+          ...job!,
+          step: nextStep,
+          pull_cursor_seq: res.data.next_seq,
+          server_last_seq: res.data.last_seq,
+        }
+        await db.device_settings.put({ key: RESTORE_JOB_KEY, value: job })
+      })
+
+      if (!res.data.has_more) {
+        break
+      }
     }
   }
 
-  await db.device_settings.put({
-    key: 'reserved_numbers',
-    value: freshReserved,
-  })
-
-  // Pull everything afresh from seq 0, keeping existing rows live until the last page completes
+  // Step 'cleanup': only after full download finishes, remove non-waiting rows absent on server
+  // and THEN persist the new data_version and clear restore_job.
+  const seenEntries = await db.device_settings
+    .where('key')
+    .startsWith(RESTORE_SEEN_PREFIX)
+    .toArray()
   const seenIdsByTable = new Map<SyncedTableName, Set<string>>()
   for (const tblName of SYNCED_TABLES) {
     seenIdsByTable.set(tblName, new Set())
   }
-
-  let cursorSeq = 0
-  let finalNextSeq = 0
-  let finalServerLastSeq = 0
-
-  while (true) {
-    const res = await pullTransport({
-      hospitalCode: code,
-      staffId: options.activeStaffId,
-      sinceSeq: cursorSeq,
-      limit: PULL_PAGE_LIMIT,
-    })
-
-    if (res.kind !== 'ok') {
-      return false
-    }
-
-    for (const ch of res.data.changes) {
-      const id = String(ch.row.id ?? '')
-      if (id) {
-        seenIdsByTable.get(ch.table)?.add(id)
+  for (const entry of seenEntries) {
+    const val = entry.value as Partial<Record<SyncedTableName, string[]>>
+    for (const [tblName, ids] of Object.entries(val)) {
+      const target = seenIdsByTable.get(tblName as SyncedTableName)
+      if (target && Array.isArray(ids)) {
+        for (const id of ids) target.add(id)
       }
-    }
-
-    await applyPullPage(code, res.data, { allowDataVersionChange: true })
-
-    cursorSeq = res.data.next_seq
-    finalNextSeq = res.data.next_seq
-    finalServerLastSeq = res.data.last_seq
-
-    if (!res.data.has_more) {
-      break
     }
   }
 
-  // Only after the entire download finishes, remove local non-waiting rows missing from server
+  const finalNextSeq = job.pull_cursor_seq
+  const finalServerLastSeq = job.server_last_seq
   const tableObjs = SYNCED_TABLES.map((name) => db.table(name))
   await db.transaction(
     'rw',
@@ -262,7 +382,7 @@ export async function performDatabaseRestore(
         key: 'sync',
         value: {
           last_seq: finalNextSeq,
-          data_version: options.newDataVersion,
+          data_version: job!.target_data_version,
           last_sync_at: new Date().toISOString(),
           initial_download_done: true,
           total_estimated_rows: finalServerLastSeq,
@@ -270,6 +390,11 @@ export async function performDatabaseRestore(
           current_table: prevMeta?.current_table ?? null,
         } satisfies SyncStateMeta,
       })
+      await db.device_settings.delete(RESTORE_JOB_KEY)
+      await db.device_settings
+        .where('key')
+        .startsWith(RESTORE_SEEN_PREFIX)
+        .delete()
     },
   )
 

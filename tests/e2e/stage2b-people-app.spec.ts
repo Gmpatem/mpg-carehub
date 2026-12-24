@@ -766,4 +766,272 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await deleteE2eHospital(codeB)
     }
   })
+
+  test('Items 5, 10, 12 & 16: double click saves once, zero numbers shows message keeping text, /h/<code>/ unlock restores /try draft and dialog focus, setup reserves once', async ({
+    browser,
+  }) => {
+    const code = `ppl-ux-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'UX Review Clinic',
+      shortName: 'UX Clinic',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    const admin = makeE2eAdminClient()
+
+    try {
+      let reserveCount = 0
+      await page.route('**/rest/v1/rpc/reserve_numbers', async (route) => {
+        const body = route.request().postDataJSON() as { p_kind?: string }
+        if (body?.p_kind === 'patient') reserveCount += 1
+        await route.continue()
+      })
+
+      await completeBrowserOnboarding(page, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1357',
+      })
+      await page.unroute('**/rest/v1/rpc/reserve_numbers')
+      expect(reserveCount).toBeLessThanOrEqual(1)
+
+      // Item 5: Double-click saves only one patient
+      await page.getByRole('link', { name: 'Try saving' }).click()
+      await page.getByLabel('Test patient name').fill('Double Click Real')
+      await page.getByRole('button', { name: 'Save a test patient' }).dblclick()
+      await expect(
+        page.locator('tr', { hasText: 'Double Click Real' }).getByText('Saved'),
+      ).toBeVisible({ timeout: 15_000 })
+      const { data: dblRows } = await admin
+        .from('patients')
+        .select('id')
+        .eq('clinic_id', hosp.clinicId)
+      expect(dblRows).toHaveLength(1)
+
+      // Item 10: Type on /try, reopen root /h/<code>/ as installed PWA, unlock -> restores /try, text & focus
+      await page.getByLabel('Test patient name').fill('Draft Back To Try')
+      await page.waitForTimeout(250)
+      await page.goto(`/h/${code}/`)
+      await page.getByRole('button', { name: /Grace Ndi/ }).click()
+      await typePin(page, '1357')
+      await expect(page).toHaveURL(new RegExp(`/h/${code}/try$`))
+      await expect(page.getByLabel('Test patient name')).toHaveValue(
+        'Draft Back To Try',
+      )
+      await expect(page.getByLabel('Test patient name')).toBeFocused()
+
+      // Item 10: Open Rename dialog draft -> reopen /h/<code>/ -> restores open dialog & focus
+      await page
+        .locator('tr', { hasText: 'Double Click Real' })
+        .getByRole('button', { name: 'Rename' })
+        .click()
+      await page.getByLabel('New patient name').fill('Dialog Draft Focus')
+      await page.waitForTimeout(250)
+      await page.goto(`/h/${code}/`)
+      await page.getByRole('button', { name: /Grace Ndi/ }).click()
+      await typePin(page, '1357')
+      await expect(page.getByLabel('New patient name')).toHaveValue(
+        'Dialog Draft Focus',
+      )
+      await expect(page.getByLabel('New patient name')).toBeFocused()
+      await page.getByRole('button', { name: 'Cancel' }).click()
+
+      // Item 12: Clear reserved patient numbers -> shows message & keeps typed text
+      await ctx.setOffline(true)
+      await page.evaluate(async (c) => {
+        const req = indexedDB.open(`mpg-carehub-${c}`)
+        await new Promise<void>((resolve, reject) => {
+          req.onsuccess = () => {
+            const db = req.result
+            const tx = db.transaction('device_settings', 'readwrite')
+            tx.objectStore('device_settings').put({
+              key: 'reserved_numbers',
+              value: { patient: [], visit: [] },
+            })
+            tx.oncomplete = () => {
+              db.close()
+              resolve()
+            }
+            tx.onerror = () => reject(tx.error)
+          }
+          req.onerror = () => reject(req.error)
+        })
+      }, code)
+
+      await page.getByLabel('Test patient name').fill('Preserve My Name')
+      await page.getByRole('button', { name: 'Save a test patient' }).click()
+      await expect(
+        page.getByText(
+          'Connect to the internet once to get new patient numbers.',
+        ),
+      ).toBeVisible()
+      await expect(page.getByLabel('Test patient name')).toHaveValue(
+        'Preserve My Name',
+      )
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('Items 6, 7, 8, 11 & 15: staff_inactive locks out active user, Admin sees deactivated ops & validates 240-char set-aside, Login needed status when no working login, 5 wrong PINs start at 1:00', async ({
+    browser,
+  }) => {
+    const code = `ppl-deact-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Deactivation Clinic',
+      shortName: 'Deact Clinic',
+      staffSpecs: [
+        {
+          username: 'admin1',
+          full_name: 'Helen Mbua',
+          roles: ['admin', 'cashier'],
+          must_change_password: false,
+        },
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+    const admin = makeE2eAdminClient()
+
+    try {
+      // Onboard Helen (Admin), then add Grace (Cashier)
+      await completeBrowserOnboarding(page, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1111',
+      })
+      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Someone else' }).click()
+      await page.getByLabel('Username').fill(hosp.staff[1].username)
+      await page.getByLabel('Password').fill(hosp.staff[1].password)
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await typePin(page, '2222')
+      await page.locator('[data-slot="pin-field"] input').nth(1).fill('2222')
+
+      // Grace saves offline, then is deactivated on server BEFORE reconnecting while still unlocked
+      await page.getByRole('link', { name: 'Try saving' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Try saving' }),
+      ).toBeVisible()
+      await ctx.setOffline(true)
+      await page.getByLabel('Test patient name').fill('Grace Unsent Patient')
+      await page.getByRole('button', { name: 'Save a test patient' }).click()
+      await expect(page.getByText('Grace Unsent Patient')).toBeVisible()
+
+      await admin
+        .from('staff')
+        .update({ active: false })
+        .eq('id', hosp.staff[1].staffId)
+
+      // Item 6: On reconnect, Grace gets staff_inactive -> locked out immediately and removed from LockScreen!
+      await ctx.setOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect(
+        page.getByRole('button', { name: /Helen Mbua/ }),
+      ).toBeVisible({
+        timeout: 15_000,
+      })
+      await expect(page.getByRole('button', { name: /Grace Ndi/ })).toHaveCount(
+        0,
+      )
+
+      // Item 15: 5 wrong PINs on Helen starts countdown at 1:00 (not 1:05)
+      await page.getByRole('button', { name: /Helen Mbua/ }).click()
+      for (let i = 0; i < 4; i++) {
+        await page.locator('[data-slot="pin-field"] input').first().fill('9999')
+        await expect(page.getByText(/Wrong PIN\.|PIN incorrect/)).toBeVisible()
+      }
+      await page.locator('[data-slot="pin-field"] input').first().fill('9999')
+      await expect(
+        page.getByText(
+          /Too many tries\. Try again in (1:00|0:5\d), or use your password\./,
+        ),
+      ).toBeVisible()
+      await expect(page.getByText(/1:05/)).toHaveCount(0)
+
+      // Wait or recover by signing back in with Helen's password via Use password
+      await page.getByRole('button', { name: 'Use password' }).click()
+      await page.getByLabel('Username').fill(hosp.staff[0].username)
+      await page.getByLabel('Password').fill(hosp.staff[0].password)
+      await page.getByRole('button', { name: 'Log in' }).click()
+
+      // Items 7 & 8: Helen has waiting deactivated op & problem count; ConnectionDialog lists Grace's op
+      await expect(
+        page.getByRole('button', { name: /1 change needs attention/ }),
+      ).toBeVisible({ timeout: 15_000 })
+      await page
+        .getByRole('button', { name: /1 change needs attention/ })
+        .click()
+      await expect(page.getByText('Grace Ndi')).toBeVisible()
+      await expect(page.getByText(/Grace Unsent Patient/)).toBeVisible()
+
+      // Item 11: Reason > 240 chars shows message and keeps change
+      await page.getByRole('button', { name: 'Set aside' }).click()
+      await page.getByLabel('Reason').fill('x'.repeat(245))
+      await page.getByRole('button', { name: 'Set aside' }).click()
+      await expect(
+        page.getByText('Keep the reason within 240 characters.'),
+      ).toBeVisible()
+
+      await page.getByLabel('Reason').fill('Deactivated before sending')
+      await page.getByRole('button', { name: 'Set aside' }).click()
+      await expect(page.getByText(/Grace Unsent Patient/)).toHaveCount(0)
+      await page.keyboard.press('Escape')
+
+      // Item 7: When remaining user's login ends with invalid_grant, Status shows "Login needed." (not Online)
+      await page.route('**/auth/v1/token**', (route) =>
+        route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'invalid_grant' }),
+        }),
+      )
+      await page.evaluate((c) => {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i)
+          if (
+            k &&
+            k.startsWith(`mpg-carehub:auth:${c}:`) &&
+            !k.endsWith('-user')
+          ) {
+            const parsed = JSON.parse(window.localStorage.getItem(k) || '{}')
+            parsed.expires_at = Math.floor(Date.now() / 1000) - 600
+            window.localStorage.setItem(k, JSON.stringify(parsed))
+          }
+        }
+      }, code)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect(
+        page.getByRole('button', { name: 'Login needed.' }),
+      ).toBeVisible({ timeout: 15_000 })
+      await page.getByRole('button', { name: 'Login needed.' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Connection' }),
+      ).toBeVisible()
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })

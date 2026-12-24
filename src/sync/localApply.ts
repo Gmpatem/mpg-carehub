@@ -44,6 +44,24 @@ function formatPatientNumber(seqNum: number): string {
   return `P-${String(seqNum).padStart(4, '0')}`
 }
 
+export async function allocateNextLocalOpSeq(
+  db: ReturnType<typeof getHospitalDb>,
+  preloadedSeqVal?: unknown,
+): Promise<number> {
+  const raw =
+    preloadedSeqVal !== undefined
+      ? preloadedSeqVal
+      : (await db.device_settings.get('local_op_seq'))?.value
+  let next = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
+  if (next === 0) {
+    const lastOp = await db.local_ops.orderBy('local_seq').last()
+    next = lastOp?.local_seq ?? 0
+  }
+  next += 1
+  await db.device_settings.put({ key: 'local_op_seq', value: next })
+  return next
+}
+
 export async function enqueueAndApplyOp(
   hospitalCode: string,
   options: EnqueueOpOptions,
@@ -110,9 +128,14 @@ export async function enqueueAndApplyOp(
             ? payload.patient_number.trim()
             : ''
         let reservedToPut: ReservedNumbersState | null = null
+        let seqEntryVal: unknown
         if (!patientNumber) {
-          const entry = await db.device_settings.get('reserved_numbers')
-          const reserved = (entry?.value as
+          const [resEntry, seqEntry] = await db.device_settings.bulkGet([
+            'reserved_numbers',
+            'local_op_seq',
+          ])
+          seqEntryVal = seqEntry?.value
+          const reserved = (resEntry?.value as
             ReservedNumbersState | undefined) ?? {
             patient: [],
             visit: [],
@@ -126,8 +149,20 @@ export async function enqueueAndApplyOp(
           if (reserved.patient.length < 100) {
             needsPatientNumberReplenish = true
           }
+        } else {
+          seqEntryVal = (await db.device_settings.get('local_op_seq'))?.value
         }
         payload.patient_number = patientNumber
+
+        let nextLocalSeq =
+          typeof seqEntryVal === 'number' && Number.isFinite(seqEntryVal)
+            ? seqEntryVal
+            : 0
+        if (nextLocalSeq === 0) {
+          const lastOp = await db.local_ops.orderBy('local_seq').last()
+          nextLocalSeq = lastOp?.local_seq ?? 0
+        }
+        nextLocalSeq += 1
 
         const existing = providedId ? await db.patients.get(id) : undefined
         const record: PatientRecord = {
@@ -168,6 +203,7 @@ export async function enqueueAndApplyOp(
             type: options.type,
             device_id: options.deviceId,
             created_at: createdAt,
+            local_seq: nextLocalSeq,
             payload,
             maker_staff_id: options.maker.staffId,
             maker_name: options.maker.fullName,
@@ -199,15 +235,15 @@ export async function enqueueAndApplyOp(
               op_id: opId,
               status: 'waiting',
             }),
+            db.device_settings.bulkPut(
+              reservedToPut
+                ? [
+                    { key: 'local_op_seq', value: nextLocalSeq },
+                    { key: 'reserved_numbers', value: reservedToPut },
+                  ]
+                : [{ key: 'local_op_seq', value: nextLocalSeq }],
+            ),
           ]
-          if (reservedToPut) {
-            writes.push(
-              db.device_settings.put({
-                key: 'reserved_numbers',
-                value: reservedToPut,
-              }),
-            )
-          }
           await Promise.all(writes)
           return
         }
@@ -472,11 +508,14 @@ export async function enqueueAndApplyOp(
         }
       }
 
+      const nextLocalSeq = await allocateNextLocalOpSeq(db)
+
       createdOp = {
         op_id: opId,
         type: options.type,
         device_id: options.deviceId,
         created_at: createdAt,
+        local_seq: nextLocalSeq,
         payload,
         maker_staff_id: options.maker.staffId,
         maker_name: options.maker.fullName,

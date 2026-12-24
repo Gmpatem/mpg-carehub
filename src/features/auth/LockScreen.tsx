@@ -21,7 +21,10 @@ export interface LockScreenProps {
   brand: HospitalBrand
   people: readonly LocalStaffAuthRecord[]
   online: boolean
-  onUnlocked: (person: LocalStaffAuthRecord) => void
+  onUnlocked: (
+    person: LocalStaffAuthRecord,
+    savedRoutePath?: string | null,
+  ) => void
   onSomeoneElse: (prefillUsername?: string) => void
 }
 
@@ -204,7 +207,7 @@ export function LockScreen({
               )
               if (res.status === 'ok') {
                 setPin('')
-                onUnlocked(res.auth)
+                onUnlocked(res.auth, res.savedRoutePath)
                 return
               }
               if (res.status === 'wrong_pin') {

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSubmitLock } from '@/lib/useSubmitLock'
 import { Field } from '@/components/shared/Field'
 import { Notice } from '@/components/shared/Notice'
 import {
@@ -18,6 +19,7 @@ import {
 } from '@/components/ui/dialog'
 import { useConnectionDialogData } from '@/db/syncState'
 import type { LocalOpRecord } from '@/db/types'
+import { opSetAsidePayloadSchema } from '@/sync/ops/op.set_aside'
 import { describeOpReason } from '@/sync/opReasonMessages'
 import { getHospitalSyncEngine, useSyncSnapshot } from '@/sync/receiver'
 import { retryRejectedOpChain, setAsideRejectedOpChain } from '@/sync/sender'
@@ -115,14 +117,17 @@ export function ConnectionDialog({
   )
   const [reason, setReason] = useState('')
   const [reasonError, setReasonError] = useState<string | undefined>()
-  const [submitting, setSubmitting] = useState(false)
+  const { submitting, runLocked: runSetAsideLocked } = useSubmitLock()
 
   const data = useConnectionDialogData(hospitalCode, open)
 
   const rejectedOps = data?.rejected ?? []
+  const deactivatedOps = data?.deactivatedOps ?? []
   const expiredStaff = data?.expiredStaff ?? []
   const adminName = data?.adminName ?? ''
   const isAdmin = Boolean(currentStaff?.roles.includes('admin'))
+  const hasAttentionItems =
+    rejectedOps.length > 0 || (isAdmin && deactivatedOps.length > 0)
 
   const formattedLastSync = snap.lastSyncAt
     ? new Date(snap.lastSyncAt).toLocaleTimeString(locale, {
@@ -179,7 +184,11 @@ export function ConnectionDialog({
                 autoFocus
                 onChange={(val) => {
                   setReason(val)
-                  if (reasonError) setReasonError(undefined)
+                  if (val.trim().length > 240) {
+                    setReasonError(t('common:shell.setAsideReasonTooLong'))
+                  } else if (reasonError) {
+                    setReasonError(undefined)
+                  }
                 }}
               />
             </div>
@@ -207,22 +216,39 @@ export function ConnectionDialog({
                     setReasonError(t('common:shell.setAsideReasonError'))
                     return
                   }
-                  if (!currentStaff) return
-                  setSubmitting(true)
-                  try {
-                    await setAsideRejectedOpChain(hospitalCode, {
-                      rejectedOpId: setAsideTarget.op_id,
-                      admin: currentStaff,
-                      clinicId,
-                      deviceId,
-                      reason: trimmed,
-                    })
-                    setSetAsideTarget(null)
-                    setReason('')
-                    void getHospitalSyncEngine(hospitalCode).triggerSyncNow()
-                  } finally {
-                    setSubmitting(false)
+                  if (trimmed.length > 240) {
+                    setReasonError(t('common:shell.setAsideReasonTooLong'))
+                    return
                   }
+                  const parsed = opSetAsidePayloadSchema.safeParse({
+                    refused_op_id: setAsideTarget.op_id,
+                    reason: trimmed,
+                    op_type: setAsideTarget.type,
+                    op_content: setAsideTarget.payload,
+                    maker_staff_id: setAsideTarget.maker_staff_id,
+                    op_device_time: setAsideTarget.created_at,
+                  })
+                  if (!parsed.success) {
+                    setReasonError(t('common:shell.setAsideReasonTooLong'))
+                    return
+                  }
+                  if (!currentStaff) return
+                  await runSetAsideLocked(async () => {
+                    try {
+                      await setAsideRejectedOpChain(hospitalCode, {
+                        rejectedOpId: setAsideTarget.op_id,
+                        admin: currentStaff,
+                        clinicId,
+                        deviceId,
+                        reason: trimmed,
+                      })
+                      setSetAsideTarget(null)
+                      setReason('')
+                      void getHospitalSyncEngine(hospitalCode).triggerSyncNow()
+                    } catch {
+                      setReasonError(t('common:shell.setAsideReasonTooLong'))
+                    }
+                  })
                 }}
               >
                 {t('common:shell.setAsideButton')}
@@ -298,7 +324,7 @@ export function ConnectionDialog({
                 />
               ))}
 
-              {rejectedOps.length > 0 ? (
+              {hasAttentionItems ? (
                 <div className="flex flex-col gap-2">
                   <SectionHeading>
                     {t('common:shell.needsAttentionTitle')}
@@ -351,13 +377,35 @@ export function ConnectionDialog({
                       />
                     )
                   })}
-                  <HelpText>
-                    {isAdmin
-                      ? t('common:shell.needsAttentionAdminHint', {
-                          name: rejectedOps[0]?.maker_name ?? '',
-                        })
-                      : t('common:shell.needsAttentionMakerHint')}
-                  </HelpText>
+                  {isAdmin
+                    ? deactivatedOps.map((op) => (
+                        <Notice
+                          key={op.op_id}
+                          tone="bad"
+                          title={formatSummary(op)}
+                          body={`${op.maker_name}: ${t('common:shell.deactivatedMakerBody')}`}
+                          action={
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              onClick={() => setSetAsideTarget(op)}
+                            >
+                              {t('common:shell.setAsideButton')}
+                            </Button>
+                          }
+                        />
+                      ))
+                    : null}
+                  {rejectedOps.length > 0 ? (
+                    <HelpText>
+                      {isAdmin
+                        ? t('common:shell.needsAttentionAdminHint', {
+                            name: rejectedOps[0]?.maker_name ?? '',
+                          })
+                        : t('common:shell.needsAttentionMakerHint')}
+                    </HelpText>
+                  ) : null}
                 </div>
               ) : null}
             </div>

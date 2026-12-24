@@ -10,6 +10,7 @@ import {
   syncDeactivatedStaffFromDb,
 } from '@/sync/auth'
 import {
+  callStaffRpc,
   clearStoredStaffSession,
   getStaffSupabaseClient,
   saveStaffSession,
@@ -272,5 +273,93 @@ describe('Stage 2b Step 6: PIN crypto, lockouts, per-person drafts, and deactiva
     expect(deactivated).toEqual([STAFF_1.staff_id])
     expect(await db.local_staff_auth.get(STAFF_1.staff_id)).toBeUndefined()
     expect(await db.local_ops.get(op.op_id)).toBeDefined()
+  })
+
+  it('Item 3: keeps stored expired session during offline outage, treats network refresh errors as transient, and resumes automatically online', async () => {
+    const db = getHospitalDb('auth-test')
+    await db.local_staff_auth.put({
+      ...STAFF_1,
+      pin_salt: 's',
+      pin_hash: 'h',
+      failed_pin_attempts: 0,
+      pin_lockout_until: null,
+      last_unlocked_at: '2026-12-24T10:00:00.000Z',
+      last_password_auth_at: '2026-12-24T10:00:00.000Z',
+      session_expired: false,
+      session_storage_key: staffSessionStorageKey(
+        'auth-test',
+        STAFF_1.staff_id,
+      ),
+    })
+
+    // Store expired access token directly (expired 2 hours ago)
+    const pastExpiresAt = Math.floor(Date.now() / 1000) - 7200
+    window.localStorage.setItem(
+      staffSessionStorageKey('auth-test', STAFF_1.staff_id),
+      JSON.stringify({
+        access_token: makeFakeJwt(STAFF_1.user_id, 'old-tok'),
+        refresh_token: 'valid-refresh-tok',
+        expires_in: 3600,
+        expires_at: pastExpiresAt,
+        token_type: 'bearer',
+        user: { id: STAFF_1.user_id },
+      }),
+    )
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch')
+      }),
+    )
+
+    // Offline attempt with expired token must return transient_error and NOT mark session_expired
+    const offlineCall = await callStaffRpc(
+      'auth-test',
+      STAFF_1.staff_id,
+      'push_ops',
+      { p_hospital_code: 'auth-test', p_ops: [], p_sent_at: 'now' },
+    )
+    expect(offlineCall.kind).toBe('transient_error')
+    expect(
+      (await db.local_staff_auth.get(STAFF_1.staff_id))?.session_expired,
+    ).toBe(false)
+
+    // Server comes back -> refresh succeeds -> RPC succeeds with zero re-login
+    const nextExpiresAt = Math.floor(Date.now() / 1000) + 3600
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const urlStr = String(input)
+        if (urlStr.includes('/auth/v1/token')) {
+          return new Response(
+            JSON.stringify({
+              access_token: makeFakeJwt(STAFF_1.user_id, 'fresh-tok'),
+              refresh_token: 'fresh-refresh-tok',
+              expires_in: 3600,
+              expires_at: nextExpiresAt,
+              token_type: 'bearer',
+              user: { id: STAFF_1.user_id },
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          )
+        }
+        return new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      }),
+    )
+
+    const onlineCall = await callStaffRpc(
+      'auth-test',
+      STAFF_1.staff_id,
+      'push_ops',
+      { p_hospital_code: 'auth-test', p_ops: [], p_sent_at: 'now' },
+    )
+    expect(onlineCall.kind).toBe('ok')
+    expect(
+      (await db.local_staff_auth.get(STAFF_1.staff_id))?.session_expired,
+    ).toBe(false)
   })
 })

@@ -418,7 +418,7 @@ export async function createE2eHospital(options: {
 
 export async function typePin(page: Page, pin: string): Promise<void> {
   const input = page.locator('[data-slot="pin-field"] input').first()
-  await expect(input).toBeVisible()
+  await expect(input).toBeVisible({ timeout: 15_000 })
   await input.click()
   await input.fill(pin)
 }

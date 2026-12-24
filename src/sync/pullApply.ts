@@ -72,7 +72,10 @@ export interface ApplyPullOutcome {
 export async function applyPullPage(
   hospitalCode: string,
   page: PullChangesResponse,
-  options: { allowDataVersionChange?: boolean } = {},
+  options: {
+    allowDataVersionChange?: boolean
+    preserveDataVersion?: boolean
+  } = {},
 ): Promise<ApplyPullOutcome> {
   const code = normalizeHospitalCode(hospitalCode)
   const db = getHospitalDb(code)
@@ -253,7 +256,9 @@ export async function applyPullPage(
 
       const nextMeta: SyncStateMeta = {
         last_seq: page.next_seq,
-        data_version: page.data_version,
+        data_version: options.preserveDataVersion
+          ? prevMeta.data_version
+          : page.data_version,
         last_sync_at: nowIso,
         initial_download_done: Boolean(
           prevMeta.initial_download_done || !page.has_more,

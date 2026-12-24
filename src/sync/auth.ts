@@ -21,6 +21,7 @@ import {
 import {
   clearStoredStaffSession,
   createEphemeralSupabaseClient,
+  deactivateStaffLocally,
   getStaffSupabaseClient,
   saveStaffSession,
   staffSessionStorageKey,
@@ -358,7 +359,11 @@ export async function saveStaffPin(
 }
 
 export type PinUnlockOutcome =
-  | { status: 'ok'; auth: LocalStaffAuthRecord }
+  | {
+      status: 'ok'
+      auth: LocalStaffAuthRecord
+      savedRoutePath: string | null
+    }
   | { status: 'wrong_pin'; triesLeft: number; lockoutUntil: string | null }
   | { status: 'locked_out'; lockoutUntil: string }
   | { status: 'needs_password_30d' }
@@ -369,19 +374,23 @@ export async function attemptPinUnlock(
   hospitalCode: string,
   staffId: string,
   pin: string,
-  nowMs = Date.now(),
+  nowMs?: number,
 ): Promise<PinUnlockOutcome> {
+  const checkMs = nowMs ?? Date.now()
   const code = normalizeHospitalCode(hospitalCode)
   const db = getHospitalDb(code)
-  const authRec = await db.local_staff_auth.get(staffId)
+  const [authRec, staffRow, routeDraft] = await Promise.all([
+    db.local_staff_auth.get(staffId),
+    db.staff.get(staffId),
+    db.drafts.get(`${staffId}:__route__`).catch(() => undefined),
+  ])
   if (!authRec) return { status: 'deactivated' }
 
-  const staffRow = await db.staff.get(staffId)
   if (staffRow && !staffRow.active) {
     return { status: 'deactivated' }
   }
 
-  if (needsPasswordReauth(authRec.last_unlocked_at, nowMs)) {
+  if (needsPasswordReauth(authRec.last_unlocked_at, checkMs)) {
     return { status: 'needs_password_30d' }
   }
 
@@ -391,12 +400,13 @@ export async function attemptPinUnlock(
 
   if (authRec.pin_lockout_until) {
     const untilMs = Date.parse(authRec.pin_lockout_until)
-    if (Number.isFinite(untilMs) && untilMs > nowMs) {
+    if (Number.isFinite(untilMs) && untilMs > checkMs) {
       return { status: 'locked_out', lockoutUntil: authRec.pin_lockout_until }
     }
   }
 
   const valid = await verifyPin(pin, authRec.pin_salt, authRec.pin_hash)
+  const finishMs = nowMs ?? Date.now()
   if (valid) {
     const updated: LocalStaffAuthRecord = {
       ...authRec,
@@ -404,17 +414,21 @@ export async function attemptPinUnlock(
       full_name: staffRow ? staffRow.full_name : authRec.full_name,
       failed_pin_attempts: 0,
       pin_lockout_until: null,
-      last_unlocked_at: new Date(nowMs).toISOString(),
+      last_unlocked_at: new Date(finishMs).toISOString(),
     }
     await db.local_staff_auth.put(updated)
     notifyHospitalDbChanged(code)
-    return { status: 'ok', auth: updated }
+    const savedRoutePath =
+      typeof routeDraft?.data?.path === 'string' && routeDraft.data.path
+        ? routeDraft.data.path
+        : null
+    return { status: 'ok', auth: updated, savedRoutePath }
   }
 
   const nextFailed = authRec.failed_pin_attempts + 1
   const lockMs = getPinLockoutMs(nextFailed)
   const lockoutUntil =
-    lockMs > 0 ? new Date(nowMs + lockMs).toISOString() : null
+    lockMs > 0 ? new Date(finishMs + lockMs).toISOString() : null
   const triesLeft = Math.max(0, MAX_PIN_ATTEMPTS_BEFORE_LOCKOUT - nextFailed)
 
   await db.local_staff_auth.update(staffId, {
@@ -460,16 +474,9 @@ export async function syncDeactivatedStaffFromDb(
   const inactiveIds = new Set(
     staffRows.filter((s) => !s.active).map((s) => s.id),
   )
-  const removed: string[] = []
-  for (const authRec of localAuthRows) {
-    if (inactiveIds.has(authRec.staff_id)) {
-      removed.push(authRec.staff_id)
-      await db.local_staff_auth.delete(authRec.staff_id)
-      clearStoredStaffSession(code, authRec.staff_id)
-    }
-  }
-  if (removed.length > 0) {
-    notifyHospitalDbChanged(code)
-  }
-  return removed
+  const toDeactivate = localAuthRows
+    .filter((authRec) => inactiveIds.has(authRec.staff_id))
+    .map((authRec) => authRec.staff_id)
+  if (toDeactivate.length === 0) return []
+  return deactivateStaffLocally(code, toDeactivate)
 }

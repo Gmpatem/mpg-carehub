@@ -6,6 +6,7 @@ import type { LocalOpRecord, LocalStaffAuthRecord } from '@/db/types'
 
 export interface ConnectionDialogData {
   rejected: LocalOpRecord[]
+  deactivatedOps: LocalOpRecord[]
   expiredStaff: LocalStaffAuthRecord[]
   adminName: string
 }
@@ -27,20 +28,41 @@ export function useConnectionDialogData(
 
   return useLiveQuery(async () => {
     if (!valid || !enabled) {
-      return { rejected: [], expiredStaff: [], adminName: '' }
+      return {
+        rejected: [],
+        deactivatedOps: [],
+        expiredStaff: [],
+        adminName: '',
+      }
     }
     const db = getHospitalDb(normalized)
-    const [rejected, allStaffAuth, allStaff] = await Promise.all([
-      db.local_ops.where('status').equals('rejected').sortBy('created_at'),
+    const [activeOps, allStaffAuth, allStaff] = await Promise.all([
+      db.local_ops.where('status').anyOf(['pending', 'rejected']).toArray(),
       db.local_staff_auth.toArray(),
       db.staff.toArray(),
     ])
+    const sorted = activeOps.sort(
+      (a, b) =>
+        (a.local_seq ?? 0) - (b.local_seq ?? 0) ||
+        a.created_at.localeCompare(b.created_at),
+    )
+    const staffById = new Map(allStaff.map((s) => [s.id, s]))
+    const authById = new Set(allStaffAuth.map((s) => s.staff_id))
+
+    const rejected = sorted.filter((op) => op.status === 'rejected')
+    const deactivatedOps = sorted.filter(
+      (op) =>
+        op.status === 'pending' &&
+        (staffById.get(op.maker_staff_id)?.active === false ||
+          !authById.has(op.maker_staff_id)),
+    )
     const expiredStaff = allStaffAuth.filter((s) => s.session_expired)
     const activeAdmin = allStaff.find(
       (s) => s.active && s.roles.includes('admin'),
     )
     return {
       rejected,
+      deactivatedOps,
       expiredStaff,
       adminName: activeAdmin?.full_name ?? '',
     }

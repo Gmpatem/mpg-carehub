@@ -9,6 +9,8 @@
   "trySavingHelp": "Saved records go onto this computer right away, then sync in the background. Sample hospitals only.",
   "testPatientNameLabel": "Test patient name",
   "testPatientNameRequired": "Enter a name first.",
+  "noReservedPatientNumbers": "Connect to the internet once to get new patient numbers.",
+  "saveFailed": "Could not save on this computer. Try again.",
   "saveTestPatient": "Save a test patient",
   "rename": "Rename",
   "renameDialogTitle": "Rename test patient",

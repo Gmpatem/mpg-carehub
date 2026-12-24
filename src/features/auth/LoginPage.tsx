@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSubmitLock } from '@/lib/useSubmitLock'
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { Choice } from '@/components/shared/Choice'
 import { Field } from '@/components/shared/Field'
@@ -54,7 +55,7 @@ export function LoginPage({
 
   const [username, setUsername] = useState(initialUsername)
   const [password, setPassword] = useState('')
-  const [submitting, setSubmitting] = useState(false)
+  const { submitting, runLocked } = useSubmitLock()
   const [slowAttemptKey, setSlowAttemptKey] = useState<number | null>(null)
   const [timedOut, setTimedOut] = useState(false)
   const [attemptKey, setAttemptKey] = useState(0)
@@ -92,14 +93,14 @@ export function LoginPage({
       return
     }
 
-    setFieldError(undefined)
-    setBannerState(null)
-    setTimedOut(false)
-    setSubmitting(true)
-    setAttemptKey((k) => k + 1)
-
-    const outcome = await loginWithPassword(hospitalCode, username, password)
-    setSubmitting(false)
+    const outcome = await runLocked(async () => {
+      setFieldError(undefined)
+      setBannerState(null)
+      setTimedOut(false)
+      setAttemptKey((k) => k + 1)
+      return loginWithPassword(hospitalCode, username, password)
+    })
+    if (!outcome) return
 
     if (outcome.status === 'ok') {
       setPassword('')
@@ -178,13 +179,10 @@ export function LoginPage({
               size="lg"
               loading={submitting}
               onClick={async () => {
-                setSubmitting(true)
-                const res = await confirmReplaceMismatchHospital(
-                  hospitalCode,
-                  mismatch,
+                const res = await runLocked(() =>
+                  confirmReplaceMismatchHospital(hospitalCode, mismatch),
                 )
-                setSubmitting(false)
-                if (res.ok) {
+                if (res?.ok) {
                   setMismatch(null)
                   onAuthenticated({
                     staff: mismatch.staff,

@@ -206,4 +206,88 @@ describe('Stage 2b Step 3: Local Dexie DB, locks, storage persist, and hospital 
 
     stop2()
   })
+
+  it('Item 2: upgrades Dexie v1 to v2 preserving existing rows and backfilling monotonic local_seq', async () => {
+    await deleteHospitalDb('v1-upgrade-clinic')
+    await new Promise<void>((resolve, reject) => {
+      const req = indexedDB.open('mpg-carehub-v1-upgrade-clinic', 1)
+      req.onupgradeneeded = () => {
+        const idb = req.result
+        idb.createObjectStore('patients', { keyPath: 'id' })
+        const opsStore = idb.createObjectStore('local_ops', {
+          keyPath: 'op_id',
+        })
+        opsStore.createIndex('status', 'status', { unique: false })
+        opsStore.createIndex('created_at', 'created_at', { unique: false })
+        idb.createObjectStore('device_settings', { keyPath: 'key' })
+      }
+      req.onsuccess = () => {
+        const idb = req.result
+        const tx = idb.transaction(['patients', 'local_ops'], 'readwrite')
+        tx.objectStore('patients').put({
+          id: 'p-v1',
+          clinic_id: 'c-1',
+          patient_number: 'P-0001',
+          full_name: 'Legacy V1 Patient',
+        })
+        tx.objectStore('local_ops').put({
+          op_id: 'op-late-time',
+          type: 'patient.update',
+          device_id: 'd-1',
+          created_at: '2026-12-24T12:00:00.000Z',
+          status: 'pending',
+          payload: {},
+          maker_staff_id: 's-1',
+          maker_name: 'Grace',
+          maker_username: 'grace',
+          seq: null,
+          reason: null,
+          detail: null,
+          depends_on_op_id: null,
+          affected_records: [],
+          retry_after_pull: false,
+          attempts: 0,
+          sent_at: null,
+        })
+        tx.objectStore('local_ops').put({
+          op_id: 'op-early-time',
+          type: 'patient.update',
+          device_id: 'd-1',
+          created_at: '2026-12-24T09:00:00.000Z',
+          status: 'pending',
+          payload: {},
+          maker_staff_id: 's-1',
+          maker_name: 'Grace',
+          maker_username: 'grace',
+          seq: null,
+          reason: null,
+          detail: null,
+          depends_on_op_id: null,
+          affected_records: [],
+          retry_after_pull: false,
+          attempts: 0,
+          sent_at: null,
+        })
+        tx.oncomplete = () => {
+          idb.close()
+          resolve()
+        }
+        tx.onerror = () => reject(tx.error)
+      }
+      req.onerror = () => reject(req.error)
+    })
+
+    const upgradedDb = getHospitalDb('v1-upgrade-clinic')
+    expect((await upgradedDb.patients.get('p-v1'))?.full_name).toBe(
+      'Legacy V1 Patient',
+    )
+    const opEarly = await upgradedDb.local_ops.get('op-early-time')
+    const opLate = await upgradedDb.local_ops.get('op-late-time')
+    expect(opEarly?.local_seq).toBe(1)
+    expect(opLate?.local_seq).toBe(2)
+    expect((await upgradedDb.device_settings.get('local_op_seq'))?.value).toBe(
+      2,
+    )
+    await deleteHospitalDb('v1-upgrade-clinic')
+  })
 })

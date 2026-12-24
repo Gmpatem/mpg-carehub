@@ -73,6 +73,23 @@ export function staffSessionStorageKey(
 
 const staffClients = new Map<string, SupabaseClient>()
 
+export function readStoredStaffSession(
+  hospitalCode: string,
+  staffId: string,
+): Session | null {
+  if (typeof window === 'undefined') return null
+  const storageKey = staffSessionStorageKey(hospitalCode, staffId)
+  try {
+    const raw = window.localStorage.getItem(storageKey)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<Session> | null
+    if (!parsed || typeof parsed.access_token !== 'string') return null
+    return parsed as Session
+  } catch {
+    return null
+  }
+}
+
 export function getStaffSupabaseClient(
   hospitalCode: string,
   staffId: string,
@@ -100,6 +117,10 @@ export function getStaffSupabaseClient(
       fetch: fetchWithTimeout(timeoutMs),
     },
   })
+  const stored = readStoredStaffSession(hospitalCode, staffId)
+  if (stored?.access_token) {
+    void client.realtime.setAuth(stored.access_token)
+  }
   staffClients.set(cacheKey, client)
   return client
 }
@@ -141,8 +162,6 @@ export async function saveStaffSession(
       staffClients.delete(key)
     }
   }
-  const client = getStaffSupabaseClient(hospitalCode, staffId)
-  await client.auth.getSession()
 }
 
 export function clearStoredStaffSession(
@@ -163,6 +182,10 @@ export function clearStoredStaffSession(
       staffClients.delete(key)
     }
   }
+}
+
+export function isStaffInactiveReason(message: string): boolean {
+  return message.toLowerCase().includes('staff_inactive')
 }
 
 export function isAuthFailureMessage(
@@ -191,39 +214,110 @@ export type StaffRpcResult<T> =
 export async function ensureFreshStaffSession(
   hospitalCode: string,
   staffId: string,
+  timeoutMs = DEFAULT_RPC_TIMEOUT_MS,
 ): Promise<
   | { ok: true; client: SupabaseClient; session: Session }
   | { ok: false; reason: 'auth_ended' | 'transient_error'; message: string }
 > {
-  const client = getStaffSupabaseClient(hospitalCode, staffId)
-  const { data: sessData, error: sessErr } = await client.auth.getSession()
-  if (sessErr || !sessData.session) {
+  const stored = readStoredStaffSession(hospitalCode, staffId)
+  if (!stored) {
     return {
       ok: false,
       reason: 'auth_ended',
-      message: sessErr?.message ?? 'no_session',
+      message: 'no_session',
     }
   }
 
-  let session = sessData.session
+  let session = stored
   const expiresAtMs = (session.expires_at ?? 0) * 1000
   if (expiresAtMs > 0 && expiresAtMs - Date.now() < 60_000) {
-    const { data: refreshed, error: refreshErr } =
-      await client.auth.refreshSession()
-    if (refreshErr || !refreshed.session) {
-      const msg = refreshErr?.message ?? 'refresh_failed'
-      const status = (refreshErr as { status?: number } | null)?.status
+    if (!session.refresh_token) {
       return {
         ok: false,
-        reason: isAuthFailureMessage(msg, status)
-          ? 'auth_ended'
-          : 'transient_error',
+        reason: 'auth_ended',
+        message: 'no_refresh_token',
+      }
+    }
+
+    const { supabaseUrl, supabasePublishableKey } = readAppEnvironment()
+    if (!supabaseUrl || !supabasePublishableKey) {
+      return {
+        ok: false,
+        reason: 'transient_error',
+        message: 'missing_supabase_env',
+      }
+    }
+
+    // Perform a single bounded refresh call instead of GoTrue's multi-retry getSession()
+    // so an offline outage or 5xx never triggers a ~30s hang or false session_expired.
+    let res: Response
+    try {
+      const doFetch = fetchWithTimeout(timeoutMs)
+      res = await doFetch(
+        `${supabaseUrl}/auth/v1/token?grant_type=refresh_token`,
+        {
+          method: 'POST',
+          headers: {
+            apikey: supabasePublishableKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ refresh_token: session.refresh_token }),
+        },
+      )
+    } catch (err) {
+      return {
+        ok: false,
+        reason: 'transient_error',
+        message: err instanceof Error ? err.message : 'network_error',
+      }
+    }
+
+    if (!res.ok) {
+      let msg = `http_${res.status}`
+      try {
+        const body = (await res.json()) as {
+          error_description?: string
+          error?: string
+          msg?: string
+        }
+        msg = body.error_description || body.msg || body.error || msg
+      } catch {
+        // Ignore parse error
+      }
+      if (
+        res.status === 400 ||
+        res.status === 401 ||
+        res.status === 403 ||
+        isAuthFailureMessage(msg, res.status)
+      ) {
+        return {
+          ok: false,
+          reason: 'auth_ended',
+          message: msg,
+        }
+      }
+      return {
+        ok: false,
+        reason: 'transient_error',
         message: msg,
       }
     }
-    session = refreshed.session
+
+    const refreshedJson = (await res.json()) as Session
+    const normalizedSession: Session = {
+      ...refreshedJson,
+      expires_at:
+        refreshedJson.expires_at ??
+        Math.floor(Date.now() / 1000) + (refreshedJson.expires_in ?? 3600),
+    }
+    await saveStaffSession(hospitalCode, staffId, normalizedSession)
+    session = normalizedSession
   }
 
+  const client = getStaffSupabaseClient(hospitalCode, staffId, timeoutMs)
+  if (session.access_token) {
+    await client.realtime.setAuth(session.access_token)
+  }
   return { ok: true, client, session }
 }
 
@@ -234,6 +328,37 @@ async function markStaffSessionExpired(
   const db = getHospitalDb(hospitalCode)
   await db.local_staff_auth.update(staffId, { session_expired: true })
   notifyHospitalDbChanged(hospitalCode)
+}
+
+export async function deactivateStaffLocally(
+  hospitalCode: string,
+  staffIds: readonly string[],
+): Promise<string[]> {
+  if (staffIds.length === 0) return []
+  const code = normalizeHospitalCode(hospitalCode)
+  const db = getHospitalDb(code)
+  const uniqueIds = Array.from(new Set(staffIds))
+  const removed: string[] = []
+
+  await db.transaction('rw', [db.local_staff_auth, db.staff], async () => {
+    for (const id of uniqueIds) {
+      const existingAuth = await db.local_staff_auth.get(id)
+      if (existingAuth) {
+        await db.local_staff_auth.delete(id)
+        removed.push(id)
+      }
+      const staffRow = await db.staff.get(id)
+      if (staffRow && staffRow.active) {
+        await db.staff.update(id, { active: false })
+      }
+    }
+  })
+
+  for (const id of uniqueIds) {
+    clearStoredStaffSession(code, id)
+  }
+  notifyHospitalDbChanged(code)
+  return removed
 }
 
 export async function callStaffRpc<T>(

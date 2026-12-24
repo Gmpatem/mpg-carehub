@@ -41,15 +41,31 @@ function failOneSentence(message) {
   process.exit(1)
 }
 
-async function isPortFree(port) {
+async function canBindHostPort(port, host) {
   return await new Promise((resolve) => {
     const server = net.createServer()
     server.unref()
-    server.on('error', () => resolve(false))
-    server.listen({ port, host: '127.0.0.1' }, () => {
+    server.on('error', (err) => {
+      if (err && typeof err === 'object' && 'code' in err) {
+        if (err.code === 'EAFNOSUPPORT' || err.code === 'EADDRNOTAVAIL') {
+          resolve(true)
+          return
+        }
+      }
+      resolve(false)
+    })
+    server.listen({ port, host }, () => {
       server.close(() => resolve(true))
     })
   })
+}
+
+async function isPortFree(port) {
+  const [v4Free, v6Free] = await Promise.all([
+    canBindHostPort(port, '127.0.0.1'),
+    canBindHostPort(port, '::1'),
+  ])
+  return v4Free && v6Free
 }
 
 function checkTools() {

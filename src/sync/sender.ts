@@ -1,8 +1,13 @@
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
 import type { LocalOpRecord } from '@/db/types'
-import { callStaffRpc } from '@/sync/client'
-import type { OpMakerInfo } from '@/sync/localApply'
+import {
+  callStaffRpc,
+  deactivateStaffLocally,
+  isStaffInactiveReason,
+} from '@/sync/client'
+import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
+import { parseOpPayload } from '@/sync/ops'
 
 export const PUSH_TIMEOUT_MS = 20_000
 export const PUSH_RETRY_DELAYS_MS = [2000, 5000, 15000, 60000] as const
@@ -59,47 +64,21 @@ export interface FlushResult {
   rejectedCount: number
   laterCount: number
   authPausedStaffIds: string[]
+  deactivatedStaffIds: string[]
   transientFailed: boolean
 }
 
-export async function flushPendingOps(
-  hospitalCode: string,
-  transport: PushOpsTransport = supabasePushTransport,
-): Promise<FlushResult> {
-  const code = normalizeHospitalCode(hospitalCode)
-  const db = getHospitalDb(code)
+function compareOpsByLocalOrder(a: LocalOpRecord, b: LocalOpRecord): number {
+  const seqA = typeof a.local_seq === 'number' ? a.local_seq : 0
+  const seqB = typeof b.local_seq === 'number' ? b.local_seq : 0
+  if (seqA !== seqB) return seqA - seqB
+  return a.created_at.localeCompare(b.created_at)
+}
 
-  const summary: FlushResult = {
-    sentOkCount: 0,
-    rejectedCount: 0,
-    laterCount: 0,
-    authPausedStaffIds: [],
-    transientFailed: false,
-  }
-
-  const allActive = await db.local_ops
-    .where('status')
-    .anyOf(['pending', 'rejected'])
-    .sortBy('created_at')
-
-  if (allActive.length === 0) return summary
-
-  const staffAuthList = await db.local_staff_auth.toArray()
-  const expiredStaffIds = new Set(
-    staffAuthList.filter((s) => s.session_expired).map((s) => s.staff_id),
-  )
-
-  const blockedOpIds = new Set<string>()
-  for (const op of allActive) {
-    if (
-      op.status === 'rejected' ||
-      op.retry_after_pull ||
-      expiredStaffIds.has(op.maker_staff_id)
-    ) {
-      blockedOpIds.add(op.op_id)
-    }
-  }
-  // Transitive closure for dependency chains
+function propagateBlockedOps(
+  allActive: readonly LocalOpRecord[],
+  blockedOpIds: Set<string>,
+): void {
   let added = true
   while (added) {
     added = false
@@ -114,6 +93,58 @@ export async function flushPendingOps(
       }
     }
   }
+}
+
+export async function flushPendingOps(
+  hospitalCode: string,
+  transport: PushOpsTransport = supabasePushTransport,
+): Promise<FlushResult> {
+  const code = normalizeHospitalCode(hospitalCode)
+  const db = getHospitalDb(code)
+
+  const summary: FlushResult = {
+    sentOkCount: 0,
+    rejectedCount: 0,
+    laterCount: 0,
+    authPausedStaffIds: [],
+    deactivatedStaffIds: [],
+    transientFailed: false,
+  }
+
+  const allActive = (
+    await db.local_ops.where('status').anyOf(['pending', 'rejected']).toArray()
+  ).sort(compareOpsByLocalOrder)
+
+  if (allActive.length === 0) return summary
+
+  const [staffAuthList, staffRows] = await Promise.all([
+    db.local_staff_auth.toArray(),
+    db.staff.toArray(),
+  ])
+  const expiredStaffIds = new Set(
+    staffAuthList.filter((s) => s.session_expired).map((s) => s.staff_id),
+  )
+  const staffAuthIds = new Set(staffAuthList.map((s) => s.staff_id))
+  const inactiveStaffIds = new Set(
+    staffRows.filter((s) => !s.active).map((s) => s.id),
+  )
+
+  const isMakerBlocked = (staffId: string) =>
+    expiredStaffIds.has(staffId) ||
+    inactiveStaffIds.has(staffId) ||
+    !staffAuthIds.has(staffId)
+
+  const blockedOpIds = new Set<string>()
+  for (const op of allActive) {
+    if (
+      op.status === 'rejected' ||
+      op.retry_after_pull ||
+      isMakerBlocked(op.maker_staff_id)
+    ) {
+      blockedOpIds.add(op.op_id)
+    }
+  }
+  propagateBlockedOps(allActive, blockedOpIds)
 
   const readyOps = allActive.filter(
     (op) => op.status === 'pending' && !blockedOpIds.has(op.op_id),
@@ -123,7 +154,7 @@ export async function flushPendingOps(
   // Group consecutively by maker_staff_id so each call uses ONLY that maker's login, max 50 per batch
   const batches: Array<{ makerStaffId: string; ops: LocalOpRecord[] }> = []
   for (const op of readyOps) {
-    if (expiredStaffIds.has(op.maker_staff_id)) continue
+    if (isMakerBlocked(op.maker_staff_id)) continue
     const last = batches[batches.length - 1]
     if (
       last &&
@@ -140,8 +171,11 @@ export async function flushPendingOps(
   for (const batch of batches) {
     if (expiredStaffIds.has(batch.makerStaffId)) continue
 
+    const sendableOps = batch.ops.filter((op) => !blockedOpIds.has(op.op_id))
+    if (sendableOps.length === 0) continue
+
     const sentAt = new Date().toISOString()
-    const payloadOps = batch.ops.map((o) => ({
+    const payloadOps = sendableOps.map((o) => ({
       op_id: o.op_id,
       type: o.type,
       device_id: o.device_id,
@@ -157,21 +191,33 @@ export async function flushPendingOps(
     })
 
     if (outcome.kind === 'auth_ended') {
-      expiredStaffIds.add(batch.makerStaffId)
-      summary.authPausedStaffIds.push(batch.makerStaffId)
-      await db.local_staff_auth.update(batch.makerStaffId, {
-        session_expired: true,
-      })
+      for (const op of allActive) {
+        if (op.maker_staff_id === batch.makerStaffId) {
+          blockedOpIds.add(op.op_id)
+        }
+      }
+      propagateBlockedOps(allActive, blockedOpIds)
+      if (isStaffInactiveReason(outcome.reason)) {
+        inactiveStaffIds.add(batch.makerStaffId)
+        summary.deactivatedStaffIds.push(batch.makerStaffId)
+        await deactivateStaffLocally(code, [batch.makerStaffId])
+      } else {
+        expiredStaffIds.add(batch.makerStaffId)
+        summary.authPausedStaffIds.push(batch.makerStaffId)
+        await db.local_staff_auth.update(batch.makerStaffId, {
+          session_expired: true,
+        })
+      }
       dbMutated = true
       continue
     }
 
     if (outcome.kind === 'transient_error') {
       summary.transientFailed = true
-      continue
+      break
     }
 
-    const byId = new Map(batch.ops.map((o) => [o.op_id, o]))
+    const byId = new Map(sendableOps.map((o) => [o.op_id, o]))
     await db.transaction('rw', [db.local_ops, db.pending_marks], async () => {
       for (const res of outcome.results) {
         const localOp = byId.get(res.op_id)
@@ -193,6 +239,7 @@ export async function flushPendingOps(
           }
         } else if (res.status === 'rejected') {
           summary.rejectedCount += 1
+          blockedOpIds.add(localOp.op_id)
           await db.local_ops.update(localOp.op_id, {
             status: 'rejected',
             reason: res.reason ?? 'invalid_content',
@@ -214,6 +261,7 @@ export async function flushPendingOps(
           }
         } else if (res.status === 'later') {
           summary.laterCount += 1
+          blockedOpIds.add(localOp.op_id)
           await db.local_ops.update(localOp.op_id, {
             retry_after_pull: true,
             reason: res.reason ?? null,
@@ -223,6 +271,7 @@ export async function flushPendingOps(
         }
       }
     })
+    propagateBlockedOps(allActive, blockedOpIds)
     dbMutated = true
   }
 
@@ -280,7 +329,7 @@ function collectDependentChain(
       queue.push(child)
     }
   }
-  result.sort((a, b) => a.created_at.localeCompare(b.created_at))
+  result.sort(compareOpsByLocalOrder)
   return result
 }
 
@@ -366,6 +415,34 @@ export async function setAsideRejectedOpChain(
   if (!cleanReason) {
     throw new Error('reason_required')
   }
+  if (cleanReason.length > 240) {
+    throw new Error('reason_too_long')
+  }
+
+  const nowIso = new Date().toISOString()
+  const preActiveOps = (
+    await db.local_ops.where('status').anyOf(['pending', 'rejected']).toArray()
+  ).sort(compareOpsByLocalOrder)
+  const preChain = collectDependentChain(params.rejectedOpId, preActiveOps)
+  if (preChain.length === 0) return
+
+  // Validate every generated op.set_aside payload with its Zod schema BEFORE touching local data
+  const validatedPayloads = new Map<string, Record<string, unknown>>()
+  for (const op of preChain) {
+    const candidatePayload = {
+      refused_op_id: op.op_id,
+      reason: cleanReason,
+      op_type: op.type,
+      op_content: op.payload,
+      maker_staff_id: op.maker_staff_id,
+      op_device_time: op.created_at,
+    }
+    const parsed = parseOpPayload('op.set_aside', candidatePayload)
+    if (!parsed.success) {
+      throw new Error('invalid_set_aside_payload')
+    }
+    validatedPayloads.set(op.op_id, parsed.data)
+  }
 
   await db.transaction(
     'rw',
@@ -373,6 +450,7 @@ export async function setAsideRejectedOpChain(
       db.local_ops,
       db.pending_marks,
       db.server_shadows,
+      db.device_settings,
       db.patients,
       db.services,
       db.products,
@@ -381,37 +459,45 @@ export async function setAsideRejectedOpChain(
       db.clinics,
     ],
     async () => {
-      const activeOps = await db.local_ops
-        .where('status')
-        .anyOf(['pending', 'rejected'])
-        .toArray()
+      const activeOps = (
+        await db.local_ops
+          .where('status')
+          .anyOf(['pending', 'rejected'])
+          .toArray()
+      ).sort(compareOpsByLocalOrder)
       const chain = collectDependentChain(params.rejectedOpId, activeOps)
       if (chain.length === 0) return
 
       const removedOpIds = new Set(chain.map((o) => o.op_id))
       const touchedKeys = new Set<string>()
-      const nowIso = new Date().toISOString()
 
       for (const op of chain) {
+        const opPayload = validatedPayloads.get(op.op_id) ?? {
+          refused_op_id: op.op_id,
+          reason: cleanReason,
+          op_type: op.type,
+          op_content: op.payload,
+          maker_staff_id: op.maker_staff_id,
+          op_device_time: op.created_at,
+        }
+        const parsed = parseOpPayload('op.set_aside', opPayload)
+        if (!parsed.success) {
+          throw new Error('invalid_set_aside_payload')
+        }
         for (const ref of op.affected_records) {
           touchedKeys.add(`${ref.table}:${ref.id}`)
         }
         await db.local_ops.delete(op.op_id)
 
+        const nextSeq = await allocateNextLocalOpSeq(db)
         // Enqueue an op.set_aside for the Admin so server activity log keeps full details
         const setAsideOp: LocalOpRecord = {
           op_id: crypto.randomUUID(),
           type: 'op.set_aside',
           device_id: params.deviceId,
           created_at: nowIso,
-          payload: {
-            refused_op_id: op.op_id,
-            reason: cleanReason,
-            op_type: op.type,
-            op_content: op.payload,
-            maker_staff_id: op.maker_staff_id,
-            op_device_time: op.created_at,
-          },
+          local_seq: nextSeq,
+          payload: parsed.data,
           maker_staff_id: params.admin.staffId,
           maker_name: params.admin.fullName,
           maker_username: params.admin.username,

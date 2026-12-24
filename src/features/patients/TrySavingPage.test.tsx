@@ -173,4 +173,90 @@ describe('Stage 2b Step 12: Try saving sample-only page and menu gate', () => {
       expect(screen.getByText('Samuel Fon Renamed')).toBeInTheDocument()
     })
   })
+
+  it('Item 5: locks submit synchronously on first click or Enter so double click and double Enter save only once', async () => {
+    render(
+      <MemoryRouter initialEntries={[`/h/${CODE}/try`]}>
+        <Routes>
+          <Route
+            path="/h/:code/try"
+            element={
+              <TrySavingPage
+                staffIdOverride={STAFF_CASHIER}
+                onTriggerSync={() => {}}
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const input = await screen.findByLabelText('Test patient name')
+    const btn = screen.getByRole('button', { name: 'Save a test patient' })
+    const form = btn.closest('form')!
+
+    // Wait for initial meta/useLiveQuery data to settle cleanly before synchronous double-fire
+    await waitFor(() => {
+      expect(btn).toBeEnabled()
+    })
+
+    // Rapid double click in the same tick
+    fireEvent.change(input, { target: { value: 'Double Click Once' } })
+    fireEvent.click(btn)
+    fireEvent.click(btn)
+
+    await waitFor(() => {
+      expect(screen.getByText('Double Click Once')).toBeInTheDocument()
+    })
+
+    const db = getHospitalDb(CODE)
+    expect(await db.patients.count()).toBe(1)
+
+    // Rapid double Enter / form submit in the same tick
+    fireEvent.change(input, { target: { value: 'Double Enter Once' } })
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+
+    await waitFor(() => {
+      expect(screen.getByText('Double Enter Once')).toBeInTheDocument()
+    })
+    expect(await db.patients.count()).toBe(2)
+  })
+
+  it('Item 12: shows a clear EN/FR message when no reserved patient numbers remain offline and preserves typed text', async () => {
+    const db = getHospitalDb(CODE)
+    await db.device_settings.put({
+      key: 'reserved_numbers',
+      value: { patient: [], visit: [1, 2] },
+    })
+
+    render(
+      <MemoryRouter initialEntries={[`/h/${CODE}/try`]}>
+        <Routes>
+          <Route
+            path="/h/:code/try"
+            element={
+              <TrySavingPage
+                staffIdOverride={STAFF_CASHIER}
+                onTriggerSync={() => {}}
+              />
+            }
+          />
+        </Routes>
+      </MemoryRouter>,
+    )
+
+    const input = await screen.findByLabelText('Test patient name')
+    fireEvent.change(input, { target: { value: 'Out Of Numbers Patient' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Save a test patient' }))
+
+    await waitFor(() => {
+      expect(
+        screen.getByText(
+          'Connect to the internet once to get new patient numbers.',
+        ),
+      ).toBeInTheDocument()
+    })
+    expect(input).toHaveValue('Out Of Numbers Patient')
+  })
 })
