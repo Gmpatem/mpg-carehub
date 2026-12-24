@@ -3,6 +3,7 @@ import {
   BarChart3,
   BedDouble,
   Calculator,
+  FlaskConical,
   Package,
   Pill,
   ReceiptText,
@@ -21,6 +22,7 @@ import { CloseDayPage } from '@/features/cashier/CloseDayPage'
 import { StockPage } from '@/features/inventory/StockPage'
 import { AdmittedPage } from '@/features/patients/AdmittedPage'
 import { PatientsPage } from '@/features/patients/PatientsPage'
+import { TrySavingPage } from '@/features/patients/TrySavingPage'
 import { PharmacyPage } from '@/features/pharmacy/PharmacyPage'
 import { ReportsPage } from '@/features/reports/ReportsPage'
 import { SettingsPage } from '@/features/settings/SettingsPage'
@@ -31,6 +33,7 @@ export interface MenuEntry {
   id: string
   module: ModuleCode
   allowedRoles: readonly RoleCode[]
+  sampleOnly?: boolean
   path: string
   labelKey: string
   Icon: LucideIcon
@@ -110,15 +113,28 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     Icon: Settings,
     Component: SettingsPage,
   },
+  {
+    id: 'try',
+    module: 'patients',
+    allowedRoles: [],
+    sampleOnly: true,
+    path: 'try',
+    labelKey: 'common:menu.trySaving',
+    Icon: FlaskConical,
+    Component: TrySavingPage,
+  },
 ] as const
 
 export function getEnabledMenuItems(
   settings: ModuleSettings,
   roles?: readonly string[],
+  isSample = false,
 ): readonly MenuEntry[] {
   const normalized = normalizeModuleSettings(settings)
   return APP_MENU_ITEMS.filter((item) => {
+    if (item.sampleOnly && !isSample) return false
     if (!normalized[item.module]) return false
+    if (item.allowedRoles.length === 0) return true
     if (!roles || roles.length === 0) return true
     return item.allowedRoles.some((allowed) => roles.includes(allowed))
   })

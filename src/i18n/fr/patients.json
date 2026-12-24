@@ -4,5 +4,22 @@
   "emptyBody": "La recherche, l'inscription et l'historique des visites apparaîtront ici.",
   "admittedTitle": "Hospitalisés",
   "admittedEmptyTitle": "La liste des hospitalisés arrive à l'étape suivante",
-  "admittedEmptyBody": "Les lits, nuitées et sorties apparaîtront ici."
+  "admittedEmptyBody": "Les lits, nuitées et sorties apparaîtront ici.",
+  "trySavingTitle": "Essayer l'enregistrement",
+  "trySavingHelp": "Les dossiers sont enregistrés tout de suite sur cet ordinateur, puis envoyés au serveur. Hôpitaux de démonstration uniquement.",
+  "testPatientNameLabel": "Nom du patient test",
+  "testPatientNameRequired": "Entrez d'abord un nom.",
+  "saveTestPatient": "Enregistrer un patient test",
+  "rename": "Renommer",
+  "renameDialogTitle": "Renommer le patient test",
+  "newPatientNameLabel": "Nouveau nom du patient",
+  "columnNumber": "Numéro",
+  "columnPatient": "Patient",
+  "columnSavedBy": "Enregistré par",
+  "columnStatus": "État",
+  "statusSaved": "Enregistré",
+  "statusWaiting": "En attente",
+  "statusNotSaved": "Non enregistré",
+  "tryEmptyTitle": "Aucun patient test pour l'instant",
+  "tryEmptyBody": "Saisissez un nom ci-dessus et enregistrez un patient test pour vérifier la sauvegarde hors ligne et la synchro."
 }

@@ -46,7 +46,11 @@ function HospitalRedirect({
       ],
     )
   const firstPath =
-    getEnabledMenuItems(effectiveModules, activeRoles)[0]?.path ?? 'cashier'
+    getEnabledMenuItems(
+      effectiveModules,
+      activeRoles,
+      Boolean(clinic?.is_sample),
+    )[0]?.path ?? 'cashier'
   return <Navigate to={hospitalPath(normalized, firstPath)} replace />
 }
 
@@ -74,7 +78,11 @@ function HospitalModuleRoute({
         'settings',
       ],
     )
-  const enabled = getEnabledMenuItems(effectiveModules, activeRoles)
+  const enabled = getEnabledMenuItems(
+    effectiveModules,
+    activeRoles,
+    Boolean(clinic?.is_sample),
+  )
   if (!enabled.some((item) => item.id === entry.id)) {
     const firstPath = enabled[0]?.path ?? 'cashier'
     return <Navigate to={hospitalPath(normalized, firstPath)} replace />
@@ -91,14 +99,18 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
   const [unlockedRoles, setUnlockedRoles] = useState<string[] | undefined>(
     initialUnlockedStaff?.roles,
   )
-  const allMenuItems = getEnabledMenuItems({
-    cashier: true,
-    patients: true,
-    pharmacy: true,
-    inventory: true,
-    reports: true,
-    settings: true,
-  })
+  const allMenuItems = getEnabledMenuItems(
+    {
+      cashier: true,
+      patients: true,
+      pharmacy: true,
+      inventory: true,
+      reports: true,
+      settings: true,
+    },
+    undefined,
+    true,
+  )
 
   return (
     <BrowserCheck>

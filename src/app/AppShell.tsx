@@ -379,7 +379,11 @@ export function AppShell({
     )
     const draftPath =
       typeof draft?.data?.path === 'string' ? draft.data.path : ''
-    const allowedMenu = getEnabledMenuItems(effectiveModules, person.roles)
+    const allowedMenu = getEnabledMenuItems(
+      effectiveModules,
+      person.roles,
+      Boolean(clinicRecord?.is_sample),
+    )
     if (draftPath && allowedMenu.some((item) => item.path === draftPath)) {
       void navigate(hospitalPath(normalizedCode, draftPath), { replace: true })
       return
@@ -629,6 +633,7 @@ export function AppShell({
   const enabledModules = getEnabledMenuItems(
     effectiveModules,
     unlockedStaff.roles,
+    Boolean(clinicRecord?.is_sample),
   )
   const deviceLabel =
     authOverview?.computer?.label ?? t('shell.computerNameSample')
@@ -904,7 +909,7 @@ export function AppShell({
                   })
                 }}
               >
-                <Outlet />
+                <Outlet context={{ activeStaffId: unlockedStaff.staff_id }} />
               </PanelErrorBoundary>
             </div>
           </main>
