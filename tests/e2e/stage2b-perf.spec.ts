@@ -1,0 +1,284 @@
+import { randomUUID } from 'node:crypto'
+import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import path from 'node:path'
+import { gzipSync } from 'node:zlib'
+import { expect, test } from '@playwright/test'
+import {
+  createE2eHospital,
+  deleteE2eHospital,
+  makeE2eAdminClient,
+  typePin,
+} from './helpers/supabaseE2e.js'
+
+test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', () => {
+  test('initial JS bundle <= 300 KB gzipped and 4x-CPU timings pass on full sample hospital (~364k rows)', async ({
+    browser,
+  }) => {
+    test.setTimeout(240_000)
+
+    // 1. Verify initial compressed JS size <= 300 KB
+    const assetsDir = path.resolve('dist/assets')
+    expect(existsSync(assetsDir)).toBe(true)
+    const entryJsFile = readdirSync(assetsDir).find(
+      (f) => f.startsWith('index-') && f.endsWith('.js'),
+    )
+    expect(entryJsFile).toBeDefined()
+    const rawBytes = readFileSync(path.join(assetsDir, entryJsFile!))
+    const gzippedBytes = gzipSync(rawBytes).length
+    console.log(
+      `[BUNDLE] ${entryJsFile}: raw=${(rawBytes.length / 1024).toFixed(2)} KB gzip=${(gzippedBytes / 1024).toFixed(2)} KB`,
+    )
+    expect(gzippedBytes).toBeLessThanOrEqual(300 * 1024)
+
+    // 2. Seed full sample hospital (~364,011 rows) using mpg_seed_sample_step
+    const code = `perf-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Benchmark Full Hospital',
+      shortName: 'Benchmark Full',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier', 'pharmacist', 'storekeeper', 'admin'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const admin = makeE2eAdminClient()
+    const seedStep = async (
+      step: string,
+      offset: number,
+      count: number,
+      totalPatients = 20000,
+      totalVisits = 80000,
+    ) => {
+      const { error } = await admin.rpc('mpg_seed_sample_step', {
+        p_clinic_id: hosp.clinicId,
+        p_step: step,
+        p_offset: offset,
+        p_count: count,
+        p_total_patients: totalPatients,
+        p_total_visits: totalVisits,
+      })
+      if (error) throw error
+    }
+
+    await seedStep('init', 0, 0)
+    await seedStep('products', 0, 4000)
+    for (let o = 0; o < 20000; o += 2500) await seedStep('patients', o, 2500)
+    for (let o = 0; o < 80000; o += 5000) await seedStep('visits', o, 5000)
+    for (let o = 0; o < 160000; o += 10000)
+      await seedStep('bill_items', o, 10000)
+    for (let o = 0; o < 100000; o += 10000) await seedStep('payments', o, 10000)
+
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+
+    try {
+      // Measure first-time download page load + complete onboarding first (unthrottled bulk load so benchmark tests post-download app speed cleanly)
+      await page.goto(`/h/${code}/`)
+      await page.getByLabel('Username').fill(hosp.staff[0].username)
+      await page.getByLabel('Password').fill(hosp.staff[0].password)
+      await page.getByRole('button', { name: 'Log in' }).click()
+      await typePin(page, '1357')
+      await page.locator('[data-slot="pin-field"] input').nth(1).fill('1357')
+      await page
+        .getByRole('button', { name: 'Continue without installing' })
+        .click()
+      await expect(page.getByRole('button', { name: 'Lock' })).toBeVisible({
+        timeout: 120_000,
+      })
+
+      // Engage 4x CPU throttling cleanly
+      const cdp = await ctx.newCDPSession(page)
+      await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+
+      // A) App open (< 3000 ms) to visible Lock screen heading on full database
+      await page.evaluate(() => {
+        ;(window as unknown as { __perfReloadMark: number }).__perfReloadMark =
+          performance.now()
+      })
+      await page.reload()
+      await expect(
+        page.getByRole('button', { name: /Grace Ndi/ }),
+      ).toBeVisible()
+      const openMs = await page.evaluate(() => {
+        const nav = performance.getEntriesByType('navigation')[0] as
+          PerformanceNavigationTiming | undefined
+        return nav ? performance.now() - nav.startTime : performance.now()
+      })
+
+      // B) Unlock in < 300 ms after 4th digit of PIN
+      await page.getByRole('button', { name: /Grace Ndi/ }).click()
+      const pinInput = page.locator('[data-slot="pin-field"] input').first()
+      await pinInput.fill('135')
+      await page.evaluate(() => {
+        const win = window as unknown as { __unlockMs?: number }
+        const start = performance.now()
+        const obs = new MutationObserver(() => {
+          if (document.querySelector('h1')?.textContent?.trim() === 'Cashier') {
+            obs.disconnect()
+            requestAnimationFrame(() => {
+              win.__unlockMs = performance.now() - start
+            })
+          }
+        })
+        obs.observe(document.body, { childList: true, subtree: true })
+      })
+      await pinInput.press('7')
+      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+      const unlockMs = await page.evaluate(
+        () => (window as unknown as { __unlockMs?: number }).__unlockMs ?? 9999,
+      )
+
+      // C) Screen switch in < 300 ms
+      await page.evaluate(() => {
+        const win = window as unknown as { __screenSwitchMs?: number }
+        const link = Array.from(document.querySelectorAll('a')).find(
+          (a) => a.textContent?.trim() === 'Try saving',
+        )
+        link?.addEventListener(
+          'click',
+          (ev) => {
+            const start = ev.timeStamp
+            const obs = new MutationObserver(() => {
+              if (
+                document.querySelector('h1')?.textContent?.trim() ===
+                'Try saving'
+              ) {
+                obs.disconnect()
+                requestAnimationFrame(() => {
+                  win.__screenSwitchMs = performance.now() - start
+                })
+              }
+            })
+            obs.observe(document.body, { childList: true, subtree: true })
+          },
+          { once: true },
+        )
+      })
+      await page.getByRole('link', { name: 'Try saving' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Try saving' }),
+      ).toBeVisible()
+      const screenSwitchMs = await page.evaluate(
+        () =>
+          (window as unknown as { __screenSwitchMs?: number })
+            .__screenSwitchMs ?? 9999,
+      )
+
+      // D) Local save shows in < 200 ms on 4x CPU
+      await page.getByLabel('Test patient name').fill('Benchmark Quick Save')
+      await page.evaluate(() => {
+        const win = window as unknown as { __saveMs?: number }
+        const btn = Array.from(document.querySelectorAll('button')).find(
+          (b) => b.textContent?.trim() === 'Save a test patient',
+        )
+        btn?.addEventListener(
+          'click',
+          (ev) => {
+            const start = ev.timeStamp
+            const obs = new MutationObserver(() => {
+              const tbl = document.querySelector('table')
+              if (tbl?.textContent?.includes('Benchmark Quick Save')) {
+                obs.disconnect()
+                requestAnimationFrame(() => {
+                  win.__saveMs = performance.now() - start
+                })
+              }
+            })
+            obs.observe(document.body, { childList: true, subtree: true })
+          },
+          { once: true },
+        )
+      })
+      await page.getByRole('button', { name: 'Save a test patient' }).click()
+      await expect(page.getByText('Benchmark Quick Save')).toBeVisible()
+      const saveMs = await page.evaluate(
+        () => (window as unknown as { __saveMs?: number }).__saveMs ?? 9999,
+      )
+
+      await expect(
+        page
+          .locator('tr', { hasText: 'Benchmark Quick Save' })
+          .getByText('Saved'),
+      ).toBeVisible({ timeout: 30_000 })
+
+      // E) Receiving 1,000 changes never freezes page > 100 ms under 4x CPU
+      await page.evaluate(() => {
+        const win = window as unknown as {
+          __maxFrameGapMs: number
+          __rafRunning: boolean
+        }
+        win.__maxFrameGapMs = 0
+        win.__rafRunning = true
+        let prev = performance.now()
+        const tick = (now: number) => {
+          const delta = now - prev
+          if (delta > win.__maxFrameGapMs) win.__maxFrameGapMs = delta
+          prev = now
+          if (win.__rafRunning) requestAnimationFrame(tick)
+        }
+        requestAnimationFrame(tick)
+      })
+
+      const { data: clinicRow, error: clinicFetchErr } = await admin
+        .from('clinics')
+        .select('last_seq')
+        .eq('id', hosp.clinicId)
+        .single()
+      if (clinicFetchErr) throw clinicFetchErr
+      const baseSeq = Number(clinicRow?.last_seq ?? 365000)
+      const nowBaseMs = Date.now() + 10_000
+      const batch1k = Array.from({ length: 1000 }, (_, i) => ({
+        id: randomUUID(),
+        clinic_id: hosp.clinicId,
+        patient_number: `P-${900000 + i}`,
+        full_name: `Incoming 1k #${i}`,
+        sex: 'unknown',
+        created_by: hosp.staff[0].staffId,
+        created_at: new Date(nowBaseMs + i * 10).toISOString(),
+        seq: baseSeq + 1 + i,
+      }))
+      for (let off = 0; off < batch1k.length; off += 500) {
+        const { error: insErr } = await admin
+          .from('patients')
+          .insert(batch1k.slice(off, off + 500))
+        if (insErr) throw insErr
+      }
+      const { error: updErr } = await admin
+        .from('clinics')
+        .update({ last_seq: baseSeq + 1000 })
+        .eq('id', hosp.clinicId)
+      if (updErr) throw updErr
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect(page.getByText('Incoming 1k #999')).toBeVisible({
+        timeout: 30_000,
+      })
+
+      const maxFrameGapMs = await page.evaluate(() => {
+        const win = window as unknown as {
+          __maxFrameGapMs: number
+          __rafRunning: boolean
+        }
+        win.__rafRunning = false
+        return win.__maxFrameGapMs
+      })
+
+      console.log(
+        `[4x CPU FULL 364K] open=${openMs.toFixed(1)}ms (<3000) | unlock=${unlockMs.toFixed(1)}ms (<300) | save=${saveMs.toFixed(1)}ms (<200) | nav=${screenSwitchMs.toFixed(1)}ms (<300) | maxFrame1k=${maxFrameGapMs.toFixed(1)}ms (<100)`,
+      )
+
+      expect(openMs).toBeLessThan(3000)
+      expect(unlockMs).toBeLessThan(300)
+      expect(saveMs).toBeLessThan(200)
+      expect(screenSwitchMs).toBeLessThan(300)
+      expect(maxFrameGapMs).toBeLessThan(100)
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+})
