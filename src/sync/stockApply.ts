@@ -2,7 +2,6 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import {
   getHospitalDb,
   notifyHospitalDbChanged,
-  notifyPatientsChanged,
 } from '@/db/database'
 import type {
   AffectedRecordRef,
@@ -1447,7 +1446,6 @@ export async function openEmergencyVisitOp(
   getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => {
     notifyHospitalDbChanged(code)
-    notifyPatientsChanged(code)
   }, 0)
   return { visitId, patientId }
 }

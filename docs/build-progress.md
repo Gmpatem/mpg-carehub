@@ -10,9 +10,9 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 ## Stage 5: Pharmacy and Stock (`stage-5-pharmacy-stock`)
 - [x] Part 1: Server migrations (batches, stock_documents/movements kinds, bill_items.takes_back_item_id, dispenses, permissions, push_ops pharmacy gate, visit.open emergency unknown patient)
 - [x] Part 2: Ops, Zod, reasons, localApply / `src/sync/stockApply.ts`, pullApply, batch-selection rule in `src/rules`
-- [ ] Part 3: Pharmacy waiting list & Dexie v7 `visit_totals` (drugs still to give)
-- [ ] Part 4: Dispense screen, unpaid rule, emergency/admitted, take back, scans
-- [ ] Part 5: Cashier side (live pharmacy stock, Dispense now, returned & Take off bill)
+- [x] Part 3: Pharmacy waiting list & Dexie v7 `visit_totals` (drugs still to give)
+- [x] Part 4: Dispense screen, unpaid rule, emergency/admitted, take back, scans
+- [x] Part 5: Cashier side (live pharmacy stock, Dispense now, returned & Take off bill)
 - [ ] Part 6: Stock list, product page, first counts (Prices & stock)
 - [ ] Part 7: Receive stock
 - [ ] Part 8: Send out stock

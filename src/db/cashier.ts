@@ -9,6 +9,7 @@ import type {
   BillItemRecord,
   CashClosingRecord,
   DeviceRecord,
+  DispenseRecord,
   PatientRecord,
   PaymentRecord,
   ProductBarcodeRecord,
@@ -422,6 +423,7 @@ export interface BillDetailData {
   patient: PatientRecord | null
   billItems: BillItemRecord[]
   payments: PaymentRecord[]
+  dispenses: DispenseRecord[]
   totals: VisitTotalsRecord | null
   olderDebtTotal: number
   olderDebtVisitCount: number
@@ -505,6 +507,7 @@ export function useBillDetail(
         patient: null,
         billItems: [],
         payments: [],
+        dispenses: [],
         totals: null,
         olderDebtTotal: 0,
         olderDebtVisitCount: 0,
@@ -520,11 +523,12 @@ export function useBillDetail(
       }
     }
 
-    const [patient, billItems, payments, cachedTotals, otherVisits] =
+    const [patient, billItems, payments, dispenses, cachedTotals, otherVisits] =
       await Promise.all([
         visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
         db.bill_items.where('visit_id').equals(visitId).toArray(),
         db.payments.where('visit_id').equals(visitId).toArray(),
+        db.dispenses.where('visit_id').equals(visitId).toArray(),
         db.visit_totals.get(visitId),
         visit.patient_id
           ? db.visits.where('patient_id').equals(visit.patient_id).toArray()
@@ -625,6 +629,7 @@ export function useBillDetail(
       patient: patient ?? null,
       billItems,
       payments,
+      dispenses,
       totals: computed,
       olderDebtTotal,
       olderDebtVisitCount,

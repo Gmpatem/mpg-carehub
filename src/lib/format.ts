@@ -321,3 +321,11 @@ export function localHospitalDateTimeToIso(
     return new Date(approxUtc).toISOString()
   }
 }
+
+export function todayIsoDateInTimeZone(
+  refDate: Date = new Date(),
+  timeZone?: string | null,
+): string {
+  const { year, month, day } = datePartsInTimeZone(refDate, timeZone)
+  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}

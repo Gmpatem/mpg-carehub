@@ -1,0 +1,1307 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { XIcon } from 'lucide-react'
+import { CountIsLowerDialog } from '@/components/shared/CountIsLowerDialog'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { EmptyState } from '@/components/shared/EmptyState'
+import { appFeedback } from '@/components/shared/FeedbackHost'
+import { Field } from '@/components/shared/Field'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Money } from '@/components/shared/Money'
+import { Notice } from '@/components/shared/Notice'
+import { Quantity } from '@/components/shared/Quantity'
+import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { SidePanel, type SidePanelFact } from '@/components/shared/SidePanel'
+import { Status } from '@/components/shared/Status'
+import { BodyText, HelpText } from '@/components/shared/Text'
+import {
+  UnknownBarcodeDialog,
+  type UnknownBarcodeProductChoice,
+} from '@/components/shared/UnknownBarcodeDialog'
+import { WorkPage } from '@/components/shared/WorkPage'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb } from '@/db/database'
+import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
+import { useHospitalRecord } from '@/db/hospital'
+import {
+  findProductUnitByBarcodeForStock,
+  useDispenseDetail,
+  useProductCatalogSearch,
+  type StockCatalogProductOption,
+} from '@/db/stock'
+import type { DispenseRecord } from '@/db/types'
+import { TakeBackDialog } from '@/features/pharmacy/TakeBackDialog'
+import {
+  dateTimeInputPartsInTimeZone,
+  formatDateTime,
+  localHospitalDateTimeToIso,
+  todayIsoDateInTimeZone,
+} from '@/lib/format'
+import { registerScannerClaim } from '@/lib/scanner'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import {
+  computeNotKnownBatchId,
+  formatDispenseQuantityLabel,
+  formatExpiryMonthYear,
+  isExpirySoon,
+  selectBatchesForOutflow,
+} from '@/rules/stock'
+import { enqueueAndApplyOp } from '@/sync/localApply'
+import { recordDispenseOp, recordDispenseReturnOp } from '@/sync/stockApply'
+
+interface PharmacyOutletContext {
+  activeStaffId?: string
+  activeStaffName?: string
+  activeStaffUsername?: string
+  activeDeviceId?: string
+}
+
+interface AddedDrugDraft {
+  itemId: string
+  productId: string
+  name: string
+  unitName: string
+  unitSize: number
+  unitPrice: number | null
+  quantity: number
+}
+
+interface DispenseTableRow {
+  id: string
+  isNew: boolean
+  productId: string
+  name: string
+  leftSmallest: number
+  unitName: string
+  unitSize: number
+  smallestUnitName: string
+  giveNow: number
+  batchText: string
+  expiryText: string
+  noneInDate: boolean
+  skippedExpired: boolean
+  expiresSoon: boolean
+  shortfall: number
+  availableInDate: number
+  checkedCount: number
+  allocations: ReturnType<typeof selectBatchesForOutflow>['allocations']
+}
+
+export function DispenseView() {
+  const { code = '', visitId = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['pharmacy', 'common'])
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<PharmacyOutletContext | undefined>()
+  const clinic = useHospitalRecord(normalizedCode)
+  const clinicId = clinic?.id ?? ''
+  const currency = clinic?.currency ?? 'XAF'
+  const timeZone = clinic?.time_zone ?? null
+  const expiryWarningDays = clinic?.expiry_warning_days ?? 90
+  const unpaidSetting = clinic?.unpaid_dispensing ?? 'warn'
+  const todayIso = todayIsoDateInTimeZone(new Date(), timeZone)
+
+  const [fallbackStaff, setFallbackStaff] = useState<{
+    id: string
+    name: string
+    username: string
+  } | null>(null)
+  useEffect(() => {
+    if (outletCtx?.activeStaffId || !normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .local_staff_auth.toCollection()
+      .first()
+      .then((staff) => {
+        if (!cancelled && staff) {
+          setFallbackStaff({
+            id: staff.staff_id,
+            name: staff.full_name,
+            username: staff.username,
+          })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [outletCtx?.activeStaffId, normalizedCode])
+  const staffId = outletCtx?.activeStaffId || fallbackStaff?.id || ''
+  const staffName = outletCtx?.activeStaffName || fallbackStaff?.name || 'Staff'
+  const staffUsername =
+    outletCtx?.activeStaffUsername || fallbackStaff?.username || 'staff'
+
+  const detail = useDispenseDetail(normalizedCode, visitId)
+  const draftScreen = `dispense:${visitId}`
+
+  const [giveOverrides, setGiveOverrides] = useState<Record<string, number>>({})
+  const [checkedCounts, setCheckedCounts] = useState<Record<string, number>>({})
+  const [anyScanUsed, setAnyScanUsed] = useState(false)
+  const [addedDrugs, setAddedDrugs] = useState<AddedDrugDraft[]>([])
+  const [drugQuery, setDrugQuery] = useState('')
+  const [givenDate, setGivenDate] = useState('')
+  const [givenTime, setGivenTime] = useState('')
+  const [countLowerOpen, setCountLowerOpen] = useState(false)
+  const [notScannedOpen, setNotScannedOpen] = useState(false)
+  const [returnTarget, setReturnTarget] = useState<DispenseRecord | null>(null)
+  const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null)
+  const [unknownSearch, setUnknownSearch] = useState('')
+  const { submitting, runLocked } = useSubmitLock()
+
+  const draftLoadedRef = useRef('')
+  useEffect(() => {
+    if (!staffId || !visitId || draftLoadedRef.current === `${staffId}:${visitId}`)
+      return
+    draftLoadedRef.current = `${staffId}:${visitId}`
+    void readPersonDraft(normalizedCode, staffId, draftScreen).then((draft) => {
+      if (draft && Array.isArray(draft.data.addedDrugs)) {
+        setAddedDrugs(draft.data.addedDrugs as AddedDrugDraft[])
+      }
+    })
+  }, [normalizedCode, staffId, visitId, draftScreen])
+
+  const persistAddedDraft = useCallback(
+    (next: AddedDrugDraft[]) => {
+      if (!staffId || !visitId) return
+      if (next.length === 0) {
+        void clearPersonDraft(normalizedCode, staffId, draftScreen)
+      } else {
+        void savePersonDraft(normalizedCode, staffId, draftScreen, {
+          addedDrugs: next,
+        })
+      }
+    },
+    [normalizedCode, staffId, visitId, draftScreen],
+  )
+
+  useEffect(() => {
+    if (!givenDate) {
+      const parts = dateTimeInputPartsInTimeZone(new Date(), timeZone)
+      setGivenDate(parts.date)
+      setGivenTime(parts.time)
+    }
+  }, [givenDate, timeZone])
+
+  const drugCatalog = useProductCatalogSearch(normalizedCode, drugQuery, {
+    limit: 12,
+  })
+  const unknownCatalog = useProductCatalogSearch(
+    normalizedCode,
+    unknownSearch,
+    { limit: 10 },
+  )
+
+  const addNewDrugOption = useCallback(
+    (opt: StockCatalogProductOption) => {
+      const smallest = opt.smallestUnit ?? opt.units[0]
+      if (!smallest) return
+      const label = [opt.product.name, opt.product.strength]
+        .filter(Boolean)
+        .join(' ')
+      setAddedDrugs((prev) => {
+        const existingIdx = prev.findIndex(
+          (d) => d.productId === opt.product.id && d.unitName === smallest.name,
+        )
+        let next: AddedDrugDraft[]
+        if (existingIdx >= 0) {
+          next = prev.map((d, i) =>
+            i === existingIdx ? { ...d, quantity: d.quantity + 1 } : d,
+          )
+        } else {
+          next = [
+            ...prev,
+            {
+              itemId: crypto.randomUUID(),
+              productId: opt.product.id,
+              name: label,
+              unitName: smallest.name,
+              unitSize: smallest.size,
+              unitPrice: smallest.selling_price,
+              quantity: 1,
+            },
+          ]
+        }
+        persistAddedDraft(next)
+        return next
+      })
+    },
+    [persistAddedDraft],
+  )
+
+  const visit = detail?.visit ?? null
+  const isEmergency = Boolean(visit?.is_emergency)
+  const isAdmitted = Boolean(visit?.admitted_at && !visit?.discharged_at)
+  const canAddDrugs = isEmergency || isAdmitted
+
+  const totalAmount = detail?.totals?.total ?? 0
+  const addedDraftTotal = addedDrugs.reduce(
+    (sum, d) => sum + (d.unitPrice === null ? 0 : d.unitPrice * d.quantity),
+    0,
+  )
+  const paidAmount = detail?.totals?.paid ?? 0
+  const balanceAmount = totalAmount - paidAmount
+  const isUnpaid = balanceAmount > 0
+  const isBlocked =
+    isUnpaid && !isEmergency && !isAdmitted && unpaidSetting === 'block'
+
+  const rows = useMemo<DispenseTableRow[]>(() => {
+    if (!detail || !clinicId) return []
+    const out: DispenseTableRow[] = []
+
+    for (const dItem of detail.items) {
+      if (dItem.leftSmallest <= 0 || !dItem.item.product_id) continue
+      const giveNow =
+        giveOverrides[dItem.item.id] !== undefined
+          ? Math.max(0, Math.min(dItem.leftSmallest, giveOverrides[dItem.item.id]))
+          : dItem.leftSmallest
+      const candidates =
+        detail.batchesByProduct.get(dItem.item.product_id) ?? []
+      const sel = selectBatchesForOutflow(
+        candidates,
+        Math.max(1, giveNow),
+        todayIso,
+        computeNotKnownBatchId(clinicId, dItem.item.product_id),
+      )
+      const firstAlloc = sel.allocations[0]
+      const batchText = sel.noneInDate
+        ? t('pharmacy:dispense.noneInDate')
+        : sel.allocations
+            .map((a) =>
+              a.is_not_known
+                ? t('pharmacy:dispense.notKnown')
+                : a.batch_number || '—',
+            )
+            .join(', ')
+      const expiryText =
+        firstAlloc && !firstAlloc.is_not_known
+          ? formatExpiryMonthYear(firstAlloc.expiry_date)
+          : ''
+      const expSoon = Boolean(
+        firstAlloc?.expiry_date &&
+          isExpirySoon(firstAlloc.expiry_date, todayIso, expiryWarningDays),
+      )
+
+      out.push({
+        id: dItem.item.id,
+        isNew: false,
+        productId: dItem.item.product_id,
+        name: dItem.item.name,
+        leftSmallest: dItem.leftSmallest,
+        unitName: dItem.item.unit_name,
+        unitSize: dItem.item.unit_size,
+        smallestUnitName:
+          dItem.product?.smallest_unit_name ?? dItem.item.unit_name,
+        giveNow,
+        batchText,
+        expiryText,
+        noneInDate: sel.noneInDate,
+        skippedExpired: sel.skippedExpired,
+        expiresSoon: expSoon,
+        shortfall: giveNow > 0 ? sel.shortfall : 0,
+        availableInDate: sel.availableInDate,
+        checkedCount: checkedCounts[dItem.item.id] ?? 0,
+        allocations: sel.allocations,
+      })
+    }
+
+    for (const draft of addedDrugs) {
+      const candidates = detail.batchesByProduct.get(draft.productId) ?? []
+      const smallestQty = draft.quantity * Math.max(1, draft.unitSize)
+      const sel = selectBatchesForOutflow(
+        candidates,
+        smallestQty,
+        todayIso,
+        computeNotKnownBatchId(clinicId, draft.productId),
+      )
+      const firstAlloc = sel.allocations[0]
+      out.push({
+        id: draft.itemId,
+        isNew: true,
+        productId: draft.productId,
+        name: draft.name,
+        leftSmallest: smallestQty,
+        unitName: draft.unitName,
+        unitSize: draft.unitSize,
+        smallestUnitName: draft.unitName,
+        giveNow: smallestQty,
+        batchText: sel.noneInDate
+          ? t('pharmacy:dispense.noneInDate')
+          : sel.allocations
+              .map((a) =>
+                a.is_not_known
+                  ? t('pharmacy:dispense.notKnown')
+                  : a.batch_number || '—',
+              )
+              .join(', '),
+        expiryText:
+          firstAlloc && !firstAlloc.is_not_known
+            ? formatExpiryMonthYear(firstAlloc.expiry_date)
+            : '',
+        noneInDate: sel.noneInDate,
+        skippedExpired: sel.skippedExpired,
+        expiresSoon: Boolean(
+          firstAlloc?.expiry_date &&
+            isExpirySoon(firstAlloc.expiry_date, todayIso, expiryWarningDays),
+        ),
+        shortfall: sel.shortfall,
+        availableInDate: sel.availableInDate,
+        checkedCount: checkedCounts[draft.itemId] ?? 0,
+        allocations: sel.allocations,
+      })
+    }
+
+    return out
+  }, [
+    detail,
+    clinicId,
+    giveOverrides,
+    addedDrugs,
+    checkedCounts,
+    todayIso,
+    expiryWarningDays,
+    t,
+  ])
+
+  const activeRowsToGive = rows.filter((r) => r.giveNow > 0)
+  const loweredAny = rows.some((r) => !r.isNew && r.giveNow < r.leftSmallest)
+  const shortRows = activeRowsToGive.filter((r) => r.shortfall > 0)
+  const notScannedRows = anyScanUsed
+    ? activeRowsToGive.filter((r) => r.checkedCount < r.giveNow)
+    : []
+
+  // Keep latest scan handler values via ref-free deps
+  useEffect(() => {
+    if (!clinicId || !detail) return
+    return registerScannerClaim({
+      onScan: (event) => {
+        if (!event.ok) {
+          appFeedback.showScan({
+            kind: 'bad',
+            title: t('pharmacy:dispense.scanBadCode'),
+          })
+          return
+        }
+        void findProductUnitByBarcodeForStock(normalizedCode, event.code).then(
+          (hit) => {
+            if (!hit) {
+              appFeedback.showScan({
+                kind: 'bad',
+                title: t('pharmacy:dispense.scanUnknown'),
+              })
+              setUnknownBarcode(event.code)
+              setUnknownSearch('')
+              return
+            }
+            const matchingRow = rows.find((r) => r.productId === hit.product.id)
+            if (matchingRow) {
+              setAnyScanUsed(true)
+              const step = Math.max(1, hit.unit.size)
+              const current = checkedCounts[matchingRow.id] ?? 0
+              if (current >= matchingRow.giveNow) {
+                appFeedback.showScan({
+                  kind: 'warn',
+                  title: t('pharmacy:dispense.scanAlreadyComplete', {
+                    name: matchingRow.name,
+                  }),
+                })
+                return
+              }
+              const next = Math.min(matchingRow.giveNow, current + step)
+              setCheckedCounts((prev) => ({ ...prev, [matchingRow.id]: next }))
+              const donePacks = Math.floor(next / step)
+              const totalPacks = Math.ceil(matchingRow.giveNow / step)
+              appFeedback.showScan({
+                kind: 'ok',
+                title:
+                  totalPacks <= 1
+                    ? t('pharmacy:dispense.scanCheckedOne', {
+                        name: matchingRow.name,
+                      })
+                    : t('pharmacy:dispense.scanCheckedMany', {
+                        name: matchingRow.name,
+                        done: donePacks,
+                        total: totalPacks,
+                      }),
+              })
+              return
+            }
+            if (canAddDrugs) {
+              setAnyScanUsed(true)
+              addNewDrugOption({
+                product: hit.product,
+                units: hit.units,
+                smallestUnit: hit.unit,
+                storeQty: 0,
+                pharmacyQty: 0,
+              })
+              appFeedback.showScan({
+                kind: 'ok',
+                title: t('pharmacy:dispense.scanAdded', {
+                  name: hit.product.name,
+                }),
+              })
+              return
+            }
+            appFeedback.showScan({
+              kind: 'bad',
+              title: t('pharmacy:dispense.scanNotOnBill', {
+                name: hit.product.name,
+              }),
+              subtitle: t('pharmacy:dispense.scanNotOnBillHint'),
+            })
+          },
+        )
+      },
+    })
+  }, [
+    clinicId,
+    detail,
+    normalizedCode,
+    rows,
+    checkedCounts,
+    canAddDrugs,
+    addNewDrugOption,
+    t,
+  ])
+
+  const executeDispense = useCallback(() => {
+    if (!clinicId || !detail || activeRowsToGive.length === 0 || isBlocked)
+      return
+    void runLocked(async () => {
+      const givenAtIso =
+        canAddDrugs && givenDate && givenTime
+          ? (localHospitalDateTimeToIso(givenDate, givenTime, timeZone) ??
+            new Date().toISOString())
+          : new Date().toISOString()
+
+      const newItemsPayload = addedDrugs.map((d) => ({
+        id: d.itemId,
+        kind: 'product' as const,
+        service_id: null,
+        product_id: d.productId,
+        name: d.name,
+        unit_name: d.unitName,
+        unit_size: d.unitSize,
+        quantity: d.quantity,
+        unit_price: d.unitPrice,
+        amount: d.unitPrice === null ? null : d.unitPrice * d.quantity,
+        given_at: givenAtIso,
+      }))
+
+      const dispensesPayload = activeRowsToGive.map((r) => ({
+        id: crypto.randomUUID(),
+        bill_item_id: r.id,
+        quantity: r.giveNow,
+        batches: r.allocations
+          .filter((a) => a.quantity > 0)
+          .map((a) => ({
+            batch_id: a.batch_id,
+            movement_id: crypto.randomUUID(),
+            quantity: a.quantity,
+            is_not_known: a.is_not_known,
+          })),
+      }))
+
+      await recordDispenseOp({
+        hospitalCode: normalizedCode,
+        clinicId,
+        staffId,
+        deviceId: outletCtx?.activeDeviceId,
+        clearDraftScreen: draftScreen,
+        payload: {
+          visit_id: visitId,
+          given_at: givenAtIso,
+          items: newItemsPayload,
+          dispenses: dispensesPayload,
+        },
+      })
+
+      const remainingAfter = rows
+        .filter((r) => !r.isNew)
+        .reduce((sum, r) => sum + Math.max(0, r.leftSmallest - r.giveNow), 0)
+
+      setAddedDrugs([])
+      setGiveOverrides({})
+      setCheckedCounts({})
+      setAnyScanUsed(false)
+      setCountLowerOpen(false)
+      setNotScannedOpen(false)
+
+      const patientName = detail.patient?.is_unknown_patient
+        ? t('pharmacy:unknownPatient')
+        : detail.patient?.full_name || detail.visit.buyer_name || detail.visit.visit_number
+
+      appFeedback.showToast({
+        message:
+          remainingAfter > 0
+            ? t('pharmacy:dispense.doneStillToGive', {
+                name: patientName,
+                count: remainingAfter,
+              })
+            : t('pharmacy:dispense.doneToast', { name: patientName }),
+      })
+      if (remainingAfter === 0 && !canAddDrugs) {
+        navigate(hospitalPath(normalizedCode, 'pharmacy'))
+      }
+    })
+  }, [
+    clinicId,
+    detail,
+    activeRowsToGive,
+    isBlocked,
+    runLocked,
+    canAddDrugs,
+    givenDate,
+    givenTime,
+    timeZone,
+    addedDrugs,
+    normalizedCode,
+    staffId,
+    outletCtx?.activeDeviceId,
+    draftScreen,
+    visitId,
+    rows,
+    t,
+    navigate,
+  ])
+
+  const handlePressDispense = useCallback(() => {
+    if (isBlocked || activeRowsToGive.length === 0 || submitting) return
+    if (notScannedRows.length > 0) {
+      setNotScannedOpen(true)
+      return
+    }
+    if (shortRows.length > 0) {
+      setCountLowerOpen(true)
+      return
+    }
+    executeDispense()
+  }, [
+    isBlocked,
+    activeRowsToGive.length,
+    submitting,
+    notScannedRows.length,
+    shortRows.length,
+    executeDispense,
+  ])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !countLowerOpen && !notScannedOpen && !returnTarget && !unknownBarcode) {
+        navigate(hospitalPath(normalizedCode, 'pharmacy'))
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [
+    countLowerOpen,
+    notScannedOpen,
+    returnTarget,
+    unknownBarcode,
+    navigate,
+    normalizedCode,
+  ])
+
+  const columns = useMemo<readonly DataTableColumn<DispenseTableRow>[]>(
+    () => [
+      {
+        key: 'drug',
+        header: t('pharmacy:dispense.columns.drug'),
+        render: (row) => (
+          <div className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold text-ink">{row.name}</span>
+              {row.isNew ? (
+                <Status tone="info" label={t('pharmacy:dispense.newBadge')} />
+              ) : null}
+              {anyScanUsed && row.checkedCount >= row.giveNow ? (
+                <Status tone="ok" label={t('pharmacy:dispense.complete')} />
+              ) : anyScanUsed && row.checkedCount > 0 ? (
+                <Status
+                  tone="info"
+                  label={t('pharmacy:dispense.checkedOf', {
+                    done: row.checkedCount,
+                    total: row.giveNow,
+                  })}
+                />
+              ) : null}
+            </div>
+            {row.skippedExpired ? (
+              <HelpText className="text-warn">
+                {t('pharmacy:dispense.expiredLeftOut')}
+              </HelpText>
+            ) : row.expiresSoon ? (
+              <HelpText className="text-warn">
+                {t('pharmacy:dispense.expiresSoon')}
+              </HelpText>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'left',
+        header: t('pharmacy:dispense.columns.leftToGive'),
+        align: 'right',
+        render: (row) =>
+          row.isNew ? (
+            <HelpText>{t('pharmacy:dispense.newBadge')}</HelpText>
+          ) : (
+            <span className="tabular-nums text-ink">
+              {formatDispenseQuantityLabel(
+                row.leftSmallest,
+                row.unitName,
+                row.unitSize,
+                row.smallestUnitName,
+              )}
+            </span>
+          ),
+      },
+      {
+        key: 'batch',
+        header: t('pharmacy:dispense.columns.batch'),
+        render: (row) =>
+          row.noneInDate ? (
+            <Status tone="bad" label={t('pharmacy:dispense.noneInDate')} />
+          ) : (
+            <span className="tabular-nums text-ink-soft">{row.batchText}</span>
+          ),
+      },
+      {
+        key: 'expiry',
+        header: t('pharmacy:dispense.columns.expiry'),
+        hideOnCompact: true,
+        render: (row) => (
+          <span className="tabular-nums text-ink-soft">{row.expiryText}</span>
+        ),
+      },
+      {
+        key: 'giveNow',
+        header: t('pharmacy:dispense.columns.giveNow'),
+        align: 'right',
+        render: (row) => (
+          <div className="flex items-center justify-end gap-2">
+            <Quantity
+              value={row.isNew ? Math.max(1, Math.round(row.giveNow / Math.max(1, row.unitSize))) : row.giveNow}
+              min={row.isNew ? 1 : 0}
+              decreaseLabel="−"
+              increaseLabel="+"
+              inputLabel={t('pharmacy:dispense.columns.giveNow')}
+              onChange={(next) => {
+                if (row.isNew) {
+                  setAddedDrugs((prev) => {
+                    const updated = prev.map((d) =>
+                      d.itemId === row.id ? { ...d, quantity: next } : d,
+                    )
+                    persistAddedDraft(updated)
+                    return updated
+                  })
+                } else {
+                  setGiveOverrides((prev) => ({
+                    ...prev,
+                    [row.id]: Math.min(row.leftSmallest, next),
+                  }))
+                }
+              }}
+            />
+            {row.isNew ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={t('common:actions.cancel')}
+                onClick={() => {
+                  setAddedDrugs((prev) => {
+                    const updated = prev.filter((d) => d.itemId !== row.id)
+                    persistAddedDraft(updated)
+                    return updated
+                  })
+                }}
+              >
+                <XIcon />
+              </Button>
+            ) : null}
+          </div>
+        ),
+      },
+    ],
+    [t, anyScanUsed, persistAddedDraft],
+  )
+
+  const givenOutRows = useMemo(() => {
+    if (!detail) return []
+    const returnsByItem = new Map<string, number>()
+    for (const d of detail.dispenses) {
+      if (d.kind === 'return') {
+        returnsByItem.set(
+          d.bill_item_id,
+          (returnsByItem.get(d.bill_item_id) ?? 0) + d.quantity,
+        )
+      }
+    }
+    const itemNameById = new Map(
+      detail.items.map((it) => [it.item.id, it.item.name]),
+    )
+    const itemUnitById = new Map(
+      detail.items.map((it) => [
+        it.item.id,
+        {
+          name: it.item.unit_name,
+          size: it.item.unit_size,
+          smallestName:
+            it.product?.smallest_unit_name ?? it.item.unit_name,
+        },
+      ]),
+    )
+    const totalDispByItem = new Map<string, number>()
+    for (const d of detail.dispenses) {
+      if (d.kind === 'dispense') {
+        totalDispByItem.set(
+          d.bill_item_id,
+          (totalDispByItem.get(d.bill_item_id) ?? 0) + d.quantity,
+        )
+      }
+    }
+    return detail.dispenses
+      .filter((d) => d.kind === 'dispense')
+      .map((d) => {
+        const retForItem = returnsByItem.get(d.bill_item_id) ?? 0
+        const maxReturn = Math.max(
+          0,
+          Math.min(
+            d.quantity,
+            (totalDispByItem.get(d.bill_item_id) ?? 0) - retForItem,
+          ),
+        )
+        const u = itemUnitById.get(d.bill_item_id)
+        const movs = detail.movsByDispense.get(d.id) ?? []
+        const firstBatchId = movs.find((m) => m.kind === 'dispense')?.batch_id
+        const batchRec = firstBatchId ? detail.batchById.get(firstBatchId) : null
+        return {
+          id: d.id,
+          dispense: d,
+          drugName: itemNameById.get(d.bill_item_id) ?? '—',
+          qtyLabel: u
+            ? formatDispenseQuantityLabel(
+                d.quantity,
+                u.name,
+                u.size,
+                u.smallestName,
+              )
+            : String(d.quantity),
+          returnedForItem: retForItem,
+          maxReturn,
+          byName: detail.staffNames[d.created_by] ?? '—',
+          batchLabel: batchRec?.is_not_known
+            ? t('pharmacy:dispense.notKnown')
+            : batchRec?.batch_number || '—',
+        }
+      })
+  }, [detail, t])
+
+  const givenOutColumns = useMemo<
+    readonly DataTableColumn<(typeof givenOutRows)[number]>[]
+  >(
+    () => [
+      {
+        key: 'drug',
+        header: t('pharmacy:dispense.columns.drug'),
+        render: (row) => (
+          <div className="flex flex-col gap-0.5">
+            <span className="font-semibold text-ink">{row.drugName}</span>
+            {row.returnedForItem > 0 ? (
+              <HelpText>
+                {t('pharmacy:dispense.cameBack', {
+                  count: row.returnedForItem,
+                })}
+              </HelpText>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'qty',
+        header: t('pharmacy:returnDialog.givenOut'),
+        align: 'right',
+        render: (row) => (
+          <span className="tabular-nums text-ink">{row.qtyLabel}</span>
+        ),
+      },
+      {
+        key: 'givenAt',
+        header: t('pharmacy:dispense.givenAtDate'),
+        hideOnCompact: true,
+        render: (row) => (
+          <span className="tabular-nums text-ink-soft">
+            {formatDateTime(row.dispense.given_at, lang, timeZone)}
+          </span>
+        ),
+      },
+      {
+        key: 'by',
+        header: t('pharmacy:byColumn'),
+        hideOnCompact: true,
+        render: (row) => <span className="text-ink-soft">{row.byName}</span>,
+      },
+      {
+        key: 'actions',
+        header: '',
+        align: 'right',
+        render: (row) =>
+          row.maxReturn > 0 ? (
+            <Button
+              type="button"
+              variant="other"
+              size="sm"
+              onClick={() => setReturnTarget(row.dispense)}
+            >
+              {t('pharmacy:dispense.takeBack')}
+            </Button>
+          ) : null,
+      },
+    ],
+    [t, lang, timeZone],
+  )
+
+  const drugSearchResults = useMemo<SearchBoxResult[]>(
+    () =>
+      drugCatalog.map((opt) => ({
+        id: opt.product.id,
+        name: [opt.product.name, opt.product.strength]
+          .filter(Boolean)
+          .join(' '),
+        meta: `${opt.pharmacyQty} ${opt.smallestUnit?.name ?? opt.product.smallest_unit_name}`,
+      })),
+    [drugCatalog],
+  )
+
+  const unknownBarcodeProducts = useMemo<UnknownBarcodeProductChoice[]>(
+    () =>
+      unknownCatalog.map((opt) => ({
+        id: opt.product.id,
+        name: [opt.product.name, opt.product.strength]
+          .filter(Boolean)
+          .join(' '),
+        meta: opt.product.category,
+        units: opt.units.map((u) => ({
+          id: u.id,
+          label: u.size > 1 ? `${u.name} (${u.size})` : u.name,
+        })),
+      })),
+    [unknownCatalog],
+  )
+
+  if (!detail || !clinic) {
+    return detail === null ? (
+      <LoadingRows rows={6} />
+    ) : (
+      <WorkPage
+        title={t('pharmacy:dispense.billNotFound')}
+        panel={
+          <SidePanel
+            title={t('pharmacy:title')}
+            actions={
+              <Button
+                type="button"
+                variant="other"
+                onClick={() =>
+                  navigate(hospitalPath(normalizedCode, 'pharmacy'))
+                }
+              >
+                {t('pharmacy:dispense.backToList')}
+              </Button>
+            }
+          />
+        }
+      >
+        <EmptyState
+          title={t('pharmacy:dispense.billNotFound')}
+          body={t('pharmacy:emptyBody')}
+        />
+      </WorkPage>
+    )
+  }
+
+  const patientTitle = detail.visit.is_walk_in
+    ? detail.visit.buyer_name || t('pharmacy:walkIn')
+    : detail.patient?.is_unknown_patient
+      ? t('pharmacy:unknownPatient')
+      : detail.patient?.full_name || detail.visit.visit_number
+
+  const payTone =
+    balanceAmount < 0
+      ? 'info'
+      : balanceAmount === 0
+        ? 'ok'
+        : paidAmount > 0
+          ? 'warn'
+          : 'bad'
+  const payKey =
+    balanceAmount < 0
+      ? 'credit'
+      : balanceAmount === 0
+        ? 'paid'
+        : paidAmount > 0
+          ? 'part_paid'
+          : 'unpaid'
+
+  const facts: SidePanelFact[] = [
+    {
+      label: t('pharmacy:dispense.total'),
+      value: (
+        <Money
+          amount={totalAmount + addedDraftTotal}
+          currency={currency}
+          locale={lang}
+        />
+      ),
+    },
+    {
+      label: t('pharmacy:dispense.paid'),
+      value: <Money amount={paidAmount} currency={currency} locale={lang} />,
+    },
+  ]
+
+  const primaryButtonLabel =
+    addedDrugs.length > 0
+      ? t('pharmacy:dispense.saveAndGiveOut')
+      : loweredAny
+        ? t('pharmacy:dispense.dispense')
+        : t('pharmacy:dispense.dispenseAll')
+
+  const returnTargetInfo = returnTarget
+    ? givenOutRows.find((r) => r.id === returnTarget.id) ?? null
+    : null
+
+  return (
+    <>
+      <WorkPage
+        title={patientTitle}
+        subtitle={
+          <div className="flex flex-wrap items-center gap-2">
+            {detail.patient?.patient_number ? (
+              <span>{detail.patient.patient_number}</span>
+            ) : null}
+            {detail.patient?.phone ? <span>{detail.patient.phone}</span> : null}
+            <span>
+              {t('pharmacy:dispense.billLabel', {
+                number: detail.visit.visit_number,
+              })}
+            </span>
+            {isEmergency ? (
+              <Status tone="bad" label={t('pharmacy:status.emergency')} />
+            ) : null}
+            {isAdmitted ? (
+              <Status
+                tone="info"
+                label={[
+                  t('pharmacy:status.admitted'),
+                  detail.activeBed?.room_name,
+                  detail.activeBed?.bed_label,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              />
+            ) : null}
+          </div>
+        }
+        notice={
+          isBlocked ? (
+            <Notice tone="bad" title={t('pharmacy:dispense.unpaidBlock')} />
+          ) : isUnpaid && !isEmergency && !isAdmitted ? (
+            <Notice tone="warn" title={t('pharmacy:dispense.unpaidWarn')} />
+          ) : undefined
+        }
+        controls={
+          canAddDrugs ? (
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-[140px_110px_1fr]">
+              <Field
+                label={t('pharmacy:dispense.givenAtDate')}
+                type="date"
+                value={givenDate}
+                onChange={setGivenDate}
+              />
+              <Field
+                label={t('pharmacy:dispense.givenAtTime')}
+                type="time"
+                value={givenTime}
+                onChange={setGivenTime}
+              />
+              <SearchBox
+                label={t('pharmacy:dispense.addDrugLabel')}
+                placeholder={t('pharmacy:dispense.addDrugPlaceholder')}
+                value={drugQuery}
+                onChange={setDrugQuery}
+                results={drugSearchResults}
+                onSelect={(res) => {
+                  const found = drugCatalog.find(
+                    (c) => c.product.id === res.id,
+                  )
+                  if (found) addNewDrugOption(found)
+                }}
+                emptyText={t('pharmacy:emptyTitle')}
+                autoFocus={false}
+              />
+            </div>
+          ) : undefined
+        }
+        panel={
+          <SidePanel
+            title={t('pharmacy:dispense.paymentHeading')}
+            status={{
+              tone: payTone,
+              label: t(`pharmacy:status.${payKey}`),
+            }}
+            facts={facts}
+            amountLabel={t('pharmacy:dispense.balanceToPay')}
+            amountValue={
+              <Money
+                amount={Math.max(0, balanceAmount + addedDraftTotal)}
+                currency={currency}
+                locale={lang}
+                showCurrency
+                size="balance"
+              />
+            }
+            actions={
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="button"
+                  variant="main"
+                  size="lg"
+                  shortcut={
+                    !isBlocked && activeRowsToGive.length > 0
+                      ? 'Enter'
+                      : undefined
+                  }
+                  disabled={
+                    submitting || isBlocked || activeRowsToGive.length === 0
+                  }
+                  onClick={handlePressDispense}
+                >
+                  {primaryButtonLabel}
+                </Button>
+                <Button
+                  type="button"
+                  variant="other"
+                  shortcut="Esc"
+                  onClick={() =>
+                    navigate(hospitalPath(normalizedCode, 'pharmacy'))
+                  }
+                >
+                  {t('pharmacy:dispense.backToList')}
+                </Button>
+              </div>
+            }
+          >
+            {isEmergency || isAdmitted ? (
+              <HelpText>{t('pharmacy:dispense.careFirst')}</HelpText>
+            ) : null}
+          </SidePanel>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          {rows.length > 0 ? (
+            <SectionCard>
+              <DataTable
+                columns={columns}
+                rows={rows}
+                empty={<BodyText>{t('pharmacy:dispense.everythingGiven')}</BodyText>}
+              />
+            </SectionCard>
+          ) : (
+            <SectionCard>
+              <EmptyState
+                title={t('pharmacy:dispense.everythingGiven')}
+                body={t('pharmacy:emptyBody')}
+              />
+            </SectionCard>
+          )}
+
+          {givenOutRows.length > 0 ? (
+            <SectionCard title={t('pharmacy:dispense.givenOutHeading')}>
+              <DataTable
+                columns={givenOutColumns}
+                rows={givenOutRows}
+                empty={<HelpText>—</HelpText>}
+              />
+            </SectionCard>
+          ) : null}
+        </div>
+      </WorkPage>
+
+      <CountIsLowerDialog
+        open={countLowerOpen}
+        onOpenChange={setCountLowerOpen}
+        title={t('pharmacy:dispense.countLowerTitle')}
+        lines={shortRows.map((r) =>
+          r.noneInDate
+            ? t('pharmacy:dispense.countLowerNoneInDate', {
+                name: r.name,
+                typed: r.giveNow,
+              })
+            : t('pharmacy:dispense.countLowerLine', {
+                name: r.name,
+                available: r.availableInDate,
+                typed: r.giveNow,
+              }),
+        )}
+        body={t('pharmacy:dispense.countLowerBody')}
+        goBackLabel={t('pharmacy:dispense.goBack')}
+        continueLabel={t('pharmacy:dispense.continue')}
+        onContinue={() => executeDispense()}
+      />
+
+      <Dialog open={notScannedOpen} onOpenChange={setNotScannedOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('pharmacy:dispense.notScannedTitle')}</DialogTitle>
+          </DialogHeader>
+          <BodyText>
+            {t('pharmacy:dispense.notScannedBody', {
+              names: notScannedRows.map((r) => r.name).join(', '),
+            })}
+          </BodyText>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setNotScannedOpen(false)}
+            >
+              {t('pharmacy:dispense.goBack')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              onClick={() => {
+                setNotScannedOpen(false)
+                if (shortRows.length > 0) setCountLowerOpen(true)
+                else executeDispense()
+              }}
+            >
+              {primaryButtonLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {returnTarget && returnTargetInfo ? (
+        <TakeBackDialog
+          open={Boolean(returnTarget)}
+          onOpenChange={(open) => {
+            if (!open) setReturnTarget(null)
+          }}
+          drugName={returnTargetInfo.drugName}
+          givenOutQty={returnTargetInfo.maxReturn}
+          unitLabel=""
+          batchLabel={returnTargetInfo.batchLabel}
+          submitting={submitting}
+          onConfirm={({ quantity, reason, reusable }) => {
+            if (!clinicId) return
+            void runLocked(async () => {
+              const dispMovs = (
+                detail.movsByDispense.get(returnTarget.id) ?? []
+              ).filter((m) => m.kind === 'dispense')
+              let remaining = quantity
+              const batchesPayload: {
+                batch_id: string
+                movement_id: string
+                quantity: number
+                removed_movement_id?: string | null
+              }[] = []
+              for (const m of dispMovs) {
+                if (remaining <= 0) break
+                const avail = Math.abs(m.quantity)
+                const take = Math.min(avail, remaining)
+                batchesPayload.push({
+                  batch_id: m.batch_id,
+                  movement_id: crypto.randomUUID(),
+                  quantity: take,
+                  removed_movement_id: reusable ? null : crypto.randomUUID(),
+                })
+                remaining -= take
+              }
+              if (batchesPayload.length === 0) return
+              await recordDispenseReturnOp({
+                hospitalCode: normalizedCode,
+                clinicId,
+                staffId,
+                deviceId: outletCtx?.activeDeviceId,
+                payload: {
+                  id: crypto.randomUUID(),
+                  visit_id: visitId,
+                  bill_item_id: returnTarget.bill_item_id,
+                  quantity,
+                  reason,
+                  reusable,
+                  removed_document_id: reusable ? null : crypto.randomUUID(),
+                  batches: batchesPayload,
+                },
+              })
+              setReturnTarget(null)
+            })
+          }}
+        />
+      ) : null}
+
+      <UnknownBarcodeDialog
+        open={unknownBarcode !== null}
+        barcode={unknownBarcode ?? ''}
+        title={t('pharmacy:unknownBarcode.title')}
+        barcodeLabel={t('pharmacy:unknownBarcode.barcodeLabel')}
+        productLabel={t('pharmacy:unknownBarcode.productLabel')}
+        productPlaceholder={t('pharmacy:unknownBarcode.productPlaceholder')}
+        packLabel={t('pharmacy:unknownBarcode.packLabel')}
+        cancelLabel={t('common:actions.cancel')}
+        confirmLabel={t('pharmacy:unknownBarcode.confirm')}
+        emptyText={t('pharmacy:emptyTitle')}
+        searchQuery={unknownSearch}
+        onSearchChange={setUnknownSearch}
+        products={unknownBarcodeProducts}
+        submitting={submitting}
+        onOpenChange={(open) => {
+          if (!open) setUnknownBarcode(null)
+        }}
+        onConfirm={(productId, unitId) => {
+          if (!unknownBarcode || !clinicId) return
+          const codeStr = unknownBarcode
+          void runLocked(async () => {
+            await enqueueAndApplyOp(normalizedCode, {
+              type: 'barcode.link',
+              clinicId,
+              deviceId: outletCtx?.activeDeviceId,
+              maker: {
+                staffId,
+                fullName: staffName,
+                username: staffUsername,
+              },
+              expectNewRecord: true,
+              payload: {
+                id: crypto.randomUUID(),
+                product_id: productId,
+                unit_id: unitId,
+                code: codeStr,
+                active: true,
+              },
+            })
+            setUnknownBarcode(null)
+            appFeedback.showToast({
+              message: t('pharmacy:unknownBarcode.linkedToast', {
+                code: codeStr,
+              }),
+            })
+          })
+        }}
+      />
+    </>
+  )
+}
