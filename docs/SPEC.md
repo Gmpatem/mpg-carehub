@@ -45,7 +45,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | --- | --- |
 | `clinics` | name, code, logo (a small image stored in the record), main colour (a code from the set in docs/DESIGN.md), phone, address, receipt footer, paper width (58, 80 or A4), default language, unpaid dispensing (`warn` or `block`), room charge rule (per night or per day), expiry warning days (default 90), country, currency, time zone, payment methods (list), modules switched on (list), short name, payment status (always active for now), data version, last change number |
 | `staff` | login user id, full name, username, roles (list), active, must change password |
-| `devices` | number, label, department, last seen. The number is never reused. |
+| `devices` | number, label, department, last seen. The number is never reused. Last seen is updated by syncing, at most once in 5 minutes. It makes no new change number, so it wakes no other computer. |
 
 ### Patients and bills
 
@@ -64,13 +64,13 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 
 | Table | Fields |
 | --- | --- |
-| `services` | name, category (`consultation`, `lab`, `procedure`, `room` or `other`), price, active |
+| `services` | name, category (`consultation`, `lab`, `procedure`, `room` or `other`), price (empty until an Admin sets it), active |
 | `products` | name, strength, form, category, smallest unit name, low-stock level, active |
 | `product_units` | product, name (such as box), size in smallest units, selling price (empty if not sold this way), active |
 | `product_barcodes` | product, unit (such as box), code (text), active. A product can have several, and a code belongs to one active product in a hospital. |
-| `batches` | product, batch number, expiry date, unit cost (optional) |
-| `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note. Stage 5 adds the kind “given” and an optional department. |
-| `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense. Stage 5 adds the kind “given”. |
+| `batches` | product, batch number, expiry date, unit cost (optional). Stage 5 keeps the cost as typed with the size of the pack it was for, so 1,500 for a box of 100 is never rounded, and adds one “Not known” batch per product, with no number or expiry |
+| `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note. Stage 5 adds the kinds “given”, with an optional department, and “removed”, with a reason. |
+| `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense. Stage 5 adds the kinds “given” and “removed”. |
 | `stock_levels` | product, batch, location, quantity. Only the server changes it, in the same step as the movement. |
 | `dispenses` | visit, bill item, quantity, kind (`dispense` or `return`), given at, reason |
 
@@ -88,7 +88,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 - **Bill status** = `unpaid` when nothing is paid, `part-paid` when some is paid, `paid` when the balance is zero, `credit` when it is below zero.
 - **Visit status** = `admitted` between admission and discharge. A new outpatient bill on a later day opens a new visit. Late items, payments and dispensing can still be added to any older visit, including after discharge.
 - **Room nights** = hospital days between admission and discharge, plus one when the rule is per day. The result is at least one. Each night is charged at the price of the bed the patient was in at midnight, and the discharge day at the price of the last bed. Example: in on Monday, out on Wednesday is 2 charges per night or 3 per day.
-- **Left to dispense** = quantity on the bill item minus quantity given, plus returns.
+- **Left to dispense** = quantity on the bill item, minus what was taken off the bill, minus quantity given, plus returns.
 
 ### Numbers people see
 
@@ -108,11 +108,11 @@ The server checks every action. Hiding a button is only for tidiness.
 | --- | --- | --- | --- | --- | --- |
 | Register and edit patients | Yes |  |  |  |  |
 | Bill, take payment, refund, correct | Yes |  |  |  |  |
-| Admit, change bed, discharge | Yes |  |  |  |  |
+| Admit, change bed, discharge, undo a discharge | Yes |  |  |  |  |
 | Close the cash day | Yes |  |  |  |  |
 | Dispense and take returns |  | Yes |  |  |  |
 | Open an emergency visit, or add drugs to an admitted or emergency patient’s bill |  | Yes |  |  |  |
-| Receive, transfer and count stock, and give supplies to departments |  |  | Yes |  |  |
+| Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |
 | Open reports and the activity log |  |  |  | Yes | Yes |
 | Resolve flagged issues |  |  |  |  | Yes |
 | Manage staff, prices, products and hospital settings |  |  |  |  | Yes |
@@ -121,7 +121,7 @@ The server checks every action. Hiding a button is only for tidiness.
 2. **Writing:** the app never writes to tables directly. It sends actions to one database function, `push_ops`, which checks the hospital, active status and role each time. The only other write functions are `register_device` and `reserve_numbers`, which make the same checks and need the internet.
 3. **Hospital separation:** the server takes the hospital from the login, never from what the app sends.
 4. **Deactivated staff** lose access at the next request, because status is read from the `staff` table, not stored in the login token.
-5. **Staff accounts** are created, reset and deactivated by a Supabase Edge Function called `staff-admin`. It needs the internet.
+5. **Staff accounts** are created, reset, deactivated and activated again by a Supabase Edge Function called `staff-admin`. It needs the internet.
 6. **Username logins:** the app turns hospital code and username into a hidden email on a domain MPG controls. Public sign-up is off.
 7. **At least one active Admin** must always remain in each hospital.
 8. **New hospitals** are created by MPG with a script, not from the app.
@@ -180,20 +180,21 @@ Every button that changes something creates one action, called an op. The app ap
 | `patient.create`, `patient.update` | Cashier | Adds or edits a patient |
 | `visit.open` | Cashier | Opens a visit, with its first items if any. A pharmacist can also open one, but only as an emergency, for an existing or unknown patient. For an unknown patient, this op also creates the placeholder patient |
 | `visit.move` | Cashier | Moves an unknown patient’s visit or a walk-in sale to a person’s record |
-| `visit.admit` | Cashier | Sets the admission time and first bed |
-| `visit.change_bed` | Cashier | Ends one bed stay and starts another |
-| `visit.discharge` | Cashier | Ends the stay and writes the room charges as bill items |
+| `visit.admit` | Cashier | Sets the admission time and first bed. The time can be earlier than now, never later |
+| `visit.change_bed` | Cashier | Ends one bed stay and starts another, now or earlier, but not before the current bed began. At exactly that time, it replaces the current bed |
+| `visit.discharge` | Cashier | Ends the stay at the time the patient left and writes the room charges as bill items. A second op, visit.undo_discharge, takes a reason, cancels those room charges and opens the last bed again. It is refused if the patient has been admitted again on another visit. Both are built in Stage 6 |
 | `bill.add_items`, `bill.cancel_item` | Cashier | Adds items, or cancels one with a reason |
-| `bill.take_off_return` | Cashier | Takes returned items off the bill with a minus line. Built in Stage 5 |
+| `bill.take_off_return` | Cashier | Takes items that were returned or never given out off the bill with a minus line. Built in Stage 5 |
 | `op.set_aside` | Admin | Closes a rejected change that will not be sent again, with a reason |
 | `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
-| `cash.close` | Cashier | Closes that person’s payments on that device since their last closing |
+| `cash.close` | Cashier | Closes that person’s payments and refunds on that device since their last closing, with corrections as described under Close the day |
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
-| `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason |
+| `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason. Items that cannot be used again are taken out in the same op as removed, damaged |
 | `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
 | `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back |
 | `stock.give` | Storekeeper | Gives supplies from the main store to a department. Built in Stage 5 |
-| `stock.count` | Storekeeper | Corrects stock to the counted quantity. Needs the internet and no waiting ops. |
+| `stock.remove` | Storekeeper | Takes expired, damaged or lost stock out, with a reason. Built in Stage 5 |
+| `stock.count` | Storekeeper | Corrects stock to the counted quantity. It sends the count that was shown and the count typed, and the server adds the difference, so work saved meanwhile on another computer is not lost. Needs the internet and no waiting ops. |
 | `stock.opening` | Admin | Loads opening stock, typed by hand. A Storekeeper can also send it |
 | `barcode.link` | Pharmacist, Storekeeper, Admin | Links a barcode to a product and pack. Only an Admin can remove or move one |
 | `service.save`, `product.save`, `clinic.save` | Admin | Adds or edits prices, products and settings |
@@ -202,9 +203,9 @@ Every button that changes something creates one action, called an op. The app ap
 ### Special cases
 
 - **Batches:** dispensing uses the earliest expiry first and skips expired batches. One dispense can use several batches.
-- **Not enough stock:** the app warns, and the pharmacist can continue if the drug is really on the shelf, because the count may be wrong. The movement uses the newest unexpired batch. The server saves it and flags `stock_below_zero`.
+- **Not enough stock:** the app warns, and the pharmacist can continue if the drug is really on the shelf, because the count may be wrong. The movement uses the newest unexpired batch. If no batch is in date, the app says “None in date” and never picks an expired one. The person can continue only for stock in their hand that is in date, and the movement then uses the “Not known” batch. Send out stock works the same way. A delivery or a count puts the batches right later. The server saves it and flags `stock_below_zero`.
 - **Cancelling a dispensed item:** blocked until the pharmacy records the return.
-- **Part of an item comes back (Stage 5):** the pharmacy records the return first, such as 2 of 4. The bill then shows “2 returned” on that item with a Take off bill button for the cashier. It adds a line with minus 2 at the same price, linked to the first line, which itself never changes. The cashier can take off only what the pharmacy recorded as returned and is not yet off the bill, and only in the unit it was sold in, so part of a box stays on the bill. If the patient has then paid too much, the cashier gives the money back as a normal refund. A whole item that comes back is cancelled as before.
+- **Part of an item comes back (Stage 5):** the pharmacy records the return first, such as 2 of 4. The bill then shows “2 returned” on that item with a Take off bill button for the cashier. It adds a line with minus 2 at the same price, linked to the first line, which itself never changes. The cashier can take off only what the pharmacy recorded as returned and is not yet off the bill, and only in the unit it was sold in, so part of a box stays on the bill. If the patient has then paid too much, the cashier gives the money back as a normal refund. A whole item that comes back is cancelled as before. The same button takes off the part of a drug that was never given out, and never more than is left to dispense. If the pharmacy gave it out meanwhile on an offline computer, both are saved and flagged.
 - **Discharge:** the server recalculates room nights and its result wins. A patient can leave with a balance, which stays as a debt. The server flags overpaid only when the patient is not admitted, because a deposit can be more than the bill so far.
 - **Wrong computer clock:** the app warns when it differs from the server by more than five minutes. The computer sends its time with each call, so work done offline is not mistaken for a wrong clock. Once per computer, the server flags `clock_wrong`.
 - **Large loads:** split into ops of up to 100 rows.
@@ -235,7 +236,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 ### Cashier
 
-**Cashier home.** The search box is ready for typing at once. It finds patients by number, name or phone. Below it is today’s list: patient, total, paid, balance and status. The main button is **New bill**.
+**Cashier home.** The search box is ready for typing at once. It finds patients by number, name or phone, and any bill by its receipt number, also from an earlier day. Below it is today’s list: patient, total, paid, balance and status. The main button is **New bill**.
 
 **New patient.** Four fields: name, phone, sex and age. Age accepts years or months. Phone can be empty. If the phone or a similar name exists, it shows “Is this the same person?” and lets the cashier choose. **Unknown patient** fills in a placeholder name.
 
@@ -249,7 +250,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Walk-in sale.** On the New patient page, the cashier can choose **Walk-in sale**. It opens a bill with no patient record, for drugs and other stock items only, and the buyer’s name is optional. It must be paid in full, because a debt needs a name, so Pay later and Admit are not shown. If the person turns out to need care or credit, the cashier adds their details and it becomes a normal bill. The pharmacy sees it as “Walk-in” with its receipt number, only after it is paid. Walk-in sales never appear in the patient list.
 
-**Bill.** The patient is at the top, with any older debt shown. One search box finds services and drugs, and shows price and pharmacy stock. Enter adds an item with quantity 1. The right side shows total, paid and balance in large numbers. Buttons: **Take payment**, **Admit**, **Print bill**. If the patient already has an open visit, New bill continues it.
+**Bill.** The patient is at the top, with any older debt shown. One search box finds services and drugs, and shows price and pharmacy stock. Enter adds an item with quantity 1. The right side shows total, paid and balance in large numbers. Buttons: **Take payment**, **Admit**, **Print bill**. If the patient already has an open visit, New bill continues it. A long bill can be seen by item or day by day, and prints as it is shown. While the patient is admitted, the paper says that it is not the final bill.
 
 **Pay later.** Every bill has this button. It saves the bill, asks for no reason and returns to Cashier home, where the balance shows as unpaid or part-paid. Removing an unsaved item offers Undo for a few seconds.
 
@@ -257,25 +258,25 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Take payment.** The amount starts as the full balance and can be lowered. Methods are Cash, MTN MoMo and Orange Money. For cash, typing the amount given shows the change due. Saving prints the receipt, then offers Print again, New bill and Back to Cashier. If the person is also a pharmacist, **Dispense now** appears.
 
-**Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip.
+**Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip. Correct accepts 0, for money that was never taken or belongs to another patient. A payment that was partly refunded cannot be corrected, only refunded further. Both also work on a payment from a closed day. If two computers offline change the same payment, both entries are saved and flagged.
 
-**Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so.
+**Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
 
 ### Patients
 
 - **Patient list:** search and open a patient.
 - **Patient page:** details, visits, payments and total debt.
 - **Admitted patients:** bed, days in, total, paid and balance. From here the cashier can take a payment, change bed or discharge.
-- **Admit:** choose room type, type the bed label, and take a deposit now or later.
-- **Discharge:** shows items, room nights, total, paid, balance and last sync time. It warns if the computer is offline or drugs are still to be given, then prints the final bill.
+- **Admit:** choose room type, type the bed label, and take a deposit now or later. The admission time is now unless changed to an earlier one. The first night is on the bill from that moment.
+- **Discharge:** shows items, room nights, total, paid, balance and last sync time. It warns if the computer is offline or drugs are still to be given, then prints the final bill. “Left at” is now unless changed to an earlier time, but not before the last bed began. If the deposit was more than the bill, the bill then shows “To give back” with Refund. Undo discharge is on the closed bill and needs a reason. For a patient admitted by mistake, the cashier discharges and then cancels the room charge.
 
 ### Pharmacy
 
-- **Waiting list:** bills with drugs left to give, newest activity first, marked Paid, Part-paid or Unpaid. It updates by itself. Search also finds a receipt or patient number.
+- **Waiting list:** bills with drugs left to give, newest activity first, marked Paid, Part-paid or Unpaid. It updates by itself. Search also finds a receipt or patient number, and bills with everything given. An emergency stays in the list for 24 hours after it was opened, also with nothing left to give, so the nurse’s paper can be entered later.
 - **Dispense:** shows each drug, quantity left, and the batch and expiry the system chose. The main button is **Dispense all**, and quantities can be lowered.
 - **Unpaid outpatient bills:** warned or blocked, following the hospital’s setting. Block applies while the bill has any balance left.
-- **Admitted patients:** the pharmacist can search a drug, add it to the bill and dispense it in one step.
-- **Return:** choose a past dispense, a quantity and a reason.
+- **Admitted patients:** the list shows room, bed and drugs to give, without money. The pharmacist can search a drug, add it to the bill and dispense it in one step. A cashier who adds a drug for an admitted patient sees the same notice as for an emergency, and can continue.
+- **Return:** choose a past dispense, a quantity and a reason, and answer “Can it be used again?”. With No, it comes off the patient as usual but does not go back into stock. The screen shows how many already came back, and no more than the rest can be taken back. If two offline computers together take back too many, both are saved and flagged.
 
 **Emergency.** The pharmacist can open an emergency visit without waiting for the cashier, add the drugs and dispense them. The visit then appears on Cashier home, marked Emergency, for the details and payment.
 
@@ -283,13 +284,16 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 ### Inventory
 
-- **Stock list:** product, store quantity, pharmacy quantity, nearest expiry and warnings. Filters: Low, Expiring, Expired and Out of stock.
+- **Stock list:** product, store quantity, pharmacy quantity, nearest expiry and warnings. Filters: Low, Expiring, Expired and Out of stock. Low compares the store and pharmacy together with the product’s level.
 - **Product page:** batches, movements, pack sizes and barcodes.
-- **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Batch and expiry are required.
-- **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy or a department. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
+- **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Batch and expiry are required, and the cost of that unit is optional. The delivery date is today unless changed to an earlier day. The same supplier and invoice number again gives a warning, not a block.
+- **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy, a department, or back to the main store from the pharmacy. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
 - **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
 - **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, with an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
-- **Count stock:** choose a location, type counted quantities, see the differences, then save with a note.
+- **Count stock:** choose a location, type counted quantities, see the differences, then save with a note. A batch on the shelf that the app does not list can be added with its number and expiry. If a count changes elsewhere after it was typed, that row asks to count it again.
+- **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost or Other. Other needs a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.
+- **Unfinished delivery, send-out or count:** kept on that computer under the name of the person who started it, and never synced. Only that person sees the notice on the Stock page, with Open and Discard.
+- **First counts:** while a chosen drug still needs its first count, the Stock page says how many and opens Prices and stock.
 
 ### Barcode scanner
 
@@ -327,7 +331,7 @@ A USB scanner works like a keyboard: plug it in and scan. The browser cannot tel
 1. **French keyboards:** digits are read from the key’s position, not from the character it types, so they are right on AZERTY and QWERTY, with or without Shift.
 2. **Product numbers** of 8, 12, 13 or 14 digits with a correct check digit are stored as 14 digits with zeros in front, so the same product matches whichever way it is printed.
 3. **Square codes with batch data (GS1 DataMatrix or QR):** only the product number is used for now. The batch and expiry are typed.
-4. **Other codes** up to 48 characters are stored as read. Longer ones, such as web links, are refused.
+4. **Other codes** of 6 to 48 characters are stored as read. Longer ones, such as web links, are refused. A typed number of 8, 12, 13 or 14 digits with a wrong check digit is refused as a typing mistake, but the same code can be scanned.
 
 **Test scanner,** in Settings under Computers, shows what was read and says whether it works. It also says what to change when a scanner sends wrong characters or no Enter.
 
@@ -345,18 +349,19 @@ All reports use the synced local data, state when it was last updated, and expor
 | Daily | For any date: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason |
 | Debts | Patients who owe, amount and age of debt |
 | Closings | Every cash closing with its difference |
-| Stock | Stock value where cost is known, low, expiring, and count differences |
+| Stock | Stock value where cost is known, low, expiring, count differences, and stock removed this month for each reason, with its value where cost is known |
 | Activity log | Who did what and when. Needs the internet. |
 | Issues | Flagged problems, which an Admin can mark as checked |
 
 ### Settings (Admin)
 
 - **Hospital:** name, short name, logo, main colour, contacts, receipt footer, paper width, language, the unpaid dispensing rule and the room charge rule.
-- **Staff:** add, change roles, reset password and deactivate.
+- **Staff:** add, correct a name, change roles, reset password, deactivate and activate again. Activating again gives a new one-time password in the same step, so the old password never works again.
 - **Services and prices**, and **Products and units.**
 - **Setup data:** typed by hand, see Entering services, drugs and stock by hand. There is no import screen. If a hospital agrees and its old system can export its list, MPG loads that file once with a script, and an Admin checks the prices before work starts.
-- **Computers:** list of devices, their labels and when they last synced.
+- **Computers:** list of devices, their labels and when they last synced. An Admin can change the name and department of any of them. The computer itself follows at its next sync.
 - **What’s next:** one page describing departments that can be added later.
+- **Stop using and Use again:** a service or drug is never deleted, only stopped with its “active” field. It then no longer appears when adding to a bill, and old bills do not change. The app does not let an Admin stop a drug that still has stock. The server does not check this, because stock from another computer can arrive later. So a stopped drug with stock stays in the stock list, marked as stopped, and can still be counted, removed, sent out, or given if it is already on a bill.
 
 ### Hospital branding
 
@@ -401,10 +406,10 @@ MPG creates each hospital with a script, and the hospital does the rest on the n
 Most hospitals start from paper, so typing is the normal way. The first hospital has its drug list on paper, and staff tick and type from it.
 
 1. **Services:** one table with name, category and price. Enter moves to the next row.
-2. **Drugs:** a ready list of common drugs, with strength and form. The person searches, ticks what the hospital has, and adds missing ones by name. Ticked drugs are copied into the hospital’s own list, where everything can be changed.
+2. **Drugs:** a ready list of common drugs, with strength and form. The person searches, ticks what the hospital has, and adds missing ones by name. Ticked drugs are copied into the hospital’s own list, where everything can be changed. The same drug ticked on two computers offline becomes one record.
 3. **Prices, packs and stock:** the ticked drugs become rows with selling price, pack size, quantity in store, quantity in pharmacy and expiry. The batch number is optional for opening stock. Several expiry dates mean several rows.
 4. **Each finished row is saved at once.** Closing the page loses nothing, and the page shows how many drugs still need a price or a count.
-5. **A drug without a price** cannot be added to an ordinary bill, and the message says who can set it. For an emergency or admitted patient it is given out all the same, and goes on the bill as “Price needed” until an Admin sets the price there once (op `bill.set_price`). A drug without a count can be sold and given out, with the normal low-stock warning.
+5. **A service or drug without a price** cannot be added to an ordinary bill, and the message says who can set it. For an emergency or admitted patient a drug is given out all the same, and goes on the bill as “Price needed” until an Admin sets the price there once (op `bill.set_price`). A drug without a count can be sold and given out, with the normal low-stock warning.
 6. **Who may do it:** an Admin sets names and prices. A Storekeeper can also enter quantities and expiry dates.
 
 **Source of the drug list:** the electronic WHO Model List of Essential Medicines, whose licence (CC BY 3.0 IGO) allows commercial use with credit. The app credits it on the About line in Settings, without the WHO logo and without suggesting that WHO supports the product. It is never used in advertising. Names are generic drug names, which are public property. A pharmacist must check the list before live use. Cameroon’s national list is not copied, because no licence for reusing it was found.
@@ -519,12 +524,25 @@ The test version is for one hospital in Cameroon. These choices are made now bec
 
 **Later list, not to be built:** a Nurse role, scanning with a phone or tablet camera, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, reading batch and expiry from GS1 codes, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
 
+**Two ideas for the later list from Malcom, December 25, 2026.** They wait for what the hospital says about scanners, and about phones or computers for nurses and doctors.
+
+1. **A phone as barcode scanner,** for the pharmacy and the store. A scanning page on the phone is linked once to one computer by a square code on its screen. The phone shows no patient data. Its scans are treated like those of a USB scanner, with the same rules. It needs the internet on both, so search by name stays the way to work without it.
+2. **Doctors and nurses send items to the bill.** They pick drugs and services for a patient, with no diagnosis or notes. The list waits for the cashier to check before it goes on the bill, and the waiting never holds up care. It could use the Nurse role on the later list, and a Doctor role added the same way.
+
+### To confirm with the hospital, do not build yet
+
+These are not decided and belong to no stage. Each one notes the usual way in other systems, as a starting point for the talk with the hospital.
+
+1. **Cash handover:** today the cashier closes the day, and nothing records who received the money. In one [open-source hospital system](https://github-wiki-see.page/m/hmislk/hmis/wiki/Finance-Shift-Handover), the cashier hands over the shift’s totals by payment method to a named person. That person accepts, which can print a receipt, or sends it back for correction. For us: the treasurer opens a closing, types the amount received and confirms, and any difference stays on record. To ask: who receives the money, how often, and do they sign for it today?
+2. **Writing off a debt:** today a debt stays until it is paid. The usual way is that someone other than the person who takes the money approves it, as in the rules of the [US Indian Health Service](https://www.ihs.gov/ihm/pc/part-5/chapter-1-third-party-revenue-accounts-management-and-internal-controls) and [Duke University](https://finance.duke.edu/accounting/gap/m200-035/). For us: only an Admin who did not take payments on that bill, with a reason, as its own entry that never counts as a payment. Reports show it apart, and the debt stays on record. To ask: who may decide this, and for which reasons?
+
 ### After the first trial, do not build yet
 
-Malcom moved these out of the first version on December 24, 2026. They come first after the trial.
+These were moved out of the first version on December 24, 2026. They come first after the trial.
 
 1. **Setup guide for new hospitals:** a private link from MPG that works once and ends after 7 days, then six saved steps: first Admin, profile, departments and number of computers, staff, services with drugs and stock, computers. A checklist shows each computer as Waiting, Installed or Ready, and MPG sees the progress without any patient data.
 2. **Extra paper sizes:** 58 mm, 80 mm and A4, apart from the one already built.
 3. **When a hospital stops paying:** a notice to Admins for 30 days, then a pause. A pause turns off new ordinary bills, walk-in sales and deliveries. Open visits can be finished, Emergency still works, and viewing, printing and export always work. The pause is in the app only, and the server still accepts what already happened.
 4. **The hospital’s logo on papers,** in black and white, with a setting to turn it off.
 5. **Excel import screens** for services, products and opening stock: a template to download, then every row shown with its errors before anything is saved.
+6. **Joining two records of the same patient:** an Admin joins two patient records made by mistake, with their visits, payments and debts. Until then, the warning about similar names helps to prevent it.

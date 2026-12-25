@@ -1,0 +1,1708 @@
+{
+  "version": 1,
+  "checked_by_pharmacist": false,
+  "note": "Based on the electronic WHO Model List of Essential Medicines (World Health Organization, CC BY 3.0 IGO) and changed for this app. WHO does not endorse this product. Entries with source \"added\" are not from WHO. A pharmacist must check this list before live use.",
+  "drugs": [
+    {
+      "key": "acetylsalicylic-acid-aspirin-100-mg-tablet",
+      "en": "Acetylsalicylic acid (aspirin)",
+      "fr": "Acide acétylsalicylique (aspirine)",
+      "strength": "100 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "acetylsalicylic-acid-aspirin-500-mg-tablet",
+      "en": "Acetylsalicylic acid (aspirin)",
+      "fr": "Acide acétylsalicylique (aspirine)",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "aciclovir-200-mg-tablet",
+      "en": "Aciclovir",
+      "fr": "Aciclovir",
+      "strength": "200 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "albendazole-400-mg-tablet",
+      "en": "Albendazole",
+      "fr": "Albendazole",
+      "strength": "400 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "amitriptyline-25-mg-tablet",
+      "en": "Amitriptyline",
+      "fr": "Amitriptyline",
+      "strength": "25 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "amlodipine-5-mg-tablet",
+      "en": "Amlodipine",
+      "fr": "Amlodipine",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "amoxicillin-125-mg-5-ml-syrup",
+      "en": "Amoxicillin",
+      "fr": "Amoxicilline",
+      "strength": "125 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "amoxicillin-250-mg-capsule",
+      "en": "Amoxicillin",
+      "fr": "Amoxicilline",
+      "strength": "250 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "amoxicillin-250-mg-5-ml-syrup",
+      "en": "Amoxicillin",
+      "fr": "Amoxicilline",
+      "strength": "250 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "amoxicillin-500-mg-capsule",
+      "en": "Amoxicillin",
+      "fr": "Amoxicilline",
+      "strength": "500 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "amoxicillin-clavulanic-acid-500-mg-125-mg-tablet",
+      "en": "Amoxicillin + clavulanic acid",
+      "fr": "Amoxicilline + acide clavulanique",
+      "strength": "500 mg + 125 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ampicillin-1-g-injection",
+      "en": "Ampicillin",
+      "fr": "Ampicilline",
+      "strength": "1 g",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ampicillin-500-mg-injection",
+      "en": "Ampicillin",
+      "fr": "Ampicilline",
+      "strength": "500 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "artemether-40-mg-ml-injection",
+      "en": "Artemether",
+      "fr": "Artéméther",
+      "strength": "40 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "artemether-lumefantrine-20-mg-120-mg-tablet",
+      "en": "Artemether + lumefantrine",
+      "fr": "Artéméther + luméfantrine",
+      "strength": "20 mg + 120 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "artesunate-120-mg-injection",
+      "en": "Artesunate",
+      "fr": "Artésunate",
+      "strength": "120 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "artesunate-60-mg-injection",
+      "en": "Artesunate",
+      "fr": "Artésunate",
+      "strength": "60 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "artesunate-amodiaquine-100-mg-270-mg-tablet",
+      "en": "Artesunate + amodiaquine",
+      "fr": "Artésunate + amodiaquine",
+      "strength": "100 mg + 270 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "artesunate-amodiaquine-25-mg-67p5-mg-tablet",
+      "en": "Artesunate + amodiaquine",
+      "fr": "Artésunate + amodiaquine",
+      "strength": "25 mg + 67.5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "artesunate-amodiaquine-50-mg-135-mg-tablet",
+      "en": "Artesunate + amodiaquine",
+      "fr": "Artésunate + amodiaquine",
+      "strength": "50 mg + 135 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ascorbic-acid-vitamin-c-50-mg-tablet",
+      "en": "Ascorbic acid (vitamin C)",
+      "fr": "Acide ascorbique (vitamine C)",
+      "strength": "50 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "atropine-1-mg-ml-injection",
+      "en": "Atropine",
+      "fr": "Atropine",
+      "strength": "1 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "azithromycin-200-mg-5-ml-syrup",
+      "en": "Azithromycin",
+      "fr": "Azithromycine",
+      "strength": "200 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "azithromycin-250-mg-tablet",
+      "en": "Azithromycin",
+      "fr": "Azithromycine",
+      "strength": "250 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "azithromycin-500-mg-tablet",
+      "en": "Azithromycin",
+      "fr": "Azithromycine",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "benzathine-benzylpenicillin-2p4-million-iu-injection",
+      "en": "Benzathine benzylpenicillin",
+      "fr": "Benzathine benzylpénicilline",
+      "strength": "2.4 million IU",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "benzyl-benzoate-25-pc-lotion",
+      "en": "Benzyl benzoate",
+      "fr": "Benzoate de benzyle",
+      "strength": "25%",
+      "form": "lotion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "benzylpenicillin-1-million-iu-injection",
+      "en": "Benzylpenicillin",
+      "fr": "Benzylpénicilline",
+      "strength": "1 million IU",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "betamethasone-0p1-pc-cream",
+      "en": "Betamethasone",
+      "fr": "Bétaméthasone",
+      "strength": "0.1%",
+      "form": "cream",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "bisoprolol-5-mg-tablet",
+      "en": "Bisoprolol",
+      "fr": "Bisoprolol",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "bupivacaine-for-spinal-use-0p5-pc-4-ml-injection",
+      "en": "Bupivacaine, for spinal use",
+      "fr": "Bupivacaïne, rachianesthésie",
+      "strength": "0.5%, 4 ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "calamine-lotion",
+      "en": "Calamine",
+      "fr": "Calamine",
+      "strength": null,
+      "form": "lotion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "calcium-500-mg-tablet",
+      "en": "Calcium",
+      "fr": "Calcium",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "calcium-gluconate-100-mg-ml-injection",
+      "en": "Calcium gluconate",
+      "fr": "Gluconate de calcium",
+      "strength": "100 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "carbamazepine-200-mg-tablet",
+      "en": "Carbamazepine",
+      "fr": "Carbamazépine",
+      "strength": "200 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "cefalexin-500-mg-capsule",
+      "en": "Cefalexin",
+      "fr": "Céfalexine",
+      "strength": "500 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "cefazolin-1-g-injection",
+      "en": "Cefazolin",
+      "fr": "Céfazoline",
+      "strength": "1 g",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "cefixime-100-mg-5-ml-syrup",
+      "en": "Cefixime",
+      "fr": "Céfixime",
+      "strength": "100 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "cefixime-200-mg-tablet",
+      "en": "Cefixime",
+      "fr": "Céfixime",
+      "strength": "200 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ceftriaxone-1-g-injection",
+      "en": "Ceftriaxone",
+      "fr": "Ceftriaxone",
+      "strength": "1 g",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ceftriaxone-500-mg-injection",
+      "en": "Ceftriaxone",
+      "fr": "Ceftriaxone",
+      "strength": "500 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "chlorhexidine-5-pc-solution",
+      "en": "Chlorhexidine",
+      "fr": "Chlorhexidine",
+      "strength": "5%",
+      "form": "solution",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "chlorphenamine-4-mg-tablet",
+      "en": "Chlorphenamine",
+      "fr": "Chlorphénamine",
+      "strength": "4 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "ciprofloxacin-2-mg-ml-infusion",
+      "en": "Ciprofloxacin",
+      "fr": "Ciprofloxacine",
+      "strength": "2 mg/ml",
+      "form": "infusion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ciprofloxacin-500-mg-tablet",
+      "en": "Ciprofloxacin",
+      "fr": "Ciprofloxacine",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "clarithromycin-500-mg-tablet",
+      "en": "Clarithromycin",
+      "fr": "Clarithromycine",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "clindamycin-150-mg-capsule",
+      "en": "Clindamycin",
+      "fr": "Clindamycine",
+      "strength": "150 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "clopidogrel-75-mg-tablet",
+      "en": "Clopidogrel",
+      "fr": "Clopidogrel",
+      "strength": "75 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "clotrimazole-500-mg-pessary",
+      "en": "Clotrimazole",
+      "fr": "Clotrimazole",
+      "strength": "500 mg",
+      "form": "pessary",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "clotrimazole-vaginal-1-pc-cream",
+      "en": "Clotrimazole, vaginal",
+      "fr": "Clotrimazole, vaginal",
+      "strength": "1%",
+      "form": "cream",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "cloxacillin-500-mg-capsule",
+      "en": "Cloxacillin",
+      "fr": "Cloxacilline",
+      "strength": "500 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "cloxacillin-500-mg-injection",
+      "en": "Cloxacillin",
+      "fr": "Cloxacilline",
+      "strength": "500 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "codeine-30-mg-tablet",
+      "en": "Codeine",
+      "fr": "Codéine",
+      "strength": "30 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "dexamethasone-4-mg-tablet",
+      "en": "Dexamethasone",
+      "fr": "Dexaméthasone",
+      "strength": "4 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "dexamethasone-4-mg-ml-injection",
+      "en": "Dexamethasone",
+      "fr": "Dexaméthasone",
+      "strength": "4 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "diazepam-5-mg-tablet",
+      "en": "Diazepam",
+      "fr": "Diazépam",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "diazepam-5-mg-ml-injection",
+      "en": "Diazepam",
+      "fr": "Diazépam",
+      "strength": "5 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "diclofenac-50-mg-tablet",
+      "en": "Diclofenac",
+      "fr": "Diclofénac",
+      "strength": "50 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "diclofenac-75-mg-3-ml-injection",
+      "en": "Diclofenac",
+      "fr": "Diclofénac",
+      "strength": "75 mg/3 ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "digoxin-250-mcg-tablet",
+      "en": "Digoxin",
+      "fr": "Digoxine",
+      "strength": "250 mcg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "doxycycline-100-mg-tablet",
+      "en": "Doxycycline",
+      "fr": "Doxycycline",
+      "strength": "100 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "enalapril-10-mg-tablet",
+      "en": "Enalapril",
+      "fr": "Énalapril",
+      "strength": "10 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "enalapril-5-mg-tablet",
+      "en": "Enalapril",
+      "fr": "Énalapril",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "enoxaparin-40-mg-0p4-ml-injection",
+      "en": "Enoxaparin",
+      "fr": "Énoxaparine",
+      "strength": "40 mg/0.4 ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "epinephrine-adrenaline-1-mg-ml-injection",
+      "en": "Epinephrine (adrenaline)",
+      "fr": "Épinéphrine (adrénaline)",
+      "strength": "1 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ergometrine-200-mcg-ml-injection",
+      "en": "Ergometrine",
+      "fr": "Ergométrine",
+      "strength": "200 mcg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "erythromycin-500-mg-tablet",
+      "en": "Erythromycin",
+      "fr": "Érythromycine",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "ethanol-alcohol-70-pc-solution",
+      "en": "Ethanol (alcohol)",
+      "fr": "Éthanol (alcool)",
+      "strength": "70%",
+      "form": "solution",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ethinylestradiol-levonorgestrel-30-mcg-150-mcg-tablet",
+      "en": "Ethinylestradiol + levonorgestrel",
+      "fr": "Éthinylestradiol + lévonorgestrel",
+      "strength": "30 mcg + 150 mcg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ferrous-salt-iron-60-mg-iron-tablet",
+      "en": "Ferrous salt (iron)",
+      "fr": "Sel ferreux (fer)",
+      "strength": "60 mg iron",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ferrous-salt-folic-acid-60-mg-iron-400-mcg-tablet",
+      "en": "Ferrous salt + folic acid",
+      "fr": "Sel ferreux + acide folique",
+      "strength": "60 mg iron + 400 mcg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "fluconazole-50-mg-capsule",
+      "en": "Fluconazole",
+      "fr": "Fluconazole",
+      "strength": "50 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "fluoxetine-20-mg-capsule",
+      "en": "Fluoxetine",
+      "fr": "Fluoxétine",
+      "strength": "20 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "folic-acid-5-mg-tablet",
+      "en": "Folic acid",
+      "fr": "Acide folique",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "furosemide-10-mg-ml-injection",
+      "en": "Furosemide",
+      "fr": "Furosémide",
+      "strength": "10 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "furosemide-40-mg-tablet",
+      "en": "Furosemide",
+      "fr": "Furosémide",
+      "strength": "40 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "gentamicin-40-mg-ml-injection",
+      "en": "Gentamicin",
+      "fr": "Gentamicine",
+      "strength": "40 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "gentamicin-for-eyes-0p3-pc-drops",
+      "en": "Gentamicin, for eyes",
+      "fr": "Gentamicine, ophtalmique",
+      "strength": "0.3%",
+      "form": "drops",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "gliclazide-80-mg-tablet",
+      "en": "Gliclazide",
+      "fr": "Gliclazide",
+      "strength": "80 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "glucose-10-pc-500-ml-infusion",
+      "en": "Glucose",
+      "fr": "Glucose",
+      "strength": "10%, 500 ml",
+      "form": "infusion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "glucose-5-pc-500-ml-infusion",
+      "en": "Glucose",
+      "fr": "Glucose",
+      "strength": "5%, 500 ml",
+      "form": "infusion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "glucose-50-pc-injection",
+      "en": "Glucose",
+      "fr": "Glucose",
+      "strength": "50%",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "griseofulvin-250-mg-tablet",
+      "en": "Griseofulvin",
+      "fr": "Griséofulvine",
+      "strength": "250 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "haloperidol-5-mg-tablet",
+      "en": "Haloperidol",
+      "fr": "Halopéridol",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "haloperidol-5-mg-ml-injection",
+      "en": "Haloperidol",
+      "fr": "Halopéridol",
+      "strength": "5 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "heparin-sodium-5000-iu-ml-injection",
+      "en": "Heparin sodium",
+      "fr": "Héparine sodique",
+      "strength": "5,000 IU/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "hydralazine-20-mg-injection",
+      "en": "Hydralazine",
+      "fr": "Hydralazine",
+      "strength": "20 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "hydrochlorothiazide-25-mg-tablet",
+      "en": "Hydrochlorothiazide",
+      "fr": "Hydrochlorothiazide",
+      "strength": "25 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "hydrocortisone-1-pc-cream",
+      "en": "Hydrocortisone",
+      "fr": "Hydrocortisone",
+      "strength": "1%",
+      "form": "cream",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "hydrocortisone-100-mg-injection",
+      "en": "Hydrocortisone",
+      "fr": "Hydrocortisone",
+      "strength": "100 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "hydroxocobalamin-vitamin-b12-1-mg-ml-injection",
+      "en": "Hydroxocobalamin (vitamin B12)",
+      "fr": "Hydroxocobalamine (vitamine B12)",
+      "strength": "1 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "hyoscine-butylbromide-10-mg-tablet",
+      "en": "Hyoscine butylbromide",
+      "fr": "Butylbromure de scopolamine",
+      "strength": "10 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "hyoscine-butylbromide-20-mg-ml-injection",
+      "en": "Hyoscine butylbromide",
+      "fr": "Butylbromure de scopolamine",
+      "strength": "20 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ibuprofen-100-mg-5-ml-syrup",
+      "en": "Ibuprofen",
+      "fr": "Ibuprofène",
+      "strength": "100 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ibuprofen-200-mg-tablet",
+      "en": "Ibuprofen",
+      "fr": "Ibuprofène",
+      "strength": "200 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ibuprofen-400-mg-tablet",
+      "en": "Ibuprofen",
+      "fr": "Ibuprofène",
+      "strength": "400 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "insulin-intermediate-acting-100-iu-ml-10-ml-injection",
+      "en": "Insulin, intermediate-acting",
+      "fr": "Insuline intermédiaire",
+      "strength": "100 IU/ml, 10 ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "insulin-short-acting-100-iu-ml-10-ml-injection",
+      "en": "Insulin, short-acting",
+      "fr": "Insuline rapide",
+      "strength": "100 IU/ml, 10 ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "isosorbide-dinitrate-5-mg-tablet",
+      "en": "Isosorbide dinitrate",
+      "fr": "Dinitrate d’isosorbide",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ivermectin-3-mg-tablet",
+      "en": "Ivermectin",
+      "fr": "Ivermectine",
+      "strength": "3 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ketamine-50-mg-ml-injection",
+      "en": "Ketamine",
+      "fr": "Kétamine",
+      "strength": "50 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "levonorgestrel-1p5-mg-tablet",
+      "en": "Levonorgestrel",
+      "fr": "Lévonorgestrel",
+      "strength": "1.5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "levothyroxine-50-mcg-tablet",
+      "en": "Levothyroxine",
+      "fr": "Lévothyroxine",
+      "strength": "50 mcg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "lidocaine-1-pc-injection",
+      "en": "Lidocaine",
+      "fr": "Lidocaïne",
+      "strength": "1%",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "lidocaine-2-pc-injection",
+      "en": "Lidocaine",
+      "fr": "Lidocaïne",
+      "strength": "2%",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "loratadine-10-mg-tablet",
+      "en": "Loratadine",
+      "fr": "Loratadine",
+      "strength": "10 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "losartan-50-mg-tablet",
+      "en": "Losartan",
+      "fr": "Losartan",
+      "strength": "50 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "magnesium-sulfate-0p5-g-ml-injection",
+      "en": "Magnesium sulfate",
+      "fr": "Sulfate de magnésium",
+      "strength": "0.5 g/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "mannitol-20-pc-infusion",
+      "en": "Mannitol",
+      "fr": "Mannitol",
+      "strength": "20%",
+      "form": "infusion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "mebendazole-100-mg-tablet",
+      "en": "Mebendazole",
+      "fr": "Mébendazole",
+      "strength": "100 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "mebendazole-500-mg-tablet",
+      "en": "Mebendazole",
+      "fr": "Mébendazole",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "medroxyprogesterone-150-mg-ml-injection",
+      "en": "Medroxyprogesterone",
+      "fr": "Médroxyprogestérone",
+      "strength": "150 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "metformin-500-mg-tablet",
+      "en": "Metformin",
+      "fr": "Metformine",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "methyldopa-250-mg-tablet",
+      "en": "Methyldopa",
+      "fr": "Méthyldopa",
+      "strength": "250 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "metoclopramide-10-mg-tablet",
+      "en": "Metoclopramide",
+      "fr": "Métoclopramide",
+      "strength": "10 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "metoclopramide-5-mg-ml-injection",
+      "en": "Metoclopramide",
+      "fr": "Métoclopramide",
+      "strength": "5 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "metronidazole-200-mg-5-ml-syrup",
+      "en": "Metronidazole",
+      "fr": "Métronidazole",
+      "strength": "200 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "metronidazole-250-mg-tablet",
+      "en": "Metronidazole",
+      "fr": "Métronidazole",
+      "strength": "250 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "metronidazole-500-mg-tablet",
+      "en": "Metronidazole",
+      "fr": "Métronidazole",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "metronidazole-500-mg-100-ml-infusion",
+      "en": "Metronidazole",
+      "fr": "Métronidazole",
+      "strength": "500 mg/100 ml",
+      "form": "infusion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "miconazole-2-pc-cream",
+      "en": "Miconazole",
+      "fr": "Miconazole",
+      "strength": "2%",
+      "form": "cream",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "midazolam-5-mg-ml-injection",
+      "en": "Midazolam",
+      "fr": "Midazolam",
+      "strength": "5 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "misoprostol-200-mcg-tablet",
+      "en": "Misoprostol",
+      "fr": "Misoprostol",
+      "strength": "200 mcg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "morphine-10-mg-ml-injection",
+      "en": "Morphine",
+      "fr": "Morphine",
+      "strength": "10 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "multivitamin-syrup",
+      "en": "Multivitamin",
+      "fr": "Multivitamines",
+      "strength": null,
+      "form": "syrup",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "mupirocin-2-pc-cream",
+      "en": "Mupirocin",
+      "fr": "Mupirocine",
+      "strength": "2%",
+      "form": "cream",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "naloxone-400-mcg-ml-injection",
+      "en": "Naloxone",
+      "fr": "Naloxone",
+      "strength": "400 mcg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "neostigmine-2p5-mg-ml-injection",
+      "en": "Neostigmine",
+      "fr": "Néostigmine",
+      "strength": "2.5 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "nifedipine-10-mg-capsule",
+      "en": "Nifedipine",
+      "fr": "Nifédipine",
+      "strength": "10 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "nitrofurantoin-100-mg-tablet",
+      "en": "Nitrofurantoin",
+      "fr": "Nitrofurantoïne",
+      "strength": "100 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "nystatin-100000-iu-ml-syrup",
+      "en": "Nystatin",
+      "fr": "Nystatine",
+      "strength": "100,000 IU/ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "omeprazole-20-mg-capsule",
+      "en": "Omeprazole",
+      "fr": "Oméprazole",
+      "strength": "20 mg",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "omeprazole-40-mg-injection",
+      "en": "Omeprazole",
+      "fr": "Oméprazole",
+      "strength": "40 mg",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ondansetron-2-mg-ml-injection",
+      "en": "Ondansetron",
+      "fr": "Ondansétron",
+      "strength": "2 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ondansetron-4-mg-tablet",
+      "en": "Ondansetron",
+      "fr": "Ondansétron",
+      "strength": "4 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "oral-rehydration-salts-for-1-litre-sachet",
+      "en": "Oral rehydration salts",
+      "fr": "Sels de réhydratation orale",
+      "strength": "for 1 litre",
+      "form": "sachet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "oxytocin-10-iu-ml-injection",
+      "en": "Oxytocin",
+      "fr": "Oxytocine",
+      "strength": "10 IU/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "paracetamol-120-mg-5-ml-syrup",
+      "en": "Paracetamol",
+      "fr": "Paracétamol",
+      "strength": "120 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "paracetamol-500-mg-tablet",
+      "en": "Paracetamol",
+      "fr": "Paracétamol",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "permethrin-5-pc-cream",
+      "en": "Permethrin",
+      "fr": "Perméthrine",
+      "strength": "5%",
+      "form": "cream",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "phenobarbital-100-mg-tablet",
+      "en": "Phenobarbital",
+      "fr": "Phénobarbital",
+      "strength": "100 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "phenobarbital-60-mg-ml-injection",
+      "en": "Phenobarbital",
+      "fr": "Phénobarbital",
+      "strength": "60 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "phenytoin-100-mg-tablet",
+      "en": "Phenytoin",
+      "fr": "Phénytoïne",
+      "strength": "100 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "phytomenadione-vitamin-k-1-mg-ml-injection",
+      "en": "Phytomenadione (vitamin K)",
+      "fr": "Phytoménadione (vitamine K)",
+      "strength": "1 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "phytomenadione-vitamin-k-10-mg-ml-injection",
+      "en": "Phytomenadione (vitamin K)",
+      "fr": "Phytoménadione (vitamine K)",
+      "strength": "10 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "potassium-chloride-11p2-pc-injection",
+      "en": "Potassium chloride",
+      "fr": "Chlorure de potassium",
+      "strength": "11.2%",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "povidone-iodine-10-pc-solution",
+      "en": "Povidone iodine",
+      "fr": "Povidone iodée",
+      "strength": "10%",
+      "form": "solution",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "praziquantel-600-mg-tablet",
+      "en": "Praziquantel",
+      "fr": "Praziquantel",
+      "strength": "600 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "prednisolone-5-mg-tablet",
+      "en": "Prednisolone",
+      "fr": "Prednisolone",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "primaquine-15-mg-tablet",
+      "en": "Primaquine",
+      "fr": "Primaquine",
+      "strength": "15 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "promethazine-25-mg-ml-injection",
+      "en": "Promethazine",
+      "fr": "Prométhazine",
+      "strength": "25 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "propofol-10-mg-ml-injection",
+      "en": "Propofol",
+      "fr": "Propofol",
+      "strength": "10 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "pyridoxine-vitamin-b6-25-mg-tablet",
+      "en": "Pyridoxine (vitamin B6)",
+      "fr": "Pyridoxine (vitamine B6)",
+      "strength": "25 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "quinine-300-mg-ml-injection",
+      "en": "Quinine",
+      "fr": "Quinine",
+      "strength": "300 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "ranitidine-150-mg-tablet",
+      "en": "Ranitidine",
+      "fr": "Ranitidine",
+      "strength": "150 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "retinol-vitamin-a-200000-iu-capsule",
+      "en": "Retinol (vitamin A)",
+      "fr": "Rétinol (vitamine A)",
+      "strength": "200,000 IU",
+      "form": "capsule",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "risperidone-2-mg-tablet",
+      "en": "Risperidone",
+      "fr": "Rispéridone",
+      "strength": "2 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "salbutamol-100-mcg-dose-inhaler",
+      "en": "Salbutamol",
+      "fr": "Salbutamol",
+      "strength": "100 mcg/dose",
+      "form": "inhaler",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "senna-7p5-mg-tablet",
+      "en": "Senna",
+      "fr": "Séné",
+      "strength": "7.5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "silver-sulfadiazine-1-pc-cream",
+      "en": "Silver sulfadiazine",
+      "fr": "Sulfadiazine argentique",
+      "strength": "1%",
+      "form": "cream",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "simvastatin-20-mg-tablet",
+      "en": "Simvastatin",
+      "fr": "Simvastatine",
+      "strength": "20 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "sodium-chloride-0p9-pc-500-ml-infusion",
+      "en": "Sodium chloride",
+      "fr": "Chlorure de sodium",
+      "strength": "0.9%, 500 ml",
+      "form": "infusion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "sodium-lactate-compound-ringers-lactate-500-ml-infusion",
+      "en": "Sodium lactate, compound (Ringer’s lactate)",
+      "fr": "Ringer lactate",
+      "strength": "500 ml",
+      "form": "infusion",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "sodium-valproate-200-mg-tablet",
+      "en": "Sodium valproate",
+      "fr": "Valproate de sodium",
+      "strength": "200 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "spironolactone-25-mg-tablet",
+      "en": "Spironolactone",
+      "fr": "Spironolactone",
+      "strength": "25 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "sulfadoxine-pyrimethamine-500-mg-25-mg-tablet",
+      "en": "Sulfadoxine + pyrimethamine",
+      "fr": "Sulfadoxine + pyriméthamine",
+      "strength": "500 mg + 25 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "sulfamethoxazole-trimethoprim-200-mg-40-mg-5-ml-syrup",
+      "en": "Sulfamethoxazole + trimethoprim",
+      "fr": "Sulfaméthoxazole + triméthoprime",
+      "strength": "200 mg + 40 mg/5 ml",
+      "form": "syrup",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "sulfamethoxazole-trimethoprim-400-mg-80-mg-tablet",
+      "en": "Sulfamethoxazole + trimethoprim",
+      "fr": "Sulfaméthoxazole + triméthoprime",
+      "strength": "400 mg + 80 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "sulfamethoxazole-trimethoprim-800-mg-160-mg-tablet",
+      "en": "Sulfamethoxazole + trimethoprim",
+      "fr": "Sulfaméthoxazole + triméthoprime",
+      "strength": "800 mg + 160 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "suxamethonium-50-mg-ml-injection",
+      "en": "Suxamethonium",
+      "fr": "Suxaméthonium",
+      "strength": "50 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "tetracycline-for-eyes-1-pc-ointment",
+      "en": "Tetracycline, for eyes",
+      "fr": "Tétracycline, ophtalmique",
+      "strength": "1%",
+      "form": "ointment",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "timolol-for-eyes-0p5-pc-drops",
+      "en": "Timolol, for eyes",
+      "fr": "Timolol, ophtalmique",
+      "strength": "0.5%",
+      "form": "drops",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "tinidazole-500-mg-tablet",
+      "en": "Tinidazole",
+      "fr": "Tinidazole",
+      "strength": "500 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "tranexamic-acid-100-mg-ml-injection",
+      "en": "Tranexamic acid",
+      "fr": "Acide tranexamique",
+      "strength": "100 mg/ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "vitamin-b-complex-tablet",
+      "en": "Vitamin B complex",
+      "fr": "Complexe vitamine B",
+      "strength": null,
+      "form": "tablet",
+      "category": "medicine",
+      "source": "added"
+    },
+    {
+      "key": "warfarin-5-mg-tablet",
+      "en": "Warfarin",
+      "fr": "Warfarine",
+      "strength": "5 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "water-for-injection-10-ml-injection",
+      "en": "Water for injection",
+      "fr": "Eau pour préparations injectables",
+      "strength": "10 ml",
+      "form": "injection",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "zinc-sulfate-20-mg-tablet",
+      "en": "Zinc sulfate",
+      "fr": "Sulfate de zinc",
+      "strength": "20 mg",
+      "form": "tablet",
+      "category": "medicine",
+      "source": "who"
+    },
+    {
+      "key": "adhesive-tape-piece",
+      "en": "Adhesive tape",
+      "fr": "Sparadrap",
+      "strength": null,
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "cannula-iv-20g-piece",
+      "en": "Cannula, IV",
+      "fr": "Cathéter veineux",
+      "strength": "20G",
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "cannula-iv-22g-piece",
+      "en": "Cannula, IV",
+      "fr": "Cathéter veineux",
+      "strength": "22G",
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "cotton-wool-500-g-piece",
+      "en": "Cotton wool",
+      "fr": "Coton hydrophile",
+      "strength": "500 g",
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "gauze-bandage-piece",
+      "en": "Gauze bandage",
+      "fr": "Bande de gaze",
+      "strength": null,
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "gloves-examination-piece",
+      "en": "Gloves, examination",
+      "fr": "Gants d’examen",
+      "strength": null,
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "gloves-surgical-sterile-piece",
+      "en": "Gloves, surgical, sterile",
+      "fr": "Gants chirurgicaux stériles",
+      "strength": null,
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "infusion-set-piece",
+      "en": "Infusion set",
+      "fr": "Perfuseur",
+      "strength": null,
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "syringe-with-needle-10-ml-piece",
+      "en": "Syringe with needle",
+      "fr": "Seringue avec aiguille",
+      "strength": "10 ml",
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "syringe-with-needle-5-ml-piece",
+      "en": "Syringe with needle",
+      "fr": "Seringue avec aiguille",
+      "strength": "5 ml",
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    },
+    {
+      "key": "urinary-catheter-16-ch-piece",
+      "en": "Urinary catheter",
+      "fr": "Sonde urinaire",
+      "strength": "16 Ch",
+      "form": "piece",
+      "category": "supply",
+      "source": "added"
+    }
+  ]
+}
