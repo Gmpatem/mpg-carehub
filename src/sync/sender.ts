@@ -6,8 +6,8 @@ import {
   deactivateStaffLocally,
   isStaffInactiveReason,
 } from '@/sync/client'
+import { loadWithRetry } from '@/lib/lazyWithRetry'
 import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
-import { parseOpPayload } from '@/sync/ops'
 
 export const PUSH_TIMEOUT_MS = 20_000
 export const PUSH_RETRY_DELAYS_MS = [2000, 5000, 15000, 60000] as const
@@ -426,6 +426,12 @@ export async function setAsideRejectedOpChain(
   const preChain = collectDependentChain(params.rejectedOpId, preActiveOps)
   if (preChain.length === 0) return
 
+  // Lazy-load Zod schema only when Set aside runs so initial Lock-screen JS stays lean
+  const { opSetAsidePayloadSchema } = await loadWithRetry(
+    () => import('@/sync/ops/op.set_aside'),
+    2,
+  )
+
   // Validate every generated op.set_aside payload with its Zod schema BEFORE touching local data
   const validatedPayloads = new Map<string, Record<string, unknown>>()
   for (const op of preChain) {
@@ -437,7 +443,7 @@ export async function setAsideRejectedOpChain(
       maker_staff_id: op.maker_staff_id,
       op_device_time: op.created_at,
     }
-    const parsed = parseOpPayload('op.set_aside', candidatePayload)
+    const parsed = opSetAsidePayloadSchema.safeParse(candidatePayload)
     if (!parsed.success) {
       throw new Error('invalid_set_aside_payload')
     }
@@ -480,7 +486,7 @@ export async function setAsideRejectedOpChain(
           maker_staff_id: op.maker_staff_id,
           op_device_time: op.created_at,
         }
-        const parsed = parseOpPayload('op.set_aside', opPayload)
+        const parsed = opSetAsidePayloadSchema.safeParse(opPayload)
         if (!parsed.success) {
           throw new Error('invalid_set_aside_payload')
         }

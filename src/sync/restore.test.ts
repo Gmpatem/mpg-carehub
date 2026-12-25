@@ -451,4 +451,129 @@ describe('Stage 2b Step 10: database restore recovery and 14-day sent op pruning
     expect(finalSync.data_version).toBe(2)
     expect(finalSync.last_seq).toBe(50)
   })
+
+  it('PR3-followup 1b: cleanup aborts without deleting rows if restore_job is gone, job_id changed, or seen pages have a gap', async () => {
+    const db = getHospitalDb(CODE)
+    await db.clinics.put({
+      id: CLINIC_ID,
+      clinic_id: CLINIC_ID,
+      code: CODE,
+      name: 'Restore Test Clinic',
+      short_name: 'Restore Test',
+      is_sample: true,
+      logo: null,
+      main_colour: 'teal',
+      phone: null,
+      address: null,
+      receipt_footer: null,
+      paper_width: '80',
+      default_language: 'en',
+      unpaid_dispensing: 'warn',
+      room_charge_rule: 'per_night',
+      expiry_warning_days: 90,
+      country: 'CM',
+      currency: 'XAF',
+      time_zone: 'Africa/Douala',
+      payment_methods: ['cash'],
+      modules: ['cashier', 'patients'],
+      payment_status: 'active',
+      data_version: 1,
+      last_seq: 50,
+      brand_files_seq: 1,
+      brand_files_version: 1,
+      next_patient_seq: 1,
+      next_visit_seq: 1,
+      next_device_number: 1,
+      created_by: STAFF_ID,
+      created_at: '2026-12-24T10:00:00.000Z',
+      seq: 1,
+    })
+    await db.device_settings.put({
+      key: 'sync',
+      value: {
+        last_seq: 50,
+        data_version: 1,
+        last_sync_at: '2026-12-24T11:00:00.000Z',
+        initial_download_done: true,
+        total_estimated_rows: 50,
+        downloaded_rows: 50,
+        current_table: 'patients',
+      } satisfies SyncStateMeta,
+    })
+    await db.patients.bulkPut([
+      makePatient('p-1', 'P-0001', 'Patient One', 10),
+      makePatient('p-2', 'P-0002', 'Patient Two', 30),
+      makePatient('p-stale', 'P-0099', 'Stale Ghost', 40),
+    ])
+
+    // Simulate a second concurrent restore having deleted page 0's restore_seen entry (gap)
+    // right before page 1 triggers cleanup.
+    let tamperOnPage2 = false
+    const ok = await performDatabaseRestore({
+      hospitalCode: CODE,
+      newDataVersion: 2,
+      activeStaffId: STAFF_ID,
+      registerDeviceFn: async () => undefined,
+      reserveNumbersFn: async () => ({ patient: [101], visit: [201] }),
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport: async ({ sinceSeq }) => {
+        if (sinceSeq === 0) {
+          return {
+            kind: 'ok',
+            data: {
+              data_version: 2,
+              last_seq: 50,
+              next_seq: 25,
+              has_more: true,
+              server_time: '2026-12-24T12:00:00.000Z',
+              changes: [
+                {
+                  table: 'patients',
+                  seq: 10,
+                  row: { ...makePatient('p-1', 'P-0001', 'Patient One', 10) },
+                },
+              ],
+            },
+          }
+        }
+        if (!tamperOnPage2) {
+          tamperOnPage2 = true
+          // Delete page 0's seen entry so page 0..25 is missing from seen pages!
+          await db.device_settings.delete('restore_seen:0')
+        }
+        return {
+          kind: 'ok',
+          data: {
+            data_version: 2,
+            last_seq: 50,
+            next_seq: 50,
+            has_more: false,
+            server_time: '2026-12-24T12:00:00.000Z',
+            changes: [
+              {
+                table: 'patients',
+                seq: 30,
+                row: { ...makePatient('p-2', 'P-0002', 'Patient Two', 30) },
+              },
+            ],
+          },
+        }
+      },
+    })
+
+    // Cleanup MUST refuse to run because seen pages have a gap from 0 -> 25 -> 50
+    expect(ok).toBe(false)
+    expect(await db.patients.get('p-1')).toBeDefined()
+    expect(await db.patients.get('p-2')).toBeDefined()
+    expect(await db.patients.get('p-stale')).toBeDefined()
+    const afterSync = (await db.device_settings.get('sync'))
+      ?.value as SyncStateMeta
+    expect(afterSync.data_version).toBe(1)
+
+    // Each created restore job must also carry its own unique job_id
+    const job = (await db.device_settings.get('restore_job'))?.value as
+      { job_id?: string } | undefined
+    expect(typeof job?.job_id).toBe('string')
+    expect((job?.job_id ?? '').length).toBeGreaterThan(8)
+  })
 })

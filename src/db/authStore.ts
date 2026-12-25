@@ -11,6 +11,7 @@ import type {
 
 export interface AuthOverview {
   knownPeople: LocalStaffAuthRecord[]
+  inactiveStaffIds: string[]
   computer: ComputerConfig | null
   existingDevices: DeviceRecord[]
   initialDownloadDone: boolean
@@ -56,6 +57,7 @@ export function useAuthOverview(
     if (!valid) {
       return {
         knownPeople: [] as LocalStaffAuthRecord[],
+        inactiveStaffIds: [] as string[],
         existingDevices: [] as DeviceRecord[],
         adminName: '',
       }
@@ -69,8 +71,10 @@ export function useAuthOverview(
     const activeAdmin = staffRows.find(
       (s) => s.active && s.roles.includes('admin'),
     )
+    const inactiveStaffIds = staffRows.filter((s) => !s.active).map((s) => s.id)
     return {
       knownPeople,
+      inactiveStaffIds,
       existingDevices,
       adminName: activeAdmin?.full_name ?? '',
     }
@@ -111,6 +115,7 @@ export function useAuthOverview(
   if (!valid) {
     return {
       knownPeople: [],
+      inactiveStaffIds: [],
       computer: null,
       existingDevices: [],
       initialDownloadDone: false,
@@ -123,6 +128,7 @@ export function useAuthOverview(
 
   return {
     knownPeople: reactiveCore.knownPeople,
+    inactiveStaffIds: reactiveCore.inactiveStaffIds,
     computer: deviceMeta.computer,
     existingDevices: reactiveCore.existingDevices,
     initialDownloadDone: deviceMeta.initialDownloadDone,

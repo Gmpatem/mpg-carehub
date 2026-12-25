@@ -39,6 +39,7 @@ export default defineConfig(({ mode }) => {
         injectRegister: null,
         manifest: false,
         workbox: {
+          clientsClaim: true,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
           globIgnores: escapedBrandPrefix ? [`${escapedBrandPrefix}/**`] : [],
           navigateFallback: '/index.html',

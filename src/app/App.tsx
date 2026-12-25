@@ -1,10 +1,12 @@
-import { useState } from 'react'
-import { lazy, Suspense } from 'react'
+import { Suspense, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
 import { AppShell } from '@/app/AppShell'
 import { BrowserCheck } from '@/app/BrowserCheck'
 import { getEnabledMenuItems, type ModuleSettings } from '@/app/modules'
+import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
 import { TooltipProvider } from '@/components/ui/tooltip'
+import { retryableLazy } from '@/lib/lazyWithRetry'
 import { initInstallPromptCapture } from '@/sync/device'
 
 initInstallPromptCapture()
@@ -19,9 +21,10 @@ import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 
 const includeGallery = import.meta.env.DEV || import.meta.env.MODE === 'test'
 
-const LazyGalleryPage = includeGallery
-  ? lazy(() => import('@/app/GalleryPage'))
+const LazyGalleryHandle = includeGallery
+  ? retryableLazy(() => import('@/app/GalleryPage'))
   : null
+const LazyGalleryPage = LazyGalleryHandle?.Component ?? null
 
 function HospitalRedirect({
   modulesOverride,
@@ -110,6 +113,7 @@ export interface AppProps {
 }
 
 export function App({ modules, initialUnlockedStaff }: AppProps) {
+  const { t } = useTranslation(['common'])
   const [unlockedRoles, setUnlockedRoles] = useState<string[] | undefined>(
     initialUnlockedStaff?.roles,
   )
@@ -134,71 +138,79 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
   return (
     <BrowserCheck>
       <TooltipProvider>
-        <BrowserRouter>
-          <Routes>
-            <Route path="/" element={<HospitalCodePage />} />
+        <PanelErrorBoundary
+          resetKey="app-root"
+          centered
+          title={t('common:shell.panelErrorTitle')}
+          body={t('common:shell.panelErrorBody')}
+          retryLabel={t('common:actions.tryAgain')}
+        >
+          <BrowserRouter>
+            <Routes>
+              <Route path="/" element={<HospitalCodePage />} />
 
-            <Route
-              path="/h/:code"
-              element={
-                <AppShell
-                  modules={modules}
-                  initialUnlockedStaff={initialUnlockedStaff}
-                  onUnlockedRolesChange={setUnlockedRoles}
-                  onClinicModulesChange={setClinicState}
-                />
-              }
-            >
               <Route
-                index
+                path="/h/:code"
                 element={
-                  <HospitalRedirect
-                    modulesOverride={effectiveRouteModules}
-                    activeRoles={unlockedRoles}
-                    clinicIsSample={clinicState?.isSample}
+                  <AppShell
+                    modules={modules}
+                    initialUnlockedStaff={initialUnlockedStaff}
+                    onUnlockedRolesChange={setUnlockedRoles}
+                    onClinicModulesChange={setClinicState}
                   />
                 }
-              />
-              {allMenuItems.map((entry) => (
+              >
                 <Route
-                  key={entry.id}
-                  path={entry.path}
+                  index
                   element={
-                    <HospitalModuleRoute
-                      entry={entry}
+                    <HospitalRedirect
                       modulesOverride={effectiveRouteModules}
                       activeRoles={unlockedRoles}
                       clinicIsSample={clinicState?.isSample}
                     />
                   }
                 />
-              ))}
-              <Route
-                path="*"
-                element={
-                  <HospitalRedirect
-                    modulesOverride={effectiveRouteModules}
-                    activeRoles={unlockedRoles}
-                    clinicIsSample={clinicState?.isSample}
+                {allMenuItems.map((entry) => (
+                  <Route
+                    key={entry.id}
+                    path={entry.path}
+                    element={
+                      <HospitalModuleRoute
+                        entry={entry}
+                        modulesOverride={effectiveRouteModules}
+                        activeRoles={unlockedRoles}
+                        clinicIsSample={clinicState?.isSample}
+                      />
+                    }
                   />
-                }
-              />
-            </Route>
+                ))}
+                <Route
+                  path="*"
+                  element={
+                    <HospitalRedirect
+                      modulesOverride={effectiveRouteModules}
+                      activeRoles={unlockedRoles}
+                      clinicIsSample={clinicState?.isSample}
+                    />
+                  }
+                />
+              </Route>
 
-            {LazyGalleryPage ? (
-              <Route
-                path="/gallery"
-                element={
-                  <Suspense fallback={null}>
-                    <LazyGalleryPage />
-                  </Suspense>
-                }
-              />
-            ) : null}
+              {LazyGalleryPage ? (
+                <Route
+                  path="/gallery"
+                  element={
+                    <Suspense fallback={null}>
+                      <LazyGalleryPage />
+                    </Suspense>
+                  }
+                />
+              ) : null}
 
-            <Route path="*" element={<HospitalCodePage invalidAddress />} />
-          </Routes>
-        </BrowserRouter>
+              <Route path="*" element={<HospitalCodePage invalidAddress />} />
+            </Routes>
+          </BrowserRouter>
+        </PanelErrorBoundary>
       </TooltipProvider>
     </BrowserCheck>
   )

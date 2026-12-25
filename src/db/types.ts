@@ -399,6 +399,7 @@ export type RestoreJobStep =
   'register_device' | 'replay_ops' | 'reserve_numbers' | 'pulling' | 'cleanup'
 
 export interface RestoreJobState {
+  job_id: string
   target_data_version: number
   step: RestoreJobStep
   pull_cursor_seq: number

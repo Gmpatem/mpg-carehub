@@ -44,6 +44,17 @@ export function endLocalSave(): void {
   }
 }
 
+export function isLocalSaveActive(): boolean {
+  return inFlightSaves > 0
+}
+
+export function shouldTreatControllingAsUpdate(
+  hadControllerAtInit: boolean,
+  eventIsUpdate?: boolean,
+): boolean {
+  return hadControllerAtInit || Boolean(eventIsUpdate)
+}
+
 export async function waitForLocalSavesToFinish(): Promise<void> {
   if (inFlightSaves <= 0) return
   await new Promise<void>((resolve) => {
@@ -81,6 +92,7 @@ export function initPwaRegistration() {
   }
   if (wbInstance) return
 
+  const hadControllerAtInit = Boolean(navigator.serviceWorker.controller)
   const wb = new Workbox('/sw.js', { scope: '/' })
   wbInstance = wb
 
@@ -88,9 +100,17 @@ export function initPwaRegistration() {
     markWaiting()
   })
 
-  wb.addEventListener('controlling', () => {
+  wb.addEventListener('controlling', (event) => {
     if (reloadRequestedHere) {
       window.location.reload()
+      return
+    }
+    if (
+      !shouldTreatControllingAsUpdate(
+        hadControllerAtInit,
+        (event as { isUpdate?: boolean } | undefined)?.isUpdate,
+      )
+    ) {
       return
     }
     // Another window applied the update; keep the notice here until pressed.

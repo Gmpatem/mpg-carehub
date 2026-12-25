@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { normalizeHospitalCode } from '@/config/hospital'
-import { getHospitalDb } from '@/db/database'
+import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
 import { startSyncLeaderLock } from '@/db/locks'
 import type { ReservedNumbersState, SyncStateMeta } from '@/db/types'
 import {
@@ -102,7 +102,12 @@ export class SyncEngine {
   private syncInFlight: Promise<boolean> | null = null
   private realtimeUnsubscribe: (() => void) | null = null
   private realtimeConnectSeq = 0
+  private started = false
   private stopped = false
+  private syncRequestedAgain = false
+  private syncChannel: BroadcastChannel | null = null
+  private syncChannelListener: ((ev: MessageEvent) => void) | null = null
+  private unsubDbChanges: (() => void) | null = null
   private scheduler: RetryBackoffScheduler
   private listeners = new Set<() => void>()
 
@@ -169,11 +174,75 @@ export class SyncEngine {
     return this.snapshot
   }
 
-  private updateSnapshot(partial: Partial<SyncEngineSnapshot>): void {
+  private updateSnapshotLocal(partial: Partial<SyncEngineSnapshot>): void {
     this.snapshot = { ...this.snapshot, ...partial }
     for (const listener of this.listeners) {
       listener()
     }
+  }
+
+  private updateSnapshot(partial: Partial<SyncEngineSnapshot>): void {
+    this.updateSnapshotLocal(partial)
+    if (this.isLeader && !this.stopped && this.syncChannel) {
+      const leaderPartial: Partial<SyncEngineSnapshot> = {}
+      const keys: Array<keyof SyncEngineSnapshot> = [
+        'online',
+        'phase',
+        'lastSyncAt',
+        'lastSeq',
+        'serverLastSeq',
+        'initialDownloadDone',
+        'currentTable',
+        'channelConnected',
+        'dataVersionChanged',
+        'lastError',
+        'needsLogin',
+      ]
+      let hasLeaderField = false
+      for (const k of keys) {
+        if (k in partial) {
+          ;(leaderPartial as Record<string, unknown>)[k] = partial[k]
+          hasLeaderField = true
+        }
+      }
+      if (hasLeaderField) {
+        try {
+          this.syncChannel.postMessage({
+            type: 'leader-snapshot',
+            partial: leaderPartial,
+          })
+        } catch {
+          // Ignore closed channel
+        }
+      }
+    }
+  }
+
+  private ensureSyncChannel(): void {
+    if (this.syncChannel || typeof BroadcastChannel === 'undefined') return
+    const ch = new BroadcastChannel(`mpg-carehub:sync-cmd:${this.hospitalCode}`)
+    const listener = (ev: MessageEvent) => {
+      if (this.stopped) return
+      const msg = ev.data as
+        | { type: 'request-sync' }
+        | { type: 'leader-snapshot'; partial: Partial<SyncEngineSnapshot> }
+        | undefined
+      if (!msg) return
+      if (msg.type === 'request-sync') {
+        if (this.isLeader) {
+          void this.triggerSyncNow()
+        }
+      } else if (msg.type === 'leader-snapshot') {
+        if (this.started && !this.isLeader && msg.partial) {
+          const safePartial = { ...msg.partial }
+          delete safePartial.isLeader
+          this.updateSnapshotLocal(safePartial)
+        }
+      }
+    }
+    ch.addEventListener('message', listener)
+    this.syncChannel = ch
+    this.syncChannelListener = listener
   }
 
   async refreshCountsFromDb(
@@ -288,7 +357,19 @@ export class SyncEngine {
   }
 
   start(): void {
+    this.started = true
     this.stopped = false
+    this.ensureSyncChannel()
+    if (!this.unsubDbChanges) {
+      this.unsubDbChanges = subscribeHospitalDbChanges(
+        this.hospitalCode,
+        () => {
+          if (!this.stopped) {
+            void this.refreshCountsFromDb()
+          }
+        },
+      )
+    }
     if (this.stopLeaderLock) return
     void this.refreshCountsFromDb()
     this.stopLeaderLock = startSyncLeaderLock(
@@ -338,8 +419,22 @@ export class SyncEngine {
 
   stop(): void {
     this.stopped = true
+    this.started = false
+    this.syncRequestedAgain = false
     this.stopLeaderLock?.()
     this.stopLeaderLock = null
+    this.unsubDbChanges?.()
+    this.unsubDbChanges = null
+    if (this.syncChannel && this.syncChannelListener) {
+      this.syncChannel.removeEventListener('message', this.syncChannelListener)
+    }
+    try {
+      this.syncChannel?.close()
+    } catch {
+      // Ignore closed channel
+    }
+    this.syncChannel = null
+    this.syncChannelListener = null
     this.cleanupLeaderResources()
   }
 
@@ -428,8 +523,31 @@ export class SyncEngine {
 
   async triggerSyncNow(): Promise<boolean> {
     if (this.stopped) return false
-    if (this.syncInFlight) return this.syncInFlight
-    const promise = this.runSyncCycle().finally(() => {
+    if (this.started && !this.isLeader) {
+      this.ensureSyncChannel()
+      try {
+        this.syncChannel?.postMessage({ type: 'request-sync' })
+      } catch {
+        // Ignore closed channel
+      }
+      await this.refreshCountsFromDb()
+      return false
+    }
+    if (this.syncInFlight) {
+      this.syncRequestedAgain = true
+      return this.syncInFlight
+    }
+    this.syncRequestedAgain = false
+    const runLoop = async (): Promise<boolean> => {
+      let ok = await this.runSyncCycle()
+      while (ok && this.syncRequestedAgain && !this.stopped) {
+        this.syncRequestedAgain = false
+        ok = await this.runSyncCycle()
+      }
+      this.syncRequestedAgain = false
+      return ok
+    }
+    const promise = runLoop().finally(() => {
       if (this.syncInFlight === promise) {
         this.syncInFlight = null
       }

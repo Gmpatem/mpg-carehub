@@ -330,16 +330,19 @@ test('Item 13: opens previously unopened lazy area pages and Connection dialog o
     await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
     await waitForServiceWorkerActivated(page)
 
-    // Reload once through the active SW so all precached lazy assets are available offline without ever having opened other areas yet
-    await page.reload()
-    await page.getByRole('button', { name: /Grace Multi/ }).click()
-    await page.locator('[data-slot="pin-field"] input').first().fill('1357')
-    await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+    // PR3-followup 2a: First-day visit WITHOUT reload — clientsClaim must control this page immediately
+    // and going offline right after first login must keep all unopened pages and Connection dialog working.
+    await expect
+      .poll(() =>
+        page.evaluate(() => Boolean(navigator.serviceWorker.controller)),
+      )
+      .toBe(true)
 
     await context.setOffline(true)
 
     for (const [linkName, headingName] of [
       ['Patients', 'Patients'],
+      ['Admitted', 'Admitted'],
       ['Pharmacy', 'Pharmacy'],
       ['Stock', 'Stock'],
       ['Reports', 'Reports'],

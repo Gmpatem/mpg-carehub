@@ -153,6 +153,10 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
           expect(fileName).not.toContain(lazyPrefix)
         }
         const raw = readFileSync(path.join(assetsDir, fileName))
+        const rawText = raw.toString('utf8')
+        // Point 5: No Lock-screen JS bundle may pull in Zod (or op schemas using Zod)
+        expect(rawText).not.toContain('ZodError')
+        expect(rawText).not.toContain('_zod')
         const gz = gzipSync(raw).length
         lockScreenGzipBytes += gz
         lockFileSizes.push(`${fileName}=${(gz / 1024).toFixed(2)}KB`)

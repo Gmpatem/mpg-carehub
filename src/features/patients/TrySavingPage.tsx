@@ -229,8 +229,8 @@ export function TrySavingPage({
       })
       setHighlightedId(id)
       nameInputRef.current?.focus()
-      // Defer background draft write and network sync past the initial 200ms render budget
-      // so IDB/UI work does not compete with painting the new row on slow computers.
+      // Defer background draft write and network sync well past the 200ms paint frame
+      // so IDB/sync work never competes with painting the new row on slow 4x-CPU hardware.
       if (postSaveTimeoutIdRef.current !== null) {
         window.clearTimeout(postSaveTimeoutIdRef.current)
       }
@@ -241,7 +241,7 @@ export function TrySavingPage({
         triggerSync()
       }
       postSaveTimerRef.current = flushPostSave
-      postSaveTimeoutIdRef.current = window.setTimeout(flushPostSave, 180)
+      postSaveTimeoutIdRef.current = window.setTimeout(flushPostSave, 300)
     })
   }
 

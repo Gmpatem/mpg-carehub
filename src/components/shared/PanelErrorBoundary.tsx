@@ -7,7 +7,13 @@ export interface PanelErrorBoundaryProps {
   title: string
   body: string
   retryLabel: string
+  closeLabel?: string
+  asDialog?: boolean
+  dialogOpen?: boolean
+  onDialogOpenChange?: (open: boolean) => void
+  centered?: boolean
   onErrorCapture?: (errorCode: string) => void
+  onRetry?: () => void
   children: ReactNode
 }
 
@@ -59,9 +65,57 @@ export class PanelErrorBoundary extends Component<
     this.props.onErrorCapture?.(deriveCode(error))
   }
 
+  private handleRetry = () => {
+    this.props.onRetry?.()
+    this.setState({ hasError: false })
+  }
+
   render() {
     if (this.state.hasError) {
-      return (
+      if (this.props.asDialog) {
+        const open = Boolean(this.props.dialogOpen)
+        if (!open) return null
+        return (
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-veil p-6"
+          >
+            <div className="flex w-full max-w-dialog flex-col gap-4 rounded-md border border-line bg-surface p-6">
+              <ErrorState
+                title={this.props.title}
+                body={this.props.body}
+                action={
+                  <Button
+                    type="button"
+                    variant="main"
+                    size="sm"
+                    onClick={this.handleRetry}
+                  >
+                    {this.props.retryLabel}
+                  </Button>
+                }
+              />
+              {this.props.closeLabel ? (
+                <div className="flex justify-end">
+                  <Button
+                    type="button"
+                    variant="other"
+                    onClick={() => {
+                      this.setState({ hasError: false })
+                      this.props.onDialogOpenChange?.(false)
+                    }}
+                  >
+                    {this.props.closeLabel}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          </div>
+        )
+      }
+
+      const content = (
         <ErrorState
           title={this.props.title}
           body={this.props.body}
@@ -70,13 +124,23 @@ export class PanelErrorBoundary extends Component<
               type="button"
               variant="main"
               size="sm"
-              onClick={() => this.setState({ hasError: false })}
+              onClick={this.handleRetry}
             >
               {this.props.retryLabel}
             </Button>
           }
         />
       )
+
+      if (this.props.centered) {
+        return (
+          <main className="flex min-h-screen flex-col items-center justify-center bg-page p-6">
+            <div className="w-full max-w-dialog">{content}</div>
+          </main>
+        )
+      }
+
+      return content
     }
     return this.props.children
   }

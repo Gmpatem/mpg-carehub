@@ -1054,4 +1054,257 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       await deleteE2eHospital(code)
     }
   })
+
+  test('PR3-followup 1: two-window restore with saves at start/middle/end in Window 2 and leader close preserves all server records plus waiting ops', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000)
+    const code = `sync-2wr-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Two Window Restore Clinic',
+      shortName: '2W Restore',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const admin = makeE2eAdminClient()
+    // Seed 2,500 server patients (2 pages of pull_changes: 2,000 + 500)
+    const seeded = Array.from({ length: 2500 }, (_, i) => ({
+      id: randomUUID(),
+      clinic_id: hosp.clinicId,
+      patient_number: `P-${String(i + 1).padStart(4, '0')}`,
+      full_name: `Restore Baseline ${i + 1}`,
+      sex: 'unknown',
+      created_by: hosp.staff[0].staffId,
+      seq: 10 + i,
+    }))
+    for (let i = 0; i < seeded.length; i += 500) {
+      const { error } = await admin
+        .from('patients')
+        .insert(seeded.slice(i, i + 500))
+      if (error) throw error
+    }
+    await admin
+      .from('clinics')
+      .update({ last_seq: 2510 })
+      .eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext()
+    const win1 = await ctx.newPage()
+    const win2 = await ctx.newPage()
+
+    const countLocalState = (p: import('@playwright/test').Page, c: string) =>
+      p.evaluate(async (hospCode) => {
+        const req = indexedDB.open(`mpg-carehub-${hospCode}`)
+        return await new Promise<{
+          patients: number
+          clinics: number
+          lastSeq: number
+          dataVersion: number
+        }>((resolve) => {
+          req.onsuccess = () => {
+            const db = req.result
+            const tx = db.transaction(
+              ['patients', 'clinics', 'device_settings'],
+              'readonly',
+            )
+            const pReq = tx.objectStore('patients').count()
+            const cReq = tx.objectStore('clinics').count()
+            const sReq = tx.objectStore('device_settings').get('sync')
+            tx.oncomplete = () => {
+              const meta = sReq.result?.value
+              db.close()
+              resolve({
+                patients: pReq.result,
+                clinics: cReq.result,
+                lastSeq: Number(meta?.last_seq ?? 0),
+                dataVersion: Number(meta?.data_version ?? 0),
+              })
+            }
+          }
+        })
+      }, c)
+
+    try {
+      await completeBrowserOnboarding(win1, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1111',
+      })
+      await win1.getByRole('link', { name: 'Try saving' }).click()
+
+      await win2.goto(`/h/${code}/`)
+      await win2.getByRole('button', { name: /Grace Ndi/ }).click()
+      await typePin(win2, '1111')
+      await win2.getByRole('link', { name: 'Try saving' }).click()
+      await expect(
+        win2.getByRole('heading', { name: 'Try saving' }),
+      ).toBeVisible()
+
+      // Phase A: Mark database restored (dv=2) and keep page 2 slow so Window 2 saves at start, middle, and end of restore
+      let delayRestorePages = true
+      await ctx.route('**/rest/v1/rpc/pull_changes', async (route) => {
+        if (delayRestorePages) {
+          await new Promise((r) => setTimeout(r, 450))
+        }
+        await route.continue().catch(() => {})
+      })
+
+      await admin.rpc('mpg_mark_database_restored', { p_clinic_code: code })
+
+      // Save in Window 2 right as restore starts
+      await win1.evaluate(() => window.dispatchEvent(new Event('online')))
+      await win2.getByLabel('Test patient name').fill('Win2 Start Save')
+      await win2.getByRole('button', { name: 'Save a test patient' }).click()
+      await win2.waitForTimeout(350)
+      await win2.getByLabel('Test patient name').fill('Win2 Middle Save')
+      await win2.getByRole('button', { name: 'Save a test patient' }).click()
+      await win2.waitForTimeout(350)
+      await win2.getByLabel('Test patient name').fill('Win2 End Save')
+      await win2.getByRole('button', { name: 'Save a test patient' }).click()
+
+      delayRestorePages = false
+      await expect
+        .poll(async () => (await countLocalState(win2, code)).dataVersion, {
+          timeout: 30_000,
+        })
+        .toBe(2)
+
+      // All 3 Window-2 saves must flush once restore completes, and all 2,500 + 3 patients + clinic row stay intact!
+      for (const savedName of [
+        'Win2 Start Save',
+        'Win2 Middle Save',
+        'Win2 End Save',
+      ]) {
+        await expect(
+          win2.locator('tr', { hasText: savedName }).getByText('Saved'),
+        ).toBeVisible({ timeout: 25_000 })
+      }
+      const afterPhaseA = await countLocalState(win2, code)
+      expect(afterPhaseA.clinics).toBe(1)
+      expect(afterPhaseA.patients).toBe(2503)
+
+      // Phase B: Mark restored again (dv=3), save in Window 2, close leader Window 1 halfway -> Window 2 takes over cleanly!
+      delayRestorePages = true
+      await admin.rpc('mpg_mark_database_restored', { p_clinic_code: code })
+      await win1.evaluate(() => window.dispatchEvent(new Event('online')))
+      await win2.waitForTimeout(350)
+      await win2.getByLabel('Test patient name').fill('Win2 Takeover Save')
+      await win2.getByRole('button', { name: 'Save a test patient' }).click()
+      await win1.close()
+
+      delayRestorePages = false
+      await expect
+        .poll(async () => (await countLocalState(win2, code)).dataVersion, {
+          timeout: 30_000,
+        })
+        .toBe(3)
+      await expect(
+        win2
+          .locator('tr', { hasText: 'Win2 Takeover Save' })
+          .getByText('Saved'),
+      ).toBeVisible({ timeout: 25_000 })
+
+      const afterPhaseB = await countLocalState(win2, code)
+      expect(afterPhaseB.clinics).toBe(1)
+      expect(afterPhaseB.patients).toBe(2504)
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('PR3-followup 4: re-logging in after session expiry triggers sync immediately so waiting changes send within seconds and status shows Online', async ({
+    browser,
+  }) => {
+    const code = `sync-relog-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Relogin Sync Clinic',
+      shortName: 'Relogin Sync',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const ctx = await browser.newContext()
+    const page = await ctx.newPage()
+
+    try {
+      await completeBrowserOnboarding(page, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1111',
+      })
+      await page.getByRole('link', { name: 'Try saving' }).click()
+
+      // Save one change offline and expire stored login with explicit invalid_grant response
+      await ctx.setOffline(true)
+      await page.getByLabel('Test patient name').fill('After Relogin Sync')
+      await page.getByRole('button', { name: 'Save a test patient' }).click()
+      await expect(page.getByText('After Relogin Sync')).toBeVisible()
+
+      await page.route('**/auth/v1/token**', (route) =>
+        route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'invalid_grant' }),
+        }),
+      )
+      await page.evaluate((c) => {
+        for (let i = 0; i < window.localStorage.length; i++) {
+          const k = window.localStorage.key(i)
+          if (
+            k &&
+            k.startsWith(`mpg-carehub:auth:${c}:`) &&
+            !k.endsWith('-user')
+          ) {
+            const parsed = JSON.parse(window.localStorage.getItem(k) || '{}')
+            parsed.expires_at = Math.floor(Date.now() / 1000) - 600
+            window.localStorage.setItem(k, JSON.stringify(parsed))
+          }
+        }
+      }, code)
+
+      await ctx.setOffline(false)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect(
+        page.getByRole('button', { name: /Login needed\./ }),
+      ).toBeVisible({ timeout: 15_000 })
+
+      // Stop mocking auth error and re-login via Connection -> Log in again
+      await page.unroute('**/auth/v1/token**')
+      await page.getByRole('button', { name: /Login needed\./ }).click()
+      await page.getByRole('button', { name: 'Log in again' }).click()
+      await page.getByLabel('Password').fill(hosp.staff[0].password)
+      await page.getByRole('button', { name: 'Log in' }).click()
+
+      // Within a few seconds (nowhere near 5-minute safety poll), waiting patient is Saved and status is Online.
+      await expect(
+        page
+          .locator('tr', { hasText: 'After Relogin Sync' })
+          .getByText('Saved'),
+      ).toBeVisible({ timeout: 8_000 })
+      await expect(page.getByRole('button', { name: /^Online\./ })).toBeVisible(
+        { timeout: 8_000 },
+      )
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })

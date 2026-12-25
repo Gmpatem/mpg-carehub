@@ -541,4 +541,154 @@ describe('Stage 2b Step 5: Receiving engine', () => {
 
     expect(reserveCalls).toHaveLength(0)
   })
+
+  it('PR3-followup 1a: non-leader SyncEngine never runs pull/push itself and asks leader via BroadcastChannel', async () => {
+    const db = getHospitalDb('recv-test')
+    await db.local_staff_auth.put({
+      staff_id: CASHIER_1.staffId,
+      user_id: CASHIER_1.userId,
+      username: CASHIER_1.username,
+      full_name: CASHIER_1.fullName,
+      roles: ['cashier'],
+      pin_salt: 's',
+      pin_hash: 'h',
+      failed_pin_attempts: 0,
+      pin_lockout_until: null,
+      last_unlocked_at: '2026-12-24T10:00:00.000Z',
+      last_password_auth_at: '2026-12-24T10:00:00.000Z',
+      session_expired: false,
+      session_storage_key: 'k1',
+    })
+
+    // Fake Web Locks + BroadcastChannel so Engine A holds the exclusive lock and Engine B waits
+    let lockHeld = false
+    const waiters: Array<() => void> = []
+    vi.stubGlobal('navigator', {
+      locks: {
+        request: async (
+          _name: string,
+          options: { signal?: AbortSignal },
+          cb: () => Promise<void>,
+        ) => {
+          if (lockHeld) {
+            await new Promise<void>((resolve, reject) => {
+              const onAbort = () => {
+                reject(
+                  Object.assign(new Error('Aborted'), { name: 'AbortError' }),
+                )
+              }
+              if (options?.signal?.aborted) {
+                onAbort()
+                return
+              }
+              options?.signal?.addEventListener('abort', onAbort, {
+                once: true,
+              })
+              waiters.push(() => {
+                options?.signal?.removeEventListener('abort', onAbort)
+                resolve()
+              })
+            })
+          }
+          lockHeld = true
+          try {
+            await cb()
+          } finally {
+            lockHeld = false
+            const next = waiters.shift()
+            next?.()
+          }
+        },
+      },
+    })
+
+    const channelsByName = new Map<string, Set<MockChannel>>()
+    class MockChannel {
+      readonly name: string
+      private listeners = new Set<(ev: { data: unknown }) => void>()
+      constructor(name: string) {
+        this.name = name
+        let set = channelsByName.get(name)
+        if (!set) {
+          set = new Set()
+          channelsByName.set(name, set)
+        }
+        set.add(this)
+      }
+      postMessage(data: unknown) {
+        const peers = channelsByName.get(this.name) ?? new Set()
+        for (const peer of peers) {
+          if (peer === this) continue
+          for (const fn of peer.listeners) {
+            fn({ data })
+          }
+        }
+      }
+      addEventListener(_type: string, fn: (ev: { data: unknown }) => void) {
+        this.listeners.add(fn)
+      }
+      removeEventListener(_type: string, fn: (ev: { data: unknown }) => void) {
+        this.listeners.delete(fn)
+      }
+      close() {
+        channelsByName.get(this.name)?.delete(this)
+        this.listeners.clear()
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', MockChannel)
+
+    const pullA = vi.fn(async ({ sinceSeq }: { sinceSeq: number }) => ({
+      kind: 'ok' as const,
+      data: {
+        data_version: 1,
+        last_seq: sinceSeq,
+        next_seq: sinceSeq,
+        has_more: false,
+        server_time: '2026-12-24T10:00:00.000Z',
+        changes: [],
+      },
+    }))
+    const pullB = vi.fn(async ({ sinceSeq }: { sinceSeq: number }) => ({
+      kind: 'ok' as const,
+      data: {
+        data_version: 1,
+        last_seq: sinceSeq,
+        next_seq: sinceSeq,
+        has_more: false,
+        server_time: '2026-12-24T10:00:00.000Z',
+        changes: [],
+      },
+    }))
+
+    const engineA = new SyncEngine('recv-test', {
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport: pullA,
+    })
+    const engineB = new SyncEngine('recv-test', {
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport: pullB,
+    })
+    engineA.setActiveStaffId(CASHIER_1.staffId)
+    engineB.setActiveStaffId(CASHIER_1.staffId)
+
+    engineA.start()
+    await new Promise((r) => setTimeout(r, 20))
+    engineB.start()
+    await new Promise((r) => setTimeout(r, 20))
+
+    expect(engineA.getSnapshot().isLeader).toBe(true)
+    expect(engineB.getSnapshot().isLeader).toBe(false)
+
+    const callsBefore = pullA.mock.calls.length
+    await engineB.triggerSyncNow()
+    await new Promise((r) => setTimeout(r, 20))
+    await engineA.waitForIdle()
+
+    // Non-leader Engine B must NEVER call pullB itself; Engine A handles the forwarded request
+    expect(pullB).not.toHaveBeenCalled()
+    expect(pullA.mock.calls.length).toBeGreaterThan(callsBefore)
+
+    engineA.stop()
+    engineB.stop()
+  })
 })

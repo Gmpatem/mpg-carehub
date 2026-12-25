@@ -1034,4 +1034,89 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await deleteE2eHospital(code)
     }
   })
+
+  test('PR3-followup 3: deactivating an active person locks out BOTH Window 1 and Window 2 immediately', async ({
+    browser,
+  }) => {
+    const code = `ppl-deact2w-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Two Window Deactivate',
+      shortName: 'Deact 2W',
+      staffSpecs: [
+        {
+          username: 'admin1',
+          full_name: 'Helen Mbua',
+          roles: ['admin'],
+          must_change_password: false,
+        },
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+
+    const ctx = await browser.newContext()
+    const win1 = await ctx.newPage()
+    const win2 = await ctx.newPage()
+    const admin = makeE2eAdminClient()
+
+    try {
+      // Onboard Helen then add Grace in Window 1
+      await completeBrowserOnboarding(win1, {
+        code,
+        username: hosp.staff[0].username,
+        password: hosp.staff[0].password,
+        pin: '1111',
+      })
+      await win1.getByRole('button', { name: 'Lock' }).click()
+      await win1.getByRole('button', { name: 'Someone else' }).click()
+      await win1.getByLabel('Username').fill(hosp.staff[1].username)
+      await win1.getByLabel('Password').fill(hosp.staff[1].password)
+      await win1.getByRole('button', { name: 'Log in' }).click()
+      await typePin(win1, '2222')
+      await win1.locator('[data-slot="pin-field"] input').nth(1).fill('2222')
+      await expect(win1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+
+      // Open Window 2 as Grace too
+      await win2.goto(`/h/${code}/`)
+      await win2.getByRole('button', { name: /Grace Ndi/ }).click()
+      await typePin(win2, '2222')
+      await expect(win2.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+
+      // Go offline, save from Grace so reconnect triggers push/staff_inactive, deactivate on server
+      await ctx.setOffline(true)
+      await win1.getByRole('link', { name: 'Try saving' }).click()
+      await win1.getByLabel('Test patient name').fill('Deact Dual Win Patient')
+      await win1.getByRole('button', { name: 'Save a test patient' }).click()
+
+      await admin
+        .from('staff')
+        .update({ active: false })
+        .eq('id', hosp.staff[1].staffId)
+
+      await ctx.setOffline(false)
+      await win1.evaluate(() => window.dispatchEvent(new Event('online')))
+
+      // BOTH Window 1 and Window 2 must lock immediately to LockScreen without Grace
+      await expect(
+        win1.getByRole('button', { name: /Helen Mbua/ }),
+      ).toBeVisible({ timeout: 15_000 })
+      await expect(
+        win2.getByRole('button', { name: /Helen Mbua/ }),
+      ).toBeVisible({ timeout: 15_000 })
+      await expect(win1.getByRole('button', { name: /Grace Ndi/ })).toHaveCount(
+        0,
+      )
+      await expect(win2.getByRole('button', { name: /Grace Ndi/ })).toHaveCount(
+        0,
+      )
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })

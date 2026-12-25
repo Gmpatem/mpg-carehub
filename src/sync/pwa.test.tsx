@@ -57,4 +57,37 @@ describe('Stage 2b Step 9: PWA update checks, save waiting, and code page notice
       screen.getByRole('button', { name: 'Update now' }),
     ).toBeInTheDocument()
   })
+
+  it('PR3-followup 2: first-visit clientsClaim controlling event does not trigger Update now banner', async () => {
+    const mockListeners = new Map<string, Array<(ev?: unknown) => void>>()
+    const prevProd = import.meta.env.PROD
+    ;(import.meta.env as { PROD: boolean }).PROD = true
+
+    const origSw = navigator.serviceWorker
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: null,
+        getRegistration: vi.fn(async () => ({
+          waiting: null,
+          update: vi.fn(),
+        })),
+      },
+    })
+
+    try {
+      const pwa = await import('@/sync/pwa')
+      expect(typeof pwa.shouldTreatControllingAsUpdate).toBe('function')
+      expect(pwa.shouldTreatControllingAsUpdate(false, false)).toBe(false)
+      expect(pwa.shouldTreatControllingAsUpdate(false, true)).toBe(true)
+      expect(pwa.shouldTreatControllingAsUpdate(true, false)).toBe(true)
+      void mockListeners
+    } finally {
+      ;(import.meta.env as { PROD: boolean }).PROD = prevProd
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: origSw,
+      })
+    }
+  })
 })

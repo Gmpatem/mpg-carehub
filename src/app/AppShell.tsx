@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { MenuIcon, XIcon } from 'lucide-react'
 import {
@@ -11,6 +11,7 @@ import {
 import { cn } from 'cn'
 import {
   getEnabledMenuItems,
+  preloadAllRouteModulesSequentially,
   preloadMenuRoute,
   type ModuleSettings,
 } from '@/app/modules'
@@ -41,37 +42,45 @@ import type { ComputerConfig, LocalStaffAuthRecord } from '@/db/types'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 import { LockScreen } from '@/features/auth/LockScreen'
 import { LoginPage } from '@/features/auth/LoginPage'
+import { retryableLazy } from '@/lib/lazyWithRetry'
 
-const LazyChoosePinPage = lazy(() =>
+const choosePinHandle = retryableLazy(() =>
   import('@/features/auth/ChoosePinPage').then((m) => ({
     default: m.ChoosePinPage,
   })),
 )
-const LazySetPasswordPage = lazy(() =>
+const setPasswordHandle = retryableLazy(() =>
   import('@/features/auth/SetPasswordPage').then((m) => ({
     default: m.SetPasswordPage,
   })),
 )
-const LazyPersonMenuDialog = lazy(() =>
+const personMenuHandle = retryableLazy(() =>
   import('@/features/auth/PersonMenuDialog').then((m) => ({
     default: m.PersonMenuDialog,
   })),
 )
-const LazyFirstDownloadPage = lazy(() =>
+const firstDownloadHandle = retryableLazy(() =>
   import('@/features/sync/FirstDownloadPage').then((m) => ({
     default: m.FirstDownloadPage,
   })),
 )
-const LazyComputerSetupPage = lazy(() =>
+const computerSetupHandle = retryableLazy(() =>
   import('@/features/auth/ComputerSetupPage').then((m) => ({
     default: m.ComputerSetupPage,
   })),
 )
-const LazyConnectionDialog = lazy(() =>
+const connectionDialogHandle = retryableLazy(() =>
   import('@/features/sync/ConnectionDialog').then((m) => ({
     default: m.ConnectionDialog,
   })),
 )
+
+const LazyChoosePinPage = choosePinHandle.Component
+const LazySetPasswordPage = setPasswordHandle.Component
+const LazyPersonMenuDialog = personMenuHandle.Component
+const LazyFirstDownloadPage = firstDownloadHandle.Component
+const LazyComputerSetupPage = computerSetupHandle.Component
+const LazyConnectionDialog = connectionDialogHandle.Component
 import { setAppLanguage, type AppLanguage } from '@/i18n'
 import {
   resolveLandingSubPath,
@@ -89,7 +98,11 @@ import {
   registerComputerAndReserveNumbers,
 } from '@/sync/device'
 import { recordLocalAppError } from '@/sync/errors'
-import { applyPwaUpdate, subscribePwaUpdate } from '@/sync/pwa'
+import {
+  applyPwaUpdate,
+  isLocalSaveActive,
+  subscribePwaUpdate,
+} from '@/sync/pwa'
 import {
   disposeHospitalSyncEngine,
   getHospitalSyncEngine,
@@ -265,6 +278,137 @@ export function AppShell({
     authOverview?.knownPeople,
     resolvedHospital?.id,
   ])
+
+  // Point 3: Lock this window immediately if the signed-in person is deactivated
+  // or removed from local_staff_auth in another window's sync.
+  useEffect(() => {
+    if (!unlockedStaff || initialUnlockedStaff || !authOverview) return
+    const isInactive = authOverview.inactiveStaffIds.includes(
+      unlockedStaff.staff_id,
+    )
+    const isStillKnown = authOverview.knownPeople.some(
+      (p) => p.staff_id === unlockedStaff.staff_id,
+    )
+    if (isInactive || !isStillKnown) {
+      queueMicrotask(() => {
+        lockNowRef.current()
+      })
+    }
+  }, [unlockedStaff, initialUnlockedStaff, authOverview, lockNow])
+
+  // Point 2: Once open and truly idle (no active typing, pointer activity, or save),
+  // load remaining lazy pages, dialogs, and Set aside validator sequentially in the background
+  // so offline use or SW updates never blank the app without contending with unlock/save.
+  useEffect(() => {
+    if (!validSyntax || initialUnlockedStaff || import.meta.env.VITEST) return
+    let cancelled = false
+    let settleTimerId: number | null = null
+    let idleTimerId: number | null = null
+    let idleHandleId: number | null = null
+    let lastInteractionAt = Date.now()
+    const IDLE_QUIET_MS = 2500
+
+    const startSequentialPreload = () => {
+      if (cancelled) return
+      void runPreload()
+    }
+
+    const scheduleAfterQuiet = () => {
+      if (settleTimerId !== null) window.clearTimeout(settleTimerId)
+      const waitMs = Math.max(
+        100,
+        IDLE_QUIET_MS - (Date.now() - lastInteractionAt),
+      )
+      settleTimerId = window.setTimeout(() => {
+        settleTimerId = null
+        if (cancelled) return
+        if (
+          Date.now() - lastInteractionAt < IDLE_QUIET_MS ||
+          isLocalSaveActive()
+        ) {
+          scheduleAfterQuiet()
+          return
+        }
+        startSequentialPreload()
+      }, waitMs)
+    }
+
+    const markInteraction = () => {
+      lastInteractionAt = Date.now()
+      if (!preloadStarted) {
+        scheduleAfterQuiet()
+      }
+    }
+
+    let preloadStarted = false
+    const events = ['pointerdown', 'keydown', 'input'] as const
+    for (const ev of events) {
+      window.addEventListener(ev, markInteraction, { passive: true })
+    }
+
+    const waitIdleStep = () =>
+      new Promise<boolean>((resolve) => {
+        if (cancelled) {
+          resolve(false)
+          return
+        }
+        if (typeof window.requestIdleCallback === 'function') {
+          idleHandleId = window.requestIdleCallback(
+            () => {
+              idleHandleId = null
+              resolve(!cancelled)
+            },
+            { timeout: 1500 },
+          )
+        } else {
+          idleTimerId = window.setTimeout(() => {
+            idleTimerId = null
+            resolve(!cancelled)
+          }, 80)
+        }
+      })
+
+    const shouldPause = () =>
+      isLocalSaveActive() || Date.now() - lastInteractionAt < 600
+
+    const runPreload = async () => {
+      preloadStarted = true
+      const shellHandles = [
+        connectionDialogHandle,
+        personMenuHandle,
+        choosePinHandle,
+        setPasswordHandle,
+        computerSetupHandle,
+        firstDownloadHandle,
+      ]
+      for (const handle of shellHandles) {
+        if (!(await waitIdleStep())) return
+        while (shouldPause()) {
+          await new Promise((r) => setTimeout(r, 200))
+          if (cancelled) return
+        }
+        await handle.preload().catch(() => undefined)
+      }
+      await preloadAllRouteModulesSequentially(shouldPause, waitIdleStep)
+    }
+
+    scheduleAfterQuiet()
+
+    return () => {
+      cancelled = true
+      for (const ev of events) {
+        window.removeEventListener(ev, markInteraction)
+      }
+      if (settleTimerId !== null) window.clearTimeout(settleTimerId)
+      if (idleTimerId !== null) window.clearTimeout(idleTimerId)
+      if (
+        idleHandleId !== null &&
+        typeof window.cancelIdleCallback === 'function'
+      ) {
+        window.cancelIdleCallback(idleHandleId)
+      }
+    }
+  }, [normalizedCode, validSyntax, initialUnlockedStaff])
 
   // 10-minute inactivity auto-lock while unlocked
   useEffect(() => {
@@ -562,7 +706,10 @@ export function AppShell({
   const currentLang: AppLanguage = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const effectiveOnline = syncSnap.online || browserOnline
 
-  const renderTopStripWrapper = (content: React.ReactNode) => (
+  const renderTopStripWrapper = (
+    content: React.ReactNode,
+    boundaryKey = 'auth',
+  ) => (
     <div className="flex min-h-screen flex-col bg-page text-ink">
       <header className="flex h-strip shrink-0 items-center justify-between border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink">
         <span>{t('shell.testDataBanner')}</span>
@@ -579,9 +726,31 @@ export function AppShell({
           </Button>
         ) : null}
       </header>
-      {content}
+      <PanelErrorBoundary
+        resetKey={`${normalizedCode}:${boundaryKey}`}
+        centered
+        title={t('common:shell.panelErrorTitle')}
+        body={t('common:shell.panelErrorBody')}
+        retryLabel={t('common:actions.tryAgain')}
+        onErrorCapture={(errorCode) => {
+          void recordLocalAppError({
+            hospitalCode: normalizedCode,
+            deviceNumber: authOverview?.computer?.device_number ?? null,
+            screen: location.pathname,
+            errorCode,
+          })
+        }}
+      >
+        {content}
+      </PanelErrorBoundary>
     </div>
   )
+
+  const triggerPostLoginSync = (staffId: string) => {
+    const engine = getHospitalSyncEngine(normalizedCode)
+    engine.setActiveStaffId(staffId)
+    void engine.triggerSyncNow()
+  }
 
   if (!unlockedStaff) {
     if (authOverview === undefined) {
@@ -604,6 +773,7 @@ export function AppShell({
                 : () => setAuthSubFlow({ kind: 'default' })
             }
             onComplete={(res) => {
+              triggerPostLoginSync(res.staff.id)
               if (!res.hasPin) {
                 setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
               } else {
@@ -627,23 +797,26 @@ export function AppShell({
             }}
           />
         </Suspense>,
+        `set_password:${authSubFlow.username}`,
       )
     }
 
     if (authSubFlow.kind === 'choose_pin') {
+      const targetStaffId = authSubFlow.staffId
       return renderTopStripWrapper(
         <Suspense fallback={null}>
           <LazyChoosePinPage
             hospitalCode={normalizedCode}
-            staffId={authSubFlow.staffId}
+            staffId={targetStaffId}
             onCancel={
               authSubFlow.fromMenu
                 ? () => setAuthSubFlow({ kind: 'default' })
                 : undefined
             }
             onSaved={() => {
+              triggerPostLoginSync(targetStaffId)
               const person = knownPeople.find(
-                (p) => p.staff_id === authSubFlow.staffId,
+                (p) => p.staff_id === targetStaffId,
               )
               if (person) {
                 enterAsPerson(person)
@@ -653,6 +826,7 @@ export function AppShell({
             }}
           />
         </Suspense>,
+        `choose_pin:${targetStaffId}`,
       )
     }
 
@@ -676,6 +850,7 @@ export function AppShell({
             })
           }
           onAuthenticated={(res) => {
+            triggerPostLoginSync(res.staff.id)
             if (!res.hasPin) {
               setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
             } else {
@@ -698,6 +873,7 @@ export function AppShell({
             }
           }}
         />,
+        'login',
       )
     }
 
@@ -714,6 +890,7 @@ export function AppShell({
           setAuthSubFlow({ kind: 'login', prefillUsername })
         }
       />,
+      'lock',
     )
   }
 
@@ -727,9 +904,15 @@ export function AppShell({
           staffId={authSubFlow.staffId}
           isForcedFirstLogin={false}
           onBack={() => setAuthSubFlow({ kind: 'default' })}
-          onComplete={() => setAuthSubFlow({ kind: 'default' })}
+          onComplete={() => {
+            if (authSubFlow.staffId) {
+              triggerPostLoginSync(authSubFlow.staffId)
+            }
+            setAuthSubFlow({ kind: 'default' })
+          }}
         />
       </Suspense>,
+      'set_password_voluntary',
     )
   }
 
@@ -743,6 +926,7 @@ export function AppShell({
           onSaved={() => setAuthSubFlow({ kind: 'default' })}
         />
       </Suspense>,
+      'choose_pin_voluntary',
     )
   }
 
@@ -786,6 +970,7 @@ export function AppShell({
             }}
           />
         </Suspense>,
+        'computer_setup',
       )
     }
 
@@ -800,6 +985,7 @@ export function AppShell({
             }}
           />
         </Suspense>,
+        'first_download',
       )
     }
   }
@@ -1119,69 +1305,107 @@ export function AppShell({
 
       {/* Connection details & Needs attention dialog */}
       {syncDialogLoaded || syncDialogOpen ? (
-        <Suspense fallback={null}>
-          <LazyConnectionDialog
-            open={syncDialogOpen}
-            onOpenChange={setSyncDialogOpen}
-            hospitalCode={normalizedCode}
-            clinicId={clinicId}
-            deviceId={deviceId}
-            currentStaff={{
-              staffId: unlockedStaff.staff_id,
-              username: unlockedStaff.username,
-              fullName: unlockedStaff.full_name,
-              roles: unlockedStaff.roles,
-            }}
-            onReauthRequested={(_staffId, username) => {
-              setUnlockedStaff(null)
-              setAuthSubFlow({ kind: 'login', prefillUsername: username })
-            }}
-          />
-        </Suspense>
+        <PanelErrorBoundary
+          resetKey={`sync-dialog:${syncDialogOpen ? 'open' : 'closed'}`}
+          asDialog
+          dialogOpen={syncDialogOpen}
+          onDialogOpenChange={setSyncDialogOpen}
+          title={t('shell.panelErrorTitle')}
+          body={t('shell.panelErrorBody')}
+          retryLabel={t('actions.tryAgain')}
+          closeLabel={t('actions.close')}
+          onErrorCapture={(errorCode) => {
+            void recordLocalAppError({
+              hospitalCode: normalizedCode,
+              deviceNumber: authOverview?.computer?.device_number ?? null,
+              screen: `${location.pathname}#connection`,
+              errorCode,
+            })
+          }}
+        >
+          <Suspense fallback={null}>
+            <LazyConnectionDialog
+              open={syncDialogOpen}
+              onOpenChange={setSyncDialogOpen}
+              hospitalCode={normalizedCode}
+              clinicId={clinicId}
+              deviceId={deviceId}
+              currentStaff={{
+                staffId: unlockedStaff.staff_id,
+                username: unlockedStaff.username,
+                fullName: unlockedStaff.full_name,
+                roles: unlockedStaff.roles,
+              }}
+              onReauthRequested={(_staffId, username) => {
+                setUnlockedStaff(null)
+                setAuthSubFlow({ kind: 'login', prefillUsername: username })
+              }}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
       ) : null}
 
       {/* Person menu dialog */}
       {staffDialogLoaded || staffDialogOpen ? (
-        <Suspense fallback={null}>
-          <LazyPersonMenuDialog
-            open={staffDialogOpen}
-            onOpenChange={setStaffDialogOpen}
-            hospitalCode={normalizedCode}
-            staff={{
-              staffId: unlockedStaff.staff_id,
-              username: unlockedStaff.username,
-              fullName: unlockedStaff.full_name,
-              roles: unlockedStaff.roles,
-            }}
-            deviceName={deviceLabel}
-            unsentCount={unsentForStaff}
-            online={effectiveOnline}
-            onChangePin={() =>
-              setAuthSubFlow({
-                kind: 'choose_pin',
+        <PanelErrorBoundary
+          resetKey={`person-dialog:${staffDialogOpen ? 'open' : 'closed'}`}
+          asDialog
+          dialogOpen={staffDialogOpen}
+          onDialogOpenChange={setStaffDialogOpen}
+          title={t('shell.panelErrorTitle')}
+          body={t('shell.panelErrorBody')}
+          retryLabel={t('actions.tryAgain')}
+          closeLabel={t('actions.close')}
+          onErrorCapture={(errorCode) => {
+            void recordLocalAppError({
+              hospitalCode: normalizedCode,
+              deviceNumber: authOverview?.computer?.device_number ?? null,
+              screen: `${location.pathname}#person`,
+              errorCode,
+            })
+          }}
+        >
+          <Suspense fallback={null}>
+            <LazyPersonMenuDialog
+              open={staffDialogOpen}
+              onOpenChange={setStaffDialogOpen}
+              hospitalCode={normalizedCode}
+              staff={{
                 staffId: unlockedStaff.staff_id,
-                fromMenu: true,
-              })
-            }
-            onChangePassword={() =>
-              setAuthSubFlow({
-                kind: 'set_password',
                 username: unlockedStaff.username,
-                staffId: unlockedStaff.staff_id,
-                isForcedFirstLogin: false,
-              })
-            }
-            onLock={lockNow}
-            onSignedOut={() => {
-              void clearPersonDraft(
-                normalizedCode,
-                unlockedStaff.staff_id,
-                '__route__',
-              )
-              lockNow()
-            }}
-          />
-        </Suspense>
+                fullName: unlockedStaff.full_name,
+                roles: unlockedStaff.roles,
+              }}
+              deviceName={deviceLabel}
+              unsentCount={unsentForStaff}
+              online={effectiveOnline}
+              onChangePin={() =>
+                setAuthSubFlow({
+                  kind: 'choose_pin',
+                  staffId: unlockedStaff.staff_id,
+                  fromMenu: true,
+                })
+              }
+              onChangePassword={() =>
+                setAuthSubFlow({
+                  kind: 'set_password',
+                  username: unlockedStaff.username,
+                  staffId: unlockedStaff.staff_id,
+                  isForcedFirstLogin: false,
+                })
+              }
+              onLock={lockNow}
+              onSignedOut={() => {
+                void clearPersonDraft(
+                  normalizedCode,
+                  unlockedStaff.staff_id,
+                  '__route__',
+                )
+                lockNow()
+              }}
+            />
+          </Suspense>
+        </PanelErrorBoundary>
       ) : null}
 
       <BodyText className="hidden" aria-hidden="true">

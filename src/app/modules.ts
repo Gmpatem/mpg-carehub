@@ -1,4 +1,4 @@
-import { lazy, type ComponentType } from 'react'
+import { createElement, type ComponentType } from 'react'
 import {
   BarChart3,
   BedDouble,
@@ -16,68 +16,114 @@ import {
   type ModuleCode,
   type ModuleSettings,
 } from '@/config/hospital'
+import { loadWithRetry, retryableLazy } from '@/lib/lazyWithRetry'
 import type { RoleCode } from '@/rules/permissions'
 
-const ROUTE_LOADERS = {
-  cashier: () =>
+const ROUTE_HANDLES = {
+  cashier: retryableLazy(() =>
     import('@/features/cashier/CashierPage').then((m) => ({
       default: m.CashierPage,
     })),
-  'close-day': () =>
+  ),
+  'close-day': retryableLazy(() =>
     import('@/features/cashier/CloseDayPage').then((m) => ({
       default: m.CloseDayPage,
     })),
-  stock: () =>
+  ),
+  stock: retryableLazy(() =>
     import('@/features/inventory/StockPage').then((m) => ({
       default: m.StockPage,
     })),
-  admitted: () =>
+  ),
+  admitted: retryableLazy(() =>
     import('@/features/patients/AdmittedPage').then((m) => ({
       default: m.AdmittedPage,
     })),
-  patients: () =>
+  ),
+  patients: retryableLazy(() =>
     import('@/features/patients/PatientsPage').then((m) => ({
       default: m.PatientsPage,
     })),
-  try: () =>
-    import('@/features/patients/TrySavingPage').then((m) => ({
-      default: m.TrySavingPage,
-    })),
-  pharmacy: () =>
+  ),
+  try: retryableLazy(() =>
+    import('@/features/patients/TrySavingPage').then((m) => {
+      const TryRoute = () => createElement(m.TrySavingPage)
+      return { default: TryRoute }
+    }),
+  ),
+  pharmacy: retryableLazy(() =>
     import('@/features/pharmacy/PharmacyPage').then((m) => ({
       default: m.PharmacyPage,
     })),
-  reports: () =>
+  ),
+  reports: retryableLazy(() =>
     import('@/features/reports/ReportsPage').then((m) => ({
       default: m.ReportsPage,
     })),
-  settings: () =>
+  ),
+  settings: retryableLazy(() =>
     import('@/features/settings/SettingsPage').then((m) => ({
       default: m.SettingsPage,
     })),
+  ),
 } as const
 
 export function preloadMenuRoute(subPath: string): Promise<void> {
-  const loader = ROUTE_LOADERS[subPath as keyof typeof ROUTE_LOADERS]
-  if (!loader) return Promise.resolve()
-  const pending: Array<Promise<unknown>> = [loader()]
+  const handle = ROUTE_HANDLES[subPath as keyof typeof ROUTE_HANDLES]
+  if (!handle) return Promise.resolve()
+  const pending: Array<Promise<unknown>> = [handle.preload()]
   // Load shared route wrappers concurrently so an opened area page never chains 2-3 RTTs
   if (subPath !== 'reports' && subPath !== 'settings') {
-    pending.push(import('@/components/shared/ListPage'))
-    pending.push(import('@/components/shared/EmptyState'))
+    pending.push(loadWithRetry(() => import('@/components/shared/ListPage')))
+    pending.push(loadWithRetry(() => import('@/components/shared/EmptyState')))
   }
-  return Promise.all(pending).then(() => undefined)
+  return Promise.all(pending)
+    .then(() => undefined)
+    .catch(() => undefined)
 }
 
-const CashierPage = lazy(ROUTE_LOADERS.cashier)
-const CloseDayPage = lazy(ROUTE_LOADERS['close-day'])
-const StockPage = lazy(ROUTE_LOADERS.stock)
-const AdmittedPage = lazy(ROUTE_LOADERS.admitted)
-const PatientsPage = lazy(ROUTE_LOADERS.patients)
-const TrySavingPage = lazy(ROUTE_LOADERS.try)
-const PharmacyPage = lazy(ROUTE_LOADERS.pharmacy)
-const ReportsPage = lazy(ROUTE_LOADERS.reports)
-const SettingsPage = lazy(ROUTE_LOADERS.settings)
+const PRELOAD_ROUTE_ORDER: ReadonlyArray<keyof typeof ROUTE_HANDLES> = [
+  'cashier',
+  'patients',
+  'admitted',
+  'close-day',
+  'pharmacy',
+  'stock',
+  'reports',
+  'settings',
+  'try',
+]
+
+export async function preloadAllRouteModulesSequentially(
+  shouldPause: () => boolean,
+  waitIdleStep: () => Promise<boolean>,
+): Promise<void> {
+  const steps: Array<() => Promise<unknown>> = [
+    () => loadWithRetry(() => import('@/components/shared/ListPage'), 2),
+    () => loadWithRetry(() => import('@/components/shared/EmptyState'), 2),
+    ...PRELOAD_ROUTE_ORDER.map((k) => () => ROUTE_HANDLES[k].preload()),
+    () => loadWithRetry(() => import('@/sync/ops/op.set_aside'), 2),
+  ]
+  for (const step of steps) {
+    const ok = await waitIdleStep()
+    if (!ok) return
+    while (shouldPause()) {
+      await new Promise((r) => setTimeout(r, 150))
+      if (!(await waitIdleStep())) return
+    }
+    await step().catch(() => undefined)
+  }
+}
+
+const CashierPage = ROUTE_HANDLES.cashier.Component
+const CloseDayPage = ROUTE_HANDLES['close-day'].Component
+const StockPage = ROUTE_HANDLES.stock.Component
+const AdmittedPage = ROUTE_HANDLES.admitted.Component
+const PatientsPage = ROUTE_HANDLES.patients.Component
+const TrySavingPage = ROUTE_HANDLES.try.Component
+const PharmacyPage = ROUTE_HANDLES.pharmacy.Component
+const ReportsPage = ROUTE_HANDLES.reports.Component
+const SettingsPage = ROUTE_HANDLES.settings.Component
 
 export { normalizeModuleSettings, type ModuleCode, type ModuleSettings }
 

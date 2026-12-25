@@ -27,13 +27,28 @@ export const SENT_OP_RETENTION_MS = 14 * 24 * 60 * 60 * 1000
 const RESTORE_JOB_KEY = 'restore_job'
 const RESTORE_SEEN_PREFIX = 'restore_seen:'
 
+interface RestoreSeenPageRecord {
+  job_id: string
+  since_seq: number
+  next_seq: number
+  has_more: boolean
+  records: Partial<Record<SyncedTableName, string[]>>
+}
+
 export async function getActiveRestoreJob(
   hospitalCode: string,
 ): Promise<RestoreJobState | null> {
   const db = getHospitalDb(normalizeHospitalCode(hospitalCode))
   const entry = await db.device_settings.get(RESTORE_JOB_KEY)
   const val = entry?.value as RestoreJobState | undefined
-  if (!val || typeof val.target_data_version !== 'number') return null
+  if (
+    !val ||
+    typeof val.target_data_version !== 'number' ||
+    typeof val.job_id !== 'string' ||
+    !val.job_id
+  ) {
+    return null
+  }
   return val
 }
 
@@ -105,6 +120,7 @@ export async function performDatabaseRestore(
       .startsWith(RESTORE_SEEN_PREFIX)
       .delete()
     job = {
+      job_id: crypto.randomUUID(),
       target_data_version: options.newDataVersion,
       step: 'register_device',
       pull_cursor_seq: 0,
@@ -295,10 +311,23 @@ export async function performDatabaseRestore(
       })
 
       const nextStep = res.data.has_more ? 'pulling' : 'cleanup'
+      let jobStillValid = true
       await db.transaction('rw', db.device_settings, async () => {
+        const current = (await db.device_settings.get(RESTORE_JOB_KEY))
+          ?.value as RestoreJobState | undefined
+        if (!current || current.job_id !== job!.job_id) {
+          jobStillValid = false
+          return
+        }
         await db.device_settings.put({
           key: `${RESTORE_SEEN_PREFIX}${pageCursor}`,
-          value: pageSeen,
+          value: {
+            job_id: job!.job_id,
+            since_seq: pageCursor,
+            next_seq: res.data.next_seq,
+            has_more: res.data.has_more,
+            records: pageSeen,
+          } satisfies RestoreSeenPageRecord,
         })
         job = {
           ...job!,
@@ -308,6 +337,9 @@ export async function performDatabaseRestore(
         }
         await db.device_settings.put({ key: RESTORE_JOB_KEY, value: job })
       })
+      if (!jobStillValid) {
+        return false
+      }
 
       if (!res.data.has_more) {
         break
@@ -315,33 +347,77 @@ export async function performDatabaseRestore(
     }
   }
 
-  // Step 'cleanup': only after full download finishes, remove non-waiting rows absent on server
-  // and THEN persist the new data_version and clear restore_job.
-  const seenEntries = await db.device_settings
-    .where('key')
-    .startsWith(RESTORE_SEEN_PREFIX)
-    .toArray()
-  const seenIdsByTable = new Map<SyncedTableName, Set<string>>()
-  for (const tblName of SYNCED_TABLES) {
-    seenIdsByTable.set(tblName, new Set())
-  }
-  for (const entry of seenEntries) {
-    const val = entry.value as Partial<Record<SyncedTableName, string[]>>
-    for (const [tblName, ids] of Object.entries(val)) {
-      const target = seenIdsByTable.get(tblName as SyncedTableName)
-      if (target && Array.isArray(ids)) {
-        for (const id of ids) target.add(id)
-      }
-    }
-  }
-
-  const finalNextSeq = job.pull_cursor_seq
-  const finalServerLastSeq = job.server_last_seq
+  // Step 'cleanup': inside the same transaction that deletes, re-read restore_job and verify
+  // that this is still the same job and seen pages form a gap-free chain from 0 to the end.
+  const activeJobId = job.job_id
+  const expectedVersion = job.target_data_version
+  let cleanupApplied = false
   const tableObjs = SYNCED_TABLES.map((name) => db.table(name))
   await db.transaction(
     'rw',
     [...tableObjs, db.pending_marks, db.local_ops, db.device_settings],
     async () => {
+      const latestJob = (await db.device_settings.get(RESTORE_JOB_KEY))
+        ?.value as RestoreJobState | undefined
+      if (
+        !latestJob ||
+        latestJob.job_id !== activeJobId ||
+        latestJob.target_data_version !== expectedVersion ||
+        latestJob.step !== 'cleanup'
+      ) {
+        return
+      }
+
+      const seenEntries = await db.device_settings
+        .where('key')
+        .startsWith(RESTORE_SEEN_PREFIX)
+        .toArray()
+      const pagesBySinceSeq = new Map<number, RestoreSeenPageRecord>()
+      for (const entry of seenEntries) {
+        const val = entry.value as RestoreSeenPageRecord | undefined
+        if (
+          val &&
+          val.job_id === activeJobId &&
+          typeof val.since_seq === 'number' &&
+          typeof val.next_seq === 'number'
+        ) {
+          pagesBySinceSeq.set(val.since_seq, val)
+        }
+      }
+
+      const seenIdsByTable = new Map<SyncedTableName, Set<string>>()
+      for (const tblName of SYNCED_TABLES) {
+        seenIdsByTable.set(tblName, new Set())
+      }
+
+      let cursor = 0
+      let reachedEnd = false
+      const visited = new Set<number>()
+      while (true) {
+        if (visited.has(cursor)) break
+        visited.add(cursor)
+        const page = pagesBySinceSeq.get(cursor)
+        if (!page) break
+        for (const [tblName, ids] of Object.entries(page.records ?? {})) {
+          const target = seenIdsByTable.get(tblName as SyncedTableName)
+          if (target && Array.isArray(ids)) {
+            for (const id of ids) target.add(id)
+          }
+        }
+        if (!page.has_more) {
+          reachedEnd = page.next_seq === latestJob.pull_cursor_seq
+          break
+        }
+        if (page.next_seq <= cursor) break
+        cursor = page.next_seq
+      }
+
+      if (!reachedEnd) {
+        return
+      }
+
+      const finalNextSeq = latestJob.pull_cursor_seq
+      const finalServerLastSeq = latestJob.server_last_seq
       const [marks, ops, existingSyncEntry] = await Promise.all([
         db.pending_marks.toArray(),
         db.local_ops
@@ -382,7 +458,7 @@ export async function performDatabaseRestore(
         key: 'sync',
         value: {
           last_seq: finalNextSeq,
-          data_version: job!.target_data_version,
+          data_version: latestJob.target_data_version,
           last_sync_at: new Date().toISOString(),
           initial_download_done: true,
           total_estimated_rows: finalServerLastSeq,
@@ -395,8 +471,13 @@ export async function performDatabaseRestore(
         .where('key')
         .startsWith(RESTORE_SEEN_PREFIX)
         .delete()
+      cleanupApplied = true
     },
   )
+
+  if (!cleanupApplied) {
+    return false
+  }
 
   await pruneOldSentOps(code, nowMs)
   notifyHospitalDbChanged(code)
