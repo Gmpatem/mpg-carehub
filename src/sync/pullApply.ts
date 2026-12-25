@@ -86,6 +86,7 @@ export async function applyPullPage(
   options: {
     allowDataVersionChange?: boolean
     preserveDataVersion?: boolean
+    deferInitialDownloadDone?: boolean
   } = {},
 ): Promise<ApplyPullOutcome> {
   const code = normalizeHospitalCode(hospitalCode)
@@ -320,7 +321,14 @@ export async function applyPullPage(
       }
 
       if (touchedVisitIds.size > 0) {
-        await recomputeVisitTotalsInTx(db, touchedVisitIds)
+        if (!prevMeta.initial_download_done && stillProtectedKeys.size === 0) {
+          await db.device_settings.put({
+            key: 'visit_totals_rebuild_pending',
+            value: true,
+          })
+        } else {
+          await recomputeVisitTotalsInTx(db, touchedVisitIds)
+        }
       }
 
       const lastTable =
@@ -335,7 +343,8 @@ export async function applyPullPage(
           : page.data_version,
         last_sync_at: nowIso,
         initial_download_done: Boolean(
-          prevMeta.initial_download_done || !page.has_more,
+          prevMeta.initial_download_done ||
+          (!page.has_more && !options.deferInitialDownloadDone),
         ),
         total_estimated_rows: Math.max(
           page.last_seq,

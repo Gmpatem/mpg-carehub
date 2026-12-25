@@ -3,6 +3,7 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
 import { startSyncLeaderLock } from '@/db/locks'
 import type { ReservedNumbersState, SyncStateMeta } from '@/db/types'
+import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import { flushPendingBrandFiles } from '@/sync/brandUpload'
 import {
   callStaffRpc,
@@ -706,7 +707,9 @@ export class SyncEngine {
         return 'transient_error'
       }
 
-      const applied = await applyPullPage(this.hospitalCode, res.data)
+      const applied = await applyPullPage(this.hospitalCode, res.data, {
+        deferInitialDownloadDone: true,
+      })
 
       if (applied.dataVersionChanged && applied.previousDataVersion !== null) {
         this.updateSnapshot({
@@ -751,12 +754,28 @@ export class SyncEngine {
           needsLogin: false,
           lastSeq: res.data.next_seq,
           serverLastSeq: res.data.last_seq,
-          initialDownloadDone:
-            !res.data.has_more || this.snapshot.initialDownloadDone,
+          initialDownloadDone: this.snapshot.initialDownloadDone,
         })
       }
 
       if (!res.data.has_more) {
+        const db = getHospitalDb(this.hospitalCode)
+        const syncEntry = await db.device_settings.get('sync')
+        const syncMeta = syncEntry?.value as SyncStateMeta | undefined
+        if (syncMeta && !syncMeta.initial_download_done) {
+          await backfillVisitTotalsIfPending(this.hospitalCode, 1000)
+          await db.device_settings.put({
+            key: 'sync',
+            value: { ...syncMeta, initial_download_done: true },
+          })
+          await this.refreshCountsFromDb({
+            online: true,
+            needsLogin: false,
+            lastSeq: res.data.next_seq,
+            serverLastSeq: res.data.last_seq,
+            initialDownloadDone: true,
+          })
+        }
         await clearLaterFlagsAfterPull(this.hospitalCode)
         return 'ok'
       }

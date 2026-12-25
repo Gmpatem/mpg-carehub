@@ -2393,4 +2393,839 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     expect(crossClinicRes.data[0].status).toBe('rejected')
     expect(crossClinicRes.data[0].reason).toBe('clinic_conflict')
   })
+
+  it('Stage 4 money, concurrency, corrections (open & closed), and role/hospital permission matrix', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierAInit = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+    const { data: cRow } = await adminClient
+      .from('staff')
+      .select('must_change_password, id')
+      .eq('user_id', cashierAInit.userId)
+      .single()
+    let cashierA = cashierAInit
+    if (cRow?.must_change_password) {
+      const nextPwd = `CashierMat-${runId}!`
+      await unlockOwnPassword(
+        clinicACode,
+        cashierAInit.token,
+        cashierACreds.password,
+        nextPwd,
+      )
+      cashierACreds.password = nextPwd
+      cashierA = await signInStaff(cashierACreds.email, cashierACreds.password)
+    }
+
+    // Create dedicated Cashier 2, Pharmacist, Storekeeper, Viewer on Hospital A
+    const createRoleStaff = async (username: string, roles: string[]) => {
+      const pwd = `Pass-${runId}-${username}!`
+      const res = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminA.token}`,
+          'X-Hospital-Code': clinicACode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'create',
+          username,
+          full_name: `Test ${username}`,
+          roles,
+          password: pwd,
+        }),
+      })
+      const body = (await res.json()) as { staff?: { id: string } }
+      expect(res.ok).toBe(true)
+      const email = `${username}.${clinicACode}@${STAFF_EMAIL_DOMAIN}`
+      const s1 = await signInStaff(email, pwd)
+      const realPwd = `Real-${runId}-${username}!`
+      await unlockOwnPassword(clinicACode, s1.token, pwd, realPwd)
+      const s2 = await signInStaff(email, realPwd)
+      return { ...s2, staffId: body.staff!.id }
+    }
+
+    const cashier2 = await createRoleStaff('c2mat', ['cashier'])
+    const pharm = await createRoleStaff('phmat', ['pharmacist'])
+    const store = await createRoleStaff('stmat', ['storekeeper'])
+    const viewer = await createRoleStaff('vwmat', ['viewer'])
+
+    const { data: dev2Data } = await cashier2.client.rpc('register_device', {
+      p_hospital_code: clinicACode,
+      p_label: `Cashier2 ${runId}`,
+      p_department: 'cashier',
+    })
+    const dev2Id = (dev2Data as { id: string }).id
+
+    const svcId = randomUUID()
+    const ptId = randomUUID()
+    const visitOverpaidId = randomUUID()
+    const visitCorrId = randomUUID()
+    const visitNextCloseId = randomUUID()
+
+    await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'service.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: svcId,
+            name: 'Matrix Consult',
+            category: 'consultation',
+            price: 5000,
+            active: true,
+          },
+        },
+      ],
+    })
+
+    // Open visits and verify wrong qty*price rejected
+    const badQtyPrice = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: ptId,
+            patient_number: `P-M${runId.slice(0, 4)}`,
+            full_name: 'Matrix Patient',
+            phone: null,
+            sex: 'male',
+            birth_date: null,
+            birth_date_is_estimated: false,
+            is_unknown_patient: false,
+            address: null,
+            next_of_kin: null,
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'visit.open',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            patient_id: ptId,
+            visit_number: `V-BAD-${runId.slice(0, 4)}`,
+            opened_at: new Date().toISOString(),
+            is_walk_in: false,
+            buyer_name: null,
+            is_emergency: false,
+            items: [
+              {
+                id: randomUUID(),
+                kind: 'service',
+                service_id: svcId,
+                product_id: null,
+                name: 'Matrix Consult',
+                unit_name: 'service',
+                unit_size: 1,
+                quantity: 2,
+                unit_price: 5000,
+                amount: 9999,
+                given_at: null,
+              },
+            ],
+          },
+        },
+      ],
+    })
+    expect(badQtyPrice.data[0].status).toBe('ok')
+    expect(badQtyPrice.data[1].status).toBe('rejected')
+    expect(badQtyPrice.data[1].reason).toBe('invalid_content')
+
+    // 1. Two offline computers pay full 5,000 balance of same bill -> both saved, 1 overpaid issue
+    const openOverpaid = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'visit.open',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: visitOverpaidId,
+            patient_id: ptId,
+            visit_number: `V-OV-${runId.slice(0, 4)}`,
+            opened_at: new Date().toISOString(),
+            is_walk_in: false,
+            buyer_name: null,
+            is_emergency: false,
+            items: [
+              {
+                id: randomUUID(),
+                kind: 'service',
+                service_id: svcId,
+                product_id: null,
+                name: 'Matrix Consult',
+                unit_name: 'service',
+                unit_size: 1,
+                quantity: 1,
+                unit_price: 5000,
+                amount: 5000,
+                given_at: null,
+              },
+            ],
+          },
+        },
+      ],
+    })
+    expect(openOverpaid.data[0].status).toBe('ok')
+
+    const payDev1Id = randomUUID()
+    const payDev2Id = randomUUID()
+    await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.record',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: payDev1Id,
+            visit_id: visitOverpaidId,
+            receipt_number: `CM1-${runId.slice(0, 4)}1`,
+            kind: 'payment',
+            method: 'cash',
+            amount: 5000,
+            reference: null,
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.record',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: payDev2Id,
+            visit_id: visitOverpaidId,
+            receipt_number: `CM2-${runId.slice(0, 4)}1`,
+            kind: 'payment',
+            method: 'cash',
+            amount: 5000,
+            reference: null,
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    const { data: ovIssues } = await adminClient
+      .from('issues')
+      .select('id, record_id')
+      .eq('clinic_id', clinicAId)
+      .eq('kind', 'overpaid')
+      .in('record_id', [payDev1Id, payDev2Id])
+    expect(ovIssues).toHaveLength(1)
+    expect(ovIssues![0].record_id).toBe(payDev2Id)
+
+    // 2. Direct server checks: invalid method, refund > payment, overlapping refunds -> 1 payment_changed_twice
+    const badMethod = await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.record',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            visit_id: visitOverpaidId,
+            receipt_number: `CM2-BAD-${runId.slice(0, 3)}`,
+            kind: 'payment',
+            method: 'crypto',
+            amount: 1000,
+            reference: null,
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    expect(badMethod.data[0].reason).toBe('invalid_payment_method')
+
+    const refTooHigh = await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            visit_id: visitOverpaidId,
+            corrects_payment_id: payDev2Id,
+            receipt_number: `CM2-R0-${runId.slice(0, 3)}`,
+            amount: 6000,
+            reason: 'Exceeds payment',
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    expect(refTooHigh.data[0].reason).toBe('refund_exceeds_payment')
+
+    const refAId = randomUUID()
+    const refBId = randomUUID()
+    const overlapRef = await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: refAId,
+            visit_id: visitOverpaidId,
+            corrects_payment_id: payDev2Id,
+            receipt_number: `CM2-RA-${runId.slice(0, 3)}`,
+            amount: 3000,
+            reason: 'Overlap A',
+            taken_at: new Date().toISOString(),
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: refBId,
+            visit_id: visitOverpaidId,
+            corrects_payment_id: payDev2Id,
+            receipt_number: `CM2-RB-${runId.slice(0, 3)}`,
+            amount: 3000,
+            reason: 'Overlap B',
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    expect(overlapRef.data.map((r: { status: string }) => r.status)).toEqual([
+      'ok',
+      'ok',
+    ])
+    const { data: twiceRows } = await adminClient
+      .from('issues')
+      .select('id')
+      .eq('clinic_id', clinicAId)
+      .eq('kind', 'payment_changed_twice')
+      .eq('record_id', payDev2Id)
+    expect(twiceRows).toHaveLength(1)
+
+    // 3. Corrections: 5,000 -> 500, 5,000 -> 0, Cash -> MTN MoMo (OPEN & CLOSED) + payment after closing in next close
+    const openCorrVisit = await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'visit.open',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: visitCorrId,
+            patient_id: ptId,
+            visit_number: `V-CR-${runId.slice(0, 4)}`,
+            opened_at: new Date().toISOString(),
+            is_walk_in: false,
+            buyer_name: null,
+            is_emergency: false,
+            items: [],
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'visit.open',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: visitNextCloseId,
+            patient_id: ptId,
+            visit_number: `V-NX-${runId.slice(0, 4)}`,
+            opened_at: new Date().toISOString(),
+            is_walk_in: false,
+            buyer_name: null,
+            is_emergency: false,
+            items: [],
+          },
+        },
+      ],
+    })
+    expect(
+      openCorrVisit.data.every((r: { status: string }) => r.status === 'ok'),
+    ).toBe(true)
+
+    const pOpen500 = randomUUID()
+    const pOpenZero = randomUUID()
+    const pOpenMomo = randomUUID()
+    const pClosed500 = randomUUID()
+    const pClosedZero = randomUUID()
+    const pClosedMomo = randomUUID()
+
+    const mkPay = (id: string, num: string) => ({
+      op_id: randomUUID(),
+      type: 'payment.record',
+      device_id: dev2Id,
+      created_at: new Date().toISOString(),
+      payload: {
+        id,
+        visit_id: visitCorrId,
+        receipt_number: `CR-${num}-${runId.slice(0, 3)}`,
+        kind: 'payment',
+        method: 'cash',
+        amount: 5000,
+        reference: null,
+        taken_at: new Date().toISOString(),
+      },
+    })
+    await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        mkPay(pOpen500, 'O1'),
+        mkPay(pOpenZero, 'O2'),
+        mkPay(pOpenMomo, 'O3'),
+        mkPay(pClosed500, 'C1'),
+        mkPay(pClosedZero, 'C2'),
+        mkPay(pClosedMomo, 'C3'),
+      ],
+    })
+
+    // Open corrections before closing
+    const oc1Neg = randomUUID()
+    const oc1Pos = randomUUID()
+    const oc2Neg = randomUUID()
+    const oc3Neg = randomUUID()
+    const oc3Pos = randomUUID()
+    await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.correct',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            visit_id: visitCorrId,
+            corrects_payment_id: pOpen500,
+            correction_payment_id: oc1Neg,
+            correction_receipt_number: `OC1N-${runId.slice(0, 4)}`,
+            new_payment_id: oc1Pos,
+            new_receipt_number: `OC1P-${runId.slice(0, 4)}`,
+            new_method: 'cash',
+            new_amount: 500,
+            new_reference: null,
+            reason: '5000 to 500',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.correct',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            visit_id: visitCorrId,
+            corrects_payment_id: pOpenZero,
+            correction_payment_id: oc2Neg,
+            correction_receipt_number: `OC2N-${runId.slice(0, 4)}`,
+            new_payment_id: null,
+            new_receipt_number: null,
+            new_method: '',
+            new_amount: 0,
+            new_reference: null,
+            reason: '5000 to 0',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.correct',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            visit_id: visitCorrId,
+            corrects_payment_id: pOpenMomo,
+            correction_payment_id: oc3Neg,
+            correction_receipt_number: `OC3N-${runId.slice(0, 4)}`,
+            new_payment_id: oc3Pos,
+            new_receipt_number: `OC3P-${runId.slice(0, 4)}`,
+            new_method: 'mtn_momo',
+            new_amount: 5000,
+            new_reference: 'MOMO-C',
+            reason: 'Cash to MoMo',
+          },
+        },
+      ],
+    })
+
+    // Close day 1 for cashier2/dev2:
+    // Expected cash = (5000 - 3000 - 3000) [overpaid+2 refunds] + 500 [O1] + 0 [O2] + 0 [O3] + 15000 [C1+C2+C3] = 14500
+    // Expected mtn_momo = 5000
+    const closing1Id = randomUUID()
+    const close1Res = await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'cash.close',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: closing1Id,
+            closed_at: new Date().toISOString(),
+            counted_cash: 14500,
+            note: 'Closing 1',
+            payment_ids: [
+              payDev2Id,
+              refAId,
+              refBId,
+              pOpen500,
+              oc1Neg,
+              oc1Pos,
+              pOpenZero,
+              oc2Neg,
+              pOpenMomo,
+              oc3Neg,
+              oc3Pos,
+              pClosed500,
+              pClosedZero,
+              pClosedMomo,
+            ],
+          },
+        },
+      ],
+    })
+    expect(close1Res.data[0].status).toBe('ok')
+    const { data: cc1Before } = await adminClient
+      .from('cash_closings')
+      .select('expected_by_method, corrections_by_method, difference')
+      .eq('id', closing1Id)
+      .single()
+    expect(cc1Before!.expected_by_method).toEqual({
+      cash: 14500,
+      mtn_momo: 5000,
+    })
+    expect(cc1Before!.corrections_by_method).toEqual({})
+    expect(cc1Before!.difference).toBe(0)
+
+    // Second closing of already-closed payment refused
+    const dblClose = await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'cash.close',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            closed_at: new Date().toISOString(),
+            counted_cash: 0,
+            note: null,
+            payment_ids: [pClosed500],
+          },
+        },
+      ],
+    })
+    expect(dblClose.data[0].reason).toBe('payment_already_closed')
+
+    // Closed corrections (5000->500, 5000->0, Cash->MoMo) + new payment after closing
+    const cc1n = randomUUID()
+    const cc1p = randomUUID()
+    const cc2n = randomUUID()
+    const cc3n = randomUUID()
+    const cc3p = randomUUID()
+    const pAfterClose = randomUUID()
+    await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.correct',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            visit_id: visitCorrId,
+            corrects_payment_id: pClosed500,
+            correction_payment_id: cc1n,
+            correction_receipt_number: `CC1N-${runId.slice(0, 4)}`,
+            new_payment_id: cc1p,
+            new_receipt_number: `CC1P-${runId.slice(0, 4)}`,
+            new_method: 'cash',
+            new_amount: 500,
+            new_reference: null,
+            reason: 'Closed 5000 to 500',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.correct',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            visit_id: visitCorrId,
+            corrects_payment_id: pClosedZero,
+            correction_payment_id: cc2n,
+            correction_receipt_number: `CC2N-${runId.slice(0, 4)}`,
+            new_payment_id: null,
+            new_receipt_number: null,
+            new_method: '',
+            new_amount: 0,
+            new_reference: null,
+            reason: 'Closed 5000 to 0',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.correct',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            visit_id: visitCorrId,
+            corrects_payment_id: pClosedMomo,
+            correction_payment_id: cc3n,
+            correction_receipt_number: `CC3N-${runId.slice(0, 4)}`,
+            new_payment_id: cc3p,
+            new_receipt_number: `CC3P-${runId.slice(0, 4)}`,
+            new_method: 'mtn_momo',
+            new_amount: 5000,
+            new_reference: 'MOMO-CL',
+            reason: 'Closed Cash to MoMo',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.record',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: pAfterClose,
+            visit_id: visitNextCloseId,
+            receipt_number: `AC-${runId.slice(0, 4)}`,
+            kind: 'payment',
+            method: 'cash',
+            amount: 2000,
+            reference: null,
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+
+    const closing2Id = randomUUID()
+    const close2Res = await cashier2.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'cash.close',
+          device_id: dev2Id,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: closing2Id,
+            closed_at: new Date().toISOString(),
+            counted_cash: 2000,
+            note: 'Closing 2',
+            payment_ids: [cc1n, cc1p, cc2n, cc3n, cc3p, pAfterClose],
+          },
+        },
+      ],
+    })
+    expect(close2Res.data[0].status).toBe('ok')
+
+    // Old closing MUST remain unchanged!
+    const { data: cc1After } = await adminClient
+      .from('cash_closings')
+      .select('expected_by_method, corrections_by_method, difference')
+      .eq('id', closing1Id)
+      .single()
+    expect(cc1After).toEqual(cc1Before)
+
+    // New closing: expected cash = 2000 (after close payment only!), corrections_by_method = { cash: -14500, mtn_momo: 5000 }
+    const { data: cc2 } = await adminClient
+      .from('cash_closings')
+      .select('expected_by_method, corrections_by_method, difference')
+      .eq('id', closing2Id)
+      .single()
+    expect(cc2!.expected_by_method).toEqual({ cash: 2000 })
+    expect(cc2!.corrections_by_method).toEqual({ cash: -14500, mtn_momo: 5000 })
+    expect(cc2!.difference).toBe(0)
+
+    // 4. Exhaustive role permission matrix + cross-hospital visit/payment isolation
+    const restrictedOps = [
+      'visit.move',
+      'bill.add_items',
+      'bill.cancel_item',
+      'bill.set_price',
+      'payment.record',
+      'payment.refund',
+      'payment.correct',
+      'cash.close',
+    ]
+    for (const actor of [pharm, store, viewer]) {
+      for (const opType of restrictedOps) {
+        const res = await actor.client.rpc('push_ops', {
+          p_hospital_code: clinicACode,
+          p_sent_at: new Date().toISOString(),
+          p_ops: [
+            {
+              op_id: randomUUID(),
+              type: opType,
+              device_id: clinicADeviceId,
+              created_at: new Date().toISOString(),
+              payload: {},
+            },
+          ],
+        })
+        expect(res.data[0].reason).toBe('forbidden_role')
+      }
+    }
+    // Pharmacist/Storekeeper/Viewer also refused non-emergency visit.open
+    for (const actor of [pharm, store, viewer]) {
+      const nonEmOpen = await actor.client.rpc('push_ops', {
+        p_hospital_code: clinicACode,
+        p_sent_at: new Date().toISOString(),
+        p_ops: [
+          {
+            op_id: randomUUID(),
+            type: 'visit.open',
+            device_id: clinicADeviceId,
+            created_at: new Date().toISOString(),
+            payload: {
+              id: randomUUID(),
+              patient_id: ptId,
+              visit_number: `V-NO-${randomUUID().slice(0, 4)}`,
+              opened_at: new Date().toISOString(),
+              is_walk_in: false,
+              buyer_name: null,
+              is_emergency: false,
+              items: [],
+            },
+          },
+        ],
+      })
+      expect(nonEmOpen.data[0].reason).toBe('forbidden_role')
+    }
+    // Cashier cannot set price
+    const cashierSetPrice = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'bill.set_price',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: { bill_item_id: randomUUID(), unit_price: 1000 },
+        },
+      ],
+    })
+    expect(cashierSetPrice.data[0].reason).toBe('forbidden_role')
+
+    // Hospital B cashier cannot touch Hospital A visits or payments
+    const cashierB = await (async () => {
+      const adminB = await signInStaff(adminBCreds.email, adminBCreds.password)
+      const pwd = `Pass-CB-${runId}!`
+      await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminB.token}`,
+          'X-Hospital-Code': clinicBCode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'create',
+          username: 'cbmat',
+          full_name: 'Cashier B Matrix',
+          roles: ['cashier'],
+          password: pwd,
+        }),
+      })
+      const email = `cbmat.${clinicBCode}@${STAFF_EMAIL_DOMAIN}`
+      const s1 = await signInStaff(email, pwd)
+      const realPwd = `Real-CB-${runId}!`
+      await unlockOwnPassword(clinicBCode, s1.token, pwd, realPwd)
+      const s2 = await signInStaff(email, realPwd)
+      const { data: devB } = await s2.client.rpc('register_device', {
+        p_hospital_code: clinicBCode,
+        p_label: `CB Dev ${runId}`,
+        p_department: 'cashier',
+      })
+      return { client: s2.client, deviceId: (devB as { id: string }).id }
+    })()
+
+    const crossVisit = await cashierB.client.rpc('push_ops', {
+      p_hospital_code: clinicBCode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.record',
+          device_id: cashierB.deviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            visit_id: visitOverpaidId,
+            receipt_number: `CBX-${runId.slice(0, 4)}`,
+            kind: 'payment',
+            method: 'cash',
+            amount: 500,
+            reference: null,
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    expect(crossVisit.data[0].reason).toBe('clinic_conflict')
+
+    const crossPayment = await cashierB.client.rpc('push_ops', {
+      p_hospital_code: clinicBCode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: cashierB.deviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            visit_id: visitOverpaidId,
+            corrects_payment_id: payDev1Id,
+            receipt_number: `CBR-${runId.slice(0, 4)}`,
+            amount: 500,
+            reason: 'Cross clinic attempt',
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    expect(crossPayment.data[0].reason).toBe('clinic_conflict')
+  })
 })

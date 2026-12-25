@@ -113,9 +113,10 @@ export function CloseDayPage() {
   const [countedStr, setCountedStr] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState<string | undefined>(undefined)
-  const [savedClosing, setSavedClosing] = useState<CashClosingRecord | null>(
-    null,
-  )
+  const [savedClosing, setSavedClosing] = useState<{
+    record: CashClosingRecord
+    rows: MethodTotalsRow[]
+  } | null>(null)
   const [printKey, setPrintKey] = useState<number | null>(null)
   const { submitting, runLocked } = useSubmitLock()
 
@@ -170,6 +171,7 @@ export function CloseDayPage() {
       setError(t('cashier:closeDay.errorCounted'))
       return
     }
+    const snapshotRows = closingData.preview.expectedRows.map((r) => ({ ...r }))
     setError(undefined)
     void runLocked(async () => {
       const res = await closeCashDayOp({
@@ -181,7 +183,7 @@ export function CloseDayPage() {
         note: note.trim() || null,
         paymentIds: closingData.preview.paymentIdsToClose,
       })
-      setSavedClosing(res.closing)
+      setSavedClosing({ record: res.closing, rows: snapshotRows })
       setPrintKey(Date.now())
     })
   }
@@ -418,30 +420,32 @@ export function CloseDayPage() {
               isTestData: clinic.is_sample,
             }}
             title={t('cashier:paper.closingTitle')}
-            visitNumber={savedClosing.id.slice(0, 8)}
+            visitNumber={savedClosing.record.id.slice(0, 8)}
             patientLabel={staffName}
-            dateLabel={formatDateTime(savedClosing.closed_at, lang, timeZone)}
+            dateLabel={formatDateTime(
+              savedClosing.record.closed_at,
+              lang,
+              timeZone,
+            )}
             cashierName={staffName}
             computerLabel={deviceLabel}
             currency={currency}
-            closingRows={Object.entries(savedClosing.expected_by_method).map(
-              ([method, expected]) => ({
-                methodLabel: paymentMethodLabel(t, method),
-                received: expected >= 0 ? expected : 0,
-                refunds: expected < 0 ? Math.abs(expected) : 0,
-                expected,
-              }),
-            )}
+            closingRows={savedClosing.rows.map((row) => ({
+              methodLabel: paymentMethodLabel(t, row.method),
+              received: row.received,
+              refunds: row.refunds,
+              expected: row.expected,
+            }))}
             correctionsRows={Object.entries(
-              savedClosing.corrections_by_method ?? {},
+              savedClosing.record.corrections_by_method ?? {},
             ).map(([method, amount]) => ({
               methodLabel: paymentMethodLabel(t, method),
               amount,
             }))}
-            expectedCash={savedClosing.expected_by_method.cash ?? 0}
-            countedCash={savedClosing.counted_cash}
-            difference={savedClosing.difference}
-            note={savedClosing.note}
+            expectedCash={savedClosing.record.expected_by_method.cash ?? 0}
+            countedCash={savedClosing.record.counted_cash}
+            difference={savedClosing.record.difference}
+            note={savedClosing.record.note}
           />
         ) : null}
       </PrintPortal>

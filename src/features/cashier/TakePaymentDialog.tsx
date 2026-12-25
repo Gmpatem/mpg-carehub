@@ -139,7 +139,16 @@ export function TakePaymentDialog({
           ) : null}
         </DialogHeader>
 
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <form
+          onSubmit={handleSubmit}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && e.repeat) {
+              e.preventDefault()
+              e.stopPropagation()
+            }
+          }}
+          className="flex flex-col gap-4"
+        >
           {isEmergency ? (
             <Notice
               tone="warn"
