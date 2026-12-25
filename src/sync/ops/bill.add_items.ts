@@ -16,7 +16,11 @@ export const billItemInputSchema = z
   })
   .superRefine((item, ctx) => {
     if (item.kind === 'service') {
-      if (!item.service_id || item.product_id !== null || item.unit_size !== 1) {
+      if (
+        !item.service_id ||
+        item.product_id !== null ||
+        item.unit_size !== 1
+      ) {
         ctx.addIssue({
           code: 'custom',
           message: 'Service items must specify service_id and unit_size 1',

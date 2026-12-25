@@ -61,7 +61,9 @@ async function seedBase() {
   return db
 }
 
-async function assertTotalsMatchRecompute(db: ReturnType<typeof getHospitalDb>) {
+async function assertTotalsMatchRecompute(
+  db: ReturnType<typeof getHospitalDb>,
+) {
   const visits = await db.visits.toArray()
   for (const v of visits) {
     const [items, pays, cached] = await Promise.all([
@@ -113,7 +115,10 @@ describe('Stage 4 Step 2 local data invariants', () => {
       },
     })
     expect(openOp.payload.visit_number).toBe('V-00101')
-    expect((await db.visit_totals.get('eeeeeeee-0000-4000-8000-000000000001'))?.missing_prices).toBe(1)
+    expect(
+      (await db.visit_totals.get('eeeeeeee-0000-4000-8000-000000000001'))
+        ?.missing_prices,
+    ).toBe(1)
     await assertTotalsMatchRecompute(db)
 
     // 2. Atomic items + payment save clears draft and produces ordered ops with C2-00001
@@ -312,7 +317,8 @@ describe('Stage 4 Step 2 local data invariants', () => {
     })
     await backfillVisitTotalsIfPending(CODE, 1)
     expect(
-      (await db.visit_totals.get('eeeeeeee-0000-4000-8000-000000000201'))?.total,
+      (await db.visit_totals.get('eeeeeeee-0000-4000-8000-000000000201'))
+        ?.total,
     ).toBe(3000)
     expect(
       await db.device_settings.get('visit_totals_rebuild_pending'),

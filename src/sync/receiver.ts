@@ -807,10 +807,8 @@ export class SyncEngine {
       }
     }
 
-    const afterPatient =
-      ((await db.device_settings.get('reserved_numbers'))?.value as
-        | ReservedNumbersState
-        | undefined) ?? { patient: [], visit: [] }
+    const afterPatient = ((await db.device_settings.get('reserved_numbers'))
+      ?.value as ReservedNumbersState | undefined) ?? { patient: [], visit: [] }
     if (afterPatient.visit.length < 100) {
       const res = await callStaffRpc<{ start: number; end: number }>(
         this.hospitalCode,

@@ -2144,7 +2144,9 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
       ],
     })
     expect(seedAdminOps.error).toBeNull()
-    expect(seedAdminOps.data.every((r: { status: string }) => r.status === 'ok')).toBe(true)
+    expect(
+      seedAdminOps.data.every((r: { status: string }) => r.status === 'ok'),
+    ).toBe(true)
 
     const createPt = await cashierA.client.rpc('push_ops', {
       p_hospital_code: clinicACode,
@@ -2214,7 +2216,9 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
       ],
     })
     expect(createPt.error).toBeNull()
-    expect(createPt.data.every((r: { status: string }) => r.status === 'ok')).toBe(true)
+    expect(
+      createPt.data.every((r: { status: string }) => r.status === 'ok'),
+    ).toBe(true)
 
     // Admin sets price for unpriced item; Cashier attempts payment.record > total (overpaid)
     const setPrice = await adminA.client.rpc('push_ops', {
@@ -2358,7 +2362,9 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
 
     const { data: ccRow } = await adminClient
       .from('cash_closings')
-      .select('expected_by_method, corrections_by_method, difference, counted_cash')
+      .select(
+        'expected_by_method, corrections_by_method, difference, counted_cash',
+      )
       .eq('id', closingId)
       .single()
     // cash: +8000 -2000 -8000 = -2000; mtn_momo: +6000; difference = 1000 - (-2000) = 3000

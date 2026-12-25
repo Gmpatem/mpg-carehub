@@ -109,7 +109,13 @@ export async function enqueueAndApplyOp(
       : options.type === 'visit.open'
         ? [db.visits, db.bill_items, db.payments, db.patients, db.visit_totals]
         : options.type === 'visit.move'
-          ? [db.visits, db.bill_items, db.payments, db.patients, db.visit_totals]
+          ? [
+              db.visits,
+              db.bill_items,
+              db.payments,
+              db.patients,
+              db.visit_totals,
+            ]
           : options.type === 'bill.add_items' ||
               options.type === 'bill.cancel_item' ||
               options.type === 'bill.set_price'
@@ -463,8 +469,7 @@ export async function enqueueAndApplyOp(
         if (!visitNumber) {
           const resEntry = await db.device_settings.get('reserved_numbers')
           const reserved = (resEntry?.value as
-            | ReservedNumbersState
-            | undefined) ?? { patient: [], visit: [] }
+            ReservedNumbersState | undefined) ?? { patient: [], visit: [] }
           const nextNum = reserved.visit.shift()
           if (nextNum === undefined) {
             throw new Error('no_reserved_visit_numbers')
@@ -1215,8 +1220,7 @@ export async function enqueueBillItemsAndPaymentAtomic(
       ],
       async () => {
         const compVal = (await db.device_settings.get('computer'))?.value as
-          | ComputerConfig
-          | undefined
+          ComputerConfig | undefined
         const resolvedDeviceId =
           input.deviceId ?? compVal?.device_id ?? 'offline-device'
         const deviceNumber = compVal?.device_number ?? 1

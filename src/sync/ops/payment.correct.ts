@@ -31,7 +31,8 @@ export const paymentCorrectPayloadSchema = z
     ) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Non-zero correction requires distinct replacement payment and receipt',
+        message:
+          'Non-zero correction requires distinct replacement payment and receipt',
       })
     }
   })
