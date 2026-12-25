@@ -184,6 +184,20 @@
     "lineDate": "Returned {{date}}",
     "cancelReason": "Returned to pharmacy"
   },
+  "admission": {
+    "admit": "Admit",
+    "admitted": "Admitted",
+    "discharged": "Discharged {{date}}",
+    "changeBed": "Change bed",
+    "discharge": "Discharge",
+    "undoDischarge": "Undo discharge",
+    "undoTitle": "Undo discharge?",
+    "undoBody": "The patient is admitted again in the same bed and the room nights continue.",
+    "undoReason": "Reason",
+    "viewMode": "View mode",
+    "byItem": "By item",
+    "dayByDay": "Day by day"
+  },
   "refund": {
     "title": "Refund payment {{receipt}}",
     "originalAmountLabel": "Original payment: {{amount}}",

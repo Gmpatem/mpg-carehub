@@ -168,7 +168,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'admitted',
     module: 'patients',
-    allowedRoles: ['cashier'],
+    allowedRoles: ['cashier', 'pharmacist'],
     path: 'admitted',
     labelKey: 'common:menu.admitted',
     Icon: BedDouble,
@@ -230,13 +230,20 @@ export function getEnabledMenuItems(
   isSample = false,
 ): readonly MenuEntry[] {
   const normalized = normalizeModuleSettings(settings)
-  return APP_MENU_ITEMS.filter((item) => {
+  const items = APP_MENU_ITEMS.filter((item) => {
     if (item.sampleOnly && !isSample) return false
     if (!normalized[item.module]) return false
     if (item.allowedRoles.length === 0) return true
     if (!roles || roles.length === 0) return true
     return item.allowedRoles.some((allowed) => roles.includes(allowed))
   })
+  // For pharmacists without cashier role, show Pharmacy before Admitted
+  if (roles?.includes('pharmacist') && !roles.includes('cashier')) {
+    const pharm = items.find((i) => i.id === 'pharmacy')
+    const rest = items.filter((i) => i.id !== 'pharmacy')
+    return pharm ? [pharm, ...rest] : items
+  }
+  return items
 }
 
 export function isSubPathAllowedForMenu(

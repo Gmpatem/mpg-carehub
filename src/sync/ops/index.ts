@@ -21,8 +21,12 @@ import { stockOpeningPayloadSchema } from '@/sync/ops/stock.opening'
 import { stockReceivePayloadSchema } from '@/sync/ops/stock.receive'
 import { stockRemovePayloadSchema } from '@/sync/ops/stock.remove'
 import { stockTransferPayloadSchema } from '@/sync/ops/stock.transfer'
+import { visitAdmitPayloadSchema } from '@/sync/ops/visit.admit'
+import { visitChangeBedPayloadSchema } from '@/sync/ops/visit.change_bed'
+import { visitDischargePayloadSchema } from '@/sync/ops/visit.discharge'
 import { visitMovePayloadSchema } from '@/sync/ops/visit.move'
 import { visitOpenPayloadSchema } from '@/sync/ops/visit.open'
+import { visitUndoDischargePayloadSchema } from '@/sync/ops/visit.undo_discharge'
 
 export { OP_REASONS, type OpReasonCode } from '@/sync/ops/reasons'
 
@@ -31,6 +35,10 @@ export const OP_PAYLOAD_SCHEMAS = {
   'patient.update': patientUpdatePayloadSchema,
   'visit.open': visitOpenPayloadSchema,
   'visit.move': visitMovePayloadSchema,
+  'visit.admit': visitAdmitPayloadSchema,
+  'visit.change_bed': visitChangeBedPayloadSchema,
+  'visit.discharge': visitDischargePayloadSchema,
+  'visit.undo_discharge': visitUndoDischargePayloadSchema,
   'bill.add_items': billAddItemsPayloadSchema,
   'bill.cancel_item': billCancelItemPayloadSchema,
   'bill.take_off_return': billTakeOffReturnPayloadSchema,
