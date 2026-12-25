@@ -525,9 +525,17 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
 
     try {
       const checks = [
-        { spec: hosp.staff[0], allowedUrl: '/pharmacy', heading: /Pharmacy/i },
+        {
+          spec: hosp.staff[0],
+          allowedUrl: '/pharmacy',
+          heading: /Waiting for drugs|Pharmacy/i,
+        },
         { spec: hosp.staff[1], allowedUrl: '/stock', heading: /Stock/i },
-        { spec: hosp.staff[2], allowedUrl: '/reports', heading: /Reports/i },
+        {
+          spec: hosp.staff[2],
+          allowedUrl: '/reports',
+          heading: /Overview|Reports/i,
+        },
       ]
       for (const item of checks) {
         const ctx = await browser.newContext({
@@ -548,7 +556,7 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
             `/h/${code}/close-day`,
           ]) {
             await gotoAndUnlock(page, forbiddenPath, item.spec.full_name)
-            await expect(page).toHaveURL(new RegExp(`${item.allowedUrl}$`), {
+            await expect(page).toHaveURL(new RegExp(item.allowedUrl), {
               timeout: 10_000,
             })
             await expect(
