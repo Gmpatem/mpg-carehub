@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Choice, type ChoiceOption } from '@/components/shared/Choice'
 import { Field } from '@/components/shared/Field'
+import { FieldGroup } from '@/components/shared/FieldGroup'
 import { Notice } from '@/components/shared/Notice'
 import { HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
@@ -12,6 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { PaymentRecord } from '@/db/types'
+import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { defaultRefundAmount } from '@/rules/cashier'
@@ -22,6 +25,7 @@ export function RefundPaymentDialog({
   payment,
   remainingRefundable,
   visitBalance,
+  clinicMethods,
   currency,
   onConfirmRefund,
 }: {
@@ -30,8 +34,13 @@ export function RefundPaymentDialog({
   payment: PaymentRecord
   remainingRefundable: number
   visitBalance: number
+  clinicMethods: readonly string[]
   currency: string
-  onConfirmRefund: (input: { amount: number; reason: string }) => Promise<void>
+  onConfirmRefund: (input: {
+    method: string
+    amount: number
+    reason: string
+  }) => Promise<void>
 }) {
   const { t, i18n } = useTranslation(['cashier', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
@@ -40,9 +49,19 @@ export function RefundPaymentDialog({
   const [amountStr, setAmountStr] = useState(
     String(defaultRefundAmount(remainingRefundable, visitBalance)),
   )
+  const [method, setMethod] = useState(payment.method)
   const [reason, setReason] = useState('')
   const [error, setError] = useState<string | undefined>(undefined)
   const { submitting, runLocked } = useSubmitLock()
+
+  const methodOptions = useMemo<ChoiceOption<string>[]>(
+    () =>
+      clinicMethods.map((m) => ({
+        value: m,
+        label: paymentMethodLabel(t, m),
+      })),
+    [clinicMethods, t],
+  )
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
@@ -63,7 +82,7 @@ export function RefundPaymentDialog({
     }
     setError(undefined)
     void runLocked(async () => {
-      await onConfirmRefund({ amount, reason: reason.trim() })
+      await onConfirmRefund({ method, amount, reason: reason.trim() })
     })
   }
 
@@ -104,6 +123,18 @@ export function RefundPaymentDialog({
               if (error) setError(undefined)
             }}
           />
+
+          <FieldGroup label={t('cashier:refund.methodLabel')}>
+            <Choice
+              ariaLabel={t('cashier:refund.methodLabel')}
+              options={methodOptions}
+              value={method}
+              onChange={(val) => {
+                setMethod(val)
+                if (error) setError(undefined)
+              }}
+            />
+          </FieldGroup>
 
           <Field
             label={t('cashier:refund.reasonLabel')}

@@ -1,8 +1,29 @@
+import { datePartsInTimeZone } from '@/lib/format'
 import {
   computeVisitTotals,
   type VisitPaymentStatus,
   type VisitTotalsSummary,
 } from '@/rules/patients'
+
+export function isVisitOpenForBilling(
+  visit: {
+    opened_at: string
+    admitted_at: string | null
+    discharged_at: string | null
+  },
+  now: Date = new Date(),
+  timeZone?: string | null,
+): boolean {
+  if (visit.discharged_at !== null) return false
+  if (visit.admitted_at !== null) return true
+  const opened = datePartsInTimeZone(new Date(visit.opened_at), timeZone)
+  const today = datePartsInTimeZone(now, timeZone)
+  return (
+    opened.year === today.year &&
+    opened.month === today.month &&
+    opened.day === today.day
+  )
+}
 
 export function formatVisitNumber(seq: number): string {
   return `V-${String(seq).padStart(5, '0')}`
@@ -252,7 +273,7 @@ export function computeCashClosingPreview(
         (correctionsByMethod[p.method] ?? 0) + p.amount
     } else {
       expectedByMethod[p.method] = (expectedByMethod[p.method] ?? 0) + p.amount
-      if (p.amount >= 0) {
+      if (p.kind === 'correction' || p.amount >= 0) {
         receivedByMethod[p.method] =
           (receivedByMethod[p.method] ?? 0) + p.amount
       } else {

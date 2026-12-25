@@ -94,7 +94,7 @@ export function CashierHomeView() {
     timeZone,
   )
   const unfinishedDrafts = useUnfinishedBillDrafts(normalizedCode, staffId)
-  const searchData = useCashierSearch(normalizedCode, clinicId, query)
+  const searchData = useCashierSearch(normalizedCode, clinicId, query, timeZone)
 
   const goNewBill = useCallback(() => {
     navigate(`${hospitalPath(normalizedCode, 'patients/new')}?mode=bill`)
@@ -106,30 +106,25 @@ export function CashierHomeView() {
       const existing = await findLatestOpenVisitForPatient(
         normalizedCode,
         patientId,
+        timeZone,
       )
       if (existing) {
         navigate(hospitalPath(normalizedCode, `cashier/bill/${existing.id}`))
         return
       }
-      await runLocked(async () => {
-        const opened = await openVisitOp({
-          hospitalCode: normalizedCode,
-          clinicId,
-          staffId,
-          deviceId: outletCtx?.activeDeviceId,
-          patientId,
-        })
-        navigate(hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`))
+      const newVisitId = crypto.randomUUID()
+      navigate(hospitalPath(normalizedCode, `cashier/bill/${newVisitId}`), {
+        state: {
+          pendingVisit: {
+            patient_id: patientId,
+            is_walk_in: false,
+            buyer_name: null,
+            is_emergency: false,
+          },
+        },
       })
     },
-    [
-      clinicId,
-      normalizedCode,
-      staffId,
-      outletCtx?.activeDeviceId,
-      navigate,
-      runLocked,
-    ],
+    [clinicId, normalizedCode, timeZone, navigate],
   )
 
   useEffect(() => {
@@ -303,22 +298,32 @@ export function CashierHomeView() {
       {
         key: 'status',
         header: t('cashier:columns.status'),
-        render: (row) => (
-          <div className="flex flex-wrap items-center gap-1">
-            <Status
-              tone={billStatusTone(row.totals.status)}
-              label={t(`cashier:status.${row.totals.status}`)}
-            />
-            {row.totals.missing_prices > 0 ? (
-              <Status tone="warn" label={t('cashier:status.price_needed')} />
-            ) : null}
-            {row.has_rejected ? (
-              <Status tone="bad" label={t('cashier:status.not_saved')} />
-            ) : row.has_pending ? (
-              <Status tone="warn" label={t('cashier:status.waiting')} />
-            ) : null}
-          </div>
-        ),
+        render: (row) => {
+          const isEmptyBill =
+            row.totals.total === 0 &&
+            row.totals.paid === 0 &&
+            row.totals.missing_prices === 0
+          return (
+            <div className="flex flex-wrap items-center gap-1">
+              {isEmptyBill ? (
+                <Status tone="info" label={t('cashier:status.no_items')} />
+              ) : (
+                <Status
+                  tone={billStatusTone(row.totals.status)}
+                  label={t(`cashier:status.${row.totals.status}`)}
+                />
+              )}
+              {row.totals.missing_prices > 0 ? (
+                <Status tone="warn" label={t('cashier:status.price_needed')} />
+              ) : null}
+              {row.has_rejected ? (
+                <Status tone="bad" label={t('cashier:status.not_saved')} />
+              ) : row.has_pending ? (
+                <Status tone="warn" label={t('cashier:status.waiting')} />
+              ) : null}
+            </div>
+          )
+        },
       },
     ],
     [t, currency, lang],

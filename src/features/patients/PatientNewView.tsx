@@ -286,6 +286,7 @@ export function PatientNewView() {
       const existing = await findLatestOpenVisitForPatient(
         normalizedCode,
         targetPatientId,
+        timeZone,
       )
       if (existing) {
         void navigate(
@@ -294,87 +295,48 @@ export function PatientNewView() {
         )
         return
       }
-      const actorMaker =
-        outletCtx?.activeStaffId &&
-        outletCtx.activeStaffName &&
-        outletCtx.activeStaffUsername
-          ? {
-              staffId: outletCtx.activeStaffId,
-              fullName: outletCtx.activeStaffName,
-              username: outletCtx.activeStaffUsername,
-            }
-          : undefined
-      const opened = await openVisitOp({
-        hospitalCode: normalizedCode,
-        clinicId: clinic.id,
-        staffId: staffId || undefined,
-        maker: actorMaker,
-        deviceId: outletCtx?.activeDeviceId,
-        patientId: targetPatientId,
-      })
+      const newVisitId = crypto.randomUUID()
       void navigate(
-        hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
-        { replace: true },
+        hospitalPath(normalizedCode, `cashier/bill/${newVisitId}`),
+        {
+          replace: true,
+          state: {
+            pendingVisit: {
+              patient_id: targetPatientId,
+              is_walk_in: false,
+              buyer_name: null,
+              is_emergency: false,
+            },
+          },
+        },
       )
     },
-    [
-      clinic,
-      normalizedCode,
-      navigate,
-      staffId,
-      outletCtx?.activeStaffId,
-      outletCtx?.activeStaffName,
-      outletCtx?.activeStaffUsername,
-      outletCtx?.activeDeviceId,
-    ],
+    [clinic, normalizedCode, navigate, timeZone],
   )
 
   const handleWalkInSale = useCallback(() => {
     if (!clinic) return
-    void runLocked(async () => {
-      if (draftTimerRef.current !== null) {
-        window.clearTimeout(draftTimerRef.current)
-        draftTimerRef.current = null
-      }
-      pendingDraftRef.current = null
-      if (staffId) {
-        void clearPersonDraft(normalizedCode, staffId, NEW_PATIENT_DRAFT_SCREEN)
-      }
-      const actorMaker =
-        outletCtx?.activeStaffId &&
-        outletCtx.activeStaffName &&
-        outletCtx.activeStaffUsername
-          ? {
-              staffId: outletCtx.activeStaffId,
-              fullName: outletCtx.activeStaffName,
-              username: outletCtx.activeStaffUsername,
-            }
-          : undefined
-      const opened = await openVisitOp({
-        hospitalCode: normalizedCode,
-        clinicId: clinic.id,
-        staffId: staffId || undefined,
-        maker: actorMaker,
-        deviceId: outletCtx?.activeDeviceId,
-        patientId: null,
-        isWalkIn: true,
-      })
-      void navigate(
-        hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
-        { replace: true },
-      )
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current)
+      draftTimerRef.current = null
+    }
+    pendingDraftRef.current = null
+    if (staffId) {
+      void clearPersonDraft(normalizedCode, staffId, NEW_PATIENT_DRAFT_SCREEN)
+    }
+    const newVisitId = crypto.randomUUID()
+    void navigate(hospitalPath(normalizedCode, `cashier/bill/${newVisitId}`), {
+      replace: true,
+      state: {
+        pendingVisit: {
+          patient_id: null,
+          is_walk_in: true,
+          buyer_name: null,
+          is_emergency: false,
+        },
+      },
     })
-  }, [
-    clinic,
-    runLocked,
-    staffId,
-    normalizedCode,
-    outletCtx?.activeStaffId,
-    outletCtx?.activeStaffName,
-    outletCtx?.activeStaffUsername,
-    outletCtx?.activeDeviceId,
-    navigate,
-  ])
+  }, [clinic, staffId, normalizedCode, navigate])
 
   const handleEmergencyOpenNow = useCallback(() => {
     if (!clinic) return
@@ -508,17 +470,20 @@ export function PatientNewView() {
           clearDraftScreen: NEW_PATIENT_DRAFT_SCREEN,
         })
         if (isBillMode) {
-          const opened = await openVisitOp({
-            hospitalCode: normalizedCode,
-            clinicId: clinic.id,
-            staffId: staffId || undefined,
-            maker: actorMaker,
-            deviceId: outletCtx?.activeDeviceId,
-            patientId: newId,
-          })
+          const newVisitId = crypto.randomUUID()
           void navigate(
-            hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
-            { replace: true },
+            hospitalPath(normalizedCode, `cashier/bill/${newVisitId}`),
+            {
+              replace: true,
+              state: {
+                pendingVisit: {
+                  patient_id: newId,
+                  is_walk_in: false,
+                  buyer_name: null,
+                  is_emergency: false,
+                },
+              },
+            },
           )
           return
         }

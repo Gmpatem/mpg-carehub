@@ -21,6 +21,7 @@ import { hospitalDayRangeUtcIso } from '@/lib/format'
 import {
   computeCashClosingPreview,
   computeVisitSummaryRecord,
+  isVisitOpenForBilling,
   type CashClosingPreview,
 } from '@/rules/cashier'
 import { normalizePatientSearchText } from '@/rules/patients'
@@ -167,19 +168,34 @@ export function useUnfinishedBillDrafts(
       if (items.length === 0) continue
       const visitId = d.screen.slice('bill:'.length)
       const visit = await db.visits.get(visitId)
+      const pendingMeta = d.data.pendingVisit as
+        | {
+            patient_id?: string | null
+            is_walk_in?: boolean
+            buyer_name?: string | null
+          }
+        | undefined
+      const isWalkIn = Boolean(visit?.is_walk_in ?? pendingMeta?.is_walk_in)
       let label = visit?.visit_number ?? ''
-      if (visit?.is_walk_in) {
-        label = visit.buyer_name?.trim() || ''
-      } else if (visit?.patient_id) {
-        const pt = await db.patients.get(visit.patient_id)
-        if (pt) label = pt.full_name
+      if (isWalkIn) {
+        label =
+          (typeof d.data.buyerName === 'string' && d.data.buyerName.trim()) ||
+          visit?.buyer_name?.trim() ||
+          pendingMeta?.buyer_name?.trim() ||
+          ''
+      } else {
+        const ptId = visit?.patient_id ?? pendingMeta?.patient_id ?? null
+        if (ptId) {
+          const pt = await db.patients.get(ptId)
+          if (pt) label = pt.full_name
+        }
       }
       infos.push({
         draftKey: d.key,
         visitId,
         itemCount: items.length,
         label,
-        isWalkIn: Boolean(visit?.is_walk_in),
+        isWalkIn,
         updatedAt: d.updated_at,
       })
     }
@@ -207,6 +223,7 @@ export function useCashierSearch(
   code: string,
   clinicId: string,
   rawQuery: string,
+  timeZone?: string | null,
 ): {
   patients: CashierSearchPatientHit[]
   receipts: CashierSearchReceiptHit[]
@@ -296,7 +313,11 @@ export function useCashierSearch(
       for (const v of visitsForPt) {
         const tot = ptTotalsMap.get(v.id)
         if (tot) balance += tot.balance
-        if (!openVisitId && !v.discharged_at && (tot?.balance ?? 0) >= 0) {
+        if (
+          !openVisitId &&
+          isVisitOpenForBilling(v, new Date(), timeZone) &&
+          (tot?.balance ?? 0) >= 0
+        ) {
           openVisitId = v.id
         }
       }
@@ -320,7 +341,7 @@ export function useCashierSearch(
     }
 
     return { patients, receipts }
-  }, [normalized, valid, clinicId, query])
+  }, [normalized, valid, clinicId, query, timeZone])
 
   return {
     patients: result?.patients ?? [],
@@ -332,13 +353,66 @@ export function useCashierSearch(
 export async function findLatestOpenVisitForPatient(
   code: string,
   patientId: string,
+  timeZone?: string | null,
 ): Promise<VisitRecord | null> {
   const db = getHospitalDb(normalizeHospitalCode(code))
   const visits = await db.visits.where('patient_id').equals(patientId).toArray()
+  const now = new Date()
   const open = visits
-    .filter((v) => !v.discharged_at)
+    .filter((v) => isVisitOpenForBilling(v, now, timeZone))
     .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
   return open[0] ?? null
+}
+
+export interface PrintBillSnapshot {
+  visit: VisitRecord
+  patient: PatientRecord | null
+  billItems: BillItemRecord[]
+  payments: PaymentRecord[]
+  totals: VisitTotalsRecord
+  staffNames: Record<string, string>
+}
+
+export async function readBillSnapshotForPrint(
+  code: string,
+  visitId: string,
+): Promise<PrintBillSnapshot | null> {
+  const db = getHospitalDb(normalizeHospitalCode(code))
+  const visit = await db.visits.get(visitId)
+  if (!visit) return null
+  const [patient, billItems, payments, cachedTotals] = await Promise.all([
+    visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
+    db.bill_items.where('visit_id').equals(visitId).toArray(),
+    db.payments.where('visit_id').equals(visitId).toArray(),
+    db.visit_totals.get(visitId),
+  ])
+  billItems.sort((a, b) => a.created_at.localeCompare(b.created_at))
+  payments.sort((a, b) => a.created_at.localeCompare(b.created_at))
+  const totals: VisitTotalsRecord = cachedTotals ?? {
+    ...computeVisitSummaryRecord(visit, billItems, payments),
+    clinic_id: visit.clinic_id,
+    patient_id: visit.patient_id,
+  }
+  const staffIds = Array.from(
+    new Set([
+      visit.created_by,
+      ...billItems.map((i) => i.created_by),
+      ...payments.map((p) => p.created_by),
+    ]),
+  )
+  const staffRows = staffIds.length > 0 ? await db.staff.bulkGet(staffIds) : []
+  const staffNames: Record<string, string> = {}
+  for (const s of staffRows) {
+    if (s) staffNames[s.id] = s.full_name
+  }
+  return {
+    visit,
+    patient: patient ?? null,
+    billItems,
+    payments,
+    totals,
+    staffNames,
+  }
 }
 
 export interface BillDetailData {
@@ -358,6 +432,56 @@ export interface BillDetailData {
   visitPending: boolean
   visitRejected: boolean
   deviceNumbers: Record<string, number>
+}
+
+export interface PendingBillPatientInfo {
+  patient: PatientRecord | null
+  olderDebtTotal: number
+  olderDebtVisitCount: number
+  oldestDebtVisitId: string | null
+}
+
+export function usePendingBillPatientInfo(
+  code: string,
+  clinicId: string,
+  patientId: string | null | undefined,
+): PendingBillPatientInfo | null {
+  const normalized = normalizeHospitalCode(code)
+  const valid =
+    isValidHospitalCode(normalized) && Boolean(clinicId) && Boolean(patientId)
+  const result =
+    useLiveQuery(async (): Promise<PendingBillPatientInfo | null> => {
+      if (!valid || !patientId) return null
+      const db = getHospitalDb(normalized)
+      const [pt, otherVisits] = await Promise.all([
+        db.patients.get(patientId),
+        db.visits.where('patient_id').equals(patientId).toArray(),
+      ])
+      const vIds = otherVisits.map((v) => v.id)
+      const totals = vIds.length > 0 ? await db.visit_totals.bulkGet(vIds) : []
+      let olderDebtTotal = 0
+      let olderDebtVisitCount = 0
+      let oldestDebtVisitId: string | null = null
+      let oldestDebtDate = ''
+      for (let i = 0; i < otherVisits.length; i += 1) {
+        const tot = totals[i]
+        if (tot && tot.balance > 0) {
+          olderDebtTotal += tot.balance
+          olderDebtVisitCount += 1
+          if (!oldestDebtDate || otherVisits[i].opened_at < oldestDebtDate) {
+            oldestDebtDate = otherVisits[i].opened_at
+            oldestDebtVisitId = otherVisits[i].id
+          }
+        }
+      }
+      return {
+        patient: pt ?? null,
+        olderDebtTotal,
+        olderDebtVisitCount,
+        oldestDebtVisitId,
+      }
+    }, [normalized, valid, clinicId, patientId])
+  return result ?? null
 }
 
 export function useBillDetail(

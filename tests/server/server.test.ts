@@ -3228,4 +3228,228 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     })
     expect(crossPayment.data[0].reason).toBe('clinic_conflict')
   })
+
+  it('Stage 4 PR #5 fixes: renamed product unit is accepted and payment.refund honors chosen method', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierAInit = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+    const { data: cRow } = await adminClient
+      .from('staff')
+      .select('must_change_password')
+      .eq('user_id', cashierAInit.userId)
+      .single()
+    let cashierA = cashierAInit
+    if (cRow?.must_change_password) {
+      const nextPwd = `CashierPr5-${runId}!`
+      await unlockOwnPassword(
+        clinicACode,
+        cashierAInit.token,
+        cashierACreds.password,
+        nextPwd,
+      )
+      cashierACreds.password = nextPwd
+      cashierA = await signInStaff(cashierACreds.email, cashierACreds.password)
+    }
+
+    // Point 5: create product with unit "tablet", then rename unit to "comprimé", then bill old "tablet"
+    const prodId = randomUUID()
+    const unitId = randomUUID()
+    const ptId = randomUUID()
+    const visitId = randomUUID()
+    const itemId = randomUUID()
+    const payId = randomUUID()
+    const refundId = randomUUID()
+
+    const r1 = await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'product.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: prodId,
+            name: 'Paracetamol PR5',
+            strength: '500 mg',
+            form: 'tablet',
+            category: 'analgesics',
+            smallest_unit_name: 'tablet',
+            low_stock_level: 10,
+            active: true,
+            units: [
+              {
+                id: unitId,
+                name: 'tablet',
+                size: 1,
+                selling_price: 200,
+                active: true,
+              },
+            ],
+          },
+        },
+      ],
+    })
+    expect(r1.data[0].status).toBe('ok')
+
+    const rRename = await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'product.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: prodId,
+            name: 'Paracetamol PR5',
+            strength: '500 mg',
+            form: 'tablet',
+            category: 'analgesics',
+            smallest_unit_name: 'comprimé',
+            low_stock_level: 10,
+            active: true,
+            units: [
+              {
+                id: unitId,
+                name: 'comprimé',
+                size: 1,
+                selling_price: 200,
+                active: true,
+              },
+            ],
+          },
+        },
+      ],
+    })
+    expect(rRename.data[0].status).toBe('ok')
+
+    const rBill = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: ptId,
+            patient_number: `P-PR5-${runId.slice(0, 3)}`,
+            full_name: 'PR5 Unit Patient',
+            phone: null,
+            sex: 'female',
+            birth_date: null,
+            birth_date_is_estimated: false,
+            is_unknown_patient: false,
+            address: null,
+            next_of_kin: null,
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'visit.open',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: visitId,
+            patient_id: ptId,
+            visit_number: `V-PR5-${runId.slice(0, 3)}`,
+            opened_at: new Date().toISOString(),
+            is_walk_in: false,
+            buyer_name: null,
+            is_emergency: false,
+            items: [
+              {
+                id: itemId,
+                kind: 'product',
+                service_id: null,
+                product_id: prodId,
+                name: 'Paracetamol PR5',
+                unit_name: 'tablet',
+                unit_size: 1,
+                quantity: 25,
+                unit_price: 200,
+                amount: 5000,
+                given_at: null,
+              },
+            ],
+          },
+        },
+      ],
+    })
+    expect(rBill.data[0].status).toBe('ok')
+    expect(rBill.data[1].status).toBe('ok')
+
+    // Point 6: pay 5,000 by MTN MoMo, refund 1,000 with cash; invalid refund method refused
+    const rPay = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.record',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: payId,
+            visit_id: visitId,
+            receipt_number: `PR5-P-${runId.slice(0, 3)}`,
+            kind: 'payment',
+            method: 'mtn_momo',
+            amount: 5000,
+            reference: 'MOMO-PR5',
+            taken_at: new Date().toISOString(),
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            visit_id: visitId,
+            corrects_payment_id: payId,
+            receipt_number: `PR5-RB-${runId.slice(0, 3)}`,
+            method: 'bitcoin',
+            amount: 1000,
+            reason: 'Bad method',
+            taken_at: new Date().toISOString(),
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: refundId,
+            visit_id: visitId,
+            corrects_payment_id: payId,
+            receipt_number: `PR5-R-${runId.slice(0, 3)}`,
+            method: 'cash',
+            amount: 1000,
+            reason: 'Returned in cash',
+            taken_at: new Date().toISOString(),
+          },
+        },
+      ],
+    })
+    expect(rPay.data[0].status).toBe('ok')
+    expect(rPay.data[1].status).toBe('rejected')
+    expect(rPay.data[1].reason).toBe('invalid_payment_method')
+    expect(rPay.data[2].status).toBe('ok')
+
+    const { data: refRow } = await adminClient
+      .from('payments')
+      .select('method, amount')
+      .eq('id', refundId)
+      .single()
+    expect(refRow).toEqual({ method: 'cash', amount: -1000 })
+  })
 })

@@ -208,17 +208,7 @@ begin
       if v_product_clinic <> p_clinic_id then
         raise exception 'clinic_conflict';
       end if;
-
-      if not exists (
-        select 1
-        from public.product_units pu
-        where pu.clinic_id = p_clinic_id
-          and pu.product_id = v_product_id
-          and pu.name = v_unit_name
-          and pu.size = v_unit_size
-      ) then
-        raise exception 'product_or_unit_not_found';
-      end if;
+      -- Accept the copied unit_name and unit_size even if the product unit was later renamed.
     end if;
 
     if exists (
@@ -791,19 +781,22 @@ declare
   v_amount bigint;
   v_reason text;
   v_taken_at timestamptz;
+  v_method text;
+  v_clinic public.clinics%rowtype;
   v_orig public.payments%rowtype;
   v_already_refunded bigint;
   v_already_corrected boolean;
 begin
   perform public._assert_json_keys(p_payload, array[
     'id', 'visit_id', 'corrects_payment_id', 'receipt_number',
-    'amount', 'reason', 'taken_at'
+    'method', 'amount', 'reason', 'taken_at'
   ]);
 
   v_id := (p_payload->>'id')::uuid;
   v_visit_id := (p_payload->>'visit_id')::uuid;
   v_corrects_id := (p_payload->>'corrects_payment_id')::uuid;
   v_receipt_number := btrim(coalesce(p_payload->>'receipt_number', ''));
+  v_method := nullif(btrim(coalesce(p_payload->>'method', '')), '');
   v_reason := btrim(coalesce(p_payload->>'reason', ''));
   v_taken_at := (p_payload->>'taken_at')::timestamptz;
 
@@ -844,6 +837,18 @@ begin
     raise exception 'refund_exceeds_payment';
   end if;
 
+  if v_method is null then
+    v_method := v_orig.method;
+  else
+    select * into v_clinic
+    from public.clinics c
+    where c.id = p_clinic_id;
+
+    if not found or not (v_method = any(v_clinic.payment_methods)) then
+      raise exception 'invalid_payment_method';
+    end if;
+  end if;
+
   if exists (
     select 1 from public.payments p where p.id = v_id and p.clinic_id <> p_clinic_id
   ) then
@@ -869,7 +874,7 @@ begin
     taken_at, device_id, closing_id, created_by, created_at, seq
   )
   values (
-    v_id, p_clinic_id, v_visit_id, v_receipt_number, 'refund', v_orig.method,
+    v_id, p_clinic_id, v_visit_id, v_receipt_number, 'refund', v_method,
     (-v_amount)::integer, null, v_orig.id, v_reason,
     v_taken_at, p_device_id, null, p_staff_id, coalesce(p_created_at, now()), p_seq
   );

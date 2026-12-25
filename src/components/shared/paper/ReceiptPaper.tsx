@@ -24,8 +24,10 @@ export interface ReceiptPaperProps {
   header: PaperHeaderInfo
   title: string
   receiptNumber?: string
-  visitNumber: string
-  patientLabel: string
+  originalReceiptNumber?: string
+  visitNumber?: string
+  patientLabel?: string
+  patientNumber?: string | null
   dateLabel: string
   cashierName: string
   currency: string
@@ -34,9 +36,12 @@ export interface ReceiptPaperProps {
   reason?: string | null
   amountLabel?: string
   amount?: number
+  paidBefore?: number
   total?: number
   paid?: number
   balance?: number
+  isRefundSlip?: boolean
+  isClosingSummary?: boolean
   items?: readonly PaperBillLine[]
   notFinalNote?: boolean
   closingRows?: ReadonlyArray<{
@@ -60,8 +65,10 @@ export function ReceiptPaper({
   header,
   title,
   receiptNumber,
+  originalReceiptNumber,
   visitNumber,
   patientLabel,
+  patientNumber,
   dateLabel,
   cashierName,
   currency,
@@ -70,9 +77,12 @@ export function ReceiptPaper({
   reason,
   amountLabel,
   amount,
+  paidBefore,
   total,
   paid,
   balance,
+  isRefundSlip,
+  isClosingSummary,
   items,
   notFinalNote,
   closingRows,
@@ -86,14 +96,14 @@ export function ReceiptPaper({
   const { t, i18n } = useTranslation('cashier')
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const fmt = (v: number) => formatMoney(v, currency, lang)
+  const isShortCopy = Boolean(
+    header.isCopy && !isClosingSummary && !isRefundSlip && !items,
+  )
 
   return (
     <div className="paper-receipt" data-testid="paper-receipt">
       {header.isTestData ? (
         <div className="paper-receipt-banner">{t('paper.testData')}</div>
-      ) : null}
-      {header.isCopy ? (
-        <div className="paper-receipt-banner">{t('paper.copy')}</div>
       ) : null}
       <div className="paper-receipt-center">
         <div className="font-bold">{header.hospitalName}</div>
@@ -101,7 +111,16 @@ export function ReceiptPaper({
         {header.phone ? <div>{header.phone}</div> : null}
       </div>
       <hr className="paper-receipt-rule" />
-      <div className="paper-receipt-center font-semibold">{title}</div>
+      <div className="paper-receipt-center font-semibold">
+        {receiptNumber && !isClosingSummary && !isRefundSlip
+          ? `${title} ${receiptNumber}`
+          : receiptNumber && isRefundSlip
+            ? `${title} ${receiptNumber}`
+            : title}
+      </div>
+      {header.isCopy ? (
+        <div className="paper-receipt-banner">{t('paper.copy')}</div>
+      ) : null}
       {notFinalNote ? (
         <div className="paper-receipt-center font-semibold">
           {t('paper.notFinalBill')}
@@ -109,37 +128,75 @@ export function ReceiptPaper({
       ) : null}
       <hr className="paper-receipt-rule" />
       <div className="space-y-0.5">
-        {receiptNumber ? (
-          <div className="paper-receipt-row">
-            <span>{t('paper.receipt')}</span>
-            <span className="font-semibold">{receiptNumber}</span>
-          </div>
-        ) : null}
-        <div className="paper-receipt-row">
-          <span>{t('paper.visit')}</span>
-          <span>{visitNumber}</span>
-        </div>
-        <div className="paper-receipt-row">
-          <span>{t('paper.patient')}</span>
-          <span>{patientLabel}</span>
-        </div>
-        <div className="paper-receipt-row">
-          <span>{t('paper.date')}</span>
-          <span>{dateLabel}</span>
-        </div>
-        <div className="paper-receipt-row">
-          <span>{t('paper.cashier')}</span>
-          <span>{cashierName}</span>
-        </div>
-        {computerLabel ? (
-          <div className="paper-receipt-row">
-            <span>{t('paper.computer')}</span>
-            <span>{computerLabel}</span>
-          </div>
-        ) : null}
+        {isClosingSummary ? (
+          <>
+            <div className="paper-receipt-row">
+              <span>{t('paper.cashier')}</span>
+              <span>{cashierName}</span>
+            </div>
+            {computerLabel ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.computer')}</span>
+                <span>{computerLabel}</span>
+              </div>
+            ) : null}
+            <div className="paper-receipt-row">
+              <span>{t('paper.closed')}</span>
+              <span>{dateLabel}</span>
+            </div>
+          </>
+        ) : isShortCopy ? (
+          <>
+            {patientLabel ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.patient')}</span>
+                <span>{patientLabel}</span>
+              </div>
+            ) : null}
+            <div className="paper-receipt-row">
+              <span>{t('paper.date')}</span>
+              <span>{dateLabel}</span>
+            </div>
+          </>
+        ) : (
+          <>
+            {isRefundSlip && originalReceiptNumber ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.receipt')}</span>
+                <span className="font-semibold">{originalReceiptNumber}</span>
+              </div>
+            ) : null}
+            {patientLabel ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.patient')}</span>
+                <span>{patientLabel}</span>
+              </div>
+            ) : null}
+            {!isRefundSlip && patientNumber ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.patientNumber')}</span>
+                <span>{patientNumber}</span>
+              </div>
+            ) : null}
+            {!isRefundSlip && visitNumber ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.visit')}</span>
+                <span>{visitNumber}</span>
+              </div>
+            ) : null}
+            <div className="paper-receipt-row">
+              <span>{t('paper.date')}</span>
+              <span>{dateLabel}</span>
+            </div>
+            <div className="paper-receipt-row">
+              <span>{t('paper.cashier')}</span>
+              <span>{cashierName}</span>
+            </div>
+          </>
+        )}
       </div>
 
-      {items && items.length > 0 ? (
+      {!isShortCopy && items && items.length > 0 ? (
         <>
           <hr className="paper-receipt-rule" />
           <table className="paper-receipt-items">
@@ -155,6 +212,7 @@ export function ReceiptPaper({
                 <tr key={line.id}>
                   <td>
                     {line.name}
+                    {line.quantity > 1 ? ` × ${line.quantity}` : ''}
                     {line.cancelled ? ` (${t('status.cancelled')})` : ''}
                   </td>
                   <td className="paper-num">{line.quantity}</td>
@@ -173,19 +231,58 @@ export function ReceiptPaper({
       {typeof amount === 'number' ? (
         <>
           <hr className="paper-receipt-rule" />
-          <div className="paper-receipt-total">
-            <span>{amountLabel ?? t('paper.paid')}</span>
-            <span>{fmt(amount)}</span>
-          </div>
+          {isRefundSlip ? (
+            <div className="paper-receipt-total">
+              <span>
+                {methodLabel
+                  ? t('paper.givenBack', { method: methodLabel })
+                  : (amountLabel ?? t('paper.paid'))}
+              </span>
+              <span>{fmt(amount)}</span>
+            </div>
+          ) : (
+            <>
+              {!isShortCopy && typeof total === 'number' ? (
+                <div className="paper-receipt-row">
+                  <span>{t('paper.total')}</span>
+                  <span>{fmt(total)}</span>
+                </div>
+              ) : null}
+              {!isShortCopy && typeof paidBefore === 'number' ? (
+                <div className="paper-receipt-row">
+                  <span>{t('paper.paidBefore')}</span>
+                  <span>{fmt(paidBefore)}</span>
+                </div>
+              ) : null}
+              <div className="paper-receipt-total">
+                <span>
+                  {methodLabel
+                    ? t('paper.paidNow', { method: methodLabel })
+                    : (amountLabel ?? t('paper.paid'))}
+                </span>
+                <span>{fmt(amount)}</span>
+              </div>
+              {typeof paid === 'number' ? (
+                <div className="paper-receipt-row">
+                  <span>{t('paper.totalPaid')}</span>
+                  <span>{fmt(paid)}</span>
+                </div>
+              ) : null}
+              {typeof balance === 'number' ? (
+                <div className="paper-receipt-total">
+                  <span>
+                    {balance < 0 ? t('paper.credit') : t('paper.balance')}
+                  </span>
+                  <span>
+                    {formatMoney(Math.abs(balance), currency, lang, true)}
+                  </span>
+                </div>
+              ) : null}
+            </>
+          )}
         </>
       ) : null}
 
-      {methodLabel ? (
-        <div className="paper-receipt-row">
-          <span>{t('paper.method')}</span>
-          <span>{methodLabel}</span>
-        </div>
-      ) : null}
       {reference ? (
         <div className="paper-receipt-row">
           <span>{t('paper.reference')}</span>
@@ -198,8 +295,18 @@ export function ReceiptPaper({
           <span>{reason}</span>
         </div>
       ) : null}
+      {isRefundSlip ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <div className="paper-receipt-row">
+            <span>{t('paper.signature')}</span>
+            <span />
+          </div>
+        </>
+      ) : null}
 
-      {typeof total === 'number' || typeof balance === 'number' ? (
+      {typeof amount !== 'number' &&
+      (typeof total === 'number' || typeof balance === 'number') ? (
         <>
           <hr className="paper-receipt-rule" />
           {typeof total === 'number' ? (

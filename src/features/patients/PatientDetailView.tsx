@@ -32,9 +32,9 @@ import type { ClinicRecord, PatientRecord } from '@/db/types'
 import { EditPatientDialog } from '@/features/patients/EditPatientDialog'
 import { formatDate, formatTime } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { isVisitOpenForBilling } from '@/rules/cashier'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
-import { openVisitOp } from '@/sync/cashierOps'
 
 export function PatientDetailView() {
   const { code = '', patientId = '' } = useParams()
@@ -138,7 +138,9 @@ export function PatientDetailView() {
     : true
 
   const openVisitRow =
-    detail?.visits.find((v) => !v.visit.discharged_at) ?? null
+    detail?.visits.find((v) =>
+      isVisitOpenForBilling(v.visit, new Date(), clinic?.time_zone),
+    ) ?? null
 
   const handleOpenOrNewBill = () => {
     if (!clinic || !detail?.patient || !canBill) return
@@ -153,6 +155,7 @@ export function PatientDetailView() {
       const existing = await findLatestOpenVisitForPatient(
         normalizedCode,
         targetPatientId,
+        clinic.time_zone,
       )
       if (existing) {
         void navigate(
@@ -160,14 +163,19 @@ export function PatientDetailView() {
         )
         return
       }
-      const opened = await openVisitOp({
-        hospitalCode: normalizedCode,
-        clinicId: clinic.id,
-        staffId: effectiveStaffId || undefined,
-        patientId: targetPatientId,
-      })
+      const newVisitId = crypto.randomUUID()
       void navigate(
-        hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
+        hospitalPath(normalizedCode, `cashier/bill/${newVisitId}`),
+        {
+          state: {
+            pendingVisit: {
+              patient_id: targetPatientId,
+              is_walk_in: false,
+              buyer_name: null,
+              is_emergency: false,
+            },
+          },
+        },
       )
     })
   }

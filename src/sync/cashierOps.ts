@@ -101,6 +101,13 @@ export async function addBillItemsOp(params: {
   visitId: string
   items: Array<Record<string, unknown>>
   clearDraftScreen?: string
+  pendingVisit?: {
+    patient_id: string | null
+    is_walk_in: boolean
+    buyer_name: string | null
+    is_emergency: boolean
+    opened_at?: string
+  }
 }): Promise<void> {
   if (params.items.length === 0) return
   const maker = await resolveMaker(
@@ -108,16 +115,14 @@ export async function addBillItemsOp(params: {
     params.staffId,
     params.maker,
   )
-  await enqueueAndApplyOp(params.hospitalCode, {
-    type: 'bill.add_items',
+  await enqueueBillItemsAndPaymentAtomic(params.hospitalCode, {
     clinicId: params.clinicId,
+    visitId: params.visitId,
     deviceId: params.deviceId,
     maker,
+    items: params.items,
     clearDraftScreen: params.clearDraftScreen,
-    payload: {
-      visit_id: params.visitId,
-      items: params.items,
-    },
+    pendingVisit: params.pendingVisit,
   })
   getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
@@ -192,6 +197,13 @@ export async function saveDraftAndRecordPaymentOp(params: {
     takenAt?: string
   }
   clearDraftScreen?: string
+  pendingVisit?: {
+    patient_id: string | null
+    is_walk_in: boolean
+    buyer_name: string | null
+    is_emergency: boolean
+    opened_at?: string
+  }
 }): Promise<{ payment: PaymentRecord }> {
   const maker = await resolveMaker(
     params.hospitalCode,
@@ -212,6 +224,7 @@ export async function saveDraftAndRecordPaymentOp(params: {
       taken_at: params.payment.takenAt,
     },
     clearDraftScreen: params.clearDraftScreen,
+    pendingVisit: params.pendingVisit,
   })
   getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
   if (!res.paymentRecord) {
@@ -228,6 +241,7 @@ export async function refundPaymentOp(params: {
   deviceId?: string
   visitId: string
   correctsPaymentId: string
+  method: string
   amount: number
   reason: string
 }): Promise<{ refund: PaymentRecord }> {
@@ -247,6 +261,7 @@ export async function refundPaymentOp(params: {
       id,
       visit_id: params.visitId,
       corrects_payment_id: params.correctsPaymentId,
+      method: params.method,
       amount: params.amount,
       reason: params.reason.trim(),
       taken_at: nowIso,

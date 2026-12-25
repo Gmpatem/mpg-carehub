@@ -420,8 +420,7 @@ export function CloseDayPage() {
               isTestData: clinic.is_sample,
             }}
             title={t('cashier:paper.closingTitle')}
-            visitNumber={savedClosing.record.id.slice(0, 8)}
-            patientLabel={staffName}
+            isClosingSummary
             dateLabel={formatDateTime(
               savedClosing.record.closed_at,
               lang,

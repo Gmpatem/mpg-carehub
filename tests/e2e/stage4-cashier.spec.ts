@@ -285,9 +285,7 @@ test.describe('Stage 4: Cashier end-to-end flows', () => {
       await ctx.setOffline(true)
       await page.getByLabel('Cash counted').fill('4500')
       await expect(page.getByText('Exact match')).toBeVisible()
-      await page
-        .getByRole('button', { name: 'Close the day and print summary' })
-        .click()
+      await page.getByRole('button', { name: 'Close the day' }).click()
       await expect(page.getByText('The day is closed')).toBeVisible({
         timeout: 10_000,
       })

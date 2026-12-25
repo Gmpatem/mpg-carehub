@@ -699,4 +699,62 @@ describe('Stage 4 Step 2 local data invariants', () => {
     closeHospitalDb(upCode)
     await deleteHospitalDb(upCode)
   })
+
+  it('Point 8: skips already-saved bill item ids in enqueueBillItemsAndPaymentAtomic so two windows never duplicate items', async () => {
+    const db = await seedBase()
+    const visitId = 'eeeeeeee-0000-4000-8000-000000000801'
+    await enqueueAndApplyOp(CODE, {
+      type: 'visit.open',
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      maker: STAFF_CASHIER,
+      payload: {
+        id: visitId,
+        patient_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+        opened_at: '2026-12-25T09:00:00.000Z',
+        is_walk_in: false,
+        buyer_name: null,
+        is_emergency: false,
+        items: [],
+      },
+    })
+
+    const sharedItemId = 'ffffffff-0000-4000-8000-000000000801'
+    const item = {
+      id: sharedItemId,
+      kind: 'service',
+      service_id: 'bbbbbbbb-0000-4000-8000-000000000002',
+      product_id: null,
+      name: 'Consult',
+      unit_name: 'service',
+      unit_size: 1,
+      quantity: 1,
+      unit_price: 2000,
+      amount: 2000,
+      given_at: null,
+    }
+
+    const first = await enqueueBillItemsAndPaymentAtomic(CODE, {
+      clinicId: CLINIC_ID,
+      visitId,
+      deviceId: DEVICE_ID,
+      maker: STAFF_CASHIER,
+      items: [item],
+    })
+    expect(first.itemsOp).not.toBeNull()
+
+    // Second window attempts to save the same item id again
+    const second = await enqueueBillItemsAndPaymentAtomic(CODE, {
+      clinicId: CLINIC_ID,
+      visitId,
+      deviceId: DEVICE_ID,
+      maker: STAFF_CASHIER,
+      items: [item],
+    })
+    expect(second.itemsOp).toBeNull()
+    expect(await db.bill_items.where('visit_id').equals(visitId).count()).toBe(
+      1,
+    )
+    expect((await db.visit_totals.get(visitId))?.total).toBe(2000)
+  })
 })

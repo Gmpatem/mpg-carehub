@@ -385,9 +385,7 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
       await expect(cashRow).toContainText('4,000')
 
       await page.getByLabel('Cash counted').fill('4000')
-      await page
-        .getByRole('button', { name: 'Close the day and print summary' })
-        .click()
+      await page.getByRole('button', { name: 'Close the day' }).click()
       await expect(page.getByText('The day is closed')).toBeVisible({
         timeout: 10_000,
       })
@@ -447,9 +445,7 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
         '2,500',
       )
       await page.getByLabel('Cash counted').fill('2500')
-      await page
-        .getByRole('button', { name: 'Close the day and print summary' })
-        .click()
+      await page.getByRole('button', { name: 'Close the day' }).click()
       await expect(page.getByText('The day is closed')).toBeVisible({
         timeout: 10_000,
       })

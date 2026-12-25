@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
@@ -32,11 +37,14 @@ import {
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import {
   findProductOptionByBarcode,
+  readBillSnapshotForPrint,
   useBillDetail,
   useCatalogSearchForBill,
+  usePendingBillPatientInfo,
   type CatalogBillItemOption,
+  type PrintBillSnapshot,
 } from '@/db/cashier'
-import { getHospitalDb } from '@/db/database'
+import { getHospitalDb, subscribeDraftsChanges } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
 import type { BillItemRecord, PaymentRecord } from '@/db/types'
@@ -111,9 +119,23 @@ interface BillOutletContext {
   activeDeviceId?: string
 }
 
+interface PendingVisitMeta {
+  patient_id: string | null
+  is_walk_in: boolean
+  buyer_name: string | null
+  is_emergency: boolean
+  opened_at?: string
+}
+
 type PrintJobState =
-  | { kind: 'payment'; payment: PaymentRecord; isCopy: boolean; key: number }
-  | { kind: 'bill'; key: number }
+  | {
+      kind: 'payment'
+      payment: PaymentRecord
+      snapshot: PrintBillSnapshot
+      isCopy: boolean
+      key: number
+    }
+  | { kind: 'bill'; snapshot: PrintBillSnapshot; key: number }
 
 export function BillView() {
   const { code = '', visitId = '' } = useParams()
@@ -121,6 +143,10 @@ export function BillView() {
   const { t, i18n } = useTranslation(['cashier', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
+  const location = useLocation()
+  const locationPendingVisit = (
+    location.state as { pendingVisit?: PendingVisitMeta } | null
+  )?.pendingVisit
   const outletCtx = useOutletContext<BillOutletContext | undefined>()
 
   const clinic = useHospitalRecord(normalizedCode)
@@ -179,8 +205,12 @@ export function BillView() {
 
   const [draftItems, setDraftItems] = useState<DraftBillItem[]>([])
   const [buyerName, setBuyerName] = useState('')
+  const [pendingVisit, setPendingVisit] = useState<PendingVisitMeta | null>(
+    () => locationPendingVisit ?? null,
+  )
   const draftLoadedRef = useRef('')
   const draftGenRef = useRef(0)
+  const localDraftWriteInFlightRef = useRef(0)
   const draftWriteQueueRef = useRef<Promise<void>>(Promise.resolve())
   const [searchQuery, setSearchQuery] = useState('')
   const [emergencyDrugWarning, setEmergencyDrugWarning] = useState<
@@ -204,15 +234,27 @@ export function BillView() {
   const [givenTime, setGivenTime] = useState('')
   const { submitting, runLocked } = useSubmitLock()
 
-  // Load persisted draft once per staff + visit
+  // Update pendingVisit when navigating between pending bills
+  useEffect(() => {
+    if (locationPendingVisit) {
+      setPendingVisit(locationPendingVisit)
+    } else if (!detail?.visit) {
+      setPendingVisit(null)
+    }
+  }, [visitId, locationPendingVisit, detail?.visit])
+
+  // Load persisted draft once per staff + visit and sync updates from other windows (Point 8)
   useEffect(() => {
     if (!staffId || !visitId) return
     const key = `${staffId}:${visitId}`
-    if (draftLoadedRef.current === key) return
-    draftLoadedRef.current = key
-    let cancelled = false
-    void readPersonDraft(normalizedCode, staffId, draftScreen).then((draft) => {
-      if (cancelled || !draft) return
+    const applyLoadedDraft = (
+      draft: Awaited<ReturnType<typeof readPersonDraft>>,
+      isInitial: boolean,
+    ) => {
+      if (!draft) {
+        if (!isInitial) setDraftItems([])
+        return
+      }
       const saved = Array.isArray(draft.data.items)
         ? (draft.data.items as DraftBillItem[])
         : []
@@ -220,16 +262,53 @@ export function BillView() {
       if (typeof draft.data.buyerName === 'string') {
         setBuyerName(draft.data.buyerName)
       }
+      if (
+        draft.data.pendingVisit &&
+        typeof draft.data.pendingVisit === 'object'
+      ) {
+        setPendingVisit(draft.data.pendingVisit as PendingVisitMeta)
+      }
+    }
+
+    let cancelled = false
+    if (draftLoadedRef.current !== key) {
+      draftLoadedRef.current = key
+      void readPersonDraft(normalizedCode, staffId, draftScreen).then(
+        (draft) => {
+          if (!cancelled) applyLoadedDraft(draft, true)
+        },
+      )
+    }
+
+    const unsub = subscribeDraftsChanges(normalizedCode, () => {
+      if (localDraftWriteInFlightRef.current > 0) return
+      void readPersonDraft(normalizedCode, staffId, draftScreen).then(
+        (draft) => {
+          if (!cancelled) applyLoadedDraft(draft, false)
+        },
+      )
     })
     return () => {
       cancelled = true
+      unsub()
     }
   }, [normalizedCode, staffId, visitId, draftScreen])
+
+  // Drop any draft item whose id is already saved in db.bill_items (Point 8)
+  useEffect(() => {
+    const savedIds = new Set((detail?.billItems ?? []).map((i) => i.id))
+    if (savedIds.size === 0) return
+    setDraftItems((prev) => {
+      const next = prev.filter((item) => !savedIds.has(item.id))
+      return next.length === prev.length ? prev : next
+    })
+  }, [detail?.billItems])
 
   const persistDraft = useCallback(
     (nextItems: DraftBillItem[], nextBuyerName: string) => {
       if (!staffId || !visitId) return
       const gen = ++draftGenRef.current
+      localDraftWriteInFlightRef.current += 1
       draftWriteQueueRef.current = draftWriteQueueRef.current
         .then(async () => {
           if (draftGenRef.current !== gen) return
@@ -240,11 +319,25 @@ export function BillView() {
           await savePersonDraft(normalizedCode, staffId, draftScreen, {
             items: nextItems,
             buyerName: nextBuyerName,
+            ...(pendingVisit && !detail?.visit ? { pendingVisit } : {}),
           })
         })
         .catch(() => undefined)
+        .finally(() => {
+          localDraftWriteInFlightRef.current = Math.max(
+            0,
+            localDraftWriteInFlightRef.current - 1,
+          )
+        })
     },
-    [normalizedCode, staffId, visitId, draftScreen],
+    [
+      normalizedCode,
+      staffId,
+      visitId,
+      draftScreen,
+      pendingVisit,
+      detail?.visit,
+    ],
   )
 
   const flushAndCancelPendingDraftWrites = useCallback(async () => {
@@ -253,9 +346,19 @@ export function BillView() {
   }, [])
 
   const visit = detail?.visit ?? null
-  const isWalkIn = Boolean(visit?.is_walk_in)
-  const isEmergency = Boolean(visit?.is_emergency)
-  const isAdmitted = Boolean(visit?.admitted_at && !visit.discharged_at)
+  const pendingPatientInfo = usePendingBillPatientInfo(
+    normalizedCode,
+    clinicId,
+    !visit ? pendingVisit?.patient_id : null,
+  )
+
+  const effectivePendingVisit = !visit ? pendingVisit : null
+  const isWalkIn = Boolean(
+    visit?.is_walk_in ?? effectivePendingVisit?.is_walk_in,
+  )
+  const isEmergency = Boolean(
+    visit?.is_emergency ?? effectivePendingVisit?.is_emergency,
+  )
   const allowUnpriced = isEmergency || Boolean(visit?.admitted_at)
 
   const isOlderOrDischargedVisit = useMemo(() => {
@@ -287,7 +390,7 @@ export function BillView() {
 
   const addOptionToDraft = useCallback(
     (opt: CatalogBillItemOption, opts?: { skipStockWarn?: boolean }) => {
-      if (!visit) return
+      if (!visit && !effectivePendingVisit) return
       if (opt.price === null && !allowUnpriced) {
         appFeedback.showToast({
           message: t('cashier:bill.cannotAddUnpriced'),
@@ -351,6 +454,7 @@ export function BillView() {
     },
     [
       visit,
+      effectivePendingVisit,
       allowUnpriced,
       isEmergency,
       isOlderOrDischargedVisit,
@@ -447,8 +551,24 @@ export function BillView() {
     [draftItems],
   )
 
+  const currentPendingVisitPayload = useCallback(():
+    PendingVisitMeta | undefined => {
+    if (visit || !effectivePendingVisit) return undefined
+    return {
+      ...effectivePendingVisit,
+      buyer_name: effectivePendingVisit.is_walk_in
+        ? buyerName.trim() || null
+        : null,
+    }
+  }, [visit, effectivePendingVisit, buyerName])
+
   const saveDraftItemsOnly = useCallback(async () => {
-    if (!clinicId || !visit || draftItems.length === 0) return
+    if (
+      !clinicId ||
+      (!visit && !effectivePendingVisit) ||
+      draftItems.length === 0
+    )
+      return
     await flushAndCancelPendingDraftWrites()
     const payloadItems = toSerializedDraftItems()
     await addBillItemsOp({
@@ -456,22 +576,52 @@ export function BillView() {
       clinicId,
       staffId,
       deviceId: outletCtx?.activeDeviceId,
-      visitId: visit.id,
+      visitId,
       items: payloadItems,
       clearDraftScreen: draftScreen,
+      pendingVisit: currentPendingVisitPayload(),
     })
     setDraftItems([])
   }, [
     clinicId,
     visit,
+    effectivePendingVisit,
     draftItems.length,
     flushAndCancelPendingDraftWrites,
     toSerializedDraftItems,
     normalizedCode,
     staffId,
     outletCtx?.activeDeviceId,
+    visitId,
     draftScreen,
+    currentPendingVisitPayload,
   ])
+
+  const triggerPrintFromDb = useCallback(
+    async (
+      kind: 'bill' | 'payment',
+      options?: { payment?: PaymentRecord; isCopy?: boolean },
+    ) => {
+      const snap = await readBillSnapshotForPrint(normalizedCode, visitId)
+      if (!snap) return
+      if (kind === 'payment' && options?.payment) {
+        setPrintJob({
+          kind: 'payment',
+          payment: options.payment,
+          snapshot: snap,
+          isCopy: Boolean(options.isCopy),
+          key: Date.now(),
+        })
+      } else {
+        setPrintJob({
+          kind: 'bill',
+          snapshot: snap,
+          key: Date.now(),
+        })
+      }
+    },
+    [normalizedCode, visitId],
+  )
 
   const draftTotal = useMemo(() => {
     let sum = 0
@@ -501,7 +651,7 @@ export function BillView() {
         canTakePayment &&
         !takePayOpen &&
         liveBalance > 0 &&
-        visit
+        (visit || effectivePendingVisit)
       ) {
         e.preventDefault()
         setTakePayOpen(true)
@@ -509,7 +659,7 @@ export function BillView() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [canTakePayment, takePayOpen, liveBalance, visit])
+  }, [canTakePayment, takePayOpen, liveBalance, visit, effectivePendingVisit])
 
   const removeDraftItem = useCallback(
     (item: DraftBillItem) => {
@@ -793,14 +943,12 @@ export function BillView() {
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() =>
-                  setPrintJob({
-                    kind: 'payment',
+                onClick={() => {
+                  void triggerPrintFromDb('payment', {
                     payment: row,
                     isCopy: true,
-                    key: Date.now(),
                   })
-                }
+                }}
               >
                 {t('cashier:bill.print')}
               </Button>
@@ -829,14 +977,14 @@ export function BillView() {
         },
       },
     ],
-    [t, detail, lang, timeZone, currency, canTakePayment],
+    [t, detail, lang, timeZone, currency, canTakePayment, triggerPrintFromDb],
   )
 
   if (loading || !clinic) {
     return <LoadingRows rows={6} />
   }
 
-  if (!visit) {
+  if (!visit && !effectivePendingVisit) {
     return (
       <WorkPage
         title={t('cashier:bill.billNotFoundTitle')}
@@ -865,14 +1013,30 @@ export function BillView() {
     )
   }
 
+  const activePatient = visit
+    ? (detail?.patient ?? null)
+    : (pendingPatientInfo?.patient ?? null)
   const patientLabel = isWalkIn
-    ? buyerName.trim() || visit.buyer_name || t('cashier:status.walk_in')
-    : detail?.patient?.is_unknown_patient
+    ? buyerName.trim() || visit?.buyer_name || t('cashier:status.walk_in')
+    : activePatient?.is_unknown_patient
       ? t('cashier:newPatient.unknownPatient')
-      : (detail?.patient?.full_name ?? visit.visit_number)
+      : (activePatient?.full_name ??
+        visit?.visit_number ??
+        t('cashier:bill.title', { number: '' }))
 
-  const canAttachPatient =
-    isWalkIn || Boolean(detail?.patient?.is_unknown_patient)
+  const activeOlderDebtTotal = visit
+    ? (detail?.olderDebtTotal ?? 0)
+    : (pendingPatientInfo?.olderDebtTotal ?? 0)
+  const activeOlderDebtVisitCount = visit
+    ? (detail?.olderDebtVisitCount ?? 1)
+    : (pendingPatientInfo?.olderDebtVisitCount ?? 1)
+  const activeOldestDebtVisitId = visit
+    ? detail?.oldestDebtVisitId
+    : pendingPatientInfo?.oldestDebtVisitId
+
+  const canAttachPatient = Boolean(
+    visit && (isWalkIn || detail?.patient?.is_unknown_patient),
+  )
   const facts: SidePanelFact[] = [
     {
       label: t('cashier:columns.total'),
@@ -941,15 +1105,9 @@ export function BillView() {
     )
   }
 
-  const paperLines: PaperBillLine[] = tableRows.map((r) => ({
-    id: r.id,
-    name: r.name,
-    unitLabel: r.unitName,
-    quantity: r.quantity,
-    unitPrice: r.unitPrice,
-    amount: r.amount,
-    cancelled: Boolean(r.cancelledAt),
-  }))
+  const hasAnyBillItems =
+    (detail?.billItems ?? []).some((i) => !i.cancelled_at) ||
+    draftItems.length > 0
 
   return (
     <>
@@ -957,9 +1115,9 @@ export function BillView() {
         title={isWalkIn ? t('cashier:bill.walkInTitle') : patientLabel}
         subtitle={
           <div className="flex flex-wrap items-center gap-2">
-            <span>{visit.visit_number}</span>
-            {detail?.patient?.patient_number ? (
-              <span>{detail.patient.patient_number}</span>
+            {visit ? <span>{visit.visit_number}</span> : null}
+            {activePatient?.patient_number ? (
+              <span>{activePatient.patient_number}</span>
             ) : null}
             {isEmergency ? (
               <Status tone="bad" label={t('cashier:status.emergency')} />
@@ -1036,11 +1194,22 @@ export function BillView() {
         }
         panel={
           <SidePanel
-            title={t('cashier:bill.title', { number: visit.visit_number })}
-            status={{
-              tone: billStatusTone(liveStatus),
-              label: t(`cashier:status.${liveStatus}`),
-            }}
+            title={
+              visit
+                ? t('cashier:bill.title', { number: visit.visit_number })
+                : t('cashier:newBill')
+            }
+            status={
+              hasAnyBillItems || paidTotal > 0
+                ? {
+                    tone: billStatusTone(liveStatus),
+                    label: t(`cashier:status.${liveStatus}`),
+                  }
+                : {
+                    tone: 'info',
+                    label: t('cashier:status.no_items'),
+                  }
+            }
             facts={facts}
             amountLabel={
               liveBalance < 0
@@ -1057,14 +1226,14 @@ export function BillView() {
               />
             }
             olderDebt={
-              (detail?.olderDebtTotal ?? 0) > 0
+              activeOlderDebtTotal > 0
                 ? `${t('cashier:bill.olderDebtNotice', {
-                    count: detail?.olderDebtVisitCount ?? 1,
-                  })}: ${formatMoney(detail?.olderDebtTotal ?? 0, currency, lang, true)}`
+                    count: activeOlderDebtVisitCount,
+                  })}: ${formatMoney(activeOlderDebtTotal, currency, lang, true)}`
                 : undefined
             }
             warnings={
-              detail?.oldestDebtVisitId ? (
+              activeOldestDebtVisitId ? (
                 <Button
                   type="button"
                   variant="link"
@@ -1073,7 +1242,7 @@ export function BillView() {
                     navigate(
                       hospitalPath(
                         normalizedCode,
-                        `cashier/bill/${detail.oldestDebtVisitId}`,
+                        `cashier/bill/${activeOldestDebtVisitId}`,
                       ),
                     )
                   }
@@ -1096,19 +1265,21 @@ export function BillView() {
                     {t('cashier:bill.takePayment')}
                   </Button>
                 ) : null}
-                <Button
-                  type="button"
-                  variant="other"
-                  disabled={submitting}
-                  onClick={() => {
-                    void runLocked(async () => {
-                      await saveDraftItemsOnly()
-                      setPrintJob({ kind: 'bill', key: Date.now() })
-                    })
-                  }}
-                >
-                  {t('cashier:bill.printBill')}
-                </Button>
+                {visit || draftItems.length > 0 ? (
+                  <Button
+                    type="button"
+                    variant="other"
+                    disabled={submitting}
+                    onClick={() => {
+                      void runLocked(async () => {
+                        await saveDraftItemsOnly()
+                        await triggerPrintFromDb('bill')
+                      })
+                    }}
+                  >
+                    {t('cashier:bill.printBill')}
+                  </Button>
+                ) : null}
                 {!isWalkIn ? (
                   <Button
                     type="button"
@@ -1172,7 +1343,7 @@ export function BillView() {
               clinicId,
               staffId,
               deviceId: outletCtx?.activeDeviceId,
-              visitId: visit.id,
+              visitId,
               draftItems: payloadItems,
               payment: {
                 kind: 'payment',
@@ -1182,15 +1353,14 @@ export function BillView() {
                 takenAt: takenAtIso,
               },
               clearDraftScreen: draftScreen,
+              pendingVisit: currentPendingVisitPayload(),
             })
             setDraftItems([])
             setTakePayOpen(false)
             setSavedPayment(saved.payment)
-            setPrintJob({
-              kind: 'payment',
+            await triggerPrintFromDb('payment', {
               payment: saved.payment,
               isCopy: false,
-              key: Date.now(),
             })
           }}
         />
@@ -1202,11 +1372,9 @@ export function BillView() {
         currency={currency}
         onPrintAgain={() => {
           if (!savedPayment) return
-          setPrintJob({
-            kind: 'payment',
+          void triggerPrintFromDb('payment', {
             payment: savedPayment,
             isCopy: true,
-            key: Date.now(),
           })
         }}
         onNewBill={() => {
@@ -1220,7 +1388,7 @@ export function BillView() {
         onClose={() => setSavedPayment(null)}
       />
 
-      {refundTarget ? (
+      {refundTarget && visit ? (
         <RefundPaymentDialog
           open={refundTarget !== null}
           onOpenChange={(open) => {
@@ -1234,8 +1402,9 @@ export function BillView() {
             ).remainingRefundable
           }
           visitBalance={liveBalance}
+          clinicMethods={clinicMethods}
           currency={currency}
-          onConfirmRefund={async ({ amount, reason }) => {
+          onConfirmRefund={async ({ method, amount, reason }) => {
             const res = await refundPaymentOp({
               hospitalCode: normalizedCode,
               clinicId,
@@ -1243,21 +1412,20 @@ export function BillView() {
               deviceId: outletCtx?.activeDeviceId,
               visitId: visit.id,
               correctsPaymentId: refundTarget.id,
+              method,
               amount,
               reason,
             })
             setRefundTarget(null)
-            setPrintJob({
-              kind: 'payment',
+            await triggerPrintFromDb('payment', {
               payment: res.refund,
               isCopy: false,
-              key: Date.now(),
             })
           }}
         />
       ) : null}
 
-      {correctTarget ? (
+      {correctTarget && visit ? (
         <CorrectPaymentDialog
           open={correctTarget !== null}
           onOpenChange={(open) => {
@@ -1285,11 +1453,9 @@ export function BillView() {
               reason,
             })
             setCorrectTarget(null)
-            setPrintJob({
-              kind: 'payment',
+            await triggerPrintFromDb('payment', {
               payment: res.replacement ?? res.correction,
               isCopy: false,
-              key: Date.now(),
             })
           }}
         />
@@ -1299,8 +1465,9 @@ export function BillView() {
         open={whoIsOpen}
         onOpenChange={setWhoIsOpen}
         hospitalCode={normalizedCode}
-        excludePatientId={visit.patient_id}
+        excludePatientId={visit?.patient_id ?? activePatient?.id ?? null}
         onPickExisting={async (targetPatientId) => {
+          if (!visit) return
           await moveVisitOp({
             hospitalCode: normalizedCode,
             clinicId,
@@ -1312,6 +1479,7 @@ export function BillView() {
           setWhoIsOpen(false)
         }}
         onRegisterNew={async ({ fullName, phone, sex }) => {
+          if (!visit) return
           const newPtId = crypto.randomUUID()
           await enqueueAndApplyOp(normalizedCode, {
             type: 'patient.create',
@@ -1512,65 +1680,129 @@ export function BillView() {
         triggerKey={printJob?.key ?? null}
         onAfterPrint={() => setPrintJob(null)}
       >
-        {printJob?.kind === 'payment' ? (
-          <ReceiptPaper
-            header={{
-              hospitalName: clinic.name,
-              address: clinic.address,
-              phone: clinic.phone,
-              footer: clinic.receipt_footer,
-              isTestData: clinic.is_sample,
-              isCopy: printJob.isCopy,
-            }}
-            title={
-              printJob.payment.kind === 'refund'
-                ? t('cashier:paper.refundTitle')
-                : printJob.payment.kind === 'correction'
-                  ? t('cashier:paper.correctionTitle')
-                  : t('cashier:paper.receiptTitle')
-            }
-            receiptNumber={printJob.payment.receipt_number}
-            visitNumber={visit.visit_number}
-            patientLabel={patientLabel}
-            dateLabel={formatDateTime(
-              printJob.payment.taken_at,
-              lang,
-              timeZone,
-            )}
-            cashierName={
-              detail?.staffNames[printJob.payment.created_by] ?? staffName
-            }
-            currency={currency}
-            methodLabel={paymentMethodLabel(t, printJob.payment.method)}
-            reference={printJob.payment.reference}
-            reason={printJob.payment.reason}
-            amount={printJob.payment.amount}
-            total={liveTotal}
-            paid={paidTotal}
-            balance={liveBalance}
-          />
-        ) : printJob?.kind === 'bill' ? (
-          <ReceiptPaper
-            header={{
-              hospitalName: clinic.name,
-              address: clinic.address,
-              phone: clinic.phone,
-              footer: clinic.receipt_footer,
-              isTestData: clinic.is_sample,
-            }}
-            title={t('cashier:paper.billTitle')}
-            visitNumber={visit.visit_number}
-            patientLabel={patientLabel}
-            dateLabel={formatDate(visit.opened_at, lang, timeZone)}
-            cashierName={staffName}
-            currency={currency}
-            items={paperLines}
-            notFinalNote={isAdmitted}
-            total={liveTotal}
-            paid={paidTotal}
-            balance={liveBalance}
-          />
-        ) : null}
+        {printJob?.kind === 'payment'
+          ? (() => {
+              const snap = printJob.snapshot
+              const pay = printJob.payment
+              const snapPatientLabel = snap.visit.is_walk_in
+                ? snap.visit.buyer_name?.trim() || t('cashier:status.walk_in')
+                : snap.patient?.is_unknown_patient
+                  ? t('cashier:newPatient.unknownPatient')
+                  : (snap.patient?.full_name ?? snap.visit.visit_number)
+              const origPay = pay.corrects_payment_id
+                ? snap.payments.find((p) => p.id === pay.corrects_payment_id)
+                : null
+              const snapItems: PaperBillLine[] = snap.billItems
+                .filter((it) => !it.cancelled_at)
+                .map((it) => ({
+                  id: it.id,
+                  name: it.name,
+                  unitLabel: it.unit_name,
+                  quantity: it.quantity,
+                  unitPrice: it.unit_price,
+                  amount: it.amount,
+                  cancelled: Boolean(it.cancelled_at),
+                }))
+              const payIdx = snap.payments.findIndex((p) => p.id === pay.id)
+              const paidUpToNow =
+                payIdx >= 0
+                  ? snap.payments
+                      .slice(0, payIdx + 1)
+                      .reduce((sum, p) => sum + p.amount, 0)
+                  : snap.totals.paid
+              const paidBefore =
+                pay.kind === 'payment' || pay.kind === 'deposit'
+                  ? paidUpToNow - pay.amount
+                  : snap.totals.paid
+              const balanceAtPrint = snap.totals.total - paidUpToNow
+              return (
+                <ReceiptPaper
+                  header={{
+                    hospitalName: clinic.name,
+                    address: clinic.address,
+                    phone: clinic.phone,
+                    footer: clinic.receipt_footer,
+                    isTestData: clinic.is_sample,
+                    isCopy: printJob.isCopy,
+                  }}
+                  title={
+                    pay.kind === 'refund'
+                      ? t('cashier:paper.refundTitle')
+                      : pay.kind === 'correction'
+                        ? t('cashier:paper.correctionTitle')
+                        : t('cashier:paper.receiptTitle')
+                  }
+                  receiptNumber={pay.receipt_number}
+                  originalReceiptNumber={origPay?.receipt_number}
+                  visitNumber={snap.visit.visit_number}
+                  patientLabel={snapPatientLabel}
+                  patientNumber={snap.patient?.patient_number ?? null}
+                  dateLabel={formatDateTime(pay.taken_at, lang, timeZone)}
+                  cashierName={snap.staffNames[pay.created_by] ?? staffName}
+                  currency={currency}
+                  methodLabel={paymentMethodLabel(t, pay.method)}
+                  reference={pay.reference}
+                  reason={pay.reason}
+                  amount={pay.amount}
+                  paidBefore={paidBefore}
+                  isRefundSlip={pay.kind === 'refund'}
+                  items={
+                    pay.kind === 'refund' ||
+                    pay.kind === 'correction' ||
+                    printJob.isCopy
+                      ? undefined
+                      : snapItems
+                  }
+                  total={snap.totals.total}
+                  paid={paidUpToNow}
+                  balance={balanceAtPrint}
+                />
+              )
+            })()
+          : printJob?.kind === 'bill'
+            ? (() => {
+                const snap = printJob.snapshot
+                const snapPatientLabel = snap.visit.is_walk_in
+                  ? snap.visit.buyer_name?.trim() || t('cashier:status.walk_in')
+                  : snap.patient?.is_unknown_patient
+                    ? t('cashier:newPatient.unknownPatient')
+                    : (snap.patient?.full_name ?? snap.visit.visit_number)
+                const snapItems: PaperBillLine[] = snap.billItems.map((it) => ({
+                  id: it.id,
+                  name: it.name,
+                  unitLabel: it.unit_name,
+                  quantity: it.quantity,
+                  unitPrice: it.unit_price,
+                  amount: it.amount,
+                  cancelled: Boolean(it.cancelled_at),
+                }))
+                return (
+                  <ReceiptPaper
+                    header={{
+                      hospitalName: clinic.name,
+                      address: clinic.address,
+                      phone: clinic.phone,
+                      footer: clinic.receipt_footer,
+                      isTestData: clinic.is_sample,
+                    }}
+                    title={t('cashier:paper.billTitle')}
+                    visitNumber={snap.visit.visit_number}
+                    patientLabel={snapPatientLabel}
+                    patientNumber={snap.patient?.patient_number ?? null}
+                    dateLabel={formatDate(snap.visit.opened_at, lang, timeZone)}
+                    cashierName={staffName}
+                    currency={currency}
+                    items={snapItems}
+                    notFinalNote={Boolean(
+                      snap.visit.admitted_at && !snap.visit.discharged_at,
+                    )}
+                    total={snap.totals.total}
+                    paid={snap.totals.paid}
+                    balance={snap.totals.balance}
+                  />
+                )
+              })()
+            : null}
       </PrintPortal>
     </>
   )

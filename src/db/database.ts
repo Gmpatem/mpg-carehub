@@ -247,12 +247,20 @@ const deviceMetaListeners = new Map<string, Set<() => void>>()
 const patientsChangeListeners = new Map<string, Set<() => void>>()
 const draftsChangeListeners = new Map<string, Set<() => void>>()
 
-function notifyDraftsChanged(code: string) {
+function notifyDraftsChanged(code: string, fromBroadcast = false) {
   const normalized = normalizeHospitalCode(code)
   const listeners = draftsChangeListeners.get(normalized)
   if (listeners) {
     for (const listener of listeners) {
       listener()
+    }
+  }
+  if (!fromBroadcast) {
+    const channel = ensureChannel(normalized)
+    try {
+      channel?.postMessage({ type: 'drafts-changed', at: Date.now() })
+    } catch {
+      // Ignore closed channel
     }
   }
 }
@@ -318,6 +326,8 @@ function ensureChannel(code: string): BroadcastChannel | null {
           listener()
         }
       }
+    } else if (event.data?.type === 'drafts-changed') {
+      notifyDraftsChanged(code, true)
     }
   })
   crossTabChannels.set(code, channel)

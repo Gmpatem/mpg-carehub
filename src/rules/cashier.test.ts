@@ -7,6 +7,7 @@ import {
   defaultRefundAmount,
   formatReceiptNumber,
   formatVisitNumber,
+  isVisitOpenForBilling,
 } from '@/rules/cashier'
 
 describe('cashier rules', () => {
@@ -216,5 +217,218 @@ describe('cashier rules', () => {
       mtn_momo: 5000,
     })
     expect(previewStaff2.otherDeviceIdsWithOpenPayments).toEqual(['dev-2'])
+  })
+
+  it('Point 3: only a visit opened today in hospital timezone or currently admitted counts as open', () => {
+    const tz = 'Africa/Douala' // UTC+1
+    const now = new Date('2026-12-25T10:00:00.000Z') // 2026-12-25 11:00 in Douala
+
+    // Outpatient opened today in Douala -> open
+    expect(
+      isVisitOpenForBilling(
+        {
+          opened_at: '2026-12-24T23:30:00.000Z', // 2026-12-25 00:30 in Douala
+          admitted_at: null,
+          discharged_at: null,
+        },
+        now,
+        tz,
+      ),
+    ).toBe(true)
+
+    // Outpatient opened on 3 November with no discharged_at -> NOT open
+    expect(
+      isVisitOpenForBilling(
+        {
+          opened_at: '2026-11-03T09:00:00.000Z',
+          admitted_at: null,
+          discharged_at: null,
+        },
+        now,
+        tz,
+      ),
+    ).toBe(false)
+
+    // Outpatient opened yesterday in Douala (2026-12-24 23:30) -> NOT open
+    expect(
+      isVisitOpenForBilling(
+        {
+          opened_at: '2026-12-24T22:30:00.000Z',
+          admitted_at: null,
+          discharged_at: null,
+        },
+        now,
+        tz,
+      ),
+    ).toBe(false)
+
+    // Admitted earlier and NOT discharged -> open
+    expect(
+      isVisitOpenForBilling(
+        {
+          opened_at: '2026-12-20T09:00:00.000Z',
+          admitted_at: '2026-12-20T10:00:00.000Z',
+          discharged_at: null,
+        },
+        now,
+        tz,
+      ),
+    ).toBe(true)
+
+    // Admitted and discharged (even today) -> NOT open
+    expect(
+      isVisitOpenForBilling(
+        {
+          opened_at: '2026-12-20T09:00:00.000Z',
+          admitted_at: '2026-12-20T10:00:00.000Z',
+          discharged_at: '2026-12-25T08:00:00.000Z',
+        },
+        now,
+        tz,
+      ),
+    ).toBe(false)
+  })
+
+  it('Point 7: open corrections net cleanly instead of showing as Received + Refunds on Close the day', () => {
+    // 5,000 cash corrected to 500 cash -> Received 500, Refunds 0, Expected 500
+    const case500 = computeCashClosingPreview(
+      [
+        {
+          id: 'p1',
+          kind: 'payment',
+          method: 'cash',
+          amount: 5000,
+          corrects_payment_id: null,
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+        {
+          id: 'c1',
+          kind: 'correction',
+          method: 'cash',
+          amount: -5000,
+          corrects_payment_id: 'p1',
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+        {
+          id: 'r1',
+          kind: 'payment',
+          method: 'cash',
+          amount: 500,
+          corrects_payment_id: 'p1',
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+      ],
+      's1',
+      'd1',
+      ['cash', 'mtn_momo', 'orange_money'],
+    )
+    expect(case500.expectedRows.find((r) => r.method === 'cash')).toEqual({
+      method: 'cash',
+      received: 500,
+      refunds: 0,
+      expected: 500,
+    })
+
+    // 5,000 cash corrected to 5,000 MTN MoMo -> Cash 0/0/0, MTN MoMo 5000/0/5000
+    const caseMomo = computeCashClosingPreview(
+      [
+        {
+          id: 'p2',
+          kind: 'payment',
+          method: 'cash',
+          amount: 5000,
+          corrects_payment_id: null,
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+        {
+          id: 'c2',
+          kind: 'correction',
+          method: 'cash',
+          amount: -5000,
+          corrects_payment_id: 'p2',
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+        {
+          id: 'r2',
+          kind: 'payment',
+          method: 'mtn_momo',
+          amount: 5000,
+          corrects_payment_id: 'p2',
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+      ],
+      's1',
+      'd1',
+      ['cash', 'mtn_momo', 'orange_money'],
+    )
+    expect(caseMomo.expectedRows.find((r) => r.method === 'cash')).toEqual({
+      method: 'cash',
+      received: 0,
+      refunds: 0,
+      expected: 0,
+    })
+    expect(caseMomo.expectedRows.find((r) => r.method === 'mtn_momo')).toEqual({
+      method: 'mtn_momo',
+      received: 5000,
+      refunds: 0,
+      expected: 5000,
+    })
+
+    // Genuine refund of 1,000 cash against 5,000 MTN MoMo -> MTN 5000/0/5000, Cash 0/1000/-1000
+    const caseRefundMethod = computeCashClosingPreview(
+      [
+        {
+          id: 'p3',
+          kind: 'payment',
+          method: 'mtn_momo',
+          amount: 5000,
+          corrects_payment_id: null,
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+        {
+          id: 'rf3',
+          kind: 'refund',
+          method: 'cash',
+          amount: -1000,
+          corrects_payment_id: 'p3',
+          closing_id: null,
+          created_by: 's1',
+          device_id: 'd1',
+        },
+      ],
+      's1',
+      'd1',
+      ['cash', 'mtn_momo', 'orange_money'],
+    )
+    expect(
+      caseRefundMethod.expectedRows.find((r) => r.method === 'mtn_momo'),
+    ).toEqual({
+      method: 'mtn_momo',
+      received: 5000,
+      refunds: 0,
+      expected: 5000,
+    })
+    expect(
+      caseRefundMethod.expectedRows.find((r) => r.method === 'cash'),
+    ).toEqual({
+      method: 'cash',
+      received: 0,
+      refunds: 1000,
+      expected: -1000,
+    })
   })
 })

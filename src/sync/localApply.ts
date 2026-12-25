@@ -707,13 +707,18 @@ export async function enqueueAndApplyOp(
             : createdAt
         payload.taken_at = takenAt
         await resolveDeviceInTx(undefined)
+        const refundMethod =
+          typeof payload.method === 'string' && payload.method.trim()
+            ? payload.method.trim()
+            : orig.method
+        payload.method = refundMethod
         const refundRec: PaymentRecord = {
           id,
           clinic_id: options.clinicId,
           visit_id: String(payload.visit_id),
           receipt_number: receiptNumber,
           kind: 'refund',
-          method: orig.method,
+          method: refundMethod,
           amount: -Math.abs(Number(payload.amount)),
           reference: null,
           corrects_payment_id: origId,
@@ -1181,11 +1186,20 @@ export interface AtomicBillItemsAndPaymentInput {
   }
   clearDraftScreen?: string
   createdAt?: string
+  pendingVisit?: {
+    patient_id: string | null
+    is_walk_in: boolean
+    buyer_name: string | null
+    is_emergency: boolean
+    opened_at?: string
+  }
 }
 
 /**
- * Saves unsaved bill draft items first and optional payment second in ONE atomic Dexie transaction
- * as two distinct ops in exact order, updating visit_totals and clearing the draft atomically.
+ * Saves unsaved bill draft items first (in visit.open when the visit is not saved yet,
+ * otherwise bill.add_items) and optional payment second in ONE atomic Dexie transaction
+ * as distinct ops in exact order, skipping any item id already saved, updating visit_totals,
+ * and clearing the draft atomically.
  */
 export async function enqueueBillItemsAndPaymentAtomic(
   hospitalCode: string,
@@ -1194,6 +1208,8 @@ export async function enqueueBillItemsAndPaymentAtomic(
   itemsOp: LocalOpRecord | null
   paymentOp: LocalOpRecord | null
   paymentRecord: PaymentRecord | null
+  visitRecord: VisitRecord | null
+  needsVisitNumberReplenish: boolean
 }> {
   const code = normalizeHospitalCode(hospitalCode)
   const db = getHospitalDb(code)
@@ -1202,6 +1218,8 @@ export async function enqueueBillItemsAndPaymentAtomic(
   let itemsOp: LocalOpRecord | null = null
   let paymentOp: LocalOpRecord | null = null
   let paymentRecord: PaymentRecord | null = null
+  let visitRecord: VisitRecord | null = null
+  let needsVisitNumberReplenish = false
 
   beginLocalSave()
   try {
@@ -1225,13 +1243,86 @@ export async function enqueueBillItemsAndPaymentAtomic(
           input.deviceId ?? compVal?.device_id ?? 'offline-device'
         const deviceNumber = compVal?.device_number ?? 1
 
-        // 1. Save bill.add_items op first if there are unsaved items
-        if (input.items.length > 0) {
+        // 1. Save new items (skipping any item id already saved locally, e.g. from another window)
+        const existingVisit = await db.visits.get(input.visitId)
+        visitRecord = existingVisit ?? null
+
+        const candidateIds = input.items
+          .map((raw) => (typeof raw.id === 'string' && raw.id ? raw.id : ''))
+          .filter(Boolean)
+        const existingItems =
+          candidateIds.length > 0
+            ? await db.bill_items.bulkGet(candidateIds)
+            : []
+        const existingItemIds = new Set<string>()
+        for (const row of existingItems) {
+          if (row) existingItemIds.add(row.id)
+        }
+        const unsavedRawItems = input.items.filter((raw) => {
+          const id = typeof raw.id === 'string' && raw.id ? raw.id : ''
+          return !id || !existingItemIds.has(id)
+        })
+
+        const shouldCreateVisit =
+          !existingVisit &&
+          Boolean(input.pendingVisit) &&
+          unsavedRawItems.length > 0
+
+        if (unsavedRawItems.length > 0) {
           const opId = crypto.randomUUID()
           const normalizedItems: Array<Record<string, unknown>> = []
           const affected: AffectedRecordRef[] = []
 
-          for (const rawItem of input.items) {
+          if (shouldCreateVisit && input.pendingVisit) {
+            const resEntry = await db.device_settings.get('reserved_numbers')
+            const reserved = (resEntry?.value as
+              ReservedNumbersState | undefined) ?? { patient: [], visit: [] }
+            const nextNum = reserved.visit.shift()
+            if (nextNum === undefined) {
+              throw new Error('no_reserved_visit_numbers')
+            }
+            const visitNumber = formatVisitNumber(nextNum)
+            await db.device_settings.put({
+              key: 'reserved_numbers',
+              value: reserved,
+            })
+            if (reserved.visit.length < 100) {
+              needsVisitNumberReplenish = true
+            }
+            const openedAt = input.pendingVisit.opened_at ?? createdAt
+            const newVisit: VisitRecord = {
+              id: input.visitId,
+              clinic_id: input.clinicId,
+              patient_id: input.pendingVisit.is_walk_in
+                ? null
+                : input.pendingVisit.patient_id,
+              visit_number: visitNumber,
+              opened_at: openedAt,
+              is_walk_in: input.pendingVisit.is_walk_in,
+              buyer_name: input.pendingVisit.is_walk_in
+                ? input.pendingVisit.buyer_name?.trim() || null
+                : null,
+              is_emergency: input.pendingVisit.is_emergency,
+              admitted_at: null,
+              room_charge_rule: null,
+              discharged_at: null,
+              created_by: input.maker.staffId,
+              created_at: createdAt,
+              seq: 0,
+            }
+            await db.server_shadows.put({
+              key: `visits:${input.visitId}`,
+              table: 'visits',
+              record_id: input.visitId,
+              seq: 0,
+              row: null,
+            })
+            await db.visits.put(newVisit)
+            visitRecord = newVisit
+            affected.push({ table: 'visits', id: input.visitId })
+          }
+
+          for (const rawItem of unsavedRawItems) {
             const itemId =
               typeof rawItem.id === 'string' && rawItem.id
                 ? rawItem.id
@@ -1295,43 +1386,76 @@ export async function enqueueBillItemsAndPaymentAtomic(
           }
 
           let dependsOnOpId: string | null = null
-          const visitMark = await db.pending_marks.get(
-            `visits:${input.visitId}`,
-          )
-          if (visitMark) {
-            const visitOp = await db.local_ops.get(visitMark.op_id)
-            if (
-              visitOp &&
-              (visitOp.status === 'pending' || visitOp.status === 'rejected')
-            ) {
-              dependsOnOpId = visitOp.op_id
+          if (!shouldCreateVisit) {
+            const visitMark = await db.pending_marks.get(
+              `visits:${input.visitId}`,
+            )
+            if (visitMark) {
+              const visitOp = await db.local_ops.get(visitMark.op_id)
+              if (
+                visitOp &&
+                (visitOp.status === 'pending' || visitOp.status === 'rejected')
+              ) {
+                dependsOnOpId = visitOp.op_id
+              }
             }
           }
 
           const localSeq = await allocateNextLocalOpSeq(db)
-          itemsOp = {
-            op_id: opId,
-            type: 'bill.add_items',
-            device_id: resolvedDeviceId,
-            created_at: createdAt,
-            local_seq: localSeq,
-            payload: {
-              visit_id: input.visitId,
-              items: normalizedItems,
-            },
-            maker_staff_id: input.maker.staffId,
-            maker_name: input.maker.fullName,
-            maker_username: input.maker.username,
-            status: 'pending',
-            seq: null,
-            reason: null,
-            detail: null,
-            depends_on_op_id: dependsOnOpId,
-            affected_records: affected,
-            retry_after_pull: false,
-            attempts: 0,
-            sent_at: null,
-          }
+          itemsOp =
+            shouldCreateVisit && visitRecord
+              ? {
+                  op_id: opId,
+                  type: 'visit.open',
+                  device_id: resolvedDeviceId,
+                  created_at: createdAt,
+                  local_seq: localSeq,
+                  payload: {
+                    id: visitRecord.id,
+                    patient_id: visitRecord.patient_id,
+                    visit_number: visitRecord.visit_number,
+                    opened_at: visitRecord.opened_at,
+                    is_walk_in: visitRecord.is_walk_in,
+                    buyer_name: visitRecord.buyer_name,
+                    is_emergency: visitRecord.is_emergency,
+                    items: normalizedItems,
+                  },
+                  maker_staff_id: input.maker.staffId,
+                  maker_name: input.maker.fullName,
+                  maker_username: input.maker.username,
+                  status: 'pending',
+                  seq: null,
+                  reason: null,
+                  detail: null,
+                  depends_on_op_id: null,
+                  affected_records: affected,
+                  retry_after_pull: false,
+                  attempts: 0,
+                  sent_at: null,
+                }
+              : {
+                  op_id: opId,
+                  type: 'bill.add_items',
+                  device_id: resolvedDeviceId,
+                  created_at: createdAt,
+                  local_seq: localSeq,
+                  payload: {
+                    visit_id: input.visitId,
+                    items: normalizedItems,
+                  },
+                  maker_staff_id: input.maker.staffId,
+                  maker_name: input.maker.fullName,
+                  maker_username: input.maker.username,
+                  status: 'pending',
+                  seq: null,
+                  reason: null,
+                  detail: null,
+                  depends_on_op_id: dependsOnOpId,
+                  affected_records: affected,
+                  retry_after_pull: false,
+                  attempts: 0,
+                  sent_at: null,
+                }
           await db.local_ops.put(itemsOp)
           for (const ref of affected) {
             await db.pending_marks.put({
@@ -1455,7 +1579,9 @@ export async function enqueueBillItemsAndPaymentAtomic(
           )
         }
 
-        await recomputeVisitTotalsInTx(db, [input.visitId])
+        if (visitRecord || (await db.visits.get(input.visitId))) {
+          await recomputeVisitTotalsInTx(db, [input.visitId])
+        }
       },
     )
   } finally {
@@ -1466,5 +1592,11 @@ export async function enqueueBillItemsAndPaymentAtomic(
     notifyHospitalDbChanged(code)
   }, 0)
 
-  return { itemsOp, paymentOp, paymentRecord }
+  return {
+    itemsOp,
+    paymentOp,
+    paymentRecord,
+    visitRecord,
+    needsVisitNumberReplenish,
+  }
 }
