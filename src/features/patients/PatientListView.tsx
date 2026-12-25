@@ -48,6 +48,13 @@ export function PatientListView() {
     [navigate, normalizedCode],
   )
 
+  const handleRowOpen = useCallback(
+    (row: PatientListRow) => {
+      void navigate(hospitalPath(normalizedCode, `patients/${row.id}`))
+    },
+    [navigate, normalizedCode],
+  )
+
   useEffect(() => {
     if (!canCreate) return
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -193,8 +200,8 @@ export function PatientListView() {
     />
   ) : (
     <EmptyState
-      title={t('patients:noPatientsTitle')}
-      body={t('patients:noPatientsBody')}
+      title={t('patients:emptyTitle')}
+      body={t('patients:emptyBody')}
     />
   )
 
@@ -228,9 +235,7 @@ export function PatientListView() {
             columns={columns}
             rows={snapshot.rows}
             empty={emptyState}
-            onRowOpen={(row) =>
-              void navigate(hospitalPath(normalizedCode, `patients/${row.id}`))
-            }
+            onRowOpen={handleRowOpen}
           />
           {snapshot.hasMore && !cleanQuery ? (
             <div>

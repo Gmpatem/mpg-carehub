@@ -1,9 +1,8 @@
-import { createElement, type ComponentType } from 'react'
+import type { ComponentType } from 'react'
 import {
   BarChart3,
   BedDouble,
   Calculator,
-  FlaskConical,
   Package,
   Pill,
   ReceiptText,
@@ -44,12 +43,6 @@ const ROUTE_HANDLES = {
     import('@/features/patients/PatientsPage').then((m) => ({
       default: m.PatientsPage,
     })),
-  ),
-  try: retryableLazy(() =>
-    import('@/features/patients/TrySavingPage').then((m) => {
-      const TryRoute = () => createElement(m.TrySavingPage)
-      return { default: TryRoute }
-    }),
   ),
   pharmacy: retryableLazy(() =>
     import('@/features/pharmacy/PharmacyPage').then((m) => ({
@@ -92,7 +85,6 @@ const PRELOAD_ROUTE_ORDER: ReadonlyArray<keyof typeof ROUTE_HANDLES> = [
   'stock',
   'reports',
   'settings',
-  'try',
 ]
 
 export async function preloadAllRouteModulesSequentially(
@@ -121,7 +113,6 @@ const CloseDayPage = ROUTE_HANDLES['close-day'].Component
 const StockPage = ROUTE_HANDLES.stock.Component
 const AdmittedPage = ROUTE_HANDLES.admitted.Component
 const PatientsPage = ROUTE_HANDLES.patients.Component
-const TrySavingPage = ROUTE_HANDLES.try.Component
 const PharmacyPage = ROUTE_HANDLES.pharmacy.Component
 const ReportsPage = ROUTE_HANDLES.reports.Component
 const SettingsPage = ROUTE_HANDLES.settings.Component
@@ -214,16 +205,6 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     labelKey: 'common:menu.settings',
     Icon: Settings,
     Component: SettingsPage,
-  },
-  {
-    id: 'try',
-    module: 'patients',
-    allowedRoles: [],
-    sampleOnly: true,
-    path: 'try',
-    labelKey: 'common:menu.trySaving',
-    Icon: FlaskConical,
-    Component: TrySavingPage,
   },
 ] as const
 

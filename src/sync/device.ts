@@ -121,22 +121,89 @@ export async function registerComputerAndReserveNumbers(params: {
   const client = getStaffSupabaseClient(code, params.staffId)
 
   const trimmedLabel = params.label.trim()
-  const { data: deviceRow, error: deviceErr } = await client.rpc(
-    'register_device',
-    {
-      p_hospital_code: code,
-      p_label: trimmedLabel,
-      p_department: params.department,
-      p_device_id: params.existingDeviceId ?? null,
-      p_device_number: params.existingDeviceNumber ?? null,
-    },
-  )
+  let candidateLabel = trimmedLabel
+  let savedDeviceRow: DeviceRecord | null = null
+  let lastDeviceErr: unknown = null
 
-  if (deviceErr || !deviceRow) {
-    throw deviceErr ?? new Error('register_device failed')
+  const maxAttempts = params.existingDeviceId ? 1 : 4
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const { data: deviceRow, error: deviceErr } = await client.rpc(
+      'register_device',
+      {
+        p_hospital_code: code,
+        p_label: candidateLabel,
+        p_department: params.department,
+        p_device_id: params.existingDeviceId ?? null,
+        p_device_number: params.existingDeviceNumber ?? null,
+      },
+    )
+
+    if (!deviceErr && deviceRow) {
+      savedDeviceRow = deviceRow as DeviceRecord
+      break
+    }
+
+    lastDeviceErr = deviceErr
+    const errMsg =
+      typeof (deviceErr as { message?: unknown })?.message === 'string'
+        ? (deviceErr as { message: string }).message
+        : ''
+    const errCode =
+      typeof (deviceErr as { code?: unknown })?.code === 'string'
+        ? (deviceErr as { code: string }).code
+        : ''
+    const isLabelCollision =
+      !params.existingDeviceId &&
+      attempt + 1 < maxAttempts &&
+      (errCode === '23505' ||
+        errMsg.includes('devices_clinic_lower_label_uidx'))
+
+    if (!isLabelCollision) {
+      break
+    }
+
+    const { data: existingList } = await client
+      .from('devices')
+      .select('label')
+      .eq('clinic_id', params.clinicId)
+    const taken = new Set(
+      (existingList ?? []).map((r: { label: string }) =>
+        r.label.trim().toLowerCase(),
+      ),
+    )
+    taken.add(candidateLabel.toLowerCase())
+    const base = trimmedLabel.replace(/\s+\d+$/, '') || trimmedLabel
+    let n = 2
+    let nextCandidate = `${base} ${n}`
+    while (taken.has(nextCandidate.toLowerCase())) {
+      n += 1
+      nextCandidate = `${base} ${n}`
+    }
+    candidateLabel = nextCandidate
   }
 
-  const savedDevice = deviceRow as DeviceRecord
+  if (!savedDeviceRow) {
+    throw lastDeviceErr ?? new Error('register_device failed')
+  }
+
+  return finishDeviceRegistration(db, code, params, savedDeviceRow, client)
+}
+
+async function finishDeviceRegistration(
+  db: ReturnType<typeof getHospitalDb>,
+  code: string,
+  params: {
+    hospitalCode: string
+    staffId: string
+    clinicId: string
+    label: string
+    department: ComputerDepartment
+    existingDeviceId?: string
+    existingDeviceNumber?: number
+  },
+  savedDevice: DeviceRecord,
+  client: ReturnType<typeof getStaffSupabaseClient>,
+): Promise<ComputerConfig> {
   const config: ComputerConfig = {
     device_id: savedDevice.id,
     device_number: savedDevice.device_number,

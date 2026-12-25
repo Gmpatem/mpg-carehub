@@ -471,3 +471,162 @@ export async function completeBrowserOnboarding(
     timeout: 20_000,
   })
 }
+
+export async function registerPatientViaUi(
+  page: Page,
+  params: {
+    name: string
+    sex?: 'Female' | 'Male'
+    age?: string
+    phone?: string
+    returnToList?: boolean
+  },
+): Promise<void> {
+  if (!(await page.getByRole('heading', { name: 'New patient' }).isVisible())) {
+    if (!(await page.getByRole('heading', { name: 'Patients' }).isVisible())) {
+      await page.getByRole('link', { name: 'Patients' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Patients' }),
+      ).toBeVisible()
+    }
+    await page.getByRole('button', { name: /New patient/ }).click()
+    await expect(
+      page.getByRole('heading', { name: 'New patient' }),
+    ).toBeVisible()
+  }
+  await page.getByLabel('Full name').fill(params.name)
+  if (params.phone) {
+    await page.getByLabel(/Phone/).fill(params.phone)
+  }
+  await page.getByRole('radio', { name: params.sex ?? 'Female' }).click()
+  await page.getByLabel('Age', { exact: true }).fill(params.age ?? '30')
+
+  // Allow 80ms duplicate-detection check to settle so "Yes, open this record"
+  // does not swap under the Save patient click coordinate mid-click.
+  await page.waitForTimeout(150)
+
+  const dismissDup = page.getByRole('button', {
+    name: 'No, register a new patient',
+  })
+  if (await dismissDup.isVisible().catch(() => false)) {
+    await dismissDup.click()
+  }
+
+  await page.getByRole('button', { name: /Save patient/ }).click()
+  await expect(page.getByRole('heading', { name: params.name })).toBeVisible({
+    timeout: 15_000,
+  })
+
+  if (params.returnToList) {
+    await page.getByRole('button', { name: 'Back to Patients' }).click()
+    await expect(page.getByRole('heading', { name: 'Patients' })).toBeVisible()
+  }
+}
+
+export async function renamePatientViaUi(
+  page: Page,
+  params: {
+    currentName: string
+    newName: string
+    returnToList?: boolean
+  },
+): Promise<void> {
+  if (await page.getByRole('heading', { name: 'Patients' }).isVisible()) {
+    await page
+      .locator('tr', { hasText: params.currentName })
+      .getByRole('button')
+      .first()
+      .click()
+    await expect(
+      page.getByRole('heading', { name: params.currentName }),
+    ).toBeVisible()
+  }
+  await page.getByRole('button', { name: 'Edit details' }).click()
+  await expect(
+    page.getByRole('dialog').getByRole('heading', { name: 'Edit details' }),
+  ).toBeVisible()
+  await page.getByRole('dialog').getByLabel('Full name').fill(params.newName)
+  await page.getByRole('dialog').getByRole('button', { name: /Save/ }).click()
+  await expect(page.getByRole('heading', { name: params.newName })).toBeVisible(
+    { timeout: 15_000 },
+  )
+  if (params.returnToList) {
+    await page.getByRole('button', { name: 'Back to Patients' }).click()
+    await expect(page.getByRole('heading', { name: 'Patients' })).toBeVisible()
+  }
+}
+
+export async function dispatchPageScan(
+  page: Page,
+  options: {
+    code: string
+    layout?: 'qwerty' | 'azerty'
+    ending?: 'Enter' | 'Tab' | 'none'
+    intervalMs?: number
+    startTimeMs?: number
+    mutateFocusedInput?: boolean
+  },
+): Promise<void> {
+  await page.evaluate((opts) => {
+    const azertyDigits: Record<string, string> = {
+      '0': 'à',
+      '1': '&',
+      '2': 'é',
+      '3': '"',
+      '4': "'",
+      '5': '(',
+      '6': '-',
+      '7': 'è',
+      '8': '_',
+      '9': 'ç',
+    }
+    const keyToCode = (ch: string) => {
+      if (/^[0-9]$/.test(ch)) return `Digit${ch}`
+      if (/^[a-zA-Z]$/.test(ch)) return `Key${ch.toUpperCase()}`
+      if (ch === ';') return 'Semicolon'
+      if (ch === '?') return 'Slash'
+      return ''
+    }
+    const target = document.activeElement ?? document.body
+    const gap = opts.intervalMs ?? 10
+    let ts =
+      opts.startTimeMs ??
+      Math.max(10, performance.now() - (opts.code.length + 1) * gap)
+    const ending = opts.ending ?? 'Enter'
+    const layout = opts.layout ?? 'qwerty'
+
+    const fireKey = (key: string, code: string, t: number) => {
+      const ev = new KeyboardEvent('keydown', {
+        key,
+        code,
+        bubbles: true,
+        cancelable: true,
+      })
+      Object.defineProperty(ev, 'timeStamp', { configurable: true, value: t })
+      return target.dispatchEvent(ev)
+    }
+
+    for (const ch of opts.code) {
+      const key =
+        layout === 'azerty' && azertyDigits[ch] ? azertyDigits[ch] : ch
+      const notCancelled = fireKey(key, keyToCode(ch), ts)
+      if (
+        notCancelled &&
+        opts.mutateFocusedInput &&
+        target instanceof HTMLInputElement
+      ) {
+        const setter = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set
+        setter?.call(target, `${target.value}${key}`)
+        target.dispatchEvent(new Event('input', { bubbles: true }))
+      }
+      ts += gap
+    }
+
+    if (ending !== 'none') {
+      fireKey(ending, ending, ts)
+    }
+  }, options)
+}

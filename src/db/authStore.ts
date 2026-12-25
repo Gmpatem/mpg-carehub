@@ -88,8 +88,11 @@ export function useAuthOverview(
     initialDownloadDone: boolean
   } | null>(null)
 
-  const devicesLen = reactiveCore?.existingDevices.length ?? 0
-  const metaKey = `${normalized}:${tick}:${devicesLen}`
+  const devicesStamp =
+    reactiveCore?.existingDevices
+      .map((d) => `${d.id}:${d.label}:${d.department}`)
+      .join('|') ?? ''
+  const metaKey = `${normalized}:${tick}:${devicesStamp}`
 
   useEffect(() => {
     if (!valid) return

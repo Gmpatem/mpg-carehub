@@ -1,6 +1,11 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
@@ -14,12 +19,15 @@ import { HelpText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb } from '@/db/database'
+import { clearPersonDraft, readPersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
 import {
   usePatientDetail,
   type PatientDetailPaymentRow,
   type PatientDetailVisitRow,
 } from '@/db/patients'
+import type { ClinicRecord, PatientRecord } from '@/db/types'
 import { EditPatientDialog } from '@/features/patients/EditPatientDialog'
 import { formatDate, formatTime } from '@/lib/format'
 import { ageFromBirthDate } from '@/rules/patients'
@@ -34,10 +42,89 @@ export function PatientDetailView() {
     { activeStaffId?: string; activeStaffRoles?: readonly string[] } | undefined
   >()
 
-  const clinic = useHospitalRecord(normalizedCode)
+  const location = useLocation()
+  const navState = location.state as {
+    initialPatient?: PatientRecord
+    initialClinic?: ClinicRecord
+  } | null
+  const optimisticPatient =
+    navState?.initialPatient && navState.initialPatient.id === patientId
+      ? navState.initialPatient
+      : undefined
+  const [liveQueryEnabled, setLiveQueryEnabled] = useState(
+    () => !optimisticPatient,
+  )
+
+  useEffect(() => {
+    if (liveQueryEnabled) return
+    const id = window.requestAnimationFrame(() => {
+      setLiveQueryEnabled(true)
+    })
+    return () => window.cancelAnimationFrame(id)
+  }, [liveQueryEnabled])
+
+  const liveClinic = useHospitalRecord(normalizedCode)
+  const clinic = liveClinic ?? navState?.initialClinic
   const currency = clinic?.currency ?? 'XAF'
-  const detail = usePatientDetail(normalizedCode, patientId)
+  const liveDetail = usePatientDetail(
+    normalizedCode,
+    liveQueryEnabled ? patientId : '',
+  )
+  const detail =
+    liveDetail && liveDetail.patient
+      ? liveDetail
+      : optimisticPatient
+        ? {
+            patient: optimisticPatient,
+            visits: [],
+            payments: [],
+            totalOwed: 0,
+            unpaidVisitCount: 0,
+            admittedRoomName: null,
+            admittedBedLabel: null,
+            isPending: true,
+            isRejected: false,
+          }
+        : liveDetail
   const [editOpen, setEditOpen] = useState(false)
+  const [fallbackStaffId, setFallbackStaffId] = useState('')
+  const draftCheckedForRef = useRef('')
+
+  useEffect(() => {
+    if (outletCtx?.activeStaffId || !normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .local_staff_auth.toCollection()
+      .first()
+      .then((staff) => {
+        if (!cancelled && staff) setFallbackStaffId(staff.staff_id)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [outletCtx?.activeStaffId, normalizedCode])
+  const effectiveStaffId = outletCtx?.activeStaffId || fallbackStaffId
+
+  useEffect(() => {
+    if (!normalizedCode || !effectiveStaffId || !patientId) return
+    if (optimisticPatient && optimisticPatient.id === patientId) return
+    const key = `${effectiveStaffId}:${patientId}`
+    if (draftCheckedForRef.current === key) return
+    draftCheckedForRef.current = key
+    let cancelled = false
+    void readPersonDraft(
+      normalizedCode,
+      effectiveStaffId,
+      `patients_detail:${patientId}`,
+    ).then((draft) => {
+      if (!cancelled && draft?.data?.open === true) {
+        setEditOpen(true)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedCode, effectiveStaffId, patientId])
 
   const canUpdate = outletCtx?.activeStaffRoles
     ? roleAllowsAction(outletCtx.activeStaffRoles, 'patient.update')
@@ -320,10 +407,19 @@ export function PatientDetailView() {
         <EditPatientDialog
           key={`${p.id}:${p.seq}:${p.full_name}:${p.phone ?? ''}:${p.birth_date ?? ''}`}
           open={editOpen}
-          onOpenChange={setEditOpen}
+          onOpenChange={(nextOpen) => {
+            setEditOpen(nextOpen)
+            if (!nextOpen && effectiveStaffId) {
+              void clearPersonDraft(
+                normalizedCode,
+                effectiveStaffId,
+                `patients_detail:${p.id}`,
+              )
+            }
+          }}
           hospitalCode={normalizedCode}
           clinicId={clinic.id}
-          staffId={outletCtx?.activeStaffId}
+          staffId={effectiveStaffId || undefined}
           patient={p}
           onSaved={() => {
             appFeedback.showToast({ message: t('patients:savedToast') })

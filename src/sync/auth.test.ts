@@ -206,17 +206,19 @@ describe('Stage 2b Step 6: PIN crypto, lockouts, per-person drafts, and deactiva
     expect(s2After.data.session?.user.id).toBe(STAFF_2.user_id)
 
     // Isolated drafts per person
-    await savePersonDraft('auth-test', STAFF_1.staff_id, 'try', {
+    await savePersonDraft('auth-test', STAFF_1.staff_id, 'patients_new', {
       name: 'Grace Typing',
     })
-    await savePersonDraft('auth-test', STAFF_2.staff_id, 'try', {
+    await savePersonDraft('auth-test', STAFF_2.staff_id, 'patients_new', {
       name: 'Daniel Typing',
     })
     expect(
-      (await readPersonDraft('auth-test', STAFF_1.staff_id, 'try'))?.data,
+      (await readPersonDraft('auth-test', STAFF_1.staff_id, 'patients_new'))
+        ?.data,
     ).toEqual({ name: 'Grace Typing' })
     expect(
-      (await readPersonDraft('auth-test', STAFF_2.staff_id, 'try'))?.data,
+      (await readPersonDraft('auth-test', STAFF_2.staff_id, 'patients_new'))
+        ?.data,
     ).toEqual({ name: 'Daniel Typing' })
 
     // Queue an unsent op for STAFF_1

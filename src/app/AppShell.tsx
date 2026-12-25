@@ -1,4 +1,11 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { MenuIcon, XIcon } from 'lucide-react'
 import {
@@ -224,6 +231,36 @@ export function AppShell({
     lockNowRef.current = lockNow
   }, [lockNow])
 
+  const activeStaffIdVal = unlockedStaff?.staff_id
+  const activeStaffNameVal = unlockedStaff?.full_name
+  const activeStaffUsernameVal = unlockedStaff?.username
+  const activeStaffRolesVal = unlockedStaff?.roles
+  const activeDeviceIdVal = authOverview?.computer?.device_id || undefined
+  const outletContext = useMemo(
+    () =>
+      activeStaffIdVal &&
+      activeStaffNameVal !== undefined &&
+      activeStaffUsernameVal !== undefined &&
+      activeStaffRolesVal
+        ? {
+            activeStaffId: activeStaffIdVal,
+            activeStaffName: activeStaffNameVal,
+            activeStaffUsername: activeStaffUsernameVal,
+            activeDeviceId: activeDeviceIdVal,
+            activeStaffRoles: activeStaffRolesVal,
+            registerLeaveGuard: registerRouteLeaveGuard,
+          }
+        : undefined,
+    [
+      activeStaffIdVal,
+      activeStaffNameVal,
+      activeStaffUsernameVal,
+      activeDeviceIdVal,
+      activeStaffRolesVal,
+      registerRouteLeaveGuard,
+    ],
+  )
+
   useEffect(() => {
     onUnlockedRolesChange?.(unlockedStaff?.roles)
   }, [unlockedStaff, onUnlockedRolesChange])
@@ -265,6 +302,34 @@ export function AppShell({
   }, [])
 
   // Keep one SyncEngine for the open hospital address regardless of lock/unlock cycles
+  useEffect(() => {
+    if (
+      !validSyntax ||
+      initialUnlockedStaff ||
+      !unlockedStaff ||
+      authOverview?.computer ||
+      !resolvedHospital?.id
+    ) {
+      return
+    }
+    void import('@/sync/devicesAdmin')
+      .then((m) =>
+        m.refreshDevicesFromServer(
+          normalizedCode,
+          resolvedHospital.id,
+          unlockedStaff.staff_id,
+        ),
+      )
+      .catch(() => undefined)
+  }, [
+    validSyntax,
+    initialUnlockedStaff,
+    unlockedStaff,
+    authOverview?.computer,
+    resolvedHospital?.id,
+    normalizedCode,
+  ])
+
   useEffect(() => {
     if (!validSyntax || initialUnlockedStaff) return
     const engine = getHospitalSyncEngine(normalizedCode, {
@@ -326,6 +391,34 @@ export function AppShell({
   useEffect(() => {
     scannerControllerRef.current?.setActive(isScannerActive)
   }, [isScannerActive])
+
+  useEffect(() => {
+    if (
+      !validSyntax ||
+      initialUnlockedStaff ||
+      !unlockedStaff ||
+      authOverview?.computer ||
+      !resolvedHospital?.id
+    ) {
+      return
+    }
+    void import('@/sync/devicesAdmin')
+      .then((m) =>
+        m.refreshDevicesFromServer(
+          normalizedCode,
+          resolvedHospital.id,
+          unlockedStaff.staff_id,
+        ),
+      )
+      .catch(() => undefined)
+  }, [
+    validSyntax,
+    initialUnlockedStaff,
+    unlockedStaff,
+    authOverview?.computer,
+    resolvedHospital?.id,
+    normalizedCode,
+  ])
 
   useEffect(() => {
     if (!validSyntax || initialUnlockedStaff) return
@@ -1378,13 +1471,7 @@ export function AppShell({
                     })
                   }}
                 >
-                  <Outlet
-                    context={{
-                      activeStaffId: unlockedStaff.staff_id,
-                      activeStaffRoles: unlockedStaff.roles,
-                      registerLeaveGuard: registerRouteLeaveGuard,
-                    }}
-                  />
+                  <Outlet context={outletContext} />
                 </PanelErrorBoundary>
               )}
             </div>

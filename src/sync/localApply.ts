@@ -32,8 +32,9 @@ export interface EnqueueOpOptions {
     | 'barcode.link'
     | 'clinic.save'
   clinicId: string
-  deviceId: string
+  deviceId?: string
   maker: OpMakerInfo
+  expectNewRecord?: boolean
   payload: Record<string, unknown>
   clearDraftScreen?: string
 }
@@ -92,10 +93,23 @@ export async function enqueueAndApplyOp(
     ...(options.clearDraftScreen ? [db.drafts] : []),
   ]
 
+  let resolvedDeviceId = options.deviceId ?? 'offline-device'
+
   beginLocalSave()
   try {
     await db.transaction('rw', tables, async () => {
       const affected: AffectedRecordRef[] = []
+
+      const resolveDeviceInTx = async (computerVal?: unknown) => {
+        if (options.deviceId) return
+        const val =
+          computerVal !== undefined
+            ? computerVal
+            : (await db.device_settings.get('computer'))?.value
+        resolvedDeviceId =
+          (val as { device_id?: string } | undefined)?.device_id ??
+          'offline-device'
+      }
 
       const saveShadowIfAbsent = async (
         table: SyncedTableName,
@@ -129,10 +143,13 @@ export async function enqueueAndApplyOp(
         let reservedToPut: ReservedNumbersState | null = null
         let seqEntryVal: unknown
         if (!patientNumber) {
-          const [resEntry, seqEntry] = await db.device_settings.bulkGet([
-            'reserved_numbers',
-            'local_op_seq',
-          ])
+          const [resEntry, seqEntry, compEntry] =
+            await db.device_settings.bulkGet(
+              options.deviceId
+                ? ['reserved_numbers', 'local_op_seq']
+                : ['reserved_numbers', 'local_op_seq', 'computer'],
+            )
+          await resolveDeviceInTx(compEntry?.value)
           seqEntryVal = seqEntry?.value
           const reserved = (resEntry?.value as
             ReservedNumbersState | undefined) ?? {
@@ -149,7 +166,11 @@ export async function enqueueAndApplyOp(
             needsPatientNumberReplenish = true
           }
         } else {
-          seqEntryVal = (await db.device_settings.get('local_op_seq'))?.value
+          const [seqEntry, compEntry] = await db.device_settings.bulkGet(
+            options.deviceId ? ['local_op_seq'] : ['local_op_seq', 'computer'],
+          )
+          await resolveDeviceInTx(compEntry?.value)
+          seqEntryVal = seqEntry?.value
         }
         payload.patient_number = patientNumber
 
@@ -163,7 +184,10 @@ export async function enqueueAndApplyOp(
         }
         nextLocalSeq += 1
 
-        const existing = providedId ? await db.patients.get(id) : undefined
+        const existing =
+          providedId && !options.expectNewRecord
+            ? await db.patients.get(id)
+            : undefined
         const record: PatientRecord = {
           id,
           clinic_id: options.clinicId,
@@ -201,7 +225,7 @@ export async function enqueueAndApplyOp(
           createdOp = {
             op_id: opId,
             type: options.type,
-            device_id: options.deviceId,
+            device_id: resolvedDeviceId,
             created_at: createdAt,
             local_seq: nextLocalSeq,
             payload,
@@ -519,12 +543,15 @@ export async function enqueueAndApplyOp(
         }
       }
 
-      const nextLocalSeq = await allocateNextLocalOpSeq(db)
+      const [nextLocalSeq] = await Promise.all([
+        allocateNextLocalOpSeq(db),
+        resolveDeviceInTx(undefined),
+      ])
 
       createdOp = {
         op_id: opId,
         type: options.type,
-        device_id: options.deviceId,
+        device_id: resolvedDeviceId,
         created_at: createdAt,
         local_seq: nextLocalSeq,
         payload,
@@ -562,6 +589,8 @@ export async function enqueueAndApplyOp(
     endLocalSave()
   }
 
-  notifyHospitalDbChanged(code)
+  globalThis.setTimeout(() => {
+    notifyHospitalDbChanged(code)
+  }, 0)
   return { ...createdOp, needsPatientNumberReplenish }
 }

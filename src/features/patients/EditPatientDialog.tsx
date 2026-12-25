@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Choice, type ChoiceOption } from '@/components/shared/Choice'
 import { Field } from '@/components/shared/Field'
@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { readPersonDraft, savePersonDraft } from '@/db/drafts'
 import type { PatientRecord } from '@/db/types'
 import { findSharedPhonePatient } from '@/db/patients'
 import { updatePatientOp } from '@/features/patients/patientOps'
@@ -62,6 +63,74 @@ export function EditPatientDialog({
     age?: string
     server?: string
   }>({})
+  const fullNameRef = useRef<HTMLInputElement>(null)
+  const draftScreen = `patients_detail:${patient.id}`
+  const draftTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!open || !staffId) return
+    let cancelled = false
+    void readPersonDraft(hospitalCode, staffId, draftScreen).then((draft) => {
+      if (cancelled || !draft) return
+      if (typeof draft.data.fullName === 'string')
+        setFullName(draft.data.fullName)
+      if (typeof draft.data.phone === 'string') setPhone(draft.data.phone)
+      if (draft.data.sex === 'female' || draft.data.sex === 'male') {
+        setSex(draft.data.sex)
+      }
+      if (typeof draft.data.age === 'string') setAge(draft.data.age)
+      if (draft.data.ageUnit === 'years' || draft.data.ageUnit === 'months') {
+        setAgeUnit(draft.data.ageUnit)
+      }
+      if (typeof draft.data.ageDirty === 'boolean') {
+        setAgeDirty(draft.data.ageDirty)
+      }
+      if (typeof draft.data.address === 'string') setAddress(draft.data.address)
+      if (typeof draft.data.nextOfKin === 'string') {
+        setNextOfKin(draft.data.nextOfKin)
+      }
+      window.requestAnimationFrame(() => {
+        fullNameRef.current?.focus()
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [open, hospitalCode, staffId, draftScreen])
+
+  const scheduleDraft = useCallback(
+    (next: {
+      fullName: string
+      phone: string
+      sex: 'female' | 'male' | ''
+      age: string
+      ageUnit: 'years' | 'months'
+      ageDirty: boolean
+      address: string
+      nextOfKin: string
+    }) => {
+      if (!staffId) return
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+      }
+      draftTimerRef.current = window.setTimeout(() => {
+        draftTimerRef.current = null
+        void savePersonDraft(hospitalCode, staffId, draftScreen, {
+          open: true,
+          ...next,
+        })
+      }, 100)
+    },
+    [hospitalCode, staffId, draftScreen],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     if (!open) return
@@ -127,10 +196,15 @@ export function EditPatientDialog({
           payload.birth_date_is_estimated = true
         }
 
+        if (draftTimerRef.current !== null) {
+          window.clearTimeout(draftTimerRef.current)
+          draftTimerRef.current = null
+        }
         await updatePatientOp({
           hospitalCode,
           clinicId,
           staffId,
+          clearDraftScreen: staffId ? draftScreen : undefined,
           payload,
         })
         onOpenChange(false)
@@ -156,6 +230,7 @@ export function EditPatientDialog({
         >
           <Field
             label={t('patients:fullNameLabel')}
+            inputRef={fullNameRef}
             autoFocus
             maxLength={200}
             value={fullName}
@@ -164,6 +239,16 @@ export function EditPatientDialog({
               setFullName(val)
               if (errors.fullName)
                 setErrors((p) => ({ ...p, fullName: undefined }))
+              scheduleDraft({
+                fullName: val,
+                phone,
+                sex,
+                age,
+                ageUnit,
+                ageDirty,
+                address,
+                nextOfKin,
+              })
             }}
           />
 
@@ -174,7 +259,19 @@ export function EditPatientDialog({
                 type="tel"
                 maxLength={40}
                 value={phone}
-                onChange={setPhone}
+                onChange={(val) => {
+                  setPhone(val)
+                  scheduleDraft({
+                    fullName,
+                    phone: val,
+                    sex,
+                    age,
+                    ageUnit,
+                    ageDirty,
+                    address,
+                    nextOfKin,
+                  })
+                }}
               />
             </div>
             <FieldGroup label={t('patients:sexLabel')} error={errors.sex}>
@@ -185,6 +282,16 @@ export function EditPatientDialog({
                 onChange={(val) => {
                   setSex(val)
                   if (errors.sex) setErrors((p) => ({ ...p, sex: undefined }))
+                  scheduleDraft({
+                    fullName,
+                    phone,
+                    sex: val,
+                    age,
+                    ageUnit,
+                    ageDirty,
+                    address,
+                    nextOfKin,
+                  })
                 }}
               />
             </FieldGroup>
@@ -205,6 +312,16 @@ export function EditPatientDialog({
                 setAge(val)
                 setAgeDirty(true)
                 if (errors.age) setErrors((p) => ({ ...p, age: undefined }))
+                scheduleDraft({
+                  fullName,
+                  phone,
+                  sex,
+                  age: val,
+                  ageUnit,
+                  ageDirty: true,
+                  address,
+                  nextOfKin,
+                })
               }}
             />
             <Choice<'years' | 'months'>
@@ -214,6 +331,16 @@ export function EditPatientDialog({
               onChange={(val) => {
                 setAgeUnit(val)
                 setAgeDirty(true)
+                scheduleDraft({
+                  fullName,
+                  phone,
+                  sex,
+                  age,
+                  ageUnit: val,
+                  ageDirty: true,
+                  address,
+                  nextOfKin,
+                })
               }}
             />
           </div>
@@ -223,13 +350,37 @@ export function EditPatientDialog({
               label={t('patients:addressOptionalLabel')}
               maxLength={240}
               value={address}
-              onChange={setAddress}
+              onChange={(val) => {
+                setAddress(val)
+                scheduleDraft({
+                  fullName,
+                  phone,
+                  sex,
+                  age,
+                  ageUnit,
+                  ageDirty,
+                  address: val,
+                  nextOfKin,
+                })
+              }}
             />
             <Field
               label={t('patients:nextOfKinOptionalLabel')}
               maxLength={200}
               value={nextOfKin}
-              onChange={setNextOfKin}
+              onChange={(val) => {
+                setNextOfKin(val)
+                scheduleDraft({
+                  fullName,
+                  phone,
+                  sex,
+                  age,
+                  ageUnit,
+                  ageDirty,
+                  address,
+                  nextOfKin: val,
+                })
+              }}
             />
           </div>
 

@@ -17,7 +17,7 @@ export function useSubmitLock() {
         typeof window !== 'undefined'
           ? window.setTimeout(() => {
               if (busyRef.current) setSubmitting(true)
-            }, 100)
+            }, 250)
           : null
       try {
         return await task()

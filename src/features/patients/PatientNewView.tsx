@@ -45,7 +45,15 @@ export function PatientNewView() {
   const navigate = useNavigate()
   const location = useLocation()
   const locationState = location.state as NewPatientLocationState | null
-  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const outletCtx = useOutletContext<
+    | {
+        activeStaffId?: string
+        activeStaffName?: string
+        activeStaffUsername?: string
+        activeDeviceId?: string
+      }
+    | undefined
+  >()
 
   const clinic = useHospitalRecord(normalizedCode)
   const currency = clinic?.currency ?? 'XAF'
@@ -89,6 +97,17 @@ export function PatientNewView() {
 
   const fullNameInputRef = useRef<HTMLInputElement>(null)
   const draftTimerRef = useRef<number | null>(null)
+  const pendingDraftRef = useRef<{
+    hospitalCode: string
+    staffId: string
+    data: {
+      fullName: string
+      phone: string
+      sex: 'female' | 'male' | ''
+      age: string
+      ageUnit: 'years' | 'months'
+    }
+  } | null>(null)
   const draftLoadedRef = useRef(false)
 
   // Restore saved draft when returning (unless prefilled from Search no-match button)
@@ -113,6 +132,9 @@ export function PatientNewView() {
       if (draft.data.ageUnit === 'years' || draft.data.ageUnit === 'months') {
         setAgeUnit(draft.data.ageUnit)
       }
+      window.requestAnimationFrame(() => {
+        fullNameInputRef.current?.focus()
+      })
     })
     return () => {
       cancelled = true
@@ -131,8 +153,14 @@ export function PatientNewView() {
       if (draftTimerRef.current !== null) {
         window.clearTimeout(draftTimerRef.current)
       }
+      pendingDraftRef.current = {
+        hospitalCode: normalizedCode,
+        staffId,
+        data: next,
+      }
       draftTimerRef.current = window.setTimeout(() => {
         draftTimerRef.current = null
+        pendingDraftRef.current = null
         if (
           !next.fullName.trim() &&
           !next.phone.trim() &&
@@ -161,6 +189,25 @@ export function PatientNewView() {
     return () => {
       if (draftTimerRef.current !== null) {
         window.clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
+      }
+      const pending = pendingDraftRef.current
+      pendingDraftRef.current = null
+      if (!pending) return
+      const d = pending.data
+      if (!d.fullName.trim() && !d.phone.trim() && !d.sex && !d.age.trim()) {
+        void clearPersonDraft(
+          pending.hospitalCode,
+          pending.staffId,
+          NEW_PATIENT_DRAFT_SCREEN,
+        )
+      } else {
+        void savePersonDraft(
+          pending.hospitalCode,
+          pending.staffId,
+          NEW_PATIENT_DRAFT_SCREEN,
+          d,
+        )
       }
     }
   }, [])
@@ -205,6 +252,11 @@ export function PatientNewView() {
   )
 
   const handleCancel = useCallback(() => {
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current)
+      draftTimerRef.current = null
+    }
+    pendingDraftRef.current = null
     if (staffId && normalizedCode) {
       void clearPersonDraft(normalizedCode, staffId, NEW_PATIENT_DRAFT_SCREEN)
     }
@@ -240,10 +292,24 @@ export function PatientNewView() {
           window.clearTimeout(draftTimerRef.current)
           draftTimerRef.current = null
         }
-        await saveNewPatientOp({
+        pendingDraftRef.current = null
+        const actorMaker =
+          outletCtx?.activeStaffId &&
+          outletCtx.activeStaffName &&
+          outletCtx.activeStaffUsername
+            ? {
+                staffId: outletCtx.activeStaffId,
+                fullName: outletCtx.activeStaffName,
+                username: outletCtx.activeStaffUsername,
+              }
+            : undefined
+        const created = await saveNewPatientOp({
           hospitalCode: normalizedCode,
           clinicId: clinic.id,
           staffId: staffId || undefined,
+          maker: actorMaker,
+          deviceId: outletCtx?.activeDeviceId,
+          expectNewRecord: true,
           payload: {
             id: newId,
             full_name: trimmedName,
@@ -257,6 +323,7 @@ export function PatientNewView() {
         })
         void navigate(hospitalPath(normalizedCode, `patients/${newId}`), {
           replace: true,
+          state: { initialPatient: created.patient, initialClinic: clinic },
         })
       } catch (err) {
         const message = err instanceof Error ? err.message : ''
@@ -277,6 +344,10 @@ export function PatientNewView() {
     runLocked,
     normalizedCode,
     staffId,
+    outletCtx?.activeStaffId,
+    outletCtx?.activeStaffName,
+    outletCtx?.activeStaffUsername,
+    outletCtx?.activeDeviceId,
     phone,
     navigate,
     t,
@@ -314,6 +385,11 @@ export function PatientNewView() {
               variant="main"
               size="lg"
               onClick={() => {
+                if (draftTimerRef.current !== null) {
+                  window.clearTimeout(draftTimerRef.current)
+                  draftTimerRef.current = null
+                }
+                pendingDraftRef.current = null
                 if (staffId) {
                   void clearPersonDraft(
                     normalizedCode,

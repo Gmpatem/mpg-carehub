@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
@@ -72,6 +72,7 @@ export function usePatientsPageList(
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized)
   const [remoteTick, setRemoteTick] = useState(0)
+  const lastTotalCountRef = useRef<number>(0)
 
   useEffect(() => {
     if (!valid) return
@@ -80,25 +81,42 @@ export function usePatientsPageList(
     })
   }, [normalized, valid])
 
-  return useLiveQuery(async () => {
-    if (!valid) return { rows: [], totalCount: 0, hasMore: false }
+  const baseSnapshot = useLiveQuery(async () => {
+    if (!valid) {
+      return {
+        patients: [] as PatientRecord[],
+        markById: new Map<string, 'waiting' | 'rejected'>(),
+        hasMore: false,
+        totalCount: 0,
+      }
+    }
     const db = getHospitalDb(normalized)
     const cleanQuery = query.trim()
 
-    const totalCount = await db.patients.count()
     let patients: PatientRecord[] = []
     let hasMore = false
+    let totalCount: number | null = null
 
     if (!cleanQuery) {
-      patients = await db.patients
-        .orderBy('created_at')
-        .reverse()
-        .limit(limit)
-        .toArray()
+      const [cnt, fetched] = await Promise.all([
+        db.patients.count(),
+        db.patients
+          .orderBy('created_at')
+          .reverse()
+          .limit(limit + 1)
+          .toArray(),
+      ])
+      lastTotalCountRef.current = cnt
+      totalCount = cnt
+      hasMore = fetched.length > limit
+      patients = hasMore ? fetched.slice(0, limit) : fetched
       patients.sort(comparePatientOrderNewestFirst)
-      hasMore = totalCount > patients.length
     } else {
       const { tokens, phoneDigits } = tokenizeQuery(cleanQuery)
+      const singleTokenOnly =
+        tokens.length <= 1 &&
+        (phoneDigits.length < 4 || phoneDigits === tokens[0])
+      const scanLimit = singleTokenOnly ? 48 : 160
       const candidatesMap = new Map<string, PatientRecord>()
 
       const primary = tokens[0]
@@ -106,7 +124,7 @@ export function usePatientsPageList(
         const byPrimary = await db.patients
           .where('search_tokens')
           .startsWith(primary)
-          .limit(160)
+          .limit(scanLimit)
           .toArray()
         for (const p of byPrimary) candidatesMap.set(p.id, p)
       }
@@ -141,15 +159,69 @@ export function usePatientsPageList(
     }
 
     if (patients.length === 0) {
-      return { rows: [], totalCount, hasMore }
+      return {
+        patients: [] as PatientRecord[],
+        markById: new Map<string, 'waiting' | 'rejected'>(),
+        hasMore,
+        totalCount: totalCount ?? lastTotalCountRef.current,
+      }
     }
 
     const patientIds = patients.map((p) => p.id)
-    const [visits, marks] = await Promise.all([
-      db.visits.where('patient_id').anyOf(patientIds).toArray(),
-      db.pending_marks.bulkGet(patientIds.map((id) => `patients:${id}`)),
-    ])
+    const marks = await db.pending_marks.bulkGet(
+      patientIds.map((id) => `patients:${id}`),
+    )
+    const markById = new Map<string, 'waiting' | 'rejected'>()
+    for (const m of marks) {
+      if (m) markById.set(m.record_id, m.status)
+    }
 
+    return {
+      patients,
+      markById,
+      hasMore,
+      totalCount:
+        totalCount ?? Math.max(lastTotalCountRef.current, patients.length),
+    }
+  }, [normalized, valid, query, limit, remoteTick])
+
+  const patientIdsKey = baseSnapshot
+    ? baseSnapshot.patients.map((p) => p.id).join(',')
+    : ''
+  const [settledIdsKey, setSettledIdsKey] = useState('')
+
+  useEffect(() => {
+    if (!patientIdsKey) {
+      setSettledIdsKey('')
+      return
+    }
+    const timer = globalThis.setTimeout(() => {
+      setSettledIdsKey(patientIdsKey)
+    }, 250)
+    return () => {
+      globalThis.clearTimeout(timer)
+    }
+  }, [patientIdsKey])
+
+  const summaries = useLiveQuery(async () => {
+    if (!valid || !settledIdsKey) {
+      return {
+        key: '',
+        balanceByPatient: new Map<string, number>(),
+        lastVisitByPatient: new Map<string, string>(),
+      }
+    }
+    const db = getHospitalDb(normalized)
+    const ids = settledIdsKey.split(',').filter(Boolean)
+    if (ids.length === 0) {
+      return {
+        key: settledIdsKey,
+        balanceByPatient: new Map<string, number>(),
+        lastVisitByPatient: new Map<string, string>(),
+      }
+    }
+
+    const visits = await db.visits.where('patient_id').anyOf(ids).toArray()
     const visitIds = visits.map((v) => v.id)
     const [billItems, payments] =
       visitIds.length > 0
@@ -192,25 +264,33 @@ export function usePatientsPageList(
       )
     }
 
-    const markById = new Map<string, 'waiting' | 'rejected'>()
-    for (const m of marks) {
-      if (m) markById.set(m.record_id, m.status)
-    }
+    return { key: settledIdsKey, balanceByPatient, lastVisitByPatient }
+  }, [normalized, valid, settledIdsKey, remoteTick])
 
-    const rows: PatientListRow[] = patients.map((patient) => {
-      const status = markById.get(patient.id)
+  const activeSummaries =
+    summaries && summaries.key === patientIdsKey ? summaries : null
+
+  return useMemo(() => {
+    if (!baseSnapshot) return undefined
+    const rows: PatientListRow[] = baseSnapshot.patients.map((patient) => {
+      const status = baseSnapshot.markById.get(patient.id)
       return {
         id: patient.id,
         patient,
-        lastVisitAt: lastVisitByPatient.get(patient.id) ?? null,
-        balance: balanceByPatient.get(patient.id) ?? 0,
+        lastVisitAt:
+          activeSummaries?.lastVisitByPatient.get(patient.id) ?? null,
+        balance: activeSummaries?.balanceByPatient.get(patient.id) ?? 0,
         isPending: status === 'waiting',
         isRejected: status === 'rejected',
       }
     })
 
-    return { rows, totalCount, hasMore }
-  }, [normalized, valid, query, limit, remoteTick])
+    return {
+      rows,
+      totalCount: baseSnapshot.totalCount,
+      hasMore: baseSnapshot.hasMore,
+    }
+  }, [baseSnapshot, activeSummaries])
 }
 
 export function useNextPatientNumberPreview(

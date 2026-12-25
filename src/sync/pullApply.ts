@@ -90,12 +90,13 @@ export async function applyPullPage(
   const code = normalizeHospitalCode(hospitalCode)
   const db = getHospitalDb(code)
 
+  const yieldEvery = page.changes.length > 1200 ? 500 : 100
   const byTable = new Map<
     SyncedTableName,
     Map<string, { seq: number; row: Record<string, unknown> }>
   >()
   for (let i = 0; i < page.changes.length; i++) {
-    if (i > 0 && i % 50 === 0) {
+    if (i > 0 && i % yieldEvery === 0) {
       await new Promise((r) => globalThis.setTimeout(r, 0))
     }
     const ch = page.changes[i]
@@ -106,9 +107,18 @@ export async function applyPullPage(
       tableMap = new Map()
       byTable.set(ch.table, tableMap)
     }
+    const row =
+      ch.table === 'patients'
+        ? {
+            ...ch.row,
+            search_tokens: buildPatientSearchTokens(
+              ch.row as unknown as PatientRecord,
+            ),
+          }
+        : ch.row
     const prev = tableMap.get(id)
     if (!prev || ch.seq >= prev.seq) {
-      tableMap.set(id, { seq: ch.seq, row: ch.row })
+      tableMap.set(id, { seq: ch.seq, row })
     }
   }
 
@@ -244,16 +254,7 @@ export async function applyPullPage(
             }
           }
 
-          const rowToWrite =
-            tableName === 'patients'
-              ? {
-                  ...incoming.row,
-                  search_tokens: buildPatientSearchTokens(
-                    incoming.row as unknown as PatientRecord,
-                  ),
-                }
-              : incoming.row
-          rowsToPut.push(rowToWrite)
+          rowsToPut.push(incoming.row)
           appliedCount += 1
         }
 
