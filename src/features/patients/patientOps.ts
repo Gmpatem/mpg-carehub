@@ -33,7 +33,7 @@ export async function saveNewPatientOp(params: {
     id: string
     full_name: string
     phone: string | null
-    sex: 'female' | 'male'
+    sex: 'female' | 'male' | 'unknown'
     birth_date: string | null
     birth_date_is_estimated: boolean
     is_unknown_patient?: boolean
@@ -95,7 +95,7 @@ export async function updatePatientOp(params: {
     id: string
     full_name: string
     phone: string | null
-    sex: 'female' | 'male' | 'unknown'
+    sex: 'female' | 'male' | 'unknown' | 'unknown'
     birth_date?: string | null
     birth_date_is_estimated?: boolean
     is_unknown_patient?: boolean

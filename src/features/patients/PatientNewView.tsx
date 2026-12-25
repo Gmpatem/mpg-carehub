@@ -18,6 +18,7 @@ import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { findLatestOpenVisitForPatient } from '@/db/cashier'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
@@ -31,6 +32,7 @@ import { saveNewPatientOp } from '@/features/patients/patientOps'
 import { formatDate } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { ageFromBirthDate, birthDateFromAge } from '@/rules/patients'
+import { openVisitOp } from '@/sync/cashierOps'
 
 const NEW_PATIENT_DRAFT_SCREEN = 'patients_new'
 
@@ -41,10 +43,11 @@ interface NewPatientLocationState {
 export function PatientNewView() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
-  const { t, i18n } = useTranslation(['patients', 'common'])
+  const { t, i18n } = useTranslation(['patients', 'cashier', 'common'])
   const navigate = useNavigate()
   const location = useLocation()
   const locationState = location.state as NewPatientLocationState | null
+  const isBillMode = new URLSearchParams(location.search).get('mode') === 'bill'
   const outletCtx = useOutletContext<
     | {
         activeStaffId?: string
@@ -272,8 +275,174 @@ export function PatientNewView() {
     if (staffId && normalizedCode) {
       void clearPersonDraft(normalizedCode, staffId, NEW_PATIENT_DRAFT_SCREEN)
     }
-    void navigate(hospitalPath(normalizedCode, 'patients'))
-  }, [staffId, normalizedCode, navigate])
+    void navigate(
+      hospitalPath(normalizedCode, isBillMode ? 'cashier' : 'patients'),
+    )
+  }, [staffId, normalizedCode, navigate, isBillMode])
+
+  const openOrCreateBillForPatient = useCallback(
+    async (targetPatientId: string) => {
+      if (!clinic) return
+      const existing = await findLatestOpenVisitForPatient(
+        normalizedCode,
+        targetPatientId,
+      )
+      if (existing) {
+        void navigate(
+          hospitalPath(normalizedCode, `cashier/bill/${existing.id}`),
+          { replace: true },
+        )
+        return
+      }
+      const actorMaker =
+        outletCtx?.activeStaffId &&
+        outletCtx.activeStaffName &&
+        outletCtx.activeStaffUsername
+          ? {
+              staffId: outletCtx.activeStaffId,
+              fullName: outletCtx.activeStaffName,
+              username: outletCtx.activeStaffUsername,
+            }
+          : undefined
+      const opened = await openVisitOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: staffId || undefined,
+        maker: actorMaker,
+        deviceId: outletCtx?.activeDeviceId,
+        patientId: targetPatientId,
+      })
+      void navigate(
+        hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
+        { replace: true },
+      )
+    },
+    [
+      clinic,
+      normalizedCode,
+      navigate,
+      staffId,
+      outletCtx?.activeStaffId,
+      outletCtx?.activeStaffName,
+      outletCtx?.activeStaffUsername,
+      outletCtx?.activeDeviceId,
+    ],
+  )
+
+  const handleWalkInSale = useCallback(() => {
+    if (!clinic) return
+    void runLocked(async () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
+      }
+      pendingDraftRef.current = null
+      if (staffId) {
+        void clearPersonDraft(normalizedCode, staffId, NEW_PATIENT_DRAFT_SCREEN)
+      }
+      const actorMaker =
+        outletCtx?.activeStaffId &&
+        outletCtx.activeStaffName &&
+        outletCtx.activeStaffUsername
+          ? {
+              staffId: outletCtx.activeStaffId,
+              fullName: outletCtx.activeStaffName,
+              username: outletCtx.activeStaffUsername,
+            }
+          : undefined
+      const opened = await openVisitOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: staffId || undefined,
+        maker: actorMaker,
+        deviceId: outletCtx?.activeDeviceId,
+        patientId: null,
+        isWalkIn: true,
+      })
+      void navigate(
+        hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
+        { replace: true },
+      )
+    })
+  }, [
+    clinic,
+    runLocked,
+    staffId,
+    normalizedCode,
+    outletCtx?.activeStaffId,
+    outletCtx?.activeStaffName,
+    outletCtx?.activeStaffUsername,
+    outletCtx?.activeDeviceId,
+    navigate,
+  ])
+
+  const handleEmergencyOpenNow = useCallback(() => {
+    if (!clinic) return
+    void runLocked(async () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
+      }
+      pendingDraftRef.current = null
+      const actorMaker =
+        outletCtx?.activeStaffId &&
+        outletCtx.activeStaffName &&
+        outletCtx.activeStaffUsername
+          ? {
+              staffId: outletCtx.activeStaffId,
+              fullName: outletCtx.activeStaffName,
+              username: outletCtx.activeStaffUsername,
+            }
+          : undefined
+      const typedName = fullName.trim()
+      const newPtId = crypto.randomUUID()
+      await saveNewPatientOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: staffId || undefined,
+        maker: actorMaker,
+        deviceId: outletCtx?.activeDeviceId,
+        expectNewRecord: true,
+        payload: {
+          id: newPtId,
+          full_name: typedName || t('cashier:newPatient.unknownPatient'),
+          phone: phone.trim() ? phone.trim() : null,
+          sex: sex || 'unknown',
+          birth_date: null,
+          birth_date_is_estimated: false,
+          is_unknown_patient: !typedName,
+        },
+        clearDraftScreen: NEW_PATIENT_DRAFT_SCREEN,
+      })
+      const opened = await openVisitOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: staffId || undefined,
+        maker: actorMaker,
+        deviceId: outletCtx?.activeDeviceId,
+        patientId: newPtId,
+        isEmergency: true,
+      })
+      void navigate(
+        hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
+        { replace: true },
+      )
+    })
+  }, [
+    clinic,
+    runLocked,
+    fullName,
+    phone,
+    sex,
+    t,
+    normalizedCode,
+    staffId,
+    outletCtx?.activeStaffId,
+    outletCtx?.activeStaffName,
+    outletCtx?.activeStaffUsername,
+    outletCtx?.activeDeviceId,
+    navigate,
+  ])
 
   const handleSave = useCallback(() => {
     if (!clinic) return
@@ -338,6 +507,21 @@ export function PatientNewView() {
           },
           clearDraftScreen: NEW_PATIENT_DRAFT_SCREEN,
         })
+        if (isBillMode) {
+          const opened = await openVisitOp({
+            hospitalCode: normalizedCode,
+            clinicId: clinic.id,
+            staffId: staffId || undefined,
+            maker: actorMaker,
+            deviceId: outletCtx?.activeDeviceId,
+            patientId: newId,
+          })
+          void navigate(
+            hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
+            { replace: true },
+          )
+          return
+        }
         void navigate(hospitalPath(normalizedCode, `patients/${newId}`), {
           replace: true,
           state: { initialPatient: created.patient, initialClinic: clinic },
@@ -369,6 +553,7 @@ export function PatientNewView() {
     phone,
     navigate,
     t,
+    isBillMode,
   ])
 
   useEffect(() => {
@@ -433,6 +618,14 @@ export function PatientNewView() {
                     staffId,
                     NEW_PATIENT_DRAFT_SCREEN,
                   )
+                }
+                if (isBillMode) {
+                  void runLocked(async () => {
+                    await openOrCreateBillForPatient(
+                      primaryCandidate.patient.id,
+                    )
+                  })
+                  return
                 }
                 void navigate(
                   hospitalPath(
@@ -526,7 +719,9 @@ export function PatientNewView() {
               }}
               onClick={handleSave}
             >
-              {t('patients:savePatient')}
+              {isBillMode
+                ? t('cashier:newPatient.saveAndOpenBill')
+                : t('patients:savePatient')}
             </Button>
             <Button
               type="button"
@@ -544,7 +739,32 @@ export function PatientNewView() {
     )
 
   return (
-    <WorkPage title={t('patients:newPatientTitle')} panel={sidePanel}>
+    <WorkPage
+      title={t('patients:newPatientTitle')}
+      headerActions={
+        isBillMode ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              variant="other"
+              disabled={submitting}
+              onClick={handleWalkInSale}
+            >
+              {t('cashier:newPatient.walkInSale')}
+            </Button>
+            <Button
+              type="button"
+              variant="other"
+              disabled={submitting}
+              onClick={handleEmergencyOpenNow}
+            >
+              {t('cashier:newPatient.emergencyOpenNow')}
+            </Button>
+          </div>
+        ) : undefined
+      }
+      panel={sidePanel}
+    >
       <SectionCard>
         <form
           className="flex flex-col gap-4"

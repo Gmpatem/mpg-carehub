@@ -12,7 +12,15 @@ export interface FieldProps {
   /** Optional input id (auto-generated when omitted). */
   id?: string
   /** Input type; supports "text", "password", "number-formatted", "textarea", etc. */
-  type?: 'text' | 'password' | 'email' | 'tel' | 'number-formatted' | 'textarea'
+  type?:
+    | 'text'
+    | 'password'
+    | 'email'
+    | 'tel'
+    | 'number-formatted'
+    | 'textarea'
+    | 'date'
+    | 'time'
   value: string
   onChange: (value: string) => void
   onBlur?: () => void

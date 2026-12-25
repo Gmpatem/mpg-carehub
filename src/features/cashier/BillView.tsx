@@ -1,0 +1,1561 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { EmptyState } from '@/components/shared/EmptyState'
+import { appFeedback } from '@/components/shared/FeedbackHost'
+import { Field } from '@/components/shared/Field'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Money } from '@/components/shared/Money'
+import { Notice } from '@/components/shared/Notice'
+import { PrintPortal } from '@/components/shared/paper/PrintHost'
+import {
+  ReceiptPaper,
+  type PaperBillLine,
+} from '@/components/shared/paper/ReceiptPaper'
+import { Quantity } from '@/components/shared/Quantity'
+import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { SidePanel, type SidePanelFact } from '@/components/shared/SidePanel'
+import { Status } from '@/components/shared/Status'
+import { HelpText } from '@/components/shared/Text'
+import { WorkPage } from '@/components/shared/WorkPage'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import {
+  findProductOptionByBarcode,
+  useBillDetail,
+  useCatalogSearchForBill,
+  type CatalogBillItemOption,
+} from '@/db/cashier'
+import { getHospitalDb } from '@/db/database'
+import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
+import { useHospitalRecord } from '@/db/hospital'
+import type { BillItemRecord, PaymentRecord } from '@/db/types'
+import {
+  billStatusTone,
+  paymentMethodLabel,
+} from '@/features/cashier/cashierFormat'
+import { CorrectPaymentDialog } from '@/features/cashier/CorrectPaymentDialog'
+import { PaymentSavedDialog } from '@/features/cashier/PaymentSavedDialog'
+import { RefundPaymentDialog } from '@/features/cashier/RefundPaymentDialog'
+import { TakePaymentDialog } from '@/features/cashier/TakePaymentDialog'
+import { WhoIsPatientDialog } from '@/features/cashier/WhoIsPatientDialog'
+import {
+  datePartsInTimeZone,
+  dateTimeInputPartsInTimeZone,
+  formatDate,
+  formatDateTime,
+  localHospitalDateTimeToIso,
+} from '@/lib/format'
+import { formatMoney } from '@/lib/money'
+import { registerScannerClaim } from '@/lib/scanner'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import { computePaymentRefundEligibility } from '@/rules/cashier'
+import { roleAllowsAction } from '@/rules/permissions'
+import {
+  addBillItemsOp,
+  cancelBillItemOp,
+  correctPaymentOp,
+  moveVisitOp,
+  refundPaymentOp,
+  saveDraftAndRecordPaymentOp,
+  setBillItemPriceOp,
+} from '@/sync/cashierOps'
+import { enqueueAndApplyOp } from '@/sync/localApply'
+import { getHospitalSyncEngine } from '@/sync/receiver'
+
+interface DraftBillItem {
+  id: string
+  kind: 'service' | 'product'
+  service_id: string | null
+  product_id: string | null
+  name: string
+  unit_name: string
+  unit_size: number
+  quantity: number
+  unit_price: number | null
+  given_at: string | null
+}
+
+interface BillTableRow {
+  id: string
+  isDraft: boolean
+  kind: 'service' | 'product' | 'room'
+  name: string
+  unitName: string
+  unitSize: number
+  quantity: number
+  unitPrice: number | null
+  amount: number | null
+  givenAt: string | null
+  cancelledAt: string | null
+  cancelReason: string | null
+  isPending: boolean
+  isRejected: boolean
+}
+
+interface BillOutletContext {
+  activeStaffId?: string
+  activeStaffName?: string
+  activeStaffUsername?: string
+  activeStaffRoles?: readonly string[]
+  activeDeviceId?: string
+}
+
+type PrintJobState =
+  | { kind: 'payment'; payment: PaymentRecord; isCopy: boolean; key: number }
+  | { kind: 'bill'; key: number }
+
+export function BillView() {
+  const { code = '', visitId = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['cashier', 'common'])
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<BillOutletContext | undefined>()
+
+  const clinic = useHospitalRecord(normalizedCode)
+  const clinicId = clinic?.id ?? ''
+  const currency = clinic?.currency ?? 'XAF'
+  const timeZone = clinic?.time_zone ?? null
+  const clinicMethods = useMemo(
+    () => clinic?.payment_methods ?? ['cash', 'mtn_momo', 'orange_money'],
+    [clinic?.payment_methods],
+  )
+
+  const [fallbackStaff, setFallbackStaff] = useState<{
+    id: string
+    name: string
+    username: string
+    roles: string[]
+  } | null>(null)
+  useEffect(() => {
+    if (outletCtx?.activeStaffId || !normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .local_staff_auth.toCollection()
+      .first()
+      .then((staff) => {
+        if (!cancelled && staff) {
+          setFallbackStaff({
+            id: staff.staff_id,
+            name: staff.full_name,
+            username: staff.username,
+            roles: staff.roles,
+          })
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [outletCtx?.activeStaffId, normalizedCode])
+
+  const staffId = outletCtx?.activeStaffId || fallbackStaff?.id || ''
+  const staffName = outletCtx?.activeStaffName || fallbackStaff?.name || ''
+  const staffUsername =
+    outletCtx?.activeStaffUsername || fallbackStaff?.username || ''
+  const staffRoles = outletCtx?.activeStaffRoles ?? fallbackStaff?.roles ?? []
+  const canSetPrice = roleAllowsAction(staffRoles, 'bill.set_price')
+  const canTakePayment =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'payment.record')
+  const canCancelItem =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'bill.cancel_item')
+
+  const { data: detail, loading } = useBillDetail(
+    normalizedCode,
+    clinicId,
+    visitId,
+  )
+  const draftScreen = `bill:${visitId}`
+
+  const [draftItems, setDraftItems] = useState<DraftBillItem[]>([])
+  const [buyerName, setBuyerName] = useState('')
+  const draftLoadedRef = useRef('')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [emergencyDrugWarning, setEmergencyDrugWarning] = useState<
+    string | null
+  >(null)
+  const [outOfStockOption, setOutOfStockOption] =
+    useState<CatalogBillItemOption | null>(null)
+  const [cancelTarget, setCancelTarget] = useState<BillTableRow | null>(null)
+  const [cancelReason, setCancelReason] = useState('')
+  const [setPriceTarget, setSetPriceTarget] = useState<BillTableRow | null>(
+    null,
+  )
+  const [setPriceStr, setSetPriceStr] = useState('')
+  const [takePayOpen, setTakePayOpen] = useState(false)
+  const [savedPayment, setSavedPayment] = useState<PaymentRecord | null>(null)
+  const [refundTarget, setRefundTarget] = useState<PaymentRecord | null>(null)
+  const [correctTarget, setCorrectTarget] = useState<PaymentRecord | null>(null)
+  const [whoIsOpen, setWhoIsOpen] = useState(false)
+  const [printJob, setPrintJob] = useState<PrintJobState | null>(null)
+  const [givenDate, setGivenDate] = useState('')
+  const [givenTime, setGivenTime] = useState('')
+  const { submitting, runLocked } = useSubmitLock()
+
+  // Load persisted draft once per staff + visit
+  useEffect(() => {
+    if (!staffId || !visitId) return
+    const key = `${staffId}:${visitId}`
+    if (draftLoadedRef.current === key) return
+    draftLoadedRef.current = key
+    let cancelled = false
+    void readPersonDraft(normalizedCode, staffId, draftScreen).then((draft) => {
+      if (cancelled || !draft) return
+      const saved = Array.isArray(draft.data.items)
+        ? (draft.data.items as DraftBillItem[])
+        : []
+      setDraftItems(saved)
+      if (typeof draft.data.buyerName === 'string') {
+        setBuyerName(draft.data.buyerName)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedCode, staffId, visitId, draftScreen])
+
+  const persistDraft = useCallback(
+    (nextItems: DraftBillItem[], nextBuyerName: string) => {
+      if (!staffId || !visitId) return
+      if (nextItems.length === 0 && !nextBuyerName.trim()) {
+        void clearPersonDraft(normalizedCode, staffId, draftScreen)
+        return
+      }
+      void savePersonDraft(normalizedCode, staffId, draftScreen, {
+        items: nextItems,
+        buyerName: nextBuyerName,
+      })
+    },
+    [normalizedCode, staffId, visitId, draftScreen],
+  )
+
+  const visit = detail?.visit ?? null
+  const isWalkIn = Boolean(visit?.is_walk_in)
+  const isEmergency = Boolean(visit?.is_emergency)
+  const isAdmitted = Boolean(visit?.admitted_at && !visit.discharged_at)
+  const allowUnpriced = isEmergency || Boolean(visit?.admitted_at)
+
+  const isOlderOrDischargedVisit = useMemo(() => {
+    if (!visit) return false
+    if (visit.discharged_at) return true
+    const openedParts = datePartsInTimeZone(new Date(visit.opened_at), timeZone)
+    const todayParts = datePartsInTimeZone(new Date(), timeZone)
+    return (
+      openedParts.year !== todayParts.year ||
+      openedParts.month !== todayParts.month ||
+      openedParts.day !== todayParts.day
+    )
+  }, [visit, timeZone])
+
+  useEffect(() => {
+    if (isOlderOrDischargedVisit && !givenDate) {
+      const parts = dateTimeInputPartsInTimeZone(new Date(), timeZone)
+      setGivenDate(parts.date)
+      setGivenTime(parts.time)
+    }
+  }, [isOlderOrDischargedVisit, givenDate, timeZone])
+
+  const catalogOptions = useCatalogSearchForBill(
+    normalizedCode,
+    clinicId,
+    searchQuery,
+    { onlyProducts: isWalkIn, limit: 24 },
+  )
+
+  const addOptionToDraft = useCallback(
+    (opt: CatalogBillItemOption, opts?: { skipStockWarn?: boolean }) => {
+      if (!visit) return
+      if (opt.price === null && !allowUnpriced) {
+        appFeedback.showToast({
+          message: t('cashier:bill.cannotAddUnpriced'),
+        })
+        return
+      }
+      if (
+        opt.kind === 'product' &&
+        (opt.pharmacyStockSmallest ?? 0) <= 0 &&
+        !opts?.skipStockWarn
+      ) {
+        setOutOfStockOption(opt)
+        return
+      }
+      if (isEmergency && opt.kind === 'product') {
+        setEmergencyDrugWarning(opt.displayLabel)
+      }
+
+      const givenAtIso =
+        isOlderOrDischargedVisit && givenDate && givenTime
+          ? localHospitalDateTimeToIso(givenDate, givenTime, timeZone)
+          : null
+
+      setDraftItems((prev) => {
+        const existingIdx = prev.findIndex(
+          (item) =>
+            item.kind === opt.kind &&
+            item.service_id === opt.serviceId &&
+            item.product_id === opt.productId &&
+            item.unit_name === opt.unitName &&
+            item.unit_size === opt.unitSize &&
+            item.given_at === givenAtIso,
+        )
+        let next: DraftBillItem[]
+        if (existingIdx >= 0) {
+          next = prev.map((item, idx) =>
+            idx === existingIdx
+              ? { ...item, quantity: item.quantity + 1 }
+              : item,
+          )
+        } else {
+          next = [
+            ...prev,
+            {
+              id: crypto.randomUUID(),
+              kind: opt.kind,
+              service_id: opt.serviceId,
+              product_id: opt.productId,
+              name: opt.name,
+              unit_name: opt.unitName,
+              unit_size: opt.unitSize,
+              quantity: 1,
+              unit_price: opt.price,
+              given_at: givenAtIso,
+            },
+          ]
+        }
+        persistDraft(next, buyerName)
+        return next
+      })
+    },
+    [
+      visit,
+      allowUnpriced,
+      isEmergency,
+      isOlderOrDischargedVisit,
+      givenDate,
+      givenTime,
+      timeZone,
+      persistDraft,
+      buyerName,
+      t,
+    ],
+  )
+
+  useEffect(() => {
+    if (!clinicId || !visit) return
+    return registerScannerClaim({
+      onScan: (event) => {
+        if (!event.ok) return
+        void findProductOptionByBarcode(
+          normalizedCode,
+          clinicId,
+          event.code,
+        ).then((opt) => {
+          if (!opt) {
+            appFeedback.showScan({
+              kind: 'bad',
+              title: t('cashier:scan.unknownBarcode', { code: event.code }),
+            })
+            return
+          }
+          const existing = draftItems.find(
+            (i) =>
+              i.kind === 'product' &&
+              i.product_id === opt.productId &&
+              i.unit_name === opt.unitName &&
+              i.unit_size === opt.unitSize,
+          )
+          addOptionToDraft(opt, { skipStockWarn: true })
+          appFeedback.showScan({
+            kind: 'ok',
+            title: existing
+              ? t('cashier:scan.quantityRaised', {
+                  name: opt.displayLabel,
+                  qty: existing.quantity + 1,
+                })
+              : t('cashier:scan.addedProduct', { name: opt.displayLabel }),
+          })
+        })
+      },
+    })
+  }, [normalizedCode, clinicId, visit, draftItems, addOptionToDraft, t])
+
+  const searchResults = useMemo<SearchBoxResult[]>(
+    () =>
+      catalogOptions.map((opt) => {
+        const unpricedBlocked = opt.price === null && !allowUnpriced
+        const stockText =
+          opt.kind === 'product'
+            ? (opt.pharmacyStockSmallest ?? 0) > 0
+              ? t('cashier:bill.stockCount', {
+                  count: opt.pharmacyStockSmallest,
+                  unit: opt.smallestUnitName,
+                })
+              : t('cashier:bill.noStock')
+            : opt.category
+        return {
+          id: opt.key,
+          name: opt.displayLabel,
+          meta: stockText,
+          trailing:
+            opt.price === null
+              ? t('cashier:status.price_needed')
+              : formatMoney(opt.price, currency, lang),
+          disabled: unpricedBlocked,
+        }
+      }),
+    [catalogOptions, allowUnpriced, t, currency, lang],
+  )
+
+  const toSerializedDraftItems = useCallback(
+    () =>
+      draftItems.map((it) => ({
+        id: it.id,
+        kind: it.kind,
+        service_id: it.service_id,
+        product_id: it.product_id,
+        name: it.name,
+        unit_name: it.unit_name,
+        unit_size: it.unit_size,
+        quantity: it.quantity,
+        unit_price: it.unit_price,
+        amount: it.unit_price === null ? null : it.unit_price * it.quantity,
+        given_at: it.given_at,
+      })),
+    [draftItems],
+  )
+
+  const saveDraftItemsOnly = useCallback(async () => {
+    if (!clinicId || !visit || draftItems.length === 0) return
+    const payloadItems = toSerializedDraftItems()
+    await addBillItemsOp({
+      hospitalCode: normalizedCode,
+      clinicId,
+      staffId,
+      deviceId: outletCtx?.activeDeviceId,
+      visitId: visit.id,
+      items: payloadItems,
+      clearDraftScreen: draftScreen,
+    })
+    setDraftItems([])
+  }, [
+    clinicId,
+    visit,
+    draftItems.length,
+    toSerializedDraftItems,
+    normalizedCode,
+    staffId,
+    outletCtx?.activeDeviceId,
+    draftScreen,
+  ])
+
+  const draftTotal = useMemo(() => {
+    let sum = 0
+    for (const item of draftItems) {
+      if (item.unit_price !== null) sum += item.unit_price * item.quantity
+    }
+    return sum
+  }, [draftItems])
+
+  const savedTotal = detail?.totals?.total ?? 0
+  const paidTotal = detail?.totals?.paid ?? 0
+  const liveTotal = savedTotal + draftTotal
+  const liveBalance = liveTotal - paidTotal
+  const liveStatus =
+    liveBalance < 0
+      ? 'credit'
+      : liveBalance === 0
+        ? 'paid'
+        : paidTotal > 0
+          ? 'part_paid'
+          : 'unpaid'
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'F4' &&
+        canTakePayment &&
+        !takePayOpen &&
+        liveBalance > 0 &&
+        visit
+      ) {
+        e.preventDefault()
+        setTakePayOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [canTakePayment, takePayOpen, liveBalance, visit])
+
+  const removeDraftItem = useCallback(
+    (item: DraftBillItem) => {
+      setDraftItems((prev) => {
+        const next = prev.filter((x) => x.id !== item.id)
+        persistDraft(next, buyerName)
+        return next
+      })
+      appFeedback.showToast({
+        message: t('cashier:bill.undoRemoved', { name: item.name }),
+        undoLabel: t('cashier:bill.undo'),
+        onUndo: () => {
+          setDraftItems((prev) => {
+            const next = [...prev, item]
+            persistDraft(next, buyerName)
+            return next
+          })
+        },
+      })
+    },
+    [persistDraft, buyerName, t],
+  )
+
+  const tableRows = useMemo<BillTableRow[]>(() => {
+    const savedRows: BillTableRow[] = (detail?.billItems ?? []).map(
+      (it: BillItemRecord) => ({
+        id: it.id,
+        isDraft: false,
+        kind: it.kind,
+        name: it.name,
+        unitName: it.unit_name,
+        unitSize: it.unit_size,
+        quantity: it.quantity,
+        unitPrice: it.unit_price,
+        amount: it.amount,
+        givenAt: it.given_at,
+        cancelledAt: it.cancelled_at,
+        cancelReason: it.cancel_reason,
+        isPending: detail?.pendingItemIds.has(it.id) ?? false,
+        isRejected: detail?.rejectedItemIds.has(it.id) ?? false,
+      }),
+    )
+    const unsavedRows: BillTableRow[] = draftItems.map((it) => ({
+      id: it.id,
+      isDraft: true,
+      kind: it.kind,
+      name: it.name,
+      unitName: it.unit_name,
+      unitSize: it.unit_size,
+      quantity: it.quantity,
+      unitPrice: it.unit_price,
+      amount: it.unit_price === null ? null : it.unit_price * it.quantity,
+      givenAt: it.given_at,
+      cancelledAt: null,
+      cancelReason: null,
+      isPending: false,
+      isRejected: false,
+    }))
+    return [...savedRows, ...unsavedRows]
+  }, [detail, draftItems])
+
+  const existingDrugNames = useMemo(() => {
+    const names = new Set<string>()
+    for (const r of tableRows) {
+      if (r.kind === 'product' && !r.cancelledAt) names.add(r.name)
+    }
+    return Array.from(names)
+  }, [tableRows])
+
+  const itemColumns = useMemo<readonly DataTableColumn<BillTableRow>[]>(
+    () => [
+      {
+        key: 'item',
+        header: t('cashier:columns.item'),
+        render: (row) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              {row.name}
+              {row.unitSize > 1 ? ` (${row.unitName} ${row.unitSize})` : ''}
+            </span>
+            {row.isDraft ? (
+              <Status tone="info" label={t('cashier:bill.unsavedBadge')} />
+            ) : null}
+            {row.cancelledAt ? (
+              <Status tone="info" label={t('cashier:status.cancelled')} />
+            ) : null}
+            {row.givenAt ? (
+              <Status tone="info" label={t('cashier:status.late')} />
+            ) : null}
+            {row.isRejected ? (
+              <Status tone="bad" label={t('cashier:status.not_saved')} />
+            ) : row.isPending ? (
+              <Status tone="warn" label={t('cashier:status.waiting')} />
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'qty',
+        header: t('cashier:columns.qty'),
+        align: 'center',
+        render: (row) =>
+          row.isDraft ? (
+            <Quantity
+              value={row.quantity}
+              editable
+              decreaseLabel={t('common:actions.back')}
+              increaseLabel={t('common:actions.save')}
+              inputLabel={t('cashier:columns.qty')}
+              onChange={(nextQty) => {
+                setDraftItems((prev) => {
+                  const next = prev.map((it) =>
+                    it.id === row.id ? { ...it, quantity: nextQty } : it,
+                  )
+                  persistDraft(next, buyerName)
+                  return next
+                })
+              }}
+            />
+          ) : (
+            <Quantity
+              value={row.quantity}
+              editable={false}
+              decreaseLabel=""
+              increaseLabel=""
+              inputLabel=""
+            />
+          ),
+      },
+      {
+        key: 'unitPrice',
+        header: t('cashier:columns.unitPrice'),
+        align: 'right',
+        hideOnCompact: true,
+        render: (row) =>
+          row.unitPrice === null ? (
+            <Status tone="warn" label={t('cashier:status.price_needed')} />
+          ) : (
+            <Money amount={row.unitPrice} currency={currency} locale={lang} />
+          ),
+      },
+      {
+        key: 'amount',
+        header: t('cashier:columns.amount'),
+        align: 'right',
+        render: (row) =>
+          row.amount === null ? (
+            <Status tone="warn" label={t('cashier:status.price_needed')} />
+          ) : (
+            <Money amount={row.amount} currency={currency} locale={lang} />
+          ),
+      },
+      {
+        key: 'actions',
+        header: t('cashier:columns.actions'),
+        align: 'right',
+        render: (row) => {
+          if (row.cancelledAt) return null
+          if (row.isDraft) {
+            const draftItem = draftItems.find((x) => x.id === row.id)
+            return draftItem ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => removeDraftItem(draftItem)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+            ) : null
+          }
+          return (
+            <div className="flex flex-wrap justify-end gap-1">
+              {row.unitPrice === null && canSetPrice ? (
+                <Button
+                  type="button"
+                  variant="other"
+                  size="sm"
+                  onClick={() => {
+                    setSetPriceTarget(row)
+                    setSetPriceStr('')
+                  }}
+                >
+                  {t('cashier:bill.setPrice')}
+                </Button>
+              ) : null}
+              {canCancelItem ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setCancelTarget(row)
+                    setCancelReason('')
+                  }}
+                >
+                  {t('cashier:bill.cancelItem')}
+                </Button>
+              ) : null}
+            </div>
+          )
+        },
+      },
+    ],
+    [
+      t,
+      currency,
+      lang,
+      draftItems,
+      persistDraft,
+      buyerName,
+      removeDraftItem,
+      canSetPrice,
+      canCancelItem,
+    ],
+  )
+
+  const paymentColumns = useMemo<readonly DataTableColumn<PaymentRecord>[]>(
+    () => [
+      {
+        key: 'receipt',
+        header: t('cashier:columns.receipt'),
+        render: (row) => {
+          const orig = row.corrects_payment_id
+            ? detail?.payments.find((p) => p.id === row.corrects_payment_id)
+            : null
+          return (
+            <div className="flex flex-col gap-0.5">
+              <span>{row.receipt_number}</span>
+              {row.kind === 'refund' && orig ? (
+                <HelpText>
+                  {t('cashier:bill.refundOf', { receipt: orig.receipt_number })}
+                </HelpText>
+              ) : row.kind === 'correction' && orig ? (
+                <HelpText>
+                  {t('cashier:bill.correctionOf', {
+                    receipt: orig.receipt_number,
+                  })}
+                </HelpText>
+              ) : null}
+            </div>
+          )
+        },
+      },
+      {
+        key: 'date',
+        header: t('cashier:columns.date'),
+        render: (row) => formatDateTime(row.taken_at, lang, timeZone),
+      },
+      {
+        key: 'method',
+        header: t('cashier:columns.method'),
+        render: (row) => paymentMethodLabel(t, row.method),
+      },
+      {
+        key: 'amount',
+        header: t('cashier:columns.amount'),
+        align: 'right',
+        render: (row) => (
+          <Money amount={row.amount} currency={currency} locale={lang} />
+        ),
+      },
+      {
+        key: 'by',
+        header: t('cashier:columns.by'),
+        hideOnCompact: true,
+        render: (row) => detail?.staffNames[row.created_by] ?? '—',
+      },
+      {
+        key: 'actions',
+        header: t('cashier:columns.actions'),
+        align: 'right',
+        render: (row) => {
+          const elig = computePaymentRefundEligibility(
+            row,
+            detail?.payments ?? [],
+          )
+          return (
+            <div className="flex flex-wrap justify-end gap-1">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() =>
+                  setPrintJob({
+                    kind: 'payment',
+                    payment: row,
+                    isCopy: true,
+                    key: Date.now(),
+                  })
+                }
+              >
+                {t('cashier:bill.print')}
+              </Button>
+              {canTakePayment && elig.canRefund ? (
+                <Button
+                  type="button"
+                  variant="other"
+                  size="sm"
+                  onClick={() => setRefundTarget(row)}
+                >
+                  {t('cashier:bill.refund')}
+                </Button>
+              ) : null}
+              {canTakePayment && elig.canCorrect ? (
+                <Button
+                  type="button"
+                  variant="other"
+                  size="sm"
+                  onClick={() => setCorrectTarget(row)}
+                >
+                  {t('cashier:bill.correct')}
+                </Button>
+              ) : null}
+            </div>
+          )
+        },
+      },
+    ],
+    [t, detail, lang, timeZone, currency, canTakePayment],
+  )
+
+  if (loading || !clinic) {
+    return <LoadingRows rows={6} />
+  }
+
+  if (!visit) {
+    return (
+      <WorkPage
+        title={t('cashier:bill.billNotFoundTitle')}
+        panel={
+          <SidePanel
+            title={t('cashier:title')}
+            actions={
+              <Button
+                type="button"
+                variant="main"
+                onClick={() =>
+                  navigate(hospitalPath(normalizedCode, 'cashier'))
+                }
+              >
+                {t('cashier:bill.backToCashier')}
+              </Button>
+            }
+          />
+        }
+      >
+        <EmptyState
+          title={t('cashier:bill.billNotFoundTitle')}
+          body={t('cashier:bill.billNotFoundBody')}
+        />
+      </WorkPage>
+    )
+  }
+
+  const patientLabel = isWalkIn
+    ? buyerName.trim() || visit.buyer_name || t('cashier:status.walk_in')
+    : detail?.patient?.is_unknown_patient
+      ? t('cashier:newPatient.unknownPatient')
+      : (detail?.patient?.full_name ?? visit.visit_number)
+
+  const canAttachPatient =
+    isWalkIn || Boolean(detail?.patient?.is_unknown_patient)
+  const facts: SidePanelFact[] = [
+    {
+      label: t('cashier:columns.total'),
+      value: (
+        <Money
+          amount={liveTotal}
+          currency={currency}
+          locale={lang}
+          showCurrency
+        />
+      ),
+    },
+    {
+      label: t('cashier:columns.paid'),
+      value: (
+        <Money
+          amount={paidTotal}
+          currency={currency}
+          locale={lang}
+          showCurrency
+        />
+      ),
+    },
+  ]
+
+  const noticesList: React.ReactNode[] = []
+  if (liveBalance < 0) {
+    noticesList.push(
+      <Notice
+        key="credit"
+        tone="info"
+        title={t('cashier:bill.toGiveBack')}
+        body={t('cashier:bill.giveBackHint')}
+      />,
+    )
+  }
+  if (isEmergency && emergencyDrugWarning) {
+    noticesList.push(
+      <Notice
+        key="emerg-drug"
+        tone="warn"
+        title={t('cashier:bill.emergencyPharmacyNotice')}
+        body={
+          existingDrugNames.length > 0
+            ? t('cashier:bill.emergencyExistingDrugs', {
+                list: existingDrugNames.join(', '),
+              })
+            : undefined
+        }
+      />,
+    )
+  }
+  const missingPriceCount =
+    (detail?.totals?.missing_prices ?? 0) +
+    draftItems.filter((it) => it.unit_price === null).length
+  if (missingPriceCount > 0) {
+    noticesList.push(
+      <Notice
+        key="missing-price"
+        tone="warn"
+        title={t('cashier:bill.missingPriceNotice', {
+          count: missingPriceCount,
+        })}
+        body={t('cashier:bill.missingPriceAdminHint')}
+      />,
+    )
+  }
+
+  const paperLines: PaperBillLine[] = tableRows.map((r) => ({
+    id: r.id,
+    name: r.name,
+    unitLabel: r.unitName,
+    quantity: r.quantity,
+    unitPrice: r.unitPrice,
+    amount: r.amount,
+    cancelled: Boolean(r.cancelledAt),
+  }))
+
+  return (
+    <>
+      <WorkPage
+        title={isWalkIn ? t('cashier:bill.walkInTitle') : patientLabel}
+        subtitle={
+          <div className="flex flex-wrap items-center gap-2">
+            <span>{visit.visit_number}</span>
+            {detail?.patient?.patient_number ? (
+              <span>{detail.patient.patient_number}</span>
+            ) : null}
+            {isEmergency ? (
+              <Status tone="bad" label={t('cashier:status.emergency')} />
+            ) : null}
+            {isWalkIn ? (
+              <Status tone="info" label={t('cashier:status.walk_in')} />
+            ) : null}
+          </div>
+        }
+        headerActions={
+          canAttachPatient ? (
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setWhoIsOpen(true)}
+            >
+              {t('cashier:bill.addPatientDetails')}
+            </Button>
+          ) : undefined
+        }
+        notice={
+          noticesList.length > 0 ? (
+            <div className="flex flex-col gap-2">{noticesList}</div>
+          ) : undefined
+        }
+        controls={
+          <div className="flex flex-col gap-3">
+            {isWalkIn ? (
+              <Field
+                label={t('cashier:bill.buyerNameLabel')}
+                placeholder={t('cashier:bill.buyerNamePlaceholder')}
+                maxLength={160}
+                value={buyerName}
+                onChange={(val) => {
+                  setBuyerName(val)
+                  persistDraft(draftItems, val)
+                }}
+              />
+            ) : null}
+            {isOlderOrDischargedVisit ? (
+              <div className="grid grid-cols-2 gap-3">
+                <Field
+                  label={t('cashier:bill.givenAtDateLabel')}
+                  type="date"
+                  value={givenDate}
+                  onChange={setGivenDate}
+                />
+                <Field
+                  label={t('cashier:bill.givenAtTimeLabel')}
+                  type="time"
+                  value={givenTime}
+                  onChange={setGivenTime}
+                />
+              </div>
+            ) : null}
+            <SearchBox
+              label={t('cashier:bill.searchItemsLabel')}
+              placeholder={
+                isWalkIn
+                  ? t('cashier:bill.searchProductsOnlyPlaceholder')
+                  : t('cashier:bill.searchItemsPlaceholder')
+              }
+              value={searchQuery}
+              onChange={setSearchQuery}
+              results={searchResults}
+              onSelect={(selected) => {
+                const opt = catalogOptions.find((o) => o.key === selected.id)
+                if (opt) addOptionToDraft(opt)
+              }}
+              emptyText={t('cashier:noSearchMatches', { query: searchQuery })}
+              autoFocus
+            />
+          </div>
+        }
+        panel={
+          <SidePanel
+            title={t('cashier:bill.title', { number: visit.visit_number })}
+            status={{
+              tone: billStatusTone(liveStatus),
+              label: t(`cashier:status.${liveStatus}`),
+            }}
+            facts={facts}
+            amountLabel={
+              liveBalance < 0
+                ? t('cashier:bill.toGiveBack')
+                : t('cashier:columns.balance')
+            }
+            amountValue={
+              <Money
+                amount={Math.abs(liveBalance)}
+                currency={currency}
+                locale={lang}
+                showCurrency
+                size="balance"
+              />
+            }
+            olderDebt={
+              (detail?.olderDebtTotal ?? 0) > 0
+                ? `${t('cashier:bill.olderDebtNotice', {
+                    count: detail?.olderDebtVisitCount ?? 1,
+                  })}: ${formatMoney(detail?.olderDebtTotal ?? 0, currency, lang, true)}`
+                : undefined
+            }
+            warnings={
+              detail?.oldestDebtVisitId ? (
+                <Button
+                  type="button"
+                  variant="link"
+                  size="sm"
+                  onClick={() =>
+                    navigate(
+                      hospitalPath(
+                        normalizedCode,
+                        `cashier/bill/${detail.oldestDebtVisitId}`,
+                      ),
+                    )
+                  }
+                >
+                  {t('cashier:bill.openThatBill')}
+                </Button>
+              ) : undefined
+            }
+            actions={
+              <div className="flex flex-col gap-2">
+                {canTakePayment && liveBalance > 0 ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    size="lg"
+                    shortcut="F4"
+                    disabled={submitting}
+                    onClick={() => setTakePayOpen(true)}
+                  >
+                    {t('cashier:bill.takePayment')}
+                  </Button>
+                ) : null}
+                <Button
+                  type="button"
+                  variant="other"
+                  disabled={submitting}
+                  onClick={() => {
+                    void runLocked(async () => {
+                      await saveDraftItemsOnly()
+                      setPrintJob({ kind: 'bill', key: Date.now() })
+                    })
+                  }}
+                >
+                  {t('cashier:bill.printBill')}
+                </Button>
+                {!isWalkIn ? (
+                  <Button
+                    type="button"
+                    variant="other"
+                    disabled={submitting}
+                    onClick={() => {
+                      void runLocked(async () => {
+                        await saveDraftItemsOnly()
+                        navigate(hospitalPath(normalizedCode, 'cashier'))
+                      })
+                    }}
+                  >
+                    {liveBalance > 0
+                      ? t('cashier:bill.payLater')
+                      : t('cashier:bill.done')}
+                  </Button>
+                ) : null}
+              </div>
+            }
+          >
+            {draftItems.length > 0 ? (
+              <HelpText>{t('cashier:bill.draftSavedNote')}</HelpText>
+            ) : null}
+          </SidePanel>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <SectionCard>
+            <DataTable
+              columns={itemColumns}
+              rows={tableRows}
+              empty={<HelpText>{t('cashier:bill.noItems')}</HelpText>}
+            />
+          </SectionCard>
+
+          <SectionCard title={t('cashier:bill.paymentsHeading')}>
+            <DataTable
+              columns={paymentColumns}
+              rows={detail?.payments ?? []}
+              empty={<HelpText>{t('cashier:bill.noPayments')}</HelpText>}
+            />
+          </SectionCard>
+        </div>
+      </WorkPage>
+
+      {takePayOpen ? (
+        <TakePaymentDialog
+          open={takePayOpen}
+          onOpenChange={setTakePayOpen}
+          currency={currency}
+          timeZone={timeZone}
+          clinicMethods={clinicMethods}
+          amountDue={liveBalance}
+          isWalkIn={isWalkIn}
+          isEmergency={isEmergency}
+          onSavePayment={async ({ amount, method, reference, takenAtIso }) => {
+            const payloadItems = toSerializedDraftItems()
+            const saved = await saveDraftAndRecordPaymentOp({
+              hospitalCode: normalizedCode,
+              clinicId,
+              staffId,
+              deviceId: outletCtx?.activeDeviceId,
+              visitId: visit.id,
+              draftItems: payloadItems,
+              payment: {
+                kind: 'payment',
+                method,
+                amount,
+                reference,
+                takenAt: takenAtIso,
+              },
+              clearDraftScreen: draftScreen,
+            })
+            setDraftItems([])
+            setTakePayOpen(false)
+            setSavedPayment(saved.payment)
+            setPrintJob({
+              kind: 'payment',
+              payment: saved.payment,
+              isCopy: false,
+              key: Date.now(),
+            })
+          }}
+        />
+      ) : null}
+
+      <PaymentSavedDialog
+        open={savedPayment !== null}
+        payment={savedPayment}
+        currency={currency}
+        onPrintAgain={() => {
+          if (!savedPayment) return
+          setPrintJob({
+            kind: 'payment',
+            payment: savedPayment,
+            isCopy: true,
+            key: Date.now(),
+          })
+        }}
+        onNewBill={() => {
+          setSavedPayment(null)
+          navigate(`${hospitalPath(normalizedCode, 'patients/new')}?mode=bill`)
+        }}
+        onBackToCashier={() => {
+          setSavedPayment(null)
+          navigate(hospitalPath(normalizedCode, 'cashier'))
+        }}
+        onClose={() => setSavedPayment(null)}
+      />
+
+      {refundTarget ? (
+        <RefundPaymentDialog
+          open={refundTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) setRefundTarget(null)
+          }}
+          payment={refundTarget}
+          remainingRefundable={
+            computePaymentRefundEligibility(
+              refundTarget,
+              detail?.payments ?? [],
+            ).remainingRefundable
+          }
+          visitBalance={liveBalance}
+          currency={currency}
+          onConfirmRefund={async ({ amount, reason }) => {
+            const res = await refundPaymentOp({
+              hospitalCode: normalizedCode,
+              clinicId,
+              staffId,
+              deviceId: outletCtx?.activeDeviceId,
+              visitId: visit.id,
+              correctsPaymentId: refundTarget.id,
+              amount,
+              reason,
+            })
+            setRefundTarget(null)
+            setPrintJob({
+              kind: 'payment',
+              payment: res.refund,
+              isCopy: false,
+              key: Date.now(),
+            })
+          }}
+        />
+      ) : null}
+
+      {correctTarget ? (
+        <CorrectPaymentDialog
+          open={correctTarget !== null}
+          onOpenChange={(open) => {
+            if (!open) setCorrectTarget(null)
+          }}
+          payment={correctTarget}
+          clinicMethods={clinicMethods}
+          currency={currency}
+          onConfirmCorrect={async ({
+            newAmount,
+            newMethod,
+            newReference,
+            reason,
+          }) => {
+            const res = await correctPaymentOp({
+              hospitalCode: normalizedCode,
+              clinicId,
+              staffId,
+              deviceId: outletCtx?.activeDeviceId,
+              visitId: visit.id,
+              correctsPaymentId: correctTarget.id,
+              newMethod,
+              newAmount,
+              newReference,
+              reason,
+            })
+            setCorrectTarget(null)
+            setPrintJob({
+              kind: 'payment',
+              payment: res.replacement ?? res.correction,
+              isCopy: false,
+              key: Date.now(),
+            })
+          }}
+        />
+      ) : null}
+
+      <WhoIsPatientDialog
+        open={whoIsOpen}
+        onOpenChange={setWhoIsOpen}
+        hospitalCode={normalizedCode}
+        excludePatientId={visit.patient_id}
+        onPickExisting={async (targetPatientId) => {
+          await moveVisitOp({
+            hospitalCode: normalizedCode,
+            clinicId,
+            staffId,
+            deviceId: outletCtx?.activeDeviceId,
+            visitId: visit.id,
+            targetPatientId,
+          })
+          setWhoIsOpen(false)
+        }}
+        onRegisterNew={async ({ fullName, phone, sex }) => {
+          const newPtId = crypto.randomUUID()
+          await enqueueAndApplyOp(normalizedCode, {
+            type: 'patient.create',
+            clinicId,
+            deviceId: outletCtx?.activeDeviceId,
+            maker: {
+              staffId,
+              fullName: staffName || 'Cashier',
+              username: staffUsername || 'cashier',
+            },
+            expectNewRecord: true,
+            payload: {
+              id: newPtId,
+              full_name: fullName,
+              phone,
+              sex,
+              birth_date: null,
+              birth_date_is_estimated: false,
+              is_unknown_patient: false,
+            },
+          })
+          await moveVisitOp({
+            hospitalCode: normalizedCode,
+            clinicId,
+            staffId,
+            deviceId: outletCtx?.activeDeviceId,
+            visitId: visit.id,
+            targetPatientId: newPtId,
+          })
+          getHospitalSyncEngine(normalizedCode).requestSaveSync()
+          setWhoIsOpen(false)
+        }}
+      />
+
+      <Dialog
+        open={outOfStockOption !== null}
+        onOpenChange={(open) => {
+          if (!open) setOutOfStockOption(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('cashier:bill.outOfStockTitle', {
+                name: outOfStockOption?.displayLabel ?? '',
+              })}
+            </DialogTitle>
+            <DialogDescription>
+              {t('cashier:bill.outOfStockBody')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setOutOfStockOption(null)}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              onClick={() => {
+                if (outOfStockOption) {
+                  addOptionToDraft(outOfStockOption, { skipStockWarn: true })
+                }
+                setOutOfStockOption(null)
+              }}
+            >
+              {t('cashier:bill.outOfStockContinue')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('cashier:bill.cancelItemTitle', {
+                name: cancelTarget?.name ?? '',
+              })}
+            </DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!cancelTarget || !cancelReason.trim()) return
+              const id = cancelTarget.id
+              const reason = cancelReason.trim()
+              void runLocked(async () => {
+                await cancelBillItemOp({
+                  hospitalCode: normalizedCode,
+                  clinicId,
+                  staffId,
+                  deviceId: outletCtx?.activeDeviceId,
+                  billItemId: id,
+                  reason,
+                })
+                setCancelTarget(null)
+              })
+            }}
+          >
+            <Field
+              label={t('cashier:bill.cancelItemReasonLabel')}
+              placeholder={t('cashier:bill.cancelItemReasonPlaceholder')}
+              autoFocus
+              maxLength={240}
+              value={cancelReason}
+              onChange={setCancelReason}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setCancelTarget(null)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                variant="danger"
+                disabled={!cancelReason.trim()}
+                loading={submitting}
+              >
+                {t('cashier:bill.cancelItemConfirm')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={setPriceTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setSetPriceTarget(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('cashier:bill.setPriceTitle', {
+                name: setPriceTarget?.name ?? '',
+              })}
+            </DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!setPriceTarget) return
+              const num = Number(setPriceStr.replace(/[^\d]/g, ''))
+              if (!Number.isFinite(num) || num < 0) return
+              const id = setPriceTarget.id
+              void runLocked(async () => {
+                await setBillItemPriceOp({
+                  hospitalCode: normalizedCode,
+                  clinicId,
+                  staffId,
+                  deviceId: outletCtx?.activeDeviceId,
+                  billItemId: id,
+                  unitPrice: num,
+                })
+                setSetPriceTarget(null)
+              })
+            }}
+          >
+            <Field
+              label={t('cashier:bill.unitPriceLabel')}
+              type="number-formatted"
+              autoFocus
+              value={setPriceStr}
+              onChange={setSetPriceStr}
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setSetPriceTarget(null)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button type="submit" variant="main" loading={submitting}>
+                {t('cashier:bill.savePrice')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <PrintPortal
+        triggerKey={printJob?.key ?? null}
+        onAfterPrint={() => setPrintJob(null)}
+      >
+        {printJob?.kind === 'payment' ? (
+          <ReceiptPaper
+            header={{
+              hospitalName: clinic.name,
+              address: clinic.address,
+              phone: clinic.phone,
+              footer: clinic.receipt_footer,
+              isTestData: clinic.is_sample,
+              isCopy: printJob.isCopy,
+            }}
+            title={
+              printJob.payment.kind === 'refund'
+                ? t('cashier:paper.refundTitle')
+                : printJob.payment.kind === 'correction'
+                  ? t('cashier:paper.correctionTitle')
+                  : t('cashier:paper.receiptTitle')
+            }
+            receiptNumber={printJob.payment.receipt_number}
+            visitNumber={visit.visit_number}
+            patientLabel={patientLabel}
+            dateLabel={formatDateTime(
+              printJob.payment.taken_at,
+              lang,
+              timeZone,
+            )}
+            cashierName={
+              detail?.staffNames[printJob.payment.created_by] ?? staffName
+            }
+            currency={currency}
+            methodLabel={paymentMethodLabel(t, printJob.payment.method)}
+            reference={printJob.payment.reference}
+            reason={printJob.payment.reason}
+            amount={printJob.payment.amount}
+            total={liveTotal}
+            paid={paidTotal}
+            balance={liveBalance}
+          />
+        ) : printJob?.kind === 'bill' ? (
+          <ReceiptPaper
+            header={{
+              hospitalName: clinic.name,
+              address: clinic.address,
+              phone: clinic.phone,
+              footer: clinic.receipt_footer,
+              isTestData: clinic.is_sample,
+            }}
+            title={t('cashier:paper.billTitle')}
+            visitNumber={visit.visit_number}
+            patientLabel={patientLabel}
+            dateLabel={formatDate(visit.opened_at, lang, timeZone)}
+            cashierName={staffName}
+            currency={currency}
+            items={paperLines}
+            notFinalNote={isAdmitted}
+            total={liveTotal}
+            paid={paidTotal}
+            balance={liveBalance}
+          />
+        ) : null}
+      </PrintPortal>
+    </>
+  )
+}

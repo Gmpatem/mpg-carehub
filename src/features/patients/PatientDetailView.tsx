@@ -27,17 +27,22 @@ import {
   type PatientDetailPaymentRow,
   type PatientDetailVisitRow,
 } from '@/db/patients'
+import { findLatestOpenVisitForPatient } from '@/db/cashier'
 import type { ClinicRecord, PatientRecord } from '@/db/types'
 import { EditPatientDialog } from '@/features/patients/EditPatientDialog'
 import { formatDate, formatTime } from '@/lib/format'
+import { useSubmitLock } from '@/lib/useSubmitLock'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
+import { openVisitOp } from '@/sync/cashierOps'
 
 export function PatientDetailView() {
   const { code = '', patientId = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
-  const { t, i18n } = useTranslation(['patients', 'common'])
+  const { t, i18n } = useTranslation(['patients', 'cashier', 'common'])
   const navigate = useNavigate()
+  const { submitting: billingBusy, runLocked: runBillingLocked } =
+    useSubmitLock()
   const outletCtx = useOutletContext<
     { activeStaffId?: string; activeStaffRoles?: readonly string[] } | undefined
   >()
@@ -128,6 +133,56 @@ export function PatientDetailView() {
   const canUpdate = outletCtx?.activeStaffRoles
     ? roleAllowsAction(outletCtx.activeStaffRoles, 'patient.update')
     : true
+  const canBill = outletCtx?.activeStaffRoles
+    ? roleAllowsAction(outletCtx.activeStaffRoles, 'visit.open')
+    : true
+
+  const openVisitRow =
+    detail?.visits.find((v) => !v.visit.discharged_at) ?? null
+
+  const handleOpenOrNewBill = () => {
+    if (!clinic || !detail?.patient || !canBill) return
+    if (openVisitRow) {
+      void navigate(
+        hospitalPath(normalizedCode, `cashier/bill/${openVisitRow.id}`),
+      )
+      return
+    }
+    const targetPatientId = detail.patient.id
+    void runBillingLocked(async () => {
+      const existing = await findLatestOpenVisitForPatient(
+        normalizedCode,
+        targetPatientId,
+      )
+      if (existing) {
+        void navigate(
+          hospitalPath(normalizedCode, `cashier/bill/${existing.id}`),
+        )
+        return
+      }
+      const opened = await openVisitOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: effectiveStaffId || undefined,
+        patientId: targetPatientId,
+      })
+      void navigate(
+        hospitalPath(normalizedCode, `cashier/bill/${opened.visitId}`),
+      )
+    })
+  }
+
+  useEffect(() => {
+    if (!canBill) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F2') {
+        e.preventDefault()
+        handleOpenOrNewBill()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  })
 
   const visitColumns: DataTableColumn<PatientDetailVisitRow>[] = useMemo(
     () => [
@@ -355,6 +410,20 @@ export function PatientDetailView() {
             }
             actions={
               <div className="flex flex-col gap-2">
+                {canBill ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    size="lg"
+                    shortcut="F2"
+                    loading={billingBusy}
+                    onClick={handleOpenOrNewBill}
+                  >
+                    {openVisitRow
+                      ? t('cashier:openBill')
+                      : t('cashier:newBill')}
+                  </Button>
+                ) : null}
                 {canUpdate ? (
                   <Button
                     type="button"
@@ -390,6 +459,11 @@ export function PatientDetailView() {
             <DataTable
               columns={visitColumns}
               rows={detail.visits}
+              onRowOpen={(row) =>
+                void navigate(
+                  hospitalPath(normalizedCode, `cashier/bill/${row.id}`),
+                )
+              }
               empty={<HelpText>{t('patients:noVisitsBody')}</HelpText>}
             />
           </SectionCard>

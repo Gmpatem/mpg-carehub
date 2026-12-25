@@ -1,15 +1,450 @@
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
-import { ListPage } from '@/components/shared/ListPage'
+import { Field } from '@/components/shared/Field'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Money } from '@/components/shared/Money'
+import { Notice } from '@/components/shared/Notice'
+import { PrintPortal } from '@/components/shared/paper/PrintHost'
+import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { SidePanel, type SidePanelFact } from '@/components/shared/SidePanel'
+import { HelpText } from '@/components/shared/Text'
+import { WorkPage } from '@/components/shared/WorkPage'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { useCashClosingData, useUnfinishedBillDrafts } from '@/db/cashier'
+import { getHospitalDb } from '@/db/database'
+import { useHospitalRecord } from '@/db/hospital'
+import type { CashClosingRecord, ComputerConfig } from '@/db/types'
+import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
+import { formatDateTime } from '@/lib/format'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import type { MethodTotalsRow } from '@/rules/cashier'
+import { closeCashDayOp } from '@/sync/cashierOps'
+
+interface CloseDayOutletContext {
+  activeStaffId?: string
+  activeStaffName?: string
+  activeStaffUsername?: string
+  activeDeviceId?: string
+}
 
 export function CloseDayPage() {
-  const { t } = useTranslation('cashier')
+  const { code = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['cashier', 'common'])
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<CloseDayOutletContext | undefined>()
+
+  const clinic = useHospitalRecord(normalizedCode)
+  const clinicId = clinic?.id ?? ''
+  const currency = clinic?.currency ?? 'XAF'
+  const timeZone = clinic?.time_zone ?? null
+  const clinicMethods = useMemo(
+    () => clinic?.payment_methods ?? ['cash', 'mtn_momo', 'orange_money'],
+    [clinic?.payment_methods],
+  )
+
+  const [fallback, setFallback] = useState<{
+    staffId: string
+    staffName: string
+    staffUsername: string
+    deviceId: string
+    deviceLabel: string
+  } | null>(null)
+
+  useEffect(() => {
+    if (!normalizedCode) return
+    let cancelled = false
+    const db = getHospitalDb(normalizedCode)
+    void Promise.all([
+      outletCtx?.activeStaffId
+        ? Promise.resolve(null)
+        : db.local_staff_auth.toCollection().first(),
+      db.device_settings.get('computer'),
+    ]).then(([staff, compEntry]) => {
+      if (cancelled) return
+      const comp = compEntry?.value as ComputerConfig | undefined
+      setFallback({
+        staffId: outletCtx?.activeStaffId || staff?.staff_id || '',
+        staffName: outletCtx?.activeStaffName || staff?.full_name || '',
+        staffUsername: outletCtx?.activeStaffUsername || staff?.username || '',
+        deviceId: outletCtx?.activeDeviceId || comp?.device_id || '',
+        deviceLabel: comp?.label || '',
+      })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [
+    normalizedCode,
+    outletCtx?.activeStaffId,
+    outletCtx?.activeStaffName,
+    outletCtx?.activeStaffUsername,
+    outletCtx?.activeDeviceId,
+  ])
+
+  const staffId = outletCtx?.activeStaffId || fallback?.staffId || ''
+  const staffName = outletCtx?.activeStaffName || fallback?.staffName || ''
+  const deviceId = outletCtx?.activeDeviceId || fallback?.deviceId || ''
+  const deviceLabel = fallback?.deviceLabel || ''
+
+  const { data: closingData, loading } = useCashClosingData(
+    normalizedCode,
+    clinicId,
+    staffId,
+    deviceId,
+    clinicMethods,
+  )
+  const unfinishedDrafts = useUnfinishedBillDrafts(normalizedCode, staffId)
+
+  const [countedStr, setCountedStr] = useState('')
+  const [note, setNote] = useState('')
+  const [error, setError] = useState<string | undefined>(undefined)
+  const [savedClosing, setSavedClosing] = useState<CashClosingRecord | null>(
+    null,
+  )
+  const [printKey, setPrintKey] = useState<number | null>(null)
+  const { submitting, runLocked } = useSubmitLock()
+
+  const expectedCash = closingData?.preview.expectedCash ?? 0
+  const cleanCounted = countedStr.replace(/[^\d]/g, '')
+  const hasCounted = cleanCounted.length > 0
+  const parsedCounted = hasCounted ? Number(cleanCounted) : 0
+  const difference = parsedCounted - expectedCash
+  const openCount = closingData?.openCount ?? 0
+
+  const expectedColumns = useMemo<
+    readonly DataTableColumn<MethodTotalsRow & { id: string }>[]
+  >(
+    () => [
+      {
+        key: 'method',
+        header: t('cashier:columns.method'),
+        render: (row) => paymentMethodLabel(t, row.method),
+      },
+      {
+        key: 'received',
+        header: t('cashier:columns.received'),
+        align: 'right',
+        render: (row) => (
+          <Money amount={row.received} currency={currency} locale={lang} />
+        ),
+      },
+      {
+        key: 'refunds',
+        header: t('cashier:columns.refunds'),
+        align: 'right',
+        render: (row) => (
+          <Money amount={row.refunds} currency={currency} locale={lang} />
+        ),
+      },
+      {
+        key: 'expected',
+        header: t('cashier:columns.expected'),
+        align: 'right',
+        render: (row) => (
+          <Money amount={row.expected} currency={currency} locale={lang} />
+        ),
+      },
+    ],
+    [t, currency, lang],
+  )
+
+  const handleConfirm = (event?: React.FormEvent) => {
+    event?.preventDefault()
+    if (!closingData || openCount === 0 || !clinicId) return
+    if (!hasCounted || !Number.isFinite(parsedCounted) || parsedCounted < 0) {
+      setError(t('cashier:closeDay.errorCounted'))
+      return
+    }
+    setError(undefined)
+    void runLocked(async () => {
+      const res = await closeCashDayOp({
+        hospitalCode: normalizedCode,
+        clinicId,
+        staffId,
+        deviceId,
+        countedCash: parsedCounted,
+        note: note.trim() || null,
+        paymentIds: closingData.preview.paymentIdsToClose,
+      })
+      setSavedClosing(res.closing)
+      setPrintKey(Date.now())
+    })
+  }
+
+  if (loading || !clinic) {
+    return <LoadingRows rows={5} />
+  }
+
+  const notices: React.ReactNode[] = []
+  if (unfinishedDrafts.length > 0) {
+    notices.push(
+      <Notice
+        key="drafts"
+        tone="warn"
+        title={t('cashier:closeDay.unfinishedSaleNotice', {
+          count: unfinishedDrafts.length,
+        })}
+      />,
+    )
+  }
+  if ((closingData?.otherDeviceLabels.length ?? 0) > 0) {
+    notices.push(
+      <Notice
+        key="other-devices"
+        tone="info"
+        title={t('cashier:closeDay.otherComputerNotice', {
+          devices: closingData!.otherDeviceLabels.join(', '),
+        })}
+      />,
+    )
+  }
+
+  const facts: SidePanelFact[] = [
+    {
+      label: t('cashier:closeDay.expectedCashLabel'),
+      value: (
+        <Money
+          amount={expectedCash}
+          currency={currency}
+          locale={lang}
+          showCurrency
+        />
+      ),
+    },
+  ]
+
+  const correctionEntries = Object.entries(
+    closingData?.preview.correctionsByMethod ?? {},
+  )
+
   return (
-    <ListPage title={t('closeDayTitle')}>
-      <EmptyState
-        title={t('closeDayEmptyTitle')}
-        body={t('closeDayEmptyBody')}
-      />
-    </ListPage>
+    <>
+      <WorkPage
+        title={t('cashier:closeDay.title')}
+        subtitle={
+          closingData?.lastClosing
+            ? t('cashier:closeDay.lastClosedLabel', {
+                when: formatDateTime(
+                  closingData.lastClosing.closed_at,
+                  lang,
+                  timeZone,
+                ),
+              })
+            : t('cashier:closeDay.noPreviousClosing')
+        }
+        notice={
+          notices.length > 0 ? (
+            <div className="flex flex-col gap-2">{notices}</div>
+          ) : undefined
+        }
+        panel={
+          <SidePanel
+            title={t('cashier:closeDay.title')}
+            facts={facts}
+            amountLabel={
+              hasCounted ? t('cashier:closeDay.differenceLabel') : undefined
+            }
+            amountValue={
+              hasCounted ? (
+                <Money
+                  amount={difference}
+                  currency={currency}
+                  locale={lang}
+                  showCurrency
+                  size="balance"
+                />
+              ) : undefined
+            }
+            warnings={error ? <Notice tone="bad" title={error} /> : undefined}
+            actions={
+              <Button
+                type="button"
+                variant="main"
+                size="lg"
+                disabled={openCount === 0}
+                loading={submitting}
+                onClick={() => handleConfirm()}
+              >
+                {t('cashier:closeDay.confirm')}
+              </Button>
+            }
+          >
+            <form onSubmit={handleConfirm} className="flex flex-col gap-3">
+              <Field
+                label={t('cashier:closeDay.cashCountedLabel')}
+                help={t('cashier:closeDay.cashCountedHelp')}
+                type="number-formatted"
+                autoFocus
+                disabled={openCount === 0}
+                value={countedStr}
+                onChange={(val) => {
+                  setCountedStr(val)
+                  if (error) setError(undefined)
+                }}
+              />
+              {hasCounted ? (
+                <HelpText>
+                  {difference === 0
+                    ? t('cashier:closeDay.differenceExact')
+                    : difference > 0
+                      ? t('cashier:closeDay.differenceOver')
+                      : t('cashier:closeDay.differenceShort')}
+                </HelpText>
+              ) : null}
+              <Field
+                label={t('cashier:closeDay.noteLabel')}
+                placeholder={t('cashier:closeDay.notePlaceholder')}
+                maxLength={500}
+                disabled={openCount === 0}
+                value={note}
+                onChange={setNote}
+              />
+            </form>
+          </SidePanel>
+        }
+      >
+        {openCount === 0 ? (
+          <EmptyState
+            title={t('cashier:closeDay.nothingToCloseTitle')}
+            body={t('cashier:closeDay.nothingToCloseBody')}
+            action={
+              <Button
+                type="button"
+                variant="other"
+                onClick={() =>
+                  navigate(hospitalPath(normalizedCode, 'cashier'))
+                }
+              >
+                {t('cashier:closeDay.backToCashier')}
+              </Button>
+            }
+          />
+        ) : (
+          <div className="flex flex-col gap-4">
+            <SectionCard title={t('cashier:closeDay.expectedHeading')}>
+              <DataTable
+                columns={expectedColumns}
+                rows={(closingData?.preview.expectedRows ?? []).map((r) => ({
+                  ...r,
+                  id: r.method,
+                }))}
+              />
+            </SectionCard>
+
+            {correctionEntries.length > 0 ? (
+              <SectionCard title={t('cashier:closeDay.correctionsHeading')}>
+                <div className="flex flex-col gap-2">
+                  <HelpText>{t('cashier:closeDay.correctionsHelp')}</HelpText>
+                  {correctionEntries.map(([method, amount]) => (
+                    <div
+                      key={method}
+                      className="flex items-center justify-between"
+                    >
+                      <span>{paymentMethodLabel(t, method)}</span>
+                      <Money
+                        amount={amount}
+                        currency={currency}
+                        locale={lang}
+                        showCurrency
+                        size="total"
+                      />
+                    </div>
+                  ))}
+                </div>
+              </SectionCard>
+            ) : null}
+          </div>
+        )}
+      </WorkPage>
+
+      <Dialog
+        open={savedClosing !== null}
+        onOpenChange={(open) => {
+          if (!open) setSavedClosing(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('cashier:closeDay.doneTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('cashier:closeDay.doneBody')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setPrintKey(Date.now())}
+            >
+              {t('cashier:closeDay.printAgain')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              onClick={() => {
+                setSavedClosing(null)
+                navigate(hospitalPath(normalizedCode, 'cashier'))
+              }}
+            >
+              {t('cashier:closeDay.backToCashier')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <PrintPortal triggerKey={printKey} onAfterPrint={() => setPrintKey(null)}>
+        {savedClosing ? (
+          <ReceiptPaper
+            header={{
+              hospitalName: clinic.name,
+              address: clinic.address,
+              phone: clinic.phone,
+              footer: clinic.receipt_footer,
+              isTestData: clinic.is_sample,
+            }}
+            title={t('cashier:paper.closingTitle')}
+            visitNumber={savedClosing.id.slice(0, 8)}
+            patientLabel={staffName}
+            dateLabel={formatDateTime(savedClosing.closed_at, lang, timeZone)}
+            cashierName={staffName}
+            computerLabel={deviceLabel}
+            currency={currency}
+            closingRows={Object.entries(savedClosing.expected_by_method).map(
+              ([method, expected]) => ({
+                methodLabel: paymentMethodLabel(t, method),
+                received: expected >= 0 ? expected : 0,
+                refunds: expected < 0 ? Math.abs(expected) : 0,
+                expected,
+              }),
+            )}
+            correctionsRows={Object.entries(
+              savedClosing.corrections_by_method ?? {},
+            ).map(([method, amount]) => ({
+              methodLabel: paymentMethodLabel(t, method),
+              amount,
+            }))}
+            expectedCash={savedClosing.expected_by_method.cash ?? 0}
+            countedCash={savedClosing.counted_cash}
+            difference={savedClosing.difference}
+            note={savedClosing.note}
+          />
+        ) : null}
+      </PrintPortal>
+    </>
   )
 }

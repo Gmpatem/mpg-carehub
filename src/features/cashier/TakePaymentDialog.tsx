@@ -1,0 +1,269 @@
+import { useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Choice, type ChoiceOption } from '@/components/shared/Choice'
+import { Field } from '@/components/shared/Field'
+import { FieldGroup } from '@/components/shared/FieldGroup'
+import { Money } from '@/components/shared/Money'
+import { Notice } from '@/components/shared/Notice'
+import { HelpText } from '@/components/shared/Text'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
+import {
+  dateTimeInputPartsInTimeZone,
+  localHospitalDateTimeToIso,
+} from '@/lib/format'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import { computeChangeDue } from '@/rules/cashier'
+
+export interface TakePaymentDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  currency: string
+  timeZone?: string | null
+  clinicMethods: readonly string[]
+  amountDue: number
+  isWalkIn: boolean
+  isEmergency: boolean
+  onSavePayment: (input: {
+    amount: number
+    method: string
+    reference: string | null
+    takenAtIso: string
+  }) => Promise<void>
+}
+
+export function TakePaymentDialog({
+  open,
+  onOpenChange,
+  currency,
+  timeZone,
+  clinicMethods,
+  amountDue,
+  isWalkIn,
+  isEmergency,
+  onSavePayment,
+}: TakePaymentDialogProps) {
+  const { t, i18n } = useTranslation(['cashier', 'common'])
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const initialDue = Math.max(0, amountDue)
+  const [amountStr, setAmountStr] = useState(String(initialDue))
+  const [method, setMethod] = useState(clinicMethods[0] ?? 'cash')
+  const [cashGivenStr, setCashGivenStr] = useState('')
+  const [reference, setReference] = useState('')
+  const [takenEarlier, setTakenEarlier] = useState(false)
+  const initialParts = useMemo(
+    () => dateTimeInputPartsInTimeZone(new Date(), timeZone),
+    [timeZone],
+  )
+  const [takenDate, setTakenDate] = useState(initialParts.date)
+  const [takenTime, setTakenTime] = useState(initialParts.time)
+  const [error, setError] = useState<string | undefined>(undefined)
+  const { submitting, runLocked } = useSubmitLock()
+
+  const parsedAmount = Number(amountStr.replace(/[^\d]/g, ''))
+  const validAmount =
+    amountStr.trim() !== '' && Number.isFinite(parsedAmount) ? parsedAmount : 0
+  const parsedCashGiven = Number(cashGivenStr.replace(/[^\d]/g, ''))
+  const hasCashGiven =
+    cashGivenStr.trim().length > 0 && Number.isFinite(parsedCashGiven)
+  const changeDue = hasCashGiven
+    ? computeChangeDue(validAmount, parsedCashGiven)
+    : null
+  const balanceAfter = amountDue - validAmount
+
+  const methodOptions = useMemo<ChoiceOption<string>[]>(
+    () =>
+      clinicMethods.map((m) => ({
+        value: m,
+        label: paymentMethodLabel(t, m),
+      })),
+    [clinicMethods, t],
+  )
+
+  const handleSubmit = (event: React.FormEvent) => {
+    event.preventDefault()
+    if (!clinicMethods.includes(method)) {
+      setError(t('cashier:payment.errorMethod'))
+      return
+    }
+    if (validAmount <= 0) {
+      setError(t('cashier:payment.errorAmountPositive'))
+      return
+    }
+    if (isWalkIn && validAmount < amountDue) {
+      setError(t('cashier:payment.errorWalkInFull'))
+      return
+    }
+    let takenAtIso = new Date().toISOString()
+    if (takenEarlier) {
+      const converted = localHospitalDateTimeToIso(
+        takenDate,
+        takenTime,
+        timeZone,
+      )
+      if (!converted) {
+        setError(t('cashier:payment.errorDate'))
+        return
+      }
+      takenAtIso = converted
+    }
+
+    setError(undefined)
+    void runLocked(async () => {
+      await onSavePayment({
+        amount: validAmount,
+        method,
+        reference: method === 'cash' ? null : reference.trim() || null,
+        takenAtIso,
+      })
+    })
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{t('cashier:payment.title')}</DialogTitle>
+          {isWalkIn ? (
+            <DialogDescription>
+              {t('cashier:payment.walkInFullRequired')}
+            </DialogDescription>
+          ) : null}
+        </DialogHeader>
+
+        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          {isEmergency ? (
+            <Notice
+              tone="warn"
+              title={t('cashier:bill.emergencyCheckReminder')}
+            />
+          ) : null}
+          {error ? <Notice tone="bad" title={error} /> : null}
+
+          <Field
+            label={t('cashier:payment.amountLabel')}
+            type="number-formatted"
+            autoFocus
+            value={amountStr}
+            onChange={(val) => {
+              setAmountStr(val)
+              if (error) setError(undefined)
+            }}
+          />
+
+          <FieldGroup label={t('cashier:payment.methodLabel')}>
+            <Choice
+              ariaLabel={t('cashier:payment.methodLabel')}
+              options={methodOptions}
+              value={method}
+              onChange={(val) => {
+                setMethod(val)
+                if (error) setError(undefined)
+              }}
+            />
+          </FieldGroup>
+
+          {method === 'cash' ? (
+            <div className="flex flex-col gap-2">
+              <Field
+                label={t('cashier:payment.cashGivenLabel')}
+                type="number-formatted"
+                value={cashGivenStr}
+                onChange={setCashGivenStr}
+              />
+              {changeDue !== null ? (
+                <div className="flex items-center justify-between">
+                  <HelpText>
+                    {changeDue >= 0
+                      ? t('cashier:payment.changeDue')
+                      : t('cashier:payment.stillShort')}
+                  </HelpText>
+                  <Money
+                    amount={Math.abs(changeDue)}
+                    currency={currency}
+                    locale={lang}
+                    showCurrency
+                    size="total"
+                  />
+                </div>
+              ) : null}
+            </div>
+          ) : (
+            <Field
+              label={t('cashier:payment.referenceLabel')}
+              placeholder={t('cashier:payment.referencePlaceholder')}
+              maxLength={120}
+              value={reference}
+              onChange={setReference}
+            />
+          )}
+
+          {!takenEarlier ? (
+            <div>
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                onClick={() => setTakenEarlier(true)}
+              >
+                {t('cashier:payment.takenEarlierToggle')}
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-2 gap-3">
+              <Field
+                label={t('cashier:payment.takenOnDateLabel')}
+                type="date"
+                value={takenDate}
+                onChange={setTakenDate}
+              />
+              <Field
+                label={t('cashier:payment.takenOnTimeLabel')}
+                type="time"
+                value={takenTime}
+                onChange={setTakenTime}
+              />
+            </div>
+          )}
+
+          <div className="flex items-center justify-between">
+            <HelpText>{t('cashier:payment.balanceAfterLabel')}</HelpText>
+            <Money
+              amount={balanceAfter}
+              currency={currency}
+              locale={lang}
+              showCurrency
+              size="total"
+            />
+          </div>
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => onOpenChange(false)}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="submit"
+              variant="main"
+              loading={submitting}
+              loadingLabel={t('cashier:payment.saving')}
+            >
+              {t('cashier:payment.saveAndPrint')}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

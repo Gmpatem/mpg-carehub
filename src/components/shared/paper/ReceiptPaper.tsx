@@ -1,0 +1,299 @@
+import { useTranslation } from 'react-i18next'
+import { formatMoney } from '@/lib/money'
+
+export interface PaperHeaderInfo {
+  hospitalName: string
+  address?: string | null
+  phone?: string | null
+  footer?: string | null
+  isTestData?: boolean
+  isCopy?: boolean
+}
+
+export interface PaperBillLine {
+  id: string
+  name: string
+  unitLabel: string
+  quantity: number
+  unitPrice: number | null
+  amount: number | null
+  cancelled?: boolean
+}
+
+export interface ReceiptPaperProps {
+  header: PaperHeaderInfo
+  title: string
+  receiptNumber?: string
+  visitNumber: string
+  patientLabel: string
+  dateLabel: string
+  cashierName: string
+  currency: string
+  methodLabel?: string
+  reference?: string | null
+  reason?: string | null
+  amountLabel?: string
+  amount?: number
+  total?: number
+  paid?: number
+  balance?: number
+  items?: readonly PaperBillLine[]
+  notFinalNote?: boolean
+  closingRows?: ReadonlyArray<{
+    methodLabel: string
+    received: number
+    refunds: number
+    expected: number
+  }>
+  correctionsRows?: ReadonlyArray<{
+    methodLabel: string
+    amount: number
+  }>
+  countedCash?: number
+  expectedCash?: number
+  difference?: number
+  note?: string | null
+  computerLabel?: string
+}
+
+export function ReceiptPaper({
+  header,
+  title,
+  receiptNumber,
+  visitNumber,
+  patientLabel,
+  dateLabel,
+  cashierName,
+  currency,
+  methodLabel,
+  reference,
+  reason,
+  amountLabel,
+  amount,
+  total,
+  paid,
+  balance,
+  items,
+  notFinalNote,
+  closingRows,
+  correctionsRows,
+  countedCash,
+  expectedCash,
+  difference,
+  note,
+  computerLabel,
+}: ReceiptPaperProps) {
+  const { t, i18n } = useTranslation('cashier')
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const fmt = (v: number) => formatMoney(v, currency, lang)
+
+  return (
+    <div className="paper-receipt" data-testid="paper-receipt">
+      {header.isTestData ? (
+        <div className="paper-receipt-banner">{t('paper.testData')}</div>
+      ) : null}
+      {header.isCopy ? (
+        <div className="paper-receipt-banner">{t('paper.copy')}</div>
+      ) : null}
+      <div className="paper-receipt-center">
+        <div className="font-bold">{header.hospitalName}</div>
+        {header.address ? <div>{header.address}</div> : null}
+        {header.phone ? <div>{header.phone}</div> : null}
+      </div>
+      <hr className="paper-receipt-rule" />
+      <div className="paper-receipt-center font-semibold">{title}</div>
+      {notFinalNote ? (
+        <div className="paper-receipt-center font-semibold">
+          {t('paper.notFinalBill')}
+        </div>
+      ) : null}
+      <hr className="paper-receipt-rule" />
+      <div className="space-y-0.5">
+        {receiptNumber ? (
+          <div className="paper-receipt-row">
+            <span>{t('paper.receipt')}</span>
+            <span className="font-semibold">{receiptNumber}</span>
+          </div>
+        ) : null}
+        <div className="paper-receipt-row">
+          <span>{t('paper.visit')}</span>
+          <span>{visitNumber}</span>
+        </div>
+        <div className="paper-receipt-row">
+          <span>{t('paper.patient')}</span>
+          <span>{patientLabel}</span>
+        </div>
+        <div className="paper-receipt-row">
+          <span>{t('paper.date')}</span>
+          <span>{dateLabel}</span>
+        </div>
+        <div className="paper-receipt-row">
+          <span>{t('paper.cashier')}</span>
+          <span>{cashierName}</span>
+        </div>
+        {computerLabel ? (
+          <div className="paper-receipt-row">
+            <span>{t('paper.computer')}</span>
+            <span>{computerLabel}</span>
+          </div>
+        ) : null}
+      </div>
+
+      {items && items.length > 0 ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <table className="paper-receipt-items">
+            <thead>
+              <tr>
+                <th>{t('columns.item')}</th>
+                <th className="paper-num">{t('columns.qty')}</th>
+                <th className="paper-num">{t('columns.amount')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((line) => (
+                <tr key={line.id}>
+                  <td>
+                    {line.name}
+                    {line.cancelled ? ` (${t('status.cancelled')})` : ''}
+                  </td>
+                  <td className="paper-num">{line.quantity}</td>
+                  <td className="paper-num">
+                    {line.amount === null
+                      ? t('status.price_needed')
+                      : fmt(line.amount)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      ) : null}
+
+      {typeof amount === 'number' ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <div className="paper-receipt-total">
+            <span>{amountLabel ?? t('paper.paid')}</span>
+            <span>{fmt(amount)}</span>
+          </div>
+        </>
+      ) : null}
+
+      {methodLabel ? (
+        <div className="paper-receipt-row">
+          <span>{t('paper.method')}</span>
+          <span>{methodLabel}</span>
+        </div>
+      ) : null}
+      {reference ? (
+        <div className="paper-receipt-row">
+          <span>{t('paper.reference')}</span>
+          <span>{reference}</span>
+        </div>
+      ) : null}
+      {reason ? (
+        <div className="paper-receipt-row">
+          <span>{t('paper.reason')}</span>
+          <span>{reason}</span>
+        </div>
+      ) : null}
+
+      {typeof total === 'number' || typeof balance === 'number' ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          {typeof total === 'number' ? (
+            <div className="paper-receipt-row">
+              <span>{t('paper.total')}</span>
+              <span>{fmt(total)}</span>
+            </div>
+          ) : null}
+          {typeof paid === 'number' ? (
+            <div className="paper-receipt-row">
+              <span>{t('paper.paid')}</span>
+              <span>{fmt(paid)}</span>
+            </div>
+          ) : null}
+          {typeof balance === 'number' ? (
+            <div className="paper-receipt-total">
+              <span>
+                {balance < 0 ? t('paper.credit') : t('paper.balance')}
+              </span>
+              <span>{fmt(Math.abs(balance))}</span>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {closingRows && closingRows.length > 0 ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <table className="paper-receipt-items">
+            <thead>
+              <tr>
+                <th>{t('columns.method')}</th>
+                <th className="paper-num">{t('columns.received')}</th>
+                <th className="paper-num">{t('columns.refunds')}</th>
+                <th className="paper-num">{t('columns.expected')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {closingRows.map((row) => (
+                <tr key={row.methodLabel}>
+                  <td>{row.methodLabel}</td>
+                  <td className="paper-num">{fmt(row.received)}</td>
+                  <td className="paper-num">{fmt(row.refunds)}</td>
+                  <td className="paper-num">{fmt(row.expected)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <hr className="paper-receipt-rule" />
+          {typeof expectedCash === 'number' ? (
+            <div className="paper-receipt-row">
+              <span>{t('paper.expectedCash')}</span>
+              <span>{fmt(expectedCash)}</span>
+            </div>
+          ) : null}
+          {typeof countedCash === 'number' ? (
+            <div className="paper-receipt-row">
+              <span>{t('paper.countedCash')}</span>
+              <span>{fmt(countedCash)}</span>
+            </div>
+          ) : null}
+          {typeof difference === 'number' ? (
+            <div className="paper-receipt-total">
+              <span>{t('paper.difference')}</span>
+              <span>{fmt(difference)}</span>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+
+      {correctionsRows && correctionsRows.length > 0 ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <div className="font-semibold">{t('paper.correctionsEarlier')}</div>
+          {correctionsRows.map((row) => (
+            <div key={row.methodLabel} className="paper-receipt-row">
+              <span>{row.methodLabel}</span>
+              <span>{fmt(row.amount)}</span>
+            </div>
+          ))}
+        </>
+      ) : null}
+
+      {note ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <div>{note}</div>
+        </>
+      ) : null}
+
+      <hr className="paper-receipt-rule" />
+      <div className="paper-receipt-center">
+        <div>{header.footer || t('paper.thankYou')}</div>
+      </div>
+    </div>
+  )
+}

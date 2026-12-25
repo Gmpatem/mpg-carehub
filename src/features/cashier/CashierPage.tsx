@@ -1,12 +1,20 @@
-import { useTranslation } from 'react-i18next'
-import { EmptyState } from '@/components/shared/EmptyState'
-import { ListPage } from '@/components/shared/ListPage'
+import { Navigate, Route, Routes, useParams } from 'react-router'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { BillView } from '@/features/cashier/BillView'
+import { CashierHomeView } from '@/features/cashier/CashierHomeView'
 
 export function CashierPage() {
-  const { t } = useTranslation('cashier')
+  const { code = '' } = useParams()
+  const normalized = normalizeHospitalCode(code)
+
   return (
-    <ListPage title={t('title')}>
-      <EmptyState title={t('emptyTitle')} body={t('emptyBody')} />
-    </ListPage>
+    <Routes>
+      <Route index element={<CashierHomeView />} />
+      <Route path="bill/:visitId" element={<BillView />} />
+      <Route
+        path="*"
+        element={<Navigate to={hospitalPath(normalized, 'cashier')} replace />}
+      />
+    </Routes>
   )
 }

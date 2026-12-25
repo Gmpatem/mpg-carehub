@@ -291,10 +291,10 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
     await user.type(screen.getByLabelText('Age'), '29')
     await user.click(screen.getByRole('button', { name: /Save patient/ }))
 
-    // Navigates to patient detail page with reserved number & read-only visits
+    // Navigates to patient detail page with reserved number & Stage 4 New bill action
     expect(await screen.findByText('Grace Eyong')).toBeInTheDocument()
     expect(screen.getByText('P-0143')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /New bill/ })).toBeNull()
+    expect(screen.getByRole('button', { name: /New bill/ })).toBeInTheDocument()
 
     const db = getHospitalDb(CODE)
     const created = await db.patients

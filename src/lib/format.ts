@@ -200,6 +200,17 @@ export function formatLastSyncRelative(
   return `${dateLabel}, ${timeStr}`
 }
 
+export function formatDateTime(
+  iso: string | null | undefined,
+  locale = 'en',
+  timeZone?: string | null,
+): string {
+  const datePart = formatDate(iso, locale, timeZone)
+  const timePart = formatTime(iso, locale, timeZone)
+  if (!datePart) return ''
+  return timePart ? `${datePart}, ${timePart}` : datePart
+}
+
 /**
  * Returns the UTC ISO `[startIso, endIso]` bounds covering the calendar day of `refDate`
  * in the hospital's time zone (e.g. `Africa/Douala`).
@@ -213,7 +224,10 @@ export function hospitalDayRangeUtcIso(
   if (!cleanTz) {
     const start = new Date(year, month, day, 0, 0, 0, 0)
     const end = new Date(year, month, day + 1, 0, 0, 0, 0)
-    return { startIso: start.toISOString(), endIso: new Date(end.getTime() - 1).toISOString() }
+    return {
+      startIso: start.toISOString(),
+      endIso: new Date(end.getTime() - 1).toISOString(),
+    }
   }
 
   // Approximate midnight UTC then adjust by observed wall-clock offset in `cleanTz`.

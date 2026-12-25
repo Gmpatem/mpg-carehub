@@ -149,6 +149,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     id: 'cashier',
     module: 'cashier',
     allowedRoles: ['cashier'],
+    hasNestedRoutes: true,
     path: 'cashier',
     labelKey: 'common:menu.cashier',
     Icon: ReceiptText,

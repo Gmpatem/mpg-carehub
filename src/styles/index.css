@@ -4,6 +4,7 @@
 @import './theme.css';
 @import './motion.css';
 @import './states.css';
+@import './print.css';
 
 @font-face {
   font-family: 'Public Sans';
