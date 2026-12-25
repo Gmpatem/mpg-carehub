@@ -2,8 +2,8 @@ import type * as React from 'react'
 import { cn } from 'cn'
 
 export interface WorkPageProps {
-  /** Page title (24 px bold). */
-  title: string
+  /** Page title (24 px bold). Omit when nested inside a frame that renders the page title. */
+  title?: string
   /** Optional subtitle/patient summary beside or under the title. */
   subtitle?: React.ReactNode
   /** Optional top-right secondary actions. */
@@ -37,19 +37,23 @@ export function WorkPage({
         className,
       )}
     >
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h1 className="text-2xl font-bold text-ink">{title}</h1>
-          {subtitle ? (
-            <div className="text-base text-ink-quiet">{subtitle}</div>
-          ) : null}
-        </div>
-        {headerActions ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {headerActions}
+      {title || subtitle || headerActions ? (
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-baseline gap-3">
+            {title ? (
+              <h1 className="text-2xl font-bold text-ink">{title}</h1>
+            ) : null}
+            {subtitle ? (
+              <div className="text-base text-ink-quiet">{subtitle}</div>
+            ) : null}
           </div>
-        ) : null}
-      </header>
+          {headerActions ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {headerActions}
+            </div>
+          ) : null}
+        </header>
+      ) : null}
 
       {notice ? <div className="shrink-0">{notice}</div> : null}
 

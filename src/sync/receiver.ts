@@ -3,6 +3,7 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
 import { startSyncLeaderLock } from '@/db/locks'
 import type { ReservedNumbersState, SyncStateMeta } from '@/db/types'
+import { flushPendingBrandFiles } from '@/sync/brandUpload'
 import {
   callStaffRpc,
   deactivateStaffLocally,
@@ -931,6 +932,7 @@ export class SyncEngine {
     })
     if (this.stopped) return false
     await this.maybeReplenishPatientNumbers(winningStaffId)
+    await flushPendingBrandFiles(this.hospitalCode, winningStaffId)
     await flushLocalAppErrors(this.hospitalCode, winningStaffId)
     await pruneOldSentOps(this.hospitalCode)
     return true

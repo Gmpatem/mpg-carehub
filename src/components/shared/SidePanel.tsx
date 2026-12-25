@@ -21,6 +21,8 @@ export interface SidePanelProps {
   olderDebt?: string
   /** Optional notices or warnings shown above the buttons. */
   warnings?: React.ReactNode
+  /** Optional custom content inside the panel (e.g., live preview). */
+  children?: React.ReactNode
   /** Primary large button and up to two other buttons at the bottom. */
   actions: React.ReactNode
   className?: string
@@ -34,6 +36,7 @@ export function SidePanel({
   amountValue,
   olderDebt,
   warnings,
+  children,
   actions,
   className,
 }: SidePanelProps) {
@@ -41,7 +44,7 @@ export function SidePanel({
     <aside
       data-slot="side-panel"
       className={cn(
-        'flex w-full shrink-0 flex-col gap-4 rounded-md border border-line bg-surface p-4 md:w-panel',
+        'flex h-full w-full shrink-0 flex-col gap-4 rounded-md border border-line bg-surface p-4 md:w-panel',
         className,
       )}
     >
@@ -81,6 +84,8 @@ export function SidePanel({
           ) : null}
         </div>
       ) : null}
+
+      {children}
 
       {warnings ? <div className="flex flex-col gap-2">{warnings}</div> : null}
 

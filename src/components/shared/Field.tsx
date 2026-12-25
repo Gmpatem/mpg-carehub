@@ -28,6 +28,10 @@ export interface FieldProps {
   /** Labels for the password Show/Hide button inside the field. */
   showPasswordLabel?: string
   hidePasswordLabel?: string
+  /** Optional max character count. */
+  maxLength?: number
+  /** Optional rows for textarea fields. */
+  rows?: number
   className?: string
   inputRef?: React.Ref<HTMLInputElement>
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement | HTMLTextAreaElement>
@@ -58,6 +62,8 @@ export function Field({
   autoComplete,
   showPasswordLabel,
   hidePasswordLabel,
+  maxLength,
+  rows,
   className,
   inputRef,
   onKeyDown,
@@ -86,6 +92,8 @@ export function Field({
           value={value}
           disabled={disabled}
           autoFocus={autoFocus}
+          maxLength={maxLength}
+          rows={rows}
           aria-invalid={error ? true : undefined}
           aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}
@@ -111,6 +119,7 @@ export function Field({
             disabled={disabled}
             autoFocus={autoFocus}
             autoComplete={autoComplete}
+            maxLength={maxLength}
             aria-invalid={error ? true : undefined}
             aria-describedby={describedBy}
             className={cn(

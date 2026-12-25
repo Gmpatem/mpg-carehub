@@ -93,6 +93,7 @@ import {
   loadHospitalBrand,
   readCachedHospitalBrand,
   syncFaviconLink,
+  writeCachedHospitalBrand,
 } from '@/sync/brand'
 import {
   initInstallPromptCapture,
@@ -195,6 +196,15 @@ export function AppShell({
   const [unsentForStaff, setUnsentForStaff] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
+  const routeLeaveGuardRef = useRef<(() => Promise<boolean> | boolean) | null>(
+    null,
+  )
+  const registerRouteLeaveGuard = useCallback(
+    (fn: (() => Promise<boolean> | boolean) | null) => {
+      routeLeaveGuardRef.current = fn
+    },
+    [],
+  )
 
   const lockNow = useCallback(() => {
     setStaffDialogOpen(false)
@@ -223,6 +233,15 @@ export function AppShell({
       return
     }
     const resolved = resolveHospitalSettings(clinicRecord)
+    const prevCached = readCachedHospitalBrand(resolved.code)
+    writeCachedHospitalBrand({
+      code: resolved.code,
+      name: resolved.name,
+      shortName: resolved.shortName,
+      colour: resolved.colour,
+      logo: resolved.logo ?? undefined,
+      icon192: prevCached?.icon192,
+    })
     onClinicModulesChange?.({
       modules: resolved.modules,
       isSample: Boolean(clinicRecord.is_sample),
@@ -1060,7 +1079,27 @@ export function AppShell({
           <NavLink
             key={mod.id}
             to={to}
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={(event) => {
+              const guard = routeLeaveGuardRef.current
+              if (
+                guard &&
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault()
+                void Promise.resolve(guard()).then((allowed) => {
+                  if (allowed) {
+                    setMobileMenuOpen(false)
+                    void navigate(to)
+                  }
+                })
+                return
+              }
+              setMobileMenuOpen(false)
+            }}
             className={({ isActive }) =>
               cn(
                 'flex shrink-0 items-center rounded-md outline-none transition-colors duration-100 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
@@ -1293,7 +1332,13 @@ export function AppShell({
                     })
                   }}
                 >
-                  <Outlet context={{ activeStaffId: unlockedStaff.staff_id }} />
+                  <Outlet
+                    context={{
+                      activeStaffId: unlockedStaff.staff_id,
+                      activeStaffRoles: unlockedStaff.roles,
+                      registerLeaveGuard: registerRouteLeaveGuard,
+                    }}
+                  />
                 </PanelErrorBoundary>
               )}
             </div>
