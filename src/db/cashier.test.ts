@@ -2,7 +2,11 @@ import Dexie from 'dexie'
 import { beforeEach, describe, expect, it } from 'vitest'
 import { hospitalDbName } from '@/config/hospital'
 import { closeHospitalDb, deleteHospitalDb, getHospitalDb } from '@/db/database'
-import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
+import {
+  backfillVisitTotalsIfPending,
+  recomputeVisitTotalsInTx,
+} from '@/db/visitTotals'
+import { readBillSnapshotForPrint } from '@/db/cashier'
 import { computeVisitSummaryRecord } from '@/rules/cashier'
 import {
   enqueueAndApplyOp,
@@ -756,5 +760,278 @@ describe('Stage 4 Step 2 local data invariants', () => {
       1,
     )
     expect((await db.visit_totals.get(visitId))?.total).toBe(2000)
+  })
+
+  it('PR5-followup Point 1: readBillSnapshotForPrint orders take-back before replacement even when replacement id sorts first', async () => {
+    const db = await seedBase()
+    const visitId = 'eeeeeeee-0000-4000-8000-000000000901'
+    await db.visits.put({
+      id: visitId,
+      clinic_id: CLINIC_ID,
+      patient_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+      visit_number: 'V-00901',
+      opened_at: '2026-12-25T09:00:00.000Z',
+      admitted_at: null,
+      discharged_at: null,
+      is_walk_in: false,
+      buyer_name: null,
+      is_emergency: false,
+      room_charge_rule: null,
+      created_by: STAFF_CASHIER.staffId,
+      created_at: '2026-12-25T09:00:00.000Z',
+      seq: 1,
+    })
+    await db.bill_items.put({
+      id: 'ffffffff-0000-4000-8000-000000000901',
+      clinic_id: CLINIC_ID,
+      visit_id: visitId,
+      kind: 'service',
+      service_id: 'bbbbbbbb-0000-4000-8000-000000000002',
+      product_id: null,
+      name: 'Consult',
+      unit_name: 'service',
+      unit_size: 1,
+      quantity: 1,
+      unit_price: 5000,
+      amount: 5000,
+      given_at: null,
+      cancelled_at: null,
+      cancelled_by: null,
+      cancel_reason: null,
+      created_by: STAFF_CASHIER.staffId,
+      created_at: '2026-12-25T09:00:00.000Z',
+      seq: 1,
+    })
+    const origId = '11111111-0000-4000-8000-000000000901'
+    const replId = '00000000-0000-4000-8000-000000000902'
+    const revId = 'ffffffff-0000-4000-8000-000000000903'
+    await db.payments.bulkPut([
+      {
+        id: origId,
+        clinic_id: CLINIC_ID,
+        visit_id: visitId,
+        receipt_number: 'C1-00001',
+        kind: 'payment',
+        method: 'cash',
+        amount: 3000,
+        reference: null,
+        corrects_payment_id: null,
+        reason: null,
+        taken_at: '2026-12-25T09:00:00.000Z',
+        device_id: DEVICE_ID,
+        closing_id: null,
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T09:00:00.000Z',
+        seq: 1,
+      },
+      {
+        id: replId,
+        clinic_id: CLINIC_ID,
+        visit_id: visitId,
+        receipt_number: 'C1-00003',
+        kind: 'payment',
+        method: 'cash',
+        amount: 500,
+        reference: null,
+        corrects_payment_id: origId,
+        reason: 'Typed wrongly',
+        taken_at: '2026-12-25T09:00:00.000Z',
+        device_id: DEVICE_ID,
+        closing_id: null,
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T09:05:00.000Z',
+        seq: 2,
+      },
+      {
+        id: revId,
+        clinic_id: CLINIC_ID,
+        visit_id: visitId,
+        receipt_number: 'C1-00002',
+        kind: 'correction',
+        method: 'cash',
+        amount: -3000,
+        reference: null,
+        corrects_payment_id: origId,
+        reason: 'Typed wrongly',
+        taken_at: '2026-12-25T09:00:00.000Z',
+        device_id: DEVICE_ID,
+        closing_id: null,
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T09:05:00.000Z',
+        seq: 2,
+      },
+    ])
+
+    const snap = await readBillSnapshotForPrint(CODE, visitId)
+    expect(snap?.payments.map((p) => p.id)).toEqual([origId, revId, replId])
+  })
+
+  it('PR5-followup Point 4: backfillVisitTotalsIfPending aggregates by full table scan without losing a payment saved mid-rebuild', async () => {
+    const db = await seedBase()
+    const v1 = 'eeeeeeee-0000-4000-8000-000000000401'
+    const v2 = 'eeeeeeee-0000-4000-8000-000000000402'
+    await db.visits.bulkPut([
+      {
+        id: v1,
+        clinic_id: CLINIC_ID,
+        patient_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+        visit_number: 'V-00401',
+        opened_at: '2026-12-25T08:00:00.000Z',
+        admitted_at: null,
+        discharged_at: null,
+        is_walk_in: false,
+        buyer_name: null,
+        is_emergency: false,
+        room_charge_rule: null,
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T08:00:00.000Z',
+        seq: 1,
+      },
+      {
+        id: v2,
+        clinic_id: CLINIC_ID,
+        patient_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+        visit_number: 'V-00402',
+        opened_at: '2026-12-25T08:05:00.000Z',
+        admitted_at: null,
+        discharged_at: null,
+        is_walk_in: false,
+        buyer_name: null,
+        is_emergency: false,
+        room_charge_rule: null,
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T08:05:00.000Z',
+        seq: 2,
+      },
+    ])
+    await db.bill_items.bulkPut([
+      {
+        id: 'ffffffff-0000-4000-8000-000000000401',
+        clinic_id: CLINIC_ID,
+        visit_id: v1,
+        kind: 'service',
+        service_id: 'bbbbbbbb-0000-4000-8000-000000000002',
+        product_id: null,
+        name: 'Lab',
+        unit_name: 'test',
+        unit_size: 1,
+        quantity: 2,
+        unit_price: 2500,
+        amount: 5000,
+        given_at: null,
+        cancelled_at: null,
+        cancelled_by: null,
+        cancel_reason: null,
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T08:01:00.000Z',
+        seq: 1,
+      },
+      {
+        id: 'ffffffff-0000-4000-8000-000000000402',
+        clinic_id: CLINIC_ID,
+        visit_id: v1,
+        kind: 'service',
+        service_id: 'bbbbbbbb-0000-4000-8000-000000000002',
+        product_id: null,
+        name: 'Cancelled',
+        unit_name: 'test',
+        unit_size: 1,
+        quantity: 1,
+        unit_price: 1000,
+        amount: 1000,
+        given_at: null,
+        cancelled_at: '2026-12-25T08:10:00.000Z',
+        cancelled_by: STAFF_CASHIER.staffId,
+        cancel_reason: 'Err',
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T08:02:00.000Z',
+        seq: 2,
+      },
+      {
+        id: 'ffffffff-0000-4000-8000-000000000403',
+        clinic_id: CLINIC_ID,
+        visit_id: v2,
+        kind: 'service',
+        service_id: 'bbbbbbbb-0000-4000-8000-000000000002',
+        product_id: null,
+        name: 'Unpriced',
+        unit_name: 'test',
+        unit_size: 1,
+        quantity: 1,
+        unit_price: null,
+        amount: null,
+        given_at: null,
+        cancelled_at: null,
+        cancelled_by: null,
+        cancel_reason: null,
+        created_by: STAFF_CASHIER.staffId,
+        created_at: '2026-12-25T08:06:00.000Z',
+        seq: 3,
+      },
+    ])
+    await db.device_settings.put({
+      key: 'visit_totals_rebuild_pending',
+      value: true,
+    })
+
+    // Ensure full-scan rebuild itself never calls bill_items.where('visit_id').anyOf(...)
+    const origWhere = db.bill_items.where.bind(db.bill_items)
+    let visitIdIndexCalls = 0
+    let insideConcurrentSave = false
+    db.bill_items.where = ((index: string) => {
+      if (index === 'visit_id' && !insideConcurrentSave) {
+        visitIdIndexCalls += 1
+      }
+      return origWhere(index)
+    }) as typeof db.bill_items.where
+
+    const rebuildPromise = backfillVisitTotalsIfPending(CODE, 1)
+
+    // Save a payment right while the rebuild is in flight
+    await db.payments.put({
+      id: '99999999-0000-4000-8000-000000000401',
+      clinic_id: CLINIC_ID,
+      visit_id: v1,
+      receipt_number: 'C1-00099',
+      kind: 'payment',
+      method: 'cash',
+      amount: 2000,
+      reference: null,
+      corrects_payment_id: null,
+      reason: null,
+      taken_at: '2026-12-25T08:15:00.000Z',
+      device_id: DEVICE_ID,
+      closing_id: null,
+      created_by: STAFF_CASHIER.staffId,
+      created_at: '2026-12-25T08:15:00.000Z',
+      seq: 0,
+    })
+    insideConcurrentSave = true
+    await recomputeVisitTotalsInTx(db, [v1])
+    insideConcurrentSave = false
+    await rebuildPromise
+    db.bill_items.where = origWhere
+
+    // Full rebuild must scan bill_items in table order, not query visit_id per chunk
+    expect(visitIdIndexCalls).toBe(1) // only the final dirty-visit catch-up for v1 (not per-chunk scanning)
+    expect(await db.visit_totals.get(v1)).toMatchObject({
+      total: 5000,
+      paid: 2000,
+      balance: 3000,
+      status: 'part_paid',
+      missing_prices: 0,
+      last_activity_at: '2026-12-25T08:15:00.000Z',
+    })
+    expect(await db.visit_totals.get(v2)).toMatchObject({
+      total: 0,
+      paid: 0,
+      balance: 0,
+      status: 'paid',
+      missing_prices: 1,
+      last_activity_at: '2026-12-25T08:06:00.000Z',
+    })
+    expect(
+      await db.device_settings.get('visit_totals_rebuild_pending'),
+    ).toBeUndefined()
   })
 })

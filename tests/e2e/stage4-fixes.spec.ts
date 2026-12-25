@@ -268,6 +268,15 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       await page.getByLabel('Cash counted').fill('1525')
       await closeBtn.click()
       await expect(page.getByText('The day is closed')).toBeVisible()
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              (window as unknown as { __printedPapers?: string[] })
+                .__printedPapers?.length ?? 0,
+          ),
+        )
+        .toBeGreaterThanOrEqual(5)
       const closingPaper = await page.evaluate(() => {
         const arr =
           (window as unknown as { __printedPapers?: string[] })
@@ -719,6 +728,349 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       })
       await expect(w2.getByText('2,000 XAF').first()).toBeVisible()
       await expect(w2.getByText('4,000 XAF')).toHaveCount(0)
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('PR5-followup Points 1, 2 & 3: 10 correction receipts match screen, Correct caps amount (incl. credit), and real key presses replace amount on focus', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000)
+
+    const code = `s4f2-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'PR5 Followup Clinic',
+      shortName: 'PR5 Followup',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const ctx = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+
+    try {
+      const { error: svcErr } = await admin.from('services').insert([
+        {
+          id: randomUUID(),
+          clinic_id: hosp.clinicId,
+          name: 'Checkup 5000',
+          category: 'consultation',
+          price: 5000,
+          active: true,
+          created_by: hosp.staff[0].staffId,
+          seq: 1,
+        },
+        {
+          id: randomUUID(),
+          clinic_id: hosp.clinicId,
+          name: 'Checkup 6500',
+          category: 'consultation',
+          price: 6500,
+          active: true,
+          created_by: hosp.staff[0].staffId,
+          seq: 2,
+        },
+      ])
+      if (svcErr) throw svcErr
+      await admin
+        .from('clinics')
+        .update({ last_seq: 2 })
+        .eq('id', hosp.clinicId)
+
+      const page = await ctx.newPage()
+      await installPaperCapture(page)
+      await loginAndSetup(
+        page,
+        code,
+        hosp.staff[0].username,
+        hosp.staff[0].password,
+      )
+
+      // Helper to open a new patient bill with one service
+      const openNewBillWithService = async (
+        patientName: string,
+        serviceName: string,
+      ) => {
+        await page.getByRole('link', { name: 'Cashier' }).click()
+        await expect(
+          page.getByRole('heading', { name: 'Cashier' }),
+        ).toBeVisible()
+        await page.getByRole('button', { name: /New bill F2/i }).click()
+        await expect(
+          page.getByRole('heading', { name: 'New patient' }),
+        ).toBeVisible()
+        await page.getByLabel('Full name').fill(patientName)
+        await page.getByRole('radio', { name: 'Female' }).click()
+        await page.getByLabel('Age', { exact: true }).fill('28')
+        await page.getByRole('button', { name: /Save and open bill/i }).click()
+        await expect(
+          page.getByRole('heading', { name: patientName }),
+        ).toBeVisible()
+        const searchBox = page.getByPlaceholder(/Search services or drugs/i)
+        await searchBox.fill(serviceName)
+        await page
+          .getByRole('option', { name: new RegExp(serviceName) })
+          .click()
+        await expect(
+          page.locator('table tbody tr').filter({ hasText: serviceName }),
+        ).toBeVisible()
+      }
+
+      // --- Point 3: real key presses in Take payment (F4 + Tab back + second click) & Refund ---
+      await openNewBillWithService('Typing Test Patient', 'Checkup 5000')
+      await page.keyboard.press('F4')
+      const payDialog = page.getByRole('dialog')
+      const amtInput = payDialog.getByLabel('Amount')
+      await expect(amtInput).toBeFocused()
+      await page.keyboard.type('3000')
+      await expect(amtInput).toHaveValue('3000')
+
+      // Tab away and Tab back -> typing replaces value
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      await expect(amtInput).toBeFocused()
+      await page.keyboard.type('2000')
+      await expect(amtInput).toHaveValue('2000')
+
+      // Second click places cursor normally (does not select-all again)
+      await amtInput.click()
+      await amtInput.evaluate((el: HTMLInputElement) => {
+        el.setSelectionRange(1, 1)
+      })
+      await page.keyboard.type('5')
+      await expect(amtInput).toHaveValue('25000')
+
+      // Save payment of 3,000 via real click + typing
+      await amtInput.blur()
+      await amtInput.click()
+      await page.keyboard.type('3000')
+      await expect(amtInput).toHaveValue('3000')
+      await payDialog
+        .getByRole('button', { name: /Save and print receipt/i })
+        .click()
+      await expect(page.getByText('Payment saved')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      // Refund amount: click replaces prefilled amount via real key presses
+      await page
+        .locator('table tbody tr')
+        .filter({ hasText: '3,000' })
+        .first()
+        .getByRole('button', { name: 'Refund' })
+        .click()
+      const refundDialog = page.getByRole('dialog')
+      const refundInput = refundDialog.getByLabel('Refund amount')
+      await expect(refundInput).toBeFocused()
+      await page.keyboard.type('500')
+      await expect(refundInput).toHaveValue('500')
+      await refundDialog.getByRole('button', { name: 'Cancel' }).click()
+
+      // --- Point 1: Correct 10 payments in a row (5,000 bill, 3,000 paid -> 500) & verify paper each time ---
+      await page.evaluate(() => {
+        ;(window as unknown as { __printedPapers: string[] }).__printedPapers =
+          []
+      })
+      for (let i = 1; i <= 10; i += 1) {
+        const name = `Corr Patient ${i}`
+        await openNewBillWithService(name, 'Checkup 5000')
+        await page.keyboard.press('F4')
+        const pd = page.getByRole('dialog')
+        await expect(pd.getByLabel('Amount')).toBeFocused()
+        await page.keyboard.type('3000')
+        await pd
+          .getByRole('button', { name: /Save and print receipt/i })
+          .click()
+        await expect(page.getByText('Payment saved')).toBeVisible()
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+
+        await page
+          .locator('table tbody tr')
+          .filter({ hasText: '3,000' })
+          .first()
+          .getByRole('button', { name: 'Correct' })
+          .click()
+        const cd = page.getByRole('dialog')
+        await expect(cd.getByLabel(/Right amount/i)).toBeFocused()
+        await page.keyboard.type('500')
+        await cd.getByLabel('Reason').fill(`Fix #${i}`)
+
+        const beforeCount = await page.evaluate(
+          () =>
+            (window as unknown as { __printedPapers: string[] }).__printedPapers
+              .length,
+        )
+        await cd
+          .getByRole('button', { name: /Save correction and print slip/i })
+          .click()
+        await expect
+          .poll(async () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { __printedPapers: string[] })
+                  .__printedPapers.length,
+            ),
+          )
+          .toBeGreaterThan(beforeCount)
+
+        const corrPaper = await page.evaluate(() => {
+          const papers = (window as unknown as { __printedPapers: string[] })
+            .__printedPapers
+          return papers[papers.length - 1] ?? ''
+        })
+        expect(corrPaper).toMatch(/Paid before[\s\S]*0 XAF/)
+        expect(corrPaper).toMatch(/Paid now, Cash[\s\S]*500 XAF/)
+        expect(corrPaper).toMatch(/Total paid[\s\S]*500 XAF/)
+        expect(corrPaper).toMatch(/Balance[\s\S]*4,500 XAF/)
+
+        if (i === 10) {
+          // Verify later Print copy also matches
+          const copyBefore = await page.evaluate(
+            () =>
+              (window as unknown as { __printedPapers: string[] })
+                .__printedPapers.length,
+          )
+          await page
+            .locator('table')
+            .nth(1)
+            .locator('tbody tr')
+            .last()
+            .getByRole('button', { name: 'Print', exact: true })
+            .click()
+          await expect
+            .poll(async () =>
+              page.evaluate(
+                () =>
+                  (window as unknown as { __printedPapers: string[] })
+                    .__printedPapers.length,
+              ),
+            )
+            .toBeGreaterThan(copyBefore)
+          const copyPaper = await page.evaluate(() => {
+            const papers = (window as unknown as { __printedPapers: string[] })
+              .__printedPapers
+            return papers[papers.length - 1] ?? ''
+          })
+          expect(copyPaper).toContain('COPY')
+          expect(copyPaper).toMatch(/Balance[\s\S]*4,500 XAF/)
+        }
+      }
+
+      // --- Point 2: Correct caps amount at old + balance (and old amount when bill has credit) ---
+      await openNewBillWithService('Cap Test Patient', 'Checkup 6500')
+      await page.keyboard.press('F4')
+      const pd65 = page.getByRole('dialog')
+      await expect(pd65.getByLabel('Amount')).toBeFocused()
+      await page.keyboard.type('3000')
+      await pd65
+        .getByRole('button', { name: /Save and print receipt/i })
+        .click()
+      await expect(page.getByText('Payment saved')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      await page
+        .locator('table tbody tr')
+        .filter({ hasText: '3,000' })
+        .first()
+        .getByRole('button', { name: 'Correct' })
+        .click()
+      const cdCap = page.getByRole('dialog')
+      await expect(cdCap.getByLabel(/Right amount/i)).toBeFocused()
+      await page.keyboard.type('90000')
+      await cdCap.getByLabel('Reason').fill('Too large')
+      await cdCap
+        .getByRole('button', { name: /Save correction and print slip/i })
+        .click()
+      await expect(
+        cdCap.getByText(
+          'The highest amount allowed is 6,500 XAF. Enter that or less.',
+        ),
+      ).toBeVisible()
+      await expect(cdCap).toBeVisible()
+      await cdCap.getByRole('button', { name: 'Cancel' }).click()
+      await expect(page.getByText('Credit to give back')).toHaveCount(0)
+
+      // Credit bill: insert an extra payment directly on the server so balance < 0 (-1,000)
+      await expect
+        .poll(
+          async () =>
+            (
+              await admin
+                .from('visits')
+                .select('id')
+                .eq('clinic_id', hosp.clinicId)
+            ).data?.length ?? 0,
+          { timeout: 15_000 },
+        )
+        .toBeGreaterThanOrEqual(12)
+      const capUrlMatch = page.url().match(/\/cashier\/bill\/([0-9a-f-]+)/i)
+      const capVisitId = capUrlMatch?.[1]
+      expect(capVisitId).toBeTruthy()
+      const { data: srvClinic } = await admin
+        .from('clinics')
+        .select('last_seq')
+        .eq('id', hosp.clinicId)
+        .single()
+      const nextSeq = Number(srvClinic?.last_seq ?? 0) + 1
+      await admin.from('payments').insert({
+        id: randomUUID(),
+        clinic_id: hosp.clinicId,
+        visit_id: capVisitId,
+        receipt_number: `C9-00001`,
+        kind: 'payment',
+        method: 'cash',
+        amount: 4500,
+        taken_at: new Date().toISOString(),
+        device_id: (
+          await admin
+            .from('devices')
+            .select('id')
+            .eq('clinic_id', hosp.clinicId)
+            .limit(1)
+            .single()
+        ).data!.id,
+        created_by: hosp.staff[0].staffId,
+        seq: nextSeq,
+      })
+      await admin
+        .from('clinics')
+        .update({ last_seq: nextSeq })
+        .eq('id', hosp.clinicId)
+      await page.evaluate(() => window.dispatchEvent(new Event('online')))
+      await expect(page.getByText('C9-00001')).toBeVisible({ timeout: 15_000 })
+
+      // Bill is 6,500, paid 3,000 + 4,500 = 7,500 (credit 1,000). Correcting 3,000 allows at most 3,000.
+      await page
+        .locator('table tbody tr')
+        .filter({ hasText: '3,000' })
+        .first()
+        .getByRole('button', { name: 'Correct' })
+        .click()
+      const cdCredit = page.getByRole('dialog')
+      await expect(cdCredit.getByLabel(/Right amount/i)).toBeFocused()
+      await page.keyboard.type('3001')
+      await cdCredit.getByLabel('Reason').fill('Above old on credit bill')
+      await cdCredit
+        .getByRole('button', { name: /Save correction and print slip/i })
+        .click()
+      await expect(
+        cdCredit.getByText(
+          'The highest amount allowed is 3,000 XAF. Enter that or less.',
+        ),
+      ).toBeVisible()
+      await cdCredit.getByRole('button', { name: 'Cancel' }).click()
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)

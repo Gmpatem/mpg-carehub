@@ -19,6 +19,7 @@ import type {
 } from '@/db/types'
 import { hospitalDayRangeUtcIso } from '@/lib/format'
 import {
+  comparePaymentsOrder,
   computeCashClosingPreview,
   computeVisitSummaryRecord,
   isVisitOpenForBilling,
@@ -387,7 +388,7 @@ export async function readBillSnapshotForPrint(
     db.visit_totals.get(visitId),
   ])
   billItems.sort((a, b) => a.created_at.localeCompare(b.created_at))
-  payments.sort((a, b) => a.created_at.localeCompare(b.created_at))
+  payments.sort(comparePaymentsOrder)
   const totals: VisitTotalsRecord = cachedTotals ?? {
     ...computeVisitSummaryRecord(visit, billItems, payments),
     clinic_id: visit.clinic_id,
@@ -530,7 +531,7 @@ export function useBillDetail(
       ])
 
     billItems.sort((a, b) => a.created_at.localeCompare(b.created_at))
-    payments.sort((a, b) => a.created_at.localeCompare(b.created_at))
+    payments.sort(comparePaymentsOrder)
 
     const computed =
       cachedTotals ??

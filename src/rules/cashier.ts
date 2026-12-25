@@ -165,6 +165,42 @@ export function defaultRefundAmount(
   return remainingRefundable
 }
 
+export function maxCorrectableAmount(
+  oldAmount: number,
+  visitBalance: number,
+): number {
+  return oldAmount + Math.max(0, visitBalance)
+}
+
+export function comparePaymentsOrder(
+  a: {
+    id: string
+    created_at: string
+    kind: string
+    corrects_payment_id: string | null
+    receipt_number?: string
+  },
+  b: {
+    id: string
+    created_at: string
+    kind: string
+    corrects_payment_id: string | null
+    receipt_number?: string
+  },
+): number {
+  const timeCmp = a.created_at.localeCompare(b.created_at)
+  if (timeCmp !== 0) return timeCmp
+  // When sharing created_at (a correction pair), always place the take-back before its replacement
+  const aIsReversal = a.kind === 'correction' && a.corrects_payment_id !== null
+  const bIsReversal = b.kind === 'correction' && b.corrects_payment_id !== null
+  if (aIsReversal !== bIsReversal) return aIsReversal ? -1 : 1
+  if (a.corrects_payment_id === b.id) return 1
+  if (b.corrects_payment_id === a.id) return -1
+  const rcptCmp = (a.receipt_number ?? '').localeCompare(b.receipt_number ?? '')
+  if (rcptCmp !== 0) return rcptCmp
+  return a.id.localeCompare(b.id)
+}
+
 export function computeChangeDue(
   amountToApply: number,
   amountGiven: number,

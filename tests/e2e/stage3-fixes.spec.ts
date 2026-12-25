@@ -706,8 +706,61 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
         .toBe(1)
 
       // Second refuses with Needs attention naming first product!
+      const dumpOps = async () =>
+        p2.evaluate(async () => {
+          const dbs = await indexedDB.databases()
+          const target = dbs.find((d) => d.name && d.name.includes('s3set2'))
+          if (!target?.name) return { dbs }
+          const req = indexedDB.open(target.name)
+          return await new Promise((resolve) => {
+            req.onsuccess = () => {
+              const db = req.result
+              const tx = db.transaction(['local_ops'], 'readonly')
+              const g = tx.objectStore('local_ops').getAll()
+              g.onsuccess = () =>
+                resolve(
+                  g.result.map(
+                    (o: {
+                      op_id: string
+                      type: string
+                      status: string
+                      reason: string | null
+                      detail: string | null
+                    }) => ({
+                      op_id: o.op_id,
+                      type: o.type,
+                      status: o.status,
+                      reason: o.reason,
+                      detail: o.detail,
+                    }),
+                  ),
+                )
+              db.close()
+            }
+            req.onerror = () => resolve({ err: String(req.error) })
+          })
+        })
+      console.log('P2 OPS BEFORE ONLINE:', JSON.stringify(await dumpOps()))
       await ctx2.setOffline(false)
       await p2.evaluate(() => window.dispatchEvent(new Event('online')))
+      await p2.waitForTimeout(4000)
+      console.log('P2 OPS AFTER 4S ONLINE:', JSON.stringify(await dumpOps()))
+      const srvBarcodes = await admin
+        .from('product_barcodes')
+        .select('id,product_id,unit_id,code,active,seq')
+        .eq('clinic_id', hosp.clinicId)
+      console.log('SRV BARCODES:', JSON.stringify(srvBarcodes.data))
+      const srvProds = await admin
+        .from('products')
+        .select('id,name,strength,active')
+        .eq('clinic_id', hosp.clinicId)
+        .in(
+          'id',
+          (srvBarcodes.data ?? []).map(
+            (b: { product_id: string }) => b.product_id,
+          ),
+        )
+      console.log('SRV PRODS:', JSON.stringify(srvProds.data))
       await expect(p2.getByText('1 change needs attention')).toBeVisible({
         timeout: 15_000,
       })

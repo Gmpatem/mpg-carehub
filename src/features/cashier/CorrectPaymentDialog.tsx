@@ -17,11 +17,13 @@ import type { PaymentRecord } from '@/db/types'
 import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { maxCorrectableAmount } from '@/rules/cashier'
 
 export function CorrectPaymentDialog({
   open,
   onOpenChange,
   payment,
+  visitBalance,
   clinicMethods,
   currency,
   onConfirmCorrect,
@@ -29,6 +31,7 @@ export function CorrectPaymentDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   payment: PaymentRecord
+  visitBalance: number
   clinicMethods: readonly string[]
   currency: string
   onConfirmCorrect: (input: {
@@ -60,11 +63,16 @@ export function CorrectPaymentDialog({
 
   const cleanAmount = newAmountStr.replace(/[^\d]/g, '')
   const parsedAmount = cleanAmount === '' ? NaN : Number(cleanAmount)
+  const maxAllowed = maxCorrectableAmount(payment.amount, visitBalance)
 
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
     if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
       setError(t('cashier:correct.errorAmount'))
+      return
+    }
+    if (parsedAmount > maxAllowed) {
+      setError(t('cashier:correct.errorExceedsMax', { max: fmt(maxAllowed) }))
       return
     }
     if (!reason.trim()) {

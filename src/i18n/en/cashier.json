@@ -200,6 +200,7 @@
     "reasonPlaceholder": "Explain what was typed wrongly",
     "closedDayNotice": "That closing does not change. The correction gets its own line in your next closing.",
     "confirm": "Save correction and print slip",
+    "errorExceedsMax": "The highest amount allowed is {{max}}. Enter that or less.",
     "errorAmount": "Enter a whole amount of 0 or more.",
     "errorReason": "Enter a reason."
   },

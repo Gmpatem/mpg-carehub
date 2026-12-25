@@ -191,6 +191,20 @@ export interface VisitTotalsSummary {
   status: VisitPaymentStatus
 }
 
+export function computeVisitPaymentStatus(
+  total: number,
+  paid: number,
+): VisitPaymentStatus {
+  const balance = total - paid
+  return balance < 0
+    ? 'credit'
+    : balance === 0
+      ? 'paid'
+      : paid > 0
+        ? 'part_paid'
+        : 'unpaid'
+}
+
 export function computeVisitTotals(
   billItems: readonly { amount: number | null; cancelled_at: string | null }[],
   payments: readonly { amount: number }[],
@@ -206,15 +220,12 @@ export function computeVisitTotals(
     paid += p.amount
   }
   const balance = total - paid
-  const status: VisitPaymentStatus =
-    balance < 0
-      ? 'credit'
-      : balance === 0
-        ? 'paid'
-        : paid > 0
-          ? 'part_paid'
-          : 'unpaid'
-  return { total, paid, balance, status }
+  return {
+    total,
+    paid,
+    balance,
+    status: computeVisitPaymentStatus(total, paid),
+  }
 }
 
 export function isPotentialDuplicatePatient(

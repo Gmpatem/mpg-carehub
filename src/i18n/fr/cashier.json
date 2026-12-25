@@ -200,6 +200,7 @@
     "reasonPlaceholder": "Expliquez l'erreur de saisie",
     "closedDayNotice": "Cette clôture ne change pas. La correction aura sa propre ligne dans votre prochaine clôture.",
     "confirm": "Enregistrer et imprimer le ticket",
+    "errorExceedsMax": "Le montant maximal autorisé est de {{max}}. Saisissez ce montant ou moins.",
     "errorAmount": "Saisissez un montant entier de 0 ou plus.",
     "errorReason": "Saisissez un motif."
   },

@@ -1432,6 +1432,7 @@ export function BillView() {
             if (!open) setCorrectTarget(null)
           }}
           payment={correctTarget}
+          visitBalance={detail?.totals?.balance ?? 0}
           clinicMethods={clinicMethods}
           currency={currency}
           onConfirmCorrect={async ({

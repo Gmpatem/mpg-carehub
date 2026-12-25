@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  comparePaymentsOrder,
   computeCashClosingPreview,
   computeChangeDue,
   computePaymentRefundEligibility,
@@ -8,6 +9,7 @@ import {
   formatReceiptNumber,
   formatVisitNumber,
   isVisitOpenForBilling,
+  maxCorrectableAmount,
 } from '@/rules/cashier'
 
 describe('cashier rules', () => {
@@ -430,5 +432,53 @@ describe('cashier rules', () => {
       refunds: 1000,
       expected: -1000,
     })
+  })
+
+  it('PR5-followup Point 1: orders payments by created_at, placing the take-back before its replacement', () => {
+    const orig = {
+      id: 'zzzz-orig',
+      created_at: '2026-12-25T10:00:00.000Z',
+      kind: 'payment',
+      corrects_payment_id: null,
+      receipt_number: 'C1-00001',
+    }
+    const reversal = {
+      id: 'zzzz-reversal',
+      created_at: '2026-12-25T10:05:00.000Z',
+      kind: 'correction',
+      corrects_payment_id: 'zzzz-orig',
+      receipt_number: 'C1-00003',
+    }
+    const replacement = {
+      id: 'aaaa-replacement',
+      created_at: '2026-12-25T10:05:00.000Z',
+      kind: 'payment',
+      corrects_payment_id: 'zzzz-orig',
+      receipt_number: 'C1-00002',
+    }
+
+    const sorted1 = [replacement, orig, reversal].sort(comparePaymentsOrder)
+    const sorted2 = [reversal, replacement, orig].sort(comparePaymentsOrder)
+    expect(sorted1.map((p) => p.id)).toEqual([
+      'zzzz-orig',
+      'zzzz-reversal',
+      'aaaa-replacement',
+    ])
+    expect(sorted2.map((p) => p.id)).toEqual([
+      'zzzz-orig',
+      'zzzz-reversal',
+      'aaaa-replacement',
+    ])
+  })
+
+  it('PR5-followup Point 2: caps corrected payment amount at old amount plus remaining balance (or old amount when bill has credit)', () => {
+    // Bill 6,500, paid 3,000, balance 3,500 -> max 6,500
+    expect(maxCorrectableAmount(3000, 3500)).toBe(6500)
+    // Bill 5,000, paid 3,000, balance 2,000 -> max 5,000
+    expect(maxCorrectableAmount(3000, 2000)).toBe(5000)
+    // Bill 5,000, paid 5,000, balance 0 -> max 5,000
+    expect(maxCorrectableAmount(5000, 0)).toBe(5000)
+    // Bill 5,000, paid 6,000, balance -1,000 (credit) -> max old amount (3,000)
+    expect(maxCorrectableAmount(3000, -1000)).toBe(3000)
   })
 })

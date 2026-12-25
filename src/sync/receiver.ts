@@ -763,7 +763,7 @@ export class SyncEngine {
         const syncEntry = await db.device_settings.get('sync')
         const syncMeta = syncEntry?.value as SyncStateMeta | undefined
         if (syncMeta && !syncMeta.initial_download_done) {
-          await backfillVisitTotalsIfPending(this.hospitalCode, 1000)
+          await backfillVisitTotalsIfPending(this.hospitalCode)
           await db.device_settings.put({
             key: 'sync',
             value: { ...syncMeta, initial_download_done: true },

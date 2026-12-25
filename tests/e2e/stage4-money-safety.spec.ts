@@ -22,19 +22,9 @@ async function gotoAndUnlock(page: Page, url: string, staffFullName: string) {
   const staffBtn = page.getByRole('button', {
     name: new RegExp(staffFullName, 'i'),
   })
-  await expect
-    .poll(
-      async () => {
-        if (await staffBtn.isVisible().catch(() => false)) return 'locked'
-        return 'open'
-      },
-      { timeout: 10_000 },
-    )
-    .toBeTruthy()
-  if (await staffBtn.isVisible().catch(() => false)) {
-    await staffBtn.click()
-    await typePin(page, '1234')
-  }
+  await expect(staffBtn).toBeVisible({ timeout: 10_000 })
+  await staffBtn.click()
+  await typePin(page, '1234')
 }
 
 async function loginAndSetup(

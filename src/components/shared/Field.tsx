@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useId, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -93,11 +93,40 @@ export function Field({
 
   const [passwordVisible, setPasswordVisible] = useState(false)
   const [focused, setFocused] = useState(false)
+  const internalInputRef = useRef<HTMLInputElement | null>(null)
+  const selectAllPendingRef = useRef(false)
+  const suppressNextMouseUpRef = useRef(false)
+
+  const setInputRefs = useCallback(
+    (node: HTMLInputElement | null) => {
+      internalInputRef.current = node
+      if (typeof inputRef === 'function') {
+        inputRef(node)
+      } else if (inputRef && 'current' in inputRef) {
+        ;(inputRef as React.MutableRefObject<HTMLInputElement | null>).current =
+          node
+      }
+    },
+    [inputRef],
+  )
 
   const displayValue =
     type === 'number-formatted' && !focused
       ? formatThousands(value, locale)
       : value
+
+  useLayoutEffect(() => {
+    if (
+      type === 'number-formatted' &&
+      focused &&
+      selectAllPendingRef.current &&
+      internalInputRef.current &&
+      !/\D/.test(displayValue)
+    ) {
+      selectAllPendingRef.current = false
+      internalInputRef.current.select()
+    }
+  }, [type, focused, displayValue])
 
   return (
     <div data-slot="field" className={cn('flex flex-col gap-1', className)}>
@@ -127,7 +156,7 @@ export function Field({
             )}
           >
             <Input
-              ref={inputRef}
+              ref={setInputRefs}
               id={fieldId}
               type={
                 type === 'password'
@@ -154,20 +183,41 @@ export function Field({
                     : 'text-right tabular-nums'),
                 type === 'password' && showPasswordLabel && 'pr-24',
               )}
+              onMouseDown={(event) => {
+                if (
+                  type === 'number-formatted' &&
+                  document.activeElement !== event.currentTarget
+                ) {
+                  suppressNextMouseUpRef.current = true
+                }
+              }}
+              onMouseUp={(event) => {
+                if (suppressNextMouseUpRef.current) {
+                  suppressNextMouseUpRef.current = false
+                  event.preventDefault()
+                }
+              }}
               onFocus={() => {
                 setFocused(true)
                 if (type === 'number-formatted') {
-                  onChange(value.replace(/\D+/g, ''))
+                  selectAllPendingRef.current = true
+                  const digits = value.replace(/\D+/g, '')
+                  if (digits !== value) {
+                    onChange(digits)
+                  }
                 }
               }}
               onChange={(event) => {
                 if (type === 'number-formatted') {
+                  selectAllPendingRef.current = false
                   onChange(event.target.value.replace(/\D+/g, ''))
                 } else {
                   onChange(event.target.value)
                 }
               }}
               onBlur={() => {
+                selectAllPendingRef.current = false
+                suppressNextMouseUpRef.current = false
                 setFocused(false)
                 onBlur?.()
               }}
