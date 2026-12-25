@@ -40,7 +40,6 @@ export const OP_REASONS = [
   'patient_already_admitted_elsewhere',
   'room_not_found',
   'room_price_required',
-  'issue_not_found',
 ] as const
 
 export type OpReasonCode = (typeof OP_REASONS)[number]

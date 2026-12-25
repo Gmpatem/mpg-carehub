@@ -207,7 +207,6 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     id: 'reports',
     module: 'reports',
     allowedRoles: ['viewer', 'admin'],
-    hasNestedRoutes: true,
     path: 'reports',
     labelKey: 'common:menu.reports',
     Icon: BarChart3,

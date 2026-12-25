@@ -54,7 +54,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
   test('receive -> send -> patient -> bill -> pay -> dispense -> admit -> deposit -> discharge -> close day -> reports', async ({
     browser,
   }) => {
-    test.setTimeout(240_000)
+    test.setTimeout(150_000)
     mkdirSync(SCREENSHOT_DIR, { recursive: true })
 
     const code = `s7e-${Date.now().toString(36)}`
@@ -85,6 +85,12 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
           username: 'viewer1',
           full_name: 'Dr. Paul Enow',
           roles: ['viewer'],
+          must_change_password: false,
+        },
+        {
+          username: 'admin2',
+          full_name: 'Helen Mbua',
+          roles: ['admin'],
           must_change_password: false,
         },
       ],
@@ -181,44 +187,38 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         storeCred.password,
         /Stock/i,
       )
-      await storePage.getByRole('button', { name: /Receive stock/i }).click()
+      await storePage.getByRole('button', { name: 'Receive stock' }).click()
       await storePage.getByLabel('Supplier', { exact: true }).fill('Fako Med')
-      await storePage.getByPlaceholder(/Type a drug name/i).fill('Paracetamol')
+      const recSearch = storePage.getByLabel('Add a product')
+      await recSearch.fill('Paracetamol')
       await storePage
-        .getByRole('button', { name: /Paracetamol/i })
+        .getByRole('option', { name: /Paracetamol/i })
         .first()
         .click()
-      await storePage
-        .getByRole('textbox', { name: /Batch/i })
-        .first()
-        .fill('P701')
-      await storePage
-        .getByRole('textbox', { name: /Expiry/i })
-        .first()
-        .fill('12/2027')
-      await storePage
-        .getByRole('textbox', { name: /Quantity/i })
-        .first()
-        .fill('200')
-      await storePage.getByRole('textbox', { name: /Cost/i }).first().fill('15')
-      await storePage.getByRole('button', { name: /Save delivery/i }).click()
+      await storePage.getByLabel(/Paracetamol.*Quantity/i).fill('200')
+      await storePage.getByLabel(/Paracetamol.*Batch/i).fill('P701')
+      await storePage.getByLabel(/Paracetamol.*Expiry/i).fill('12/2027')
+      await storePage.getByRole('button', { name: 'Save delivery' }).click()
       await expect(
-        storePage.getByRole('heading', { name: /Stock/i }),
+        storePage.getByRole('heading', { name: /^Stock$/i }),
       ).toBeVisible({ timeout: 15_000 })
 
-      await storePage.getByRole('button', { name: /Send to pharmacy/i }).click()
-      await storePage.getByPlaceholder(/Type a drug name/i).fill('Paracetamol')
+      await storePage.getByRole('button', { name: 'Send out stock' }).click()
+      await storePage.getByRole('radio', { name: 'Pharmacy' }).click()
+      const sendSearch = storePage.getByLabel('Add a product')
+      await sendSearch.fill('Paracetamol')
       await storePage
-        .getByRole('button', { name: /Paracetamol/i })
+        .getByRole('option', { name: /Paracetamol/i })
         .first()
         .click()
       await storePage
-        .getByRole('textbox', { name: /Quantity/i })
-        .first()
+        .locator('table tbody tr')
+        .nth(0)
+        .getByRole('textbox')
         .fill('80')
-      await storePage.getByRole('button', { name: /Save transfer/i }).click()
+      await storePage.getByRole('button', { name: 'Send to pharmacy' }).click()
       await expect(
-        storePage.getByRole('heading', { name: /Stock/i }),
+        storePage.getByRole('heading', { name: /^Stock$/i }),
       ).toBeVisible({ timeout: 15_000 })
 
       // Wait for store ops to reach server
@@ -244,38 +244,38 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         cashCred.password,
         /Cashier/i,
       )
-      await cashPage.getByRole('button', { name: /New patient/i }).click()
+      await cashPage
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
       await cashPage.getByLabel('Full name').fill('Brenda Tanyi')
       await cashPage.getByRole('textbox', { name: 'Age' }).fill('32')
-      await cashPage.getByRole('button', { name: /Female/i }).click()
+      await cashPage.getByRole('radio', { name: 'Female' }).click()
       await cashPage
         .getByRole('button', { name: /Save and open bill/i })
         .click()
 
-      await expect(cashPage.getByText('Brenda Tanyi')).toBeVisible({
-        timeout: 15_000,
-      })
-      const addInput = cashPage.getByPlaceholder(
-        /Type a service, drug or scan/i,
-      )
-      await addInput.fill('General consultation')
+      const billSearch = cashPage.getByRole('combobox').first()
+      await expect(billSearch).toBeVisible({ timeout: 15_000 })
+      await billSearch.fill('General consultation')
       await cashPage
-        .getByRole('button', { name: /General consultation/i })
+        .getByRole('option', { name: /General consultation/i })
         .first()
         .click()
-      await addInput.fill('Paracetamol')
+      await billSearch.fill('Paracetamol')
       await cashPage
-        .getByRole('button', { name: /Paracetamol/i })
+        .getByRole('option', { name: /Paracetamol/i })
         .first()
         .click()
       await cashPage.getByRole('button', { name: /Take payment/i }).click()
+      await cashPage.getByRole('radio', { name: 'Cash' }).click()
       await cashPage
         .getByRole('button', { name: /Save and print receipt/i })
         .click()
-      await expect(cashPage.getByText(/Payment saved/i)).toBeVisible({
+      await expect(cashPage.getByText('Payment saved')).toBeVisible({
         timeout: 15_000,
       })
-      await cashPage.getByRole('button', { name: /Done/i }).click()
+      await cashPage.getByRole('button', { name: /Back to Cashier/i }).click()
 
       // 3. Pharmacist dispenses the drug
       const pharmCred = hosp.staff.find((s) => s.username === 'pharmacist1')!
@@ -284,23 +284,31 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         code,
         'pharmacist1',
         pharmCred.password,
-        /Waiting for drugs|Pharmacy/i,
+        /Waiting for drugs/i,
       )
       await expect(pharmPage.getByText('Brenda Tanyi')).toBeVisible({
-        timeout: 20_000,
+        timeout: 25_000,
       })
       await pharmPage.getByText('Brenda Tanyi').first().click()
-      await pharmPage.getByRole('button', { name: /Give drugs/i }).click()
+      await pharmPage.getByRole('button', { name: 'Dispense all' }).click()
       await expect(
-        pharmPage.getByRole('heading', { name: /Given out/i }),
+        pharmPage.getByRole('heading', { name: /Waiting for drugs/i }),
       ).toBeVisible({ timeout: 15_000 })
 
-      // 4. Cashier admits, takes deposit, discharges, closes the day
-      await cashPage.getByRole('button', { name: /^Admit$/i }).click()
-      await cashPage.getByLabel(/Bed/i).fill('Bed 1')
+      // 4. Cashier opens Brenda Tanyi's bill, admits, takes deposit, discharges, closes the day
+      await cashPage
+        .getByRole('button', { name: 'Brenda Tanyi' })
+        .first()
+        .click()
+      await cashPage.getByRole('button', { name: 'Admit', exact: true }).click()
+      await cashPage.getByRole('radio', { name: /Shared ward/i }).click()
+      await cashPage.getByLabel('Bed').fill('Bed 1')
       await cashPage
         .getByRole('button', { name: /Admit and take a deposit/i })
         .click()
+      await expect(
+        cashPage.getByRole('dialog').getByText(/Take payment/i),
+      ).toBeVisible({ timeout: 15_000 })
       await cashPage
         .getByLabel(/Amount/i)
         .first()
@@ -308,28 +316,41 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
       await cashPage
         .getByRole('button', { name: /Save and print receipt/i })
         .click()
-      await expect(cashPage.getByText(/Payment saved/i)).toBeVisible({
+      await expect(cashPage.getByText('Payment saved')).toBeVisible({
         timeout: 15_000,
       })
-      await cashPage.getByRole('button', { name: /Done/i }).click()
+      await cashPage.getByRole('button', { name: /Back to Cashier/i }).click()
 
-      await cashPage.getByRole('button', { name: /^Discharge$/i }).click()
-      await cashPage.getByRole('button', { name: /Confirm discharge/i }).click()
-      await expect(cashPage.getByText(/Discharged/i).first()).toBeVisible({
-        timeout: 15_000,
-      })
+      await cashPage.getByRole('link', { name: 'Admitted' }).click()
+      await cashPage
+        .getByRole('button', { name: 'Brenda Tanyi' })
+        .first()
+        .click()
+      await cashPage
+        .getByRole('button', { name: 'Discharge', exact: true })
+        .click()
+      await cashPage
+        .getByRole('button', { name: /Discharge and print bill/i })
+        .click()
+      await cashPage
+        .getByRole('dialog')
+        .getByRole('button', { name: /Discharge and print bill/i })
+        .click()
+      await expect(
+        cashPage.getByRole('button', { name: 'Undo discharge' }),
+      ).toBeVisible({ timeout: 15_000 })
 
       // Close the day
-      await cashPage.getByRole('link', { name: /Close the day/i }).click()
+      await cashPage.getByRole('link', { name: 'Close the day' }).click()
       await expect(
-        cashPage.getByRole('heading', { name: /Close the day/i }),
+        cashPage.getByRole('heading', { name: /Close the day/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       await cashPage.getByLabel(/Cash counted/i).pressSequentially('12025')
       await cashPage
         .getByRole('button', { name: /Close the day/i })
         .last()
         .click()
-      await expect(cashPage.getByText(/Day closed/i)).toBeVisible({
+      await expect(cashPage.getByText(/The day is closed/i)).toBeVisible({
         timeout: 15_000,
       })
 
@@ -363,24 +384,29 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         viewerPage.getByRole('link', { name: /^Cashier$/i }),
       ).toHaveCount(0)
       await viewerPage.goto(`/h/${code}/settings/hospital`)
+      await viewerPage.getByRole('button', { name: /Dr\. Paul Enow/i }).click()
+      await typePin(viewerPage, '1234')
       await expect(viewerPage).toHaveURL(new RegExp(`/h/${code}/reports`))
 
       // 6. Cashier cannot open Reports by address
       await cashPage.goto(`/h/${code}/reports/money`)
+      await cashPage.getByRole('button', { name: /Grace Ndi/i }).click()
+      await typePin(cashPage, '1234')
       await expect(cashPage).not.toHaveURL(new RegExp(`/h/${code}/reports`))
 
       // 7. Admin opens Reports and captures English screenshots
-      const adminCred = hosp.staff.find((s) => s.username === 'admin')!
+      const adminCred = hosp.staff.find((s) => s.username === 'admin2')!
       await loginAndSetup(
         adminPage,
         code,
-        'admin',
+        'admin2',
         adminCred.password,
         /Overview|Reports/i,
       )
       await expect(adminPage.getByText(/12,025/).first()).toBeVisible({
         timeout: 20_000,
       })
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/overview.png` })
 
       await adminPage.getByRole('radio', { name: /^Money$/i }).click()
@@ -388,30 +414,35 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         adminPage.getByRole('heading', { name: /Money,/i }),
       ).toBeVisible({ timeout: 15_000 })
       await expect(adminPage.getByText(/12,025/).first()).toBeVisible()
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/money-day.png` })
 
       await adminPage.getByRole('radio', { name: /^Month$/i }).click()
       await expect(adminPage.getByText(/Day by day/i)).toBeVisible({
         timeout: 15_000,
       })
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/money-month.png` })
 
       await adminPage.getByRole('radio', { name: /^Debts$/i }).click()
       await expect(
         adminPage.getByRole('heading', { name: /^Debts$/i }),
       ).toBeVisible({ timeout: 15_000 })
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/debts.png` })
 
       await adminPage.getByRole('radio', { name: /^Closings$/i }).click()
       await expect(adminPage.getByText('Grace Ndi').first()).toBeVisible({
         timeout: 15_000,
       })
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/closings.png` })
 
       await adminPage.getByRole('radio', { name: /^Stock$/i }).click()
       await expect(
         adminPage.getByRole('heading', { name: /Stock report/i }),
       ).toBeVisible({ timeout: 15_000 })
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/stock-report.png` })
 
       await adminPage.getByRole('radio', { name: /Activity log/i }).click()
@@ -421,12 +452,14 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
       await expect(adminPage.getByText('Brenda Tanyi').first()).toBeVisible({
         timeout: 15_000,
       })
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/activity-log.png` })
 
       await adminPage.getByRole('radio', { name: /Issues/i }).click()
       await expect(
         adminPage.getByRole('heading', { name: /^Issues$/i }),
       ).toBeVisible({ timeout: 15_000 })
+      await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/issues.png` })
     } finally {
       await storeCtx.close()
@@ -434,7 +467,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
       await pharmCtx.close()
       await adminCtx.close()
       await viewerCtx.close()
-      await deleteE2eHospital(hosp.clinicId)
+      await deleteE2eHospital(code)
     }
   })
 })

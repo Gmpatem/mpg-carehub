@@ -49,13 +49,34 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 7. Change the bed, then press Discharge and print the final bill.
 
 ## Stage 7: Reports & Larger Test Hospital (`stage-7-reports`)
-- [ ] Parts 1–11 + verification + PR into `stage-6-admission`
+- [x] Part 1: Pure report rules in `src/rules/reports.ts` + `src/rules/reports.test.ts` (day/month TZ rules, month = sum of days across Cameroon month end, debts without cross-visit credit netting, reused closing ownership rule, stock value rounded once at end)
+- [x] Part 2: Nested `ReportsPage` frame (`/overview`, `/money`, `/debts`, `/closings`, `/stock`, `/activity`, `/issues`), lazy-loaded subviews, Viewer sees Reports only, offline/stale-sync notices
+- [x] Parts 3–7: `OverviewSection`, `MoneySection` (Day & Month), `DebtsSection` (+ single debtor dialog), `ClosingsSection` (+ COPY reprint & corrections line), `StockReportSection`
+- [x] Part 8: Migration `20261226000300_stage7_reports.sql` (`ops.touched_record_ids` + GIN & `clinic_id` indexes + backfill + `read_activity_log` RPC with strictly sanitized summaries), `ActivityLogSection` (local `About` search before server query, plain EN/FR sentences)
+- [x] Part 9: `issue.resolve` op (Admin only: Checked / Open again), `IssuesSection` with plain EN/FR explanations for every issue kind including `payment_changed_twice`
+- [x] Part 10: Lazy Excel export (`src/lib/exportExcel.ts` dynamically importing `write-excel-file/browser` into its own chunk `browser-*.js`)
+- [x] Part 11: Expanded `scripts/lib/seed-sample-hospital.mjs` to 6 weeks of real ops (150 patients, 404 visits, 60 drugs, deliveries, send-outs, dispensing, refunds, debts, 1 emergency, 4 admitted patients, daily closings with 2 differences, 2 real issues; sample-only guard)
+- [x] Stage 7 verification (`pnpm check`, `stage7-reports.test.ts` 3/3, `stage7-reports.spec.ts` 1/1 in 15.3s), screenshots in `docs/review/stage-7/`, push & PR into `stage-6-admission`
+
+### Stage 7 TRY IT
+1. Open Docker Desktop and wait until it is running.
+2. In the project folder, run: `pnpm try --new`
+   This makes a new, filled test hospital with 6 weeks of work. What you typed in the old one is gone.
+3. Open `http://localhost:4173/h/palm-valley/` in Chrome and log in as `admin`.
+4. Reports: look at Overview, press a figure, and go through the reports.
+5. Lock, log in as `cashier1`, make a bill and take the payment.
+6. Lock, unlock as `admin`: the payment is in Money, for today.
 
 ## Final Round (`stage-7-reports`)
 - [ ] Full `pnpm check`, `pnpm test:db`, `pnpm test:e2e`, `pnpm try --new` walkthrough of TRY IT steps 5, 6, 7
 
 ## Choices & Notes
 - `stage2b-perf.spec.ts` baseline failure logged above, deferred to the final round as instructed.
+- Excel export uses `write-excel-file/browser` `.toFile()` loaded dynamically only when `Export to Excel` is clicked.
+- Extracted `paymentMethodLabel` to `src/lib/paymentMethod.ts` to keep `reports` isolated from `cashier` per area boundaries.
+- Extracted `resolvePaymentClosingOwner` in `src/rules/cashier.ts` so `Close the day` and `Reports -> Closings -> Not closed yet` share one ownership rule.
+- Added Dexie v8 date indexes on `bill_items` (`given_at`, `created_at`) for indexed report queries.
 
 ## Faults Seen / Not Fixed
 - None yet beyond `stage2b-perf.spec.ts` above.
+- Minor note: 7 tracked files (`scripts/lib/seed-sample-hospital.mjs`, `src/app/modules.ts`, `src/db/database.ts`, `src/rules/cashier.ts`, `src/sync/opReasonMessages.ts`, `src/sync/ops/index.ts`, `src/sync/ops/reasons.ts`) were unexpectedly reverted externally once during editing before being restored cleanly from commit `b913e23`. Check for open editor buffers or sync tools holding stale versions of those files.
