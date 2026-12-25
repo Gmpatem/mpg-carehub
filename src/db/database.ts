@@ -224,6 +224,12 @@ export class CareHubDatabase extends Dexie {
         })
       })
 
+    // v8 adds date indexes on bill_items for fast indexed report queries
+    this.version(8).stores({
+      bill_items:
+        '&id, clinic_id, visit_id, takes_back_item_id, given_at, created_at, seq',
+    })
+
     const notifiedTxs = new WeakSet<Transaction>()
     const schedulePatientsNotify = () => {
       const tx = Dexie.currentTransaction
