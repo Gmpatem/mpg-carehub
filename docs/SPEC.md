@@ -56,7 +56,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `bed_stays` | visit, room service, bed label, price per night, from, to |
 | `bill_items` | visit, kind (`service`, `product` or `room`), service or product id, name, unit name, unit size, quantity, unit price, amount, given at (when it was used, if earlier than when it was typed), cancelled at, cancelled by, cancel reason. Stage 5 adds a link to the item a minus line takes back |
 | `payments` | visit, receipt number, kind (`payment`, `deposit`, `refund` or `correction`), method (`cash`, `mtn_momo` or `orange_money`), amount, reference, corrects payment, reason, taken at (if earlier than typed), device, closing |
-| `cash_closings` | cashier, device, closed at, expected amount for each payment method, counted cash, difference, note |
+| `cash_closings` | cashier, device, closed at, expected amount for each payment method, corrections of earlier closings for each payment method, counted cash, difference, note |
 
 `amount` is negative for refunds and for corrections. A refund gives money back. A correction undoes a typing mistake. A payment method is a code checked against the hospital’s own list, not a fixed list in the database.
 
@@ -79,7 +79,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | Table | Fields |
 | --- | --- |
 | `ops` | operation id, type, content, staff, device, time on device, time received, result. This is also the activity log. |
-| `issues` | kind (`stock_below_zero`, `dispensed_twice`, `overpaid` or `clock_wrong`), record, details, resolved at, resolved by |
+| `issues` | kind (`stock_below_zero`, `dispensed_twice`, `overpaid`, `payment_changed_twice` or `clock_wrong`), record, details, resolved at, resolved by |
 
 ### Calculated values
 
@@ -198,7 +198,7 @@ Every button that changes something creates one action, called an op. The app ap
 | `stock.opening` | Admin | Loads opening stock, typed by hand. A Storekeeper can also send it |
 | `barcode.link` | Pharmacist, Storekeeper, Admin | Links a barcode to a product and pack. Only an Admin can remove or move one |
 | `service.save`, `product.save`, `clinic.save` | Admin | Adds or edits prices, products and settings |
-| `issue.resolve` | Admin | Marks a flagged issue as checked |
+| `issue.resolve` | Admin | Marks a flagged issue as checked, or opens it again |
 
 ### Special cases
 
@@ -258,7 +258,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Take payment.** The amount starts as the full balance and can be lowered. Methods are Cash, MTN MoMo and Orange Money. For cash, typing the amount given shows the change due. Saving prints the receipt, then offers Print again, New bill and Back to Cashier. If the person is also a pharmacist, **Dispense now** appears.
 
-**Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip. Correct accepts 0, for money that was never taken or belongs to another patient. A payment that was partly refunded cannot be corrected, only refunded further. Both also work on a payment from a closed day. If two computers offline change the same payment, both entries are saved and flagged.
+**Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip. Correct saves two entries in one step: one that takes back the whole first payment, and, unless the right amount is 0, a new payment with the right amount and method and its own receipt number, linked to the first and with its time. Correct accepts 0, for money that was never taken or belongs to another patient. A payment that was partly refunded cannot be corrected, only refunded further. Both also work on a payment from a closed day. If two computers offline change the same payment, both entries are saved and flagged.
 
 **Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
 
@@ -345,13 +345,15 @@ All reports use the synced local data, state when it was last updated, and expor
 
 | Report | Shows |
 | --- | --- |
-| Overview | Money received today and this month, debts, admitted patients, stock warnings |
-| Daily | For any date: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason |
-| Debts | Patients who owe, amount and age of debt |
-| Closings | Every cash closing with its difference |
+| Overview | Money received today and this month, debts, admitted patients, stock warnings. Each opens the report behind it |
+| Money | For any day or month: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason. A month also has one row for each day, and equals the sum of its days |
+| Debts | Patients who owe, amount and age of debt, counted from the oldest unpaid visit. Opens their unpaid visits, for reading only |
+| Closings | Money not closed yet, for each person and computer, then every cash closing with its difference |
 | Stock | Stock value where cost is known, low, expiring, count differences, and stock removed this month for each reason, with its value where cost is known |
-| Activity log | Who did what and when. Needs the internet. |
-| Issues | Flagged problems, which an Admin can mark as checked |
+| Activity log | Who did what and when, by date, person, patient, receipt or bill. Needs the internet. |
+| Issues | Flagged problems, which an Admin can mark as checked, or open again |
+
+**Which day something counts on:** a payment on the day it was taken, a refund on the day the money was given back, and a bill item on the day it was given, or typed if no other day was entered. Room charges count on the day the patient left. A correction counts on the day of the payment it corrects, so that day becomes right. Cancelled items do not count. A past day can therefore still change, while a cash closing never does.
 
 ### Settings (Admin)
 
