@@ -1,0 +1,383 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router'
+import { Choice } from '@/components/shared/Choice'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Money } from '@/components/shared/Money'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { Status } from '@/components/shared/Status'
+import { BodyText, HelpText } from '@/components/shared/Text'
+import { useStockReportData } from '@/db/reports'
+import type { ClinicRecord } from '@/db/types'
+import { useReportsLayoutContext } from '@/features/reports/reportsContext'
+import type { ExcelSheetSpec } from '@/lib/exportExcel'
+import { formatDate, formatInteger } from '@/lib/format'
+import type {
+  StockReportCountDiffRow,
+  StockReportProductRow,
+  StockReportRemovedReasonRow,
+} from '@/rules/reports'
+import { formatExpiryMonthYear } from '@/rules/stock'
+
+type StockFilter = 'all' | 'out_of_stock' | 'low' | 'expiring' | 'expired'
+
+export function StockReportSection({
+  hospitalCode,
+  clinic,
+  todayDateKey,
+}: {
+  hospitalCode: string
+  clinic: ClinicRecord
+  todayDateKey: string
+}) {
+  const { t, i18n } = useTranslation('reports')
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { setExportSpec, setHeading } = useReportsLayoutContext()
+
+  const rawFilter = searchParams.get('filter')
+  const initialFilter: StockFilter =
+    rawFilter === 'out_of_stock' ||
+    rawFilter === 'low' ||
+    rawFilter === 'expiring' ||
+    rawFilter === 'expired'
+      ? rawFilter
+      : 'all'
+  const [filter, setFilter] = useState<StockFilter>(initialFilter)
+
+  const { data, loading } = useStockReportData(
+    hospitalCode,
+    clinic,
+    todayDateKey,
+  )
+  const currency = clinic.currency
+  const timeZone = clinic.time_zone
+
+  useEffect(() => {
+    setHeading(t('stock.title'))
+  }, [setHeading, t])
+
+  const filteredProducts = useMemo(() => {
+    if (!data) return []
+    if (filter === 'all') return data.summary.lookAtProducts
+    return data.summary.lookAtProducts.filter((p) =>
+      p.allWarnings.includes(filter),
+    )
+  }, [data, filter])
+
+  const exportSpec = useMemo((): {
+    fileName: string
+    sheets: ExcelSheetSpec[]
+  } | null => {
+    if (!data) return null
+    return {
+      fileName: `stock-report-${todayDateKey}.xlsx`,
+      sheets: [
+        {
+          sheetName: t('stock.lookAtHeading'),
+          title: t('stock.title'),
+          periodLabel: todayDateKey,
+          hospitalName: clinic.name,
+          columns: [
+            { header: t('stock.colProduct'), width: 32 },
+            { header: t('stock.colInStock'), width: 14, format: '#,##0' },
+            { header: t('stock.colReason'), width: 18 },
+          ],
+          rows: data.summary.lookAtProducts.map((p) => [
+            [p.name, p.strength].filter(Boolean).join(' '),
+            p.totalQty,
+            p.worstWarning,
+          ]),
+        },
+        {
+          sheetName: t('stock.removedHeading'),
+          title: t('stock.removedHeading'),
+          periodLabel: todayDateKey.slice(0, 7),
+          hospitalName: clinic.name,
+          columns: [
+            { header: t('stock.colReason'), width: 20 },
+            { header: t('stock.colProducts'), width: 14, format: '#,##0' },
+            { header: t('stock.colValue'), width: 18, format: '#,##0' },
+          ],
+          rows: [
+            ...data.summary.removedByReason.map((r) => [
+              t(`stock.reasons.${r.reason}`),
+              r.productCount,
+              r.value,
+            ]),
+            [
+              t('stock.total'),
+              data.summary.removedTotalProducts,
+              data.summary.removedTotalValue,
+            ],
+          ],
+        },
+      ],
+    }
+  }, [data, clinic.name, t, todayDateKey])
+
+  useEffect(() => {
+    setExportSpec(exportSpec)
+    return () => setExportSpec(null)
+  }, [exportSpec, setExportSpec])
+
+  const productColumns = useMemo<
+    readonly DataTableColumn<StockReportProductRow>[]
+  >(
+    () => [
+      {
+        key: 'product',
+        header: t('stock.colProduct'),
+        render: (row) => (
+          <BodyText weight="semibold">
+            {[row.name, row.strength].filter(Boolean).join(' ')}
+          </BodyText>
+        ),
+      },
+      {
+        key: 'qty',
+        header: t('stock.colInStock'),
+        align: 'right',
+        render: (row) => (
+          <BodyText numeric>{formatInteger(row.totalQty, lang)}</BodyText>
+        ),
+      },
+      {
+        key: 'status',
+        header: '',
+        render: (row) => {
+          if (row.worstWarning === 'out_of_stock') {
+            return <Status tone="bad" label={t('stock.badgeOut')} />
+          }
+          if (row.worstWarning === 'expired') {
+            return (
+              <div className="flex flex-wrap items-center gap-2">
+                <Status tone="bad" label={t('stock.badgeExpired')} />
+                {row.nearestExpiry ? (
+                  <HelpText>
+                    {formatExpiryMonthYear(row.nearestExpiry)}
+                  </HelpText>
+                ) : null}
+              </div>
+            )
+          }
+          if (row.worstWarning === 'expiring') {
+            return (
+              <div className="flex flex-wrap items-center gap-2">
+                <Status tone="warn" label={t('stock.badgeExpiring')} />
+                {row.nearestExpiry ? (
+                  <HelpText>
+                    {formatExpiryMonthYear(row.nearestExpiry)}
+                  </HelpText>
+                ) : null}
+              </div>
+            )
+          }
+          return (
+            <div className="flex flex-wrap items-center gap-2">
+              <Status tone="warn" label={t('stock.badgeLow')} />
+              <HelpText>
+                {t('stock.lowBelow', { level: row.low_stock_level })}
+              </HelpText>
+            </div>
+          )
+        },
+      },
+    ],
+    [lang, t],
+  )
+
+  const countDiffColumns = useMemo<
+    readonly DataTableColumn<StockReportCountDiffRow>[]
+  >(
+    () => [
+      {
+        key: 'product',
+        header: t('stock.colProduct'),
+        render: (row) => (
+          <BodyText weight="semibold">
+            {data?.productNameById.get(row.product_id) ?? ''}
+          </BodyText>
+        ),
+      },
+      {
+        key: 'date',
+        header: t('stock.colDate'),
+        render: (row) =>
+          formatDate(`${row.doc_date}T12:00:00Z`, lang, timeZone),
+      },
+      {
+        key: 'diff',
+        header: t('stock.colDifference'),
+        align: 'right',
+        render: (row) => (
+          <BodyText weight="bold" numeric>
+            {row.difference > 0 ? `+${row.difference}` : String(row.difference)}
+          </BodyText>
+        ),
+      },
+      {
+        key: 'who',
+        header: t('stock.colWho'),
+        render: (row) => data?.staffNameById.get(row.created_by) ?? '',
+      },
+    ],
+    [data, lang, t, timeZone],
+  )
+
+  const removedColumns = useMemo<
+    readonly DataTableColumn<
+      StockReportRemovedReasonRow & { id: string; isTotal?: boolean }
+    >[]
+  >(
+    () => [
+      {
+        key: 'reason',
+        header: t('stock.colReason'),
+        render: (row) => (
+          <BodyText weight={row.isTotal ? 'bold' : 'semibold'}>
+            {row.isTotal ? t('stock.total') : t(`stock.reasons.${row.reason}`)}
+          </BodyText>
+        ),
+      },
+      {
+        key: 'products',
+        header: t('stock.colProducts'),
+        align: 'right',
+        render: (row) => (
+          <BodyText weight={row.isTotal ? 'bold' : 'normal'} numeric>
+            {formatInteger(row.productCount, lang)}
+          </BodyText>
+        ),
+      },
+      {
+        key: 'value',
+        header: t('stock.colValue'),
+        align: 'right',
+        render: (row) => (
+          <BodyText weight={row.isTotal ? 'bold' : 'normal'} numeric>
+            <Money amount={row.value} currency={currency} locale={lang} />
+          </BodyText>
+        ),
+      },
+    ],
+    [currency, lang, t],
+  )
+
+  if (loading || !data) {
+    return <LoadingRows rows={6} />
+  }
+
+  const s = data.summary
+
+  return (
+    <div className="flex flex-col gap-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <SectionCard>
+          <HelpText>{t('stock.stockValue')}</HelpText>
+          <Money
+            amount={s.stockValue}
+            currency={currency}
+            locale={lang}
+            size="balance"
+          />
+        </SectionCard>
+        <SectionCard>
+          <HelpText>{t('stock.products')}</HelpText>
+          <BodyText weight="bold" numeric>
+            {formatInteger(s.productCount, lang)}
+          </BodyText>
+        </SectionCard>
+        <SectionCard>
+          <HelpText>{t('stock.unknownCost')}</HelpText>
+          <BodyText weight="bold" numeric>
+            {formatInteger(s.unknownCostCount, lang)}
+          </BodyText>
+        </SectionCard>
+        <SectionCard>
+          <HelpText>{t('stock.expired')}</HelpText>
+          <BodyText weight="bold" numeric>
+            {formatInteger(s.expiredProductCount, lang)}
+          </BodyText>
+        </SectionCard>
+      </div>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <SectionCard title={t('stock.lookAtHeading')}>
+          <div className="flex flex-col gap-3">
+            <Choice<StockFilter>
+              ariaLabel={t('stock.lookAtHeading')}
+              options={[
+                {
+                  value: 'all',
+                  label: t('stock.filterAll', {
+                    count: s.lookAtProducts.length,
+                  }),
+                },
+                {
+                  value: 'out_of_stock',
+                  label: t('stock.filterOut', { count: s.outOfStockCount }),
+                },
+                {
+                  value: 'low',
+                  label: t('stock.filterLow', { count: s.lowCount }),
+                },
+                {
+                  value: 'expiring',
+                  label: t('stock.filterExpiring', { count: s.expiringCount }),
+                },
+                {
+                  value: 'expired',
+                  label: t('stock.filterExpired', {
+                    count: s.expiredProductCount,
+                  }),
+                },
+              ]}
+              value={filter}
+              onChange={(next) => {
+                setFilter(next)
+                setSearchParams(next === 'all' ? {} : { filter: next })
+              }}
+            />
+
+            {filteredProducts.length === 0 ? (
+              <HelpText>{t('stock.nothingToLookAt')}</HelpText>
+            ) : (
+              <DataTable columns={productColumns} rows={filteredProducts} />
+            )}
+          </div>
+        </SectionCard>
+
+        <div className="flex flex-col gap-4">
+          <SectionCard title={t('stock.countDiffsHeading')}>
+            {s.countDifferences.length === 0 ? (
+              <HelpText>{t('stock.noCountDiffs')}</HelpText>
+            ) : (
+              <DataTable columns={countDiffColumns} rows={s.countDifferences} />
+            )}
+          </SectionCard>
+
+          <SectionCard title={t('stock.removedHeading')}>
+            <div className="flex flex-col gap-2">
+              <DataTable
+                columns={removedColumns}
+                rows={[
+                  ...s.removedByReason.map((r) => ({ ...r, id: r.reason })),
+                  {
+                    id: '__total__',
+                    reason: 'other',
+                    productCount: s.removedTotalProducts,
+                    value: s.removedTotalValue,
+                    isTotal: true,
+                  },
+                ]}
+              />
+              <HelpText>{t('stock.removedValueHelp')}</HelpText>
+            </div>
+          </SectionCard>
+        </div>
+      </div>
+    </div>
+  )
+}

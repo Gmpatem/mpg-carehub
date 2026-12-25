@@ -1,12 +1,358 @@
+import { Suspense, useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { EmptyState } from '@/components/shared/EmptyState'
-import { ListPage } from '@/components/shared/ListPage'
+import {
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router'
+import { Choice, type ChoiceOption } from '@/components/shared/Choice'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Notice } from '@/components/shared/Notice'
+import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
+import { ReportPage } from '@/components/shared/ReportPage'
+import { appFeedback } from '@/components/shared/FeedbackHost'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { useHospitalRecord } from '@/db/hospital'
+import { useOpenIssuesCount, useReportsStaffAndSyncMeta } from '@/db/reports'
+import {
+  ReportsLayoutProvider,
+  type ReportsExportSpec,
+} from '@/features/reports/reportsContext'
+import { Button } from '@/components/ui/button'
+import { exportReportToExcel } from '@/lib/exportExcel'
+import {
+  formatLastSyncRelative,
+  formatTime,
+  todayIsoDateInTimeZone,
+} from '@/lib/format'
+import { retryableLazy } from '@/lib/lazyWithRetry'
+
+type ReportsTab =
+  'overview' | 'money' | 'debts' | 'closings' | 'stock' | 'activity' | 'issues'
+
+interface ReportsOutletContext {
+  activeStaffId?: string
+  activeStaffRoles?: string[]
+  isOnline?: boolean
+}
+
+const OverviewLazy = retryableLazy(() =>
+  import('@/features/reports/OverviewSection').then((m) => ({
+    default: m.OverviewSection,
+  })),
+)
+const MoneyLazy = retryableLazy(() =>
+  import('@/features/reports/MoneySection').then((m) => ({
+    default: m.MoneySection,
+  })),
+)
+const DebtsLazy = retryableLazy(() =>
+  import('@/features/reports/DebtsSection').then((m) => ({
+    default: m.DebtsSection,
+  })),
+)
+const ClosingsLazy = retryableLazy(() =>
+  import('@/features/reports/ClosingsSection').then((m) => ({
+    default: m.ClosingsSection,
+  })),
+)
+const StockLazy = retryableLazy(() =>
+  import('@/features/reports/StockReportSection').then((m) => ({
+    default: m.StockReportSection,
+  })),
+)
+const ActivityLazy = retryableLazy(() =>
+  import('@/features/reports/ActivityLogSection').then((m) => ({
+    default: m.ActivityLogSection,
+  })),
+)
+const IssuesLazy = retryableLazy(() =>
+  import('@/features/reports/IssuesSection').then((m) => ({
+    default: m.IssuesSection,
+  })),
+)
+
+const OverviewSection = OverviewLazy.Component
+const MoneySection = MoneyLazy.Component
+const DebtsSection = DebtsLazy.Component
+const ClosingsSection = ClosingsLazy.Component
+const StockReportSection = StockLazy.Component
+const ActivityLogSection = ActivityLazy.Component
+const IssuesSection = IssuesLazy.Component
 
 export function ReportsPage() {
-  const { t } = useTranslation('reports')
+  const { code = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['reports', 'common'])
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const location = useLocation()
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<ReportsOutletContext | undefined>()
+
+  const clinic = useHospitalRecord(normalizedCode)
+  const clinicId = clinic?.id ?? ''
+  const openIssuesCount = useOpenIssuesCount(normalizedCode, clinicId)
+  const meta = useReportsStaffAndSyncMeta(normalizedCode, clinicId)
+
+  const [heading, setHeading] = useState(t('reports:title'))
+  const [exportSpec, setExportSpec] = useState<ReportsExportSpec | null>(null)
+  const [exporting, setExporting] = useState(false)
+  const [browserOnline, setBrowserOnline] = useState(() =>
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  )
+
+  useEffect(() => {
+    const onOnline = () => setBrowserOnline(true)
+    const onOffline = () => setBrowserOnline(false)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
+
+  const isOnline = outletCtx?.isOnline ?? browserOnline
+  const isAdmin = Boolean(outletCtx?.activeStaffRoles?.includes('admin'))
+  const activeStaffId = outletCtx?.activeStaffId ?? ''
+
+  const contextValue = useMemo(() => ({ setHeading, setExportSpec }), [])
+
+  const basePath = hospitalPath(normalizedCode, 'reports')
+  const subPath = location.pathname.startsWith(basePath)
+    ? location.pathname.slice(basePath.length).replace(/^\/+|\/+$/g, '')
+    : ''
+  const firstSegment = subPath.split('/')[0] ?? ''
+
+  const activeTab: ReportsTab =
+    firstSegment === 'money' ||
+    firstSegment === 'debts' ||
+    firstSegment === 'closings' ||
+    firstSegment === 'stock' ||
+    firstSegment === 'activity' ||
+    firstSegment === 'issues'
+      ? firstSegment
+      : 'overview'
+
+  const tabOptions: ChoiceOption<ReportsTab>[] = useMemo(
+    () => [
+      { value: 'overview', label: t('reports:tabs.overview') },
+      { value: 'money', label: t('reports:tabs.money') },
+      { value: 'debts', label: t('reports:tabs.debts') },
+      { value: 'closings', label: t('reports:tabs.closings') },
+      { value: 'stock', label: t('reports:tabs.stock') },
+      { value: 'activity', label: t('reports:tabs.activity') },
+      {
+        value: 'issues',
+        label:
+          openIssuesCount > 0
+            ? t('reports:tabs.issuesCount', { count: openIssuesCount })
+            : t('reports:tabs.issues'),
+      },
+    ],
+    [openIssuesCount, t],
+  )
+
+  const handleExport = useCallback(async () => {
+    if (!exportSpec || exporting) return
+    setExporting(true)
+    try {
+      await exportReportToExcel(exportSpec.fileName, exportSpec.sheets)
+      appFeedback.showToast({
+        message: t('reports:exportDone', { name: heading }),
+      })
+    } catch {
+      appFeedback.showToast({
+        message: t('reports:exportError'),
+      })
+    } finally {
+      setExporting(false)
+    }
+  }, [exportSpec, exporting, heading, t])
+
+  if (!clinic) {
+    return <LoadingRows rows={6} />
+  }
+
+  const todayDateKey = todayIsoDateInTimeZone(new Date(), clinic.time_zone)
+  const lastSyncTime = meta?.lastSyncAt
+    ? formatTime(meta.lastSyncAt, lang, clinic.time_zone)
+    : ''
+
+  const staleDevice = (meta?.devices ?? []).find((d) => {
+    if (!d.last_seen) return false
+    const ageMs = Date.now() - Date.parse(d.last_seen)
+    return ageMs > 12 * 60 * 60 * 1000
+  })
+
   return (
-    <ListPage title={t('title')}>
-      <EmptyState title={t('emptyTitle')} body={t('emptyBody')} />
-    </ListPage>
+    <ReportsLayoutProvider value={contextValue}>
+      <ReportPage
+        title={heading}
+        subtitle={
+          lastSyncTime
+            ? t('reports:updatedAt', {
+                time: lastSyncTime,
+                currency: clinic.currency,
+              })
+            : clinic.currency
+        }
+        action={
+          exportSpec ? (
+            <Button
+              type="button"
+              variant="main"
+              loading={exporting}
+              onClick={() => void handleExport()}
+            >
+              {t('reports:exportExcel')}
+            </Button>
+          ) : undefined
+        }
+        controls={
+          <Choice<ReportsTab>
+            ariaLabel={t('reports:title')}
+            options={tabOptions}
+            value={activeTab}
+            onChange={(next) =>
+              void navigate(hospitalPath(normalizedCode, `reports/${next}`))
+            }
+          />
+        }
+      >
+        {!isOnline ? (
+          <Notice
+            tone="warn"
+            title={t('reports:offlineTitle')}
+            body={
+              lastSyncTime
+                ? t('reports:offlineBody', { time: lastSyncTime })
+                : t('reports:offlineNoSync')
+            }
+          />
+        ) : null}
+
+        {staleDevice && activeTab !== 'activity' ? (
+          <Notice
+            tone="info"
+            title={t('reports:staleSyncTitle')}
+            body={t('reports:staleSyncBody', {
+              device: staleDevice.label,
+              when: formatLastSyncRelative(
+                staleDevice.last_seen,
+                lang,
+                clinic.time_zone,
+              ),
+            })}
+          />
+        ) : null}
+
+        <PanelErrorBoundary
+          resetKey={`${normalizedCode}:reports:${subPath}`}
+          title={t('common:shell.panelErrorTitle')}
+          body={t('common:shell.panelErrorBody')}
+          retryLabel={t('common:actions.tryAgain')}
+        >
+          <Suspense fallback={<LoadingRows rows={6} />}>
+            <Routes>
+              <Route
+                index
+                element={
+                  <Navigate
+                    to={hospitalPath(normalizedCode, 'reports/overview')}
+                    replace
+                  />
+                }
+              />
+              <Route
+                path="overview"
+                element={
+                  <OverviewSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="money"
+                element={
+                  <MoneySection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="debts"
+                element={
+                  <DebtsSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="closings"
+                element={
+                  <ClosingsSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="stock"
+                element={
+                  <StockReportSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="activity"
+                element={
+                  <ActivityLogSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    activeStaffId={activeStaffId}
+                    todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="issues"
+                element={
+                  <IssuesSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    activeStaffId={activeStaffId}
+                    isAdmin={isAdmin}
+                  />
+                }
+              />
+              <Route
+                path="*"
+                element={
+                  <Navigate
+                    to={hospitalPath(normalizedCode, 'reports/overview')}
+                    replace
+                  />
+                }
+              />
+            </Routes>
+          </Suspense>
+        </PanelErrorBoundary>
+      </ReportPage>
+    </ReportsLayoutProvider>
   )
 }

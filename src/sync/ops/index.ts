@@ -7,6 +7,7 @@ import { cashClosePayloadSchema } from '@/sync/ops/cash.close'
 import { clinicSavePayloadSchema } from '@/sync/ops/clinic.save'
 import { dispenseRecordPayloadSchema } from '@/sync/ops/dispense.record'
 import { dispenseReturnPayloadSchema } from '@/sync/ops/dispense.return'
+import { issueResolvePayloadSchema } from '@/sync/ops/issue.resolve'
 import { opSetAsidePayloadSchema } from '@/sync/ops/op.set_aside'
 import { patientCreatePayloadSchema } from '@/sync/ops/patient.create'
 import { patientUpdatePayloadSchema } from '@/sync/ops/patient.update'
@@ -59,6 +60,7 @@ export const OP_PAYLOAD_SCHEMAS = {
   'product.save': productSavePayloadSchema,
   'barcode.link': barcodeLinkPayloadSchema,
   'clinic.save': clinicSavePayloadSchema,
+  'issue.resolve': issueResolvePayloadSchema,
   'op.set_aside': opSetAsidePayloadSchema,
 } as const
 
