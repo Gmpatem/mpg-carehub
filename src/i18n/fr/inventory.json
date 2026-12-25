@@ -226,5 +226,13 @@
     "body": "Le stock affiché est peut-être faux. Continuez seulement si vous avez les articles en main.",
     "goBack": "Retour",
     "continue": "Continuer"
+  },
+  "unknownBarcode": {
+    "title": "Quel est ce produit ?",
+    "barcodeLabel": "Code-barres",
+    "productLabel": "Produit",
+    "productPlaceholder": "Tapez un nom",
+    "packLabel": "Conditionnement",
+    "confirm": "Lier le code-barres"
   }
 }

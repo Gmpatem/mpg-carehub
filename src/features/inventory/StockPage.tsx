@@ -1,12 +1,28 @@
-import { useTranslation } from 'react-i18next'
-import { EmptyState } from '@/components/shared/EmptyState'
-import { ListPage } from '@/components/shared/ListPage'
+import { Navigate, Route, Routes, useParams } from 'react-router'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { CountStockView } from '@/features/inventory/CountStockView'
+import { OpeningCountsView } from '@/features/inventory/OpeningCountsView'
+import { ProductStockView } from '@/features/inventory/ProductStockView'
+import { ReceiveStockView } from '@/features/inventory/ReceiveStockView'
+import { SendOutStockView } from '@/features/inventory/SendOutStockView'
+import { StockListView } from '@/features/inventory/StockListView'
 
 export function StockPage() {
-  const { t } = useTranslation('inventory')
+  const { code = '' } = useParams()
+  const normalized = normalizeHospitalCode(code)
+
   return (
-    <ListPage title={t('title')}>
-      <EmptyState title={t('emptyTitle')} body={t('emptyBody')} />
-    </ListPage>
+    <Routes>
+      <Route index element={<StockListView />} />
+      <Route path="product/:productId" element={<ProductStockView />} />
+      <Route path="receive" element={<ReceiveStockView />} />
+      <Route path="send-out" element={<SendOutStockView />} />
+      <Route path="count" element={<CountStockView />} />
+      <Route path="prices" element={<OpeningCountsView />} />
+      <Route
+        path="*"
+        element={<Navigate to={hospitalPath(normalized, 'stock')} replace />}
+      />
+    </Routes>
   )
 }

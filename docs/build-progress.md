@@ -13,10 +13,10 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - [x] Part 3: Pharmacy waiting list & Dexie v7 `visit_totals` (drugs still to give)
 - [x] Part 4: Dispense screen, unpaid rule, emergency/admitted, take back, scans
 - [x] Part 5: Cashier side (live pharmacy stock, Dispense now, returned & Take off bill)
-- [ ] Part 6: Stock list, product page, first counts (Prices & stock)
-- [ ] Part 7: Receive stock
-- [ ] Part 8: Send out stock
-- [ ] Part 9: Count stock & drafts notice
+- [x] Part 6: Stock list, product page, first counts (Prices & stock)
+- [x] Part 7: Receive stock
+- [x] Part 8: Send out stock
+- [x] Part 9: Count stock & drafts notice
 - [ ] Part 10: Filled test hospital (`pnpm try --new`)
 - [ ] Stage 5 verification (`pnpm check`, `pnpm test:db:quick`, `stage5-*.spec.ts`), screenshots, push & PR into `stage-4-cashier`
 

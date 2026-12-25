@@ -226,5 +226,13 @@
     "body": "The count may be wrong. Continue only if you have them in your hand.",
     "goBack": "Go back",
     "continue": "Continue"
+  },
+  "unknownBarcode": {
+    "title": "Which product is this?",
+    "barcodeLabel": "Barcode",
+    "productLabel": "Product",
+    "productPlaceholder": "Type a name",
+    "packLabel": "Pack",
+    "confirm": "Link barcode"
   }
 }
