@@ -75,6 +75,26 @@ describe('Stage 2 Part 1 Zod op schemas', () => {
     expect(
       parseOpPayload('service.save', {
         id: VALID_UUID_1,
+        name: 'Unpriced service',
+        category: 'procedure',
+        price: null,
+        active: true,
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('service.save', {
+        id: VALID_UUID_1,
+        name: 'Negative price',
+        category: 'lab',
+        price: -1,
+        active: true,
+      }).success,
+    ).toBe(false)
+
+    expect(
+      parseOpPayload('service.save', {
+        id: VALID_UUID_1,
         name: 'Lab test',
         category: 'lab',
         price: 12.5,

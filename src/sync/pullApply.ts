@@ -1,6 +1,7 @@
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
 import type {
+  ComputerConfig,
   LocalOpRecord,
   PendingMarkRecord,
   ServerShadowRecord,
@@ -45,14 +46,21 @@ export const supabasePullTransport: PullChangesTransport = async ({
   sinceSeq,
   limit,
 }) => {
+  const code = normalizeHospitalCode(hospitalCode)
+  const computerEntry =
+    await getHospitalDb(code).device_settings.get('computer')
+  const deviceId =
+    (computerEntry?.value as ComputerConfig | undefined)?.device_id ?? null
+
   const res = await callStaffRpc<PullChangesResponse>(
     hospitalCode,
     staffId,
     'pull_changes',
     {
-      p_hospital_code: normalizeHospitalCode(hospitalCode),
+      p_hospital_code: code,
       p_since_seq: sinceSeq,
       p_limit: limit,
+      p_device_id: deviceId,
     },
     PULL_TIMEOUT_MS,
   )

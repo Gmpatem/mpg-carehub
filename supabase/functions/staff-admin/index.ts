@@ -40,6 +40,16 @@ type StaffAdminBody =
       staff_id: string
       active?: boolean
     }
+  | {
+      action: 'activate'
+      staff_id: string
+      password: string
+    }
+  | {
+      action: 'set_name'
+      staff_id: string
+      full_name: string
+    }
 
 function validatePassword(password: unknown): string | null {
   if (typeof password !== 'string' || password.length < 8) {
@@ -275,7 +285,9 @@ Deno.serve(async (req) => {
     body.action === 'set_roles' ||
     body.action === 'reset_password' ||
     body.action === 'set_active' ||
-    body.action === 'deactivate'
+    body.action === 'deactivate' ||
+    body.action === 'activate' ||
+    body.action === 'set_name'
   ) {
     const targetId =
       typeof body.staff_id === 'string' ? body.staff_id.trim() : ''
@@ -359,14 +371,84 @@ Deno.serve(async (req) => {
       return jsonResponse(200, { staff: updated })
     }
 
-    const nextActive = body.action === 'deactivate' ? false : Boolean(body.active)
+    if (body.action === 'set_name') {
+      const fullName =
+        typeof body.full_name === 'string' ? body.full_name.trim() : ''
+      if (!fullName || fullName.length > 160) {
+        return jsonResponse(400, {
+          error: 'invalid_full_name',
+          message: 'Full name is required.',
+        })
+      }
+      const { data: updated, error: rpcErr } = await adminClient.rpc(
+        'admin_set_staff_name',
+        {
+          p_clinic_id: clinic.id,
+          p_actor_staff_id: actor.id,
+          p_staff_id: target.id,
+          p_full_name: fullName,
+        },
+      )
+      if (rpcErr) {
+        return jsonResponse(400, {
+          error: 'set_name_failed',
+          message: rpcErr.message,
+        })
+      }
+      return jsonResponse(200, { staff: updated })
+    }
+
+    if (body.action === 'activate') {
+      const pwError = validatePassword(body.password)
+      if (pwError) {
+        return jsonResponse(400, { error: 'weak_password', message: pwError })
+      }
+      const { error: pwErr } = await adminClient.auth.admin.updateUserById(
+        target.user_id,
+        { password: body.password },
+      )
+      if (pwErr) {
+        return jsonResponse(400, {
+          error: 'activate_failed',
+          message: pwErr.message,
+        })
+      }
+      const { data: updated, error: rpcErr } = await adminClient.rpc(
+        'admin_activate_staff',
+        {
+          p_clinic_id: clinic.id,
+          p_actor_staff_id: actor.id,
+          p_staff_id: target.id,
+          p_must_change_password: true,
+        },
+      )
+      if (rpcErr) {
+        // Keep person deactivated cleanly if DB activation failed after auth password update
+        await adminClient.auth.admin.updateUserById(target.user_id, {
+          password: crypto.randomUUID() + crypto.randomUUID(),
+        })
+        return jsonResponse(400, {
+          error: 'activate_failed',
+          message: rpcErr.message,
+        })
+      }
+      return jsonResponse(200, { staff: updated })
+    }
+
+    if (body.action === 'set_active' && body.active !== false) {
+      return jsonResponse(400, {
+        error: 'invalid_action',
+        message: 'Use activate to reactivate a staff member.',
+      })
+    }
+
     const { data: updated, error: rpcErr } = await adminClient.rpc(
       'admin_set_staff_active',
       {
         p_clinic_id: clinic.id,
         p_actor_staff_id: actor.id,
         p_staff_id: target.id,
-        p_active: nextActive,
+        p_active: false,
       },
     )
     if (rpcErr) {

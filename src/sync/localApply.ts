@@ -343,7 +343,10 @@ export async function enqueueAndApplyOp(
           clinic_id: options.clinicId,
           name: String(payload.name ?? '').trim(),
           category: String(payload.category ?? 'other'),
-          price: Number(payload.price ?? 0),
+          price:
+            payload.price === null || payload.price === undefined
+              ? null
+              : Number(payload.price),
           active: payload.active === undefined ? true : Boolean(payload.active),
           created_by: existing?.created_by ?? options.maker.staffId,
           created_at: existing?.created_at ?? createdAt,

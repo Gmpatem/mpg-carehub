@@ -122,7 +122,7 @@ export interface ServiceRecord {
   clinic_id: string
   name: string
   category: string
-  price: number
+  price: number | null
   active: boolean
   created_by: string
   created_at: string
