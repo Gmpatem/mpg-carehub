@@ -59,10 +59,17 @@ node scripts/sample-hospital.mjs --mode remove --code sample-small
 ## Run the web app
 
 ```powershell
+pnpm try        # Start Supabase + Edge Functions if needed, ensure palm-valley sample hospital, build, and serve at http://localhost:4173
+pnpm try --new  # Recreate the palm-valley sample hospital with fresh one-time passwords
+```
+
+Or run the frontend dev server alone:
+
+```powershell
 pnpm dev
 ```
 
-Open `http://localhost:5173/h/palm-valley/` or `http://localhost:5173/h/hill-clinic/` for the sample hospitals, or `http://localhost:5173/gallery` for the component gallery (dev/test builds only).
+Open `http://localhost:4173/h/palm-valley/` for the sample hospital (after `pnpm try`), or `http://localhost:5173/gallery` for the component gallery (dev/test builds only).
 
 ## Test & Check
 

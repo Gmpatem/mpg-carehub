@@ -24,6 +24,7 @@
     "supabase:reset": "supabase db reset",
     "supabase:status": "supabase status",
     "supabase:functions": "supabase functions serve --env-file .env.scripts.local",
+    "try": "node scripts/try.mjs",
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:design && pnpm test && pnpm build"
   },
   "dependencies": {

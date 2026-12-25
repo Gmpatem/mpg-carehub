@@ -13,6 +13,8 @@ export const OP_REASONS = [
   'patient_not_found',
   'product_or_unit_not_found',
   'unknown_device',
+  'op_already_saved',
+  'op_set_aside',
 ] as const
 
 export type OpReasonCode = (typeof OP_REASONS)[number]

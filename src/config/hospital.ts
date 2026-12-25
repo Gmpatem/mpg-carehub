@@ -1,8 +1,11 @@
-import { DEFAULT_BRAND_FILES_BASE_URL } from '@/config/brandUrl'
+import { resolveBrandFilesBaseUrl } from '@/config/brandUrl'
 
-export const BRAND_FILES_BASE_URL = (
-  import.meta.env.VITE_BRAND_FILES_URL || DEFAULT_BRAND_FILES_BASE_URL
-).replace(/\/+$/, '')
+export { resolveBrandFilesBaseUrl }
+
+export const BRAND_FILES_BASE_URL = resolveBrandFilesBaseUrl({
+  explicitBrandUrl: import.meta.env.VITE_BRAND_FILES_URL,
+  supabaseUrl: import.meta.env.VITE_SUPABASE_URL,
+})
 
 export interface HospitalBrand {
   code: string
@@ -10,9 +13,44 @@ export interface HospitalBrand {
   shortName: string
   colour: string
   logo?: string
+  icon192?: string
 }
 
 const CODE_PATTERN = /^[a-z0-9](?:[a-z0-9-]{0,48}[a-z0-9])?$/
+
+export type ModuleCode =
+  'cashier' | 'patients' | 'pharmacy' | 'inventory' | 'reports' | 'settings'
+
+export type ModuleSettings = Record<ModuleCode, boolean>
+
+export function normalizeModuleSettings(
+  settings: ModuleSettings,
+): ModuleSettings {
+  const hasPharmacy = Boolean(settings.pharmacy && settings.inventory)
+  return {
+    cashier: true,
+    patients: true,
+    pharmacy: hasPharmacy,
+    inventory: hasPharmacy,
+    reports: true,
+    settings: true,
+  }
+}
+
+export function moduleListToSettings(
+  modulesList: readonly string[],
+): ModuleSettings {
+  const set = new Set(modulesList)
+  const hasPharmacy = set.has('pharmacy') && set.has('inventory')
+  return {
+    cashier: true,
+    patients: true,
+    pharmacy: hasPharmacy,
+    inventory: hasPharmacy,
+    reports: true,
+    settings: true,
+  }
+}
 
 export function normalizeHospitalCode(raw: string): string {
   return raw.trim().toLowerCase()

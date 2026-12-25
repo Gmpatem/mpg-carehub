@@ -1,8 +1,9 @@
-import type { ComponentType } from 'react'
+import { createElement, type ComponentType } from 'react'
 import {
   BarChart3,
   BedDouble,
   Calculator,
+  FlaskConical,
   Package,
   Pill,
   ReceiptText,
@@ -10,49 +11,127 @@ import {
   Users,
   type LucideIcon,
 } from 'lucide-react'
-import { CashierPage } from '@/features/cashier/CashierPage'
-import { CloseDayPage } from '@/features/cashier/CloseDayPage'
-import { StockPage } from '@/features/inventory/StockPage'
-import { AdmittedPage } from '@/features/patients/AdmittedPage'
-import { PatientsPage } from '@/features/patients/PatientsPage'
-import { PharmacyPage } from '@/features/pharmacy/PharmacyPage'
-import { ReportsPage } from '@/features/reports/ReportsPage'
-import { SettingsPage } from '@/features/settings/SettingsPage'
+import {
+  normalizeModuleSettings,
+  type ModuleCode,
+  type ModuleSettings,
+} from '@/config/hospital'
+import { loadWithRetry, retryableLazy } from '@/lib/lazyWithRetry'
+import type { RoleCode } from '@/rules/permissions'
 
-export type ModuleCode =
-  'cashier' | 'patients' | 'pharmacy' | 'inventory' | 'reports' | 'settings'
+const ROUTE_HANDLES = {
+  cashier: retryableLazy(() =>
+    import('@/features/cashier/CashierPage').then((m) => ({
+      default: m.CashierPage,
+    })),
+  ),
+  'close-day': retryableLazy(() =>
+    import('@/features/cashier/CloseDayPage').then((m) => ({
+      default: m.CloseDayPage,
+    })),
+  ),
+  stock: retryableLazy(() =>
+    import('@/features/inventory/StockPage').then((m) => ({
+      default: m.StockPage,
+    })),
+  ),
+  admitted: retryableLazy(() =>
+    import('@/features/patients/AdmittedPage').then((m) => ({
+      default: m.AdmittedPage,
+    })),
+  ),
+  patients: retryableLazy(() =>
+    import('@/features/patients/PatientsPage').then((m) => ({
+      default: m.PatientsPage,
+    })),
+  ),
+  try: retryableLazy(() =>
+    import('@/features/patients/TrySavingPage').then((m) => {
+      const TryRoute = () => createElement(m.TrySavingPage)
+      return { default: TryRoute }
+    }),
+  ),
+  pharmacy: retryableLazy(() =>
+    import('@/features/pharmacy/PharmacyPage').then((m) => ({
+      default: m.PharmacyPage,
+    })),
+  ),
+  reports: retryableLazy(() =>
+    import('@/features/reports/ReportsPage').then((m) => ({
+      default: m.ReportsPage,
+    })),
+  ),
+  settings: retryableLazy(() =>
+    import('@/features/settings/SettingsPage').then((m) => ({
+      default: m.SettingsPage,
+    })),
+  ),
+} as const
 
-export type ModuleSettings = Record<ModuleCode, boolean>
-
-/** Toggle pharmacy and inventory together here. */
-const HAS_PHARMACY = true
-
-export const DEFAULT_MODULES: ModuleSettings = {
-  cashier: true,
-  patients: true,
-  pharmacy: HAS_PHARMACY,
-  inventory: HAS_PHARMACY,
-  reports: true,
-  settings: true,
+export function preloadMenuRoute(subPath: string): Promise<void> {
+  const handle = ROUTE_HANDLES[subPath as keyof typeof ROUTE_HANDLES]
+  if (!handle) return Promise.resolve()
+  const pending: Array<Promise<unknown>> = [handle.preload()]
+  // Load shared route wrappers concurrently so an opened area page never chains 2-3 RTTs
+  if (subPath !== 'reports' && subPath !== 'settings') {
+    pending.push(loadWithRetry(() => import('@/components/shared/ListPage')))
+    pending.push(loadWithRetry(() => import('@/components/shared/EmptyState')))
+  }
+  return Promise.all(pending)
+    .then(() => undefined)
+    .catch(() => undefined)
 }
 
-export function normalizeModuleSettings(
-  settings: ModuleSettings = DEFAULT_MODULES,
-): ModuleSettings {
-  const hasPharmacy = Boolean(settings.pharmacy && settings.inventory)
-  return {
-    cashier: true,
-    patients: true,
-    pharmacy: hasPharmacy,
-    inventory: hasPharmacy,
-    reports: true,
-    settings: true,
+const PRELOAD_ROUTE_ORDER: ReadonlyArray<keyof typeof ROUTE_HANDLES> = [
+  'cashier',
+  'patients',
+  'admitted',
+  'close-day',
+  'pharmacy',
+  'stock',
+  'reports',
+  'settings',
+  'try',
+]
+
+export async function preloadAllRouteModulesSequentially(
+  shouldPause: () => boolean,
+  waitIdleStep: () => Promise<boolean>,
+): Promise<void> {
+  const steps: Array<() => Promise<unknown>> = [
+    () => loadWithRetry(() => import('@/components/shared/ListPage'), 2),
+    () => loadWithRetry(() => import('@/components/shared/EmptyState'), 2),
+    ...PRELOAD_ROUTE_ORDER.map((k) => () => ROUTE_HANDLES[k].preload()),
+    () => loadWithRetry(() => import('@/sync/ops/op.set_aside'), 2),
+  ]
+  for (const step of steps) {
+    const ok = await waitIdleStep()
+    if (!ok) return
+    while (shouldPause()) {
+      await new Promise((r) => setTimeout(r, 150))
+      if (!(await waitIdleStep())) return
+    }
+    await step().catch(() => undefined)
   }
 }
+
+const CashierPage = ROUTE_HANDLES.cashier.Component
+const CloseDayPage = ROUTE_HANDLES['close-day'].Component
+const StockPage = ROUTE_HANDLES.stock.Component
+const AdmittedPage = ROUTE_HANDLES.admitted.Component
+const PatientsPage = ROUTE_HANDLES.patients.Component
+const TrySavingPage = ROUTE_HANDLES.try.Component
+const PharmacyPage = ROUTE_HANDLES.pharmacy.Component
+const ReportsPage = ROUTE_HANDLES.reports.Component
+const SettingsPage = ROUTE_HANDLES.settings.Component
+
+export { normalizeModuleSettings, type ModuleCode, type ModuleSettings }
 
 export interface MenuEntry {
   id: string
   module: ModuleCode
+  allowedRoles: readonly RoleCode[]
+  sampleOnly?: boolean
   path: string
   labelKey: string
   Icon: LucideIcon
@@ -63,6 +142,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'cashier',
     module: 'cashier',
+    allowedRoles: ['cashier'],
     path: 'cashier',
     labelKey: 'common:menu.cashier',
     Icon: ReceiptText,
@@ -71,6 +151,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'patients',
     module: 'patients',
+    allowedRoles: ['cashier'],
     path: 'patients',
     labelKey: 'common:menu.patients',
     Icon: Users,
@@ -79,6 +160,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'admitted',
     module: 'patients',
+    allowedRoles: ['cashier'],
     path: 'admitted',
     labelKey: 'common:menu.admitted',
     Icon: BedDouble,
@@ -87,6 +169,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'close-day',
     module: 'cashier',
+    allowedRoles: ['cashier'],
     path: 'close-day',
     labelKey: 'common:menu.closeDay',
     Icon: Calculator,
@@ -95,6 +178,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'pharmacy',
     module: 'pharmacy',
+    allowedRoles: ['pharmacist'],
     path: 'pharmacy',
     labelKey: 'common:menu.pharmacy',
     Icon: Pill,
@@ -103,6 +187,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'stock',
     module: 'inventory',
+    allowedRoles: ['storekeeper'],
     path: 'stock',
     labelKey: 'common:menu.stock',
     Icon: Package,
@@ -111,6 +196,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'reports',
     module: 'reports',
+    allowedRoles: ['viewer', 'admin'],
     path: 'reports',
     labelKey: 'common:menu.reports',
     Icon: BarChart3,
@@ -119,16 +205,35 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'settings',
     module: 'settings',
+    allowedRoles: ['admin'],
     path: 'settings',
     labelKey: 'common:menu.settings',
     Icon: Settings,
     Component: SettingsPage,
   },
+  {
+    id: 'try',
+    module: 'patients',
+    allowedRoles: [],
+    sampleOnly: true,
+    path: 'try',
+    labelKey: 'common:menu.trySaving',
+    Icon: FlaskConical,
+    Component: TrySavingPage,
+  },
 ] as const
 
 export function getEnabledMenuItems(
-  settings: ModuleSettings = DEFAULT_MODULES,
+  settings: ModuleSettings,
+  roles?: readonly string[],
+  isSample = false,
 ): readonly MenuEntry[] {
   const normalized = normalizeModuleSettings(settings)
-  return APP_MENU_ITEMS.filter((item) => normalized[item.module])
+  return APP_MENU_ITEMS.filter((item) => {
+    if (item.sampleOnly && !isSample) return false
+    if (!normalized[item.module]) return false
+    if (item.allowedRoles.length === 0) return true
+    if (!roles || roles.length === 0) return true
+    return item.allowedRoles.some((allowed) => roles.includes(allowed))
+  })
 }

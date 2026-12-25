@@ -32,7 +32,10 @@ export function Toast({
 }: ToastProps) {
   const timeoutMs = durationMs ?? (onUndo ? 6000 : 4000)
   const onCloseRef = useRef(onClose)
-  onCloseRef.current = onClose
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
 
   useEffect(() => {
     if (!open || timeoutMs <= 0) return

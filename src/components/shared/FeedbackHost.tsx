@@ -83,7 +83,7 @@ export function FeedbackViewport({
     <div
       data-slot="feedback-viewport"
       className={cn(
-        'pointer-events-none sticky bottom-6 z-40 mt-auto w-full px-6 md:pr-panel',
+        'pointer-events-none absolute inset-x-0 bottom-6 z-40 w-full px-6 md:pr-panel',
         className,
       )}
     >

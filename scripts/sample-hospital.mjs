@@ -202,10 +202,10 @@ async function seedBatched(
   }
 
   await runChunks('products', products, 2000)
-  await runChunks('patients', patients, 5000)
-  await runChunks('visits', visits, 10000)
-  await runChunks('bill_items', billItems, 20000)
-  await runChunks('payments', payments, 20000)
+  await runChunks('patients', patients, 2500)
+  await runChunks('visits', visits, 5000)
+  await runChunks('bill_items', billItems, 10000)
+  await runChunks('payments', payments, 10000)
 }
 
 async function main() {

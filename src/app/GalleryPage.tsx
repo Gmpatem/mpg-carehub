@@ -84,7 +84,6 @@ import {
   brandColours,
   type BrandColour,
 } from '@/config/brand'
-import { brandFileUrl } from '@/config/hospital'
 import i18n, { setAppLanguage, type AppLanguage } from '@/i18n'
 import galleryEn from '@/i18n/en/gallery.json'
 import galleryFr from '@/i18n/fr/gallery.json'
@@ -179,7 +178,7 @@ export function GalleryPage() {
   const [notesValue, setNotesValue] = useState('')
   const [passwordValue, setPasswordValue] = useState('12345678')
   const [method, setMethod] = useState('cash')
-  const [pinValue, setPinValue] = useState('12')
+  const [pinValue, setPinValue] = useState('')
   const [searchValue, setSearchValue] = useState('')
   const [layoutSearchValue, setLayoutSearchValue] = useState('')
   const [quantityValue, setQuantityValue] = useState(2)
@@ -979,7 +978,7 @@ export function GalleryPage() {
               />
               <HospitalMark
                 shortName={t('gallery:states.hospitalWithLogo')}
-                logoUrl={brandFileUrl('palm-valley', 'logo.png')}
+                logoUrl="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='teal'/%3E%3Cpath d='M26 14h12v12h12v12H38v12H26V38H14V26h12z' fill='white'/%3E%3C/svg%3E"
                 variant="menu"
               />
             </div>
@@ -991,7 +990,7 @@ export function GalleryPage() {
               {t('gallery:sections.layouts')}
             </h2>
 
-            <div className="flex h-96 flex-col overflow-hidden rounded-md border border-line p-4">
+            <div className="flex h-144 flex-col overflow-hidden rounded-md border border-line p-4">
               <WorkPage
                 title={t('gallery:layouts.workTitle')}
                 subtitle={t('gallery:layouts.workSubtitle')}
@@ -1170,7 +1169,10 @@ export function GalleryPage() {
           </section>
         </div>
 
-        <FeedbackViewport store={galleryFeedback} />
+        <FeedbackViewport
+          store={galleryFeedback}
+          className="fixed inset-x-0 bottom-6 z-40"
+        />
       </div>
     </TooltipProvider>
   )

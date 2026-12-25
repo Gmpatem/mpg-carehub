@@ -13,6 +13,23 @@ export type BrandLookupResult =
   | { status: 'not_found' }
   | { status: 'connection_error' }
 
+export function syncFaviconLink(iconUrl: string | null) {
+  if (typeof document === 'undefined') return
+  const existing =
+    document.head.querySelector<HTMLLinkElement>('link[rel="icon"]')
+  if (!iconUrl) {
+    existing?.remove()
+    return
+  }
+  const link = existing ?? document.createElement('link')
+  link.rel = 'icon'
+  link.type = 'image/png'
+  link.href = iconUrl
+  if (!existing) {
+    document.head.appendChild(link)
+  }
+}
+
 function isCacheableAssetResponse(response: Response): boolean {
   if (!response.ok) return false
   const contentType = response.headers.get('content-type') ?? ''
@@ -40,6 +57,10 @@ export function readCachedHospitalBrand(code: string): HospitalBrand | null {
         logo:
           typeof parsed.logo === 'string'
             ? brandFileUrl(normalized, parsed.logo)
+            : undefined,
+        icon192:
+          typeof parsed.icon192 === 'string'
+            ? brandFileUrl(normalized, parsed.icon192)
             : undefined,
       }
     }
@@ -136,6 +157,9 @@ async function cacheHospitalBrandAssets(code: string, brand: HospitalBrand) {
     if (brand.logo) {
       await cacheAssetUrl(cache, brand.logo)
     }
+    if (brand.icon192) {
+      await cacheAssetUrl(cache, brand.icon192)
+    }
   } catch {
     // Ignore cache storage errors
   }
@@ -155,9 +179,16 @@ export async function loadHospitalBrand(
     const response = await fetch(brandFileUrl(code, 'brand.json'))
     if (!response.ok) {
       if (cached) return { status: 'ok', brand: cached }
-      return response.status === 404
-        ? { status: 'not_found' }
-        : { status: 'connection_error' }
+      if (response.status === 404) {
+        return { status: 'not_found' }
+      }
+      if (response.status === 400) {
+        const bodyText = await response.text().catch(() => '')
+        if (bodyText.includes('not_found')) {
+          return { status: 'not_found' }
+        }
+      }
+      return { status: 'connection_error' }
     }
 
     const contentType = response.headers.get('content-type') ?? ''
@@ -191,7 +222,12 @@ export async function loadHospitalBrand(
         typeof data.logo === 'string'
           ? brandFileUrl(code, data.logo)
           : undefined,
+      icon192:
+        typeof data.icon192 === 'string'
+          ? brandFileUrl(code, data.icon192)
+          : undefined,
     }
+    syncFaviconLink(brand.icon192 ?? null)
     writeCachedHospitalBrand(brand)
     void cacheHospitalBrandAssets(code, brand)
 

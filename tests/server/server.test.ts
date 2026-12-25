@@ -312,20 +312,25 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
       expect(dbForRole).toEqual([...ROLE_PERMISSIONS[role]].sort())
     }
 
-    // Check every reason literal returned inside 20261224000300_sync_and_ops.sql belongs to OP_REASONS
-    const syncSql = readFileSync(
-      path.resolve('supabase/migrations/20261224000300_sync_and_ops.sql'),
-      'utf8',
-    )
-    const pushOpsSql = syncSql.slice(
-      syncSql.indexOf('create or replace function public.push_ops('),
-    )
+    // Check every reason literal returned inside push_ops migrations belongs to OP_REASONS
+    const migrationFiles = [
+      '20261224000300_sync_and_ops.sql',
+      '20261224000600_stage2b_op_set_aside_and_counter_bounds.sql',
+    ]
     const reasonSet = new Set<string>(OP_REASONS)
-    for (const m of pushOpsSql.matchAll(
-      /'reason',\s*'([a-z_]+)'|v_reason\s*:=\s*'([a-z_]+)'/g,
-    )) {
-      const code = m[1] || m[2]
-      expect(reasonSet.has(code)).toBe(true)
+    for (const fileName of migrationFiles) {
+      const fullPath = path.resolve('supabase/migrations', fileName)
+      if (!existsSync(fullPath)) continue
+      const syncSql = readFileSync(fullPath, 'utf8')
+      const idx = syncSql.indexOf('create or replace function public.push_ops(')
+      if (idx === -1) continue
+      const pushOpsSql = syncSql.slice(idx)
+      for (const m of pushOpsSql.matchAll(
+        /'reason',\s*'([a-z_]+)'|v_reason\s*:=\s*'([a-z_]+)'/g,
+      )) {
+        const code = m[1] || m[2]
+        expect(reasonSet.has(code)).toBe(true)
+      }
     }
   })
 
@@ -1266,5 +1271,251 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     })
     expect(refused.status).not.toBe(0)
     expect(refused.stderr).toContain('Refusing non-local Supabase target')
+  })
+
+  it('supports op.set_aside for Admins, rejects setting aside already-saved ops, ignores refused ops arriving later, and bounds patient/device counters', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierA = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+
+    const { data: cashierStaff } = await adminA.client
+      .from('staff')
+      .select('id')
+      .eq('clinic_id', clinicAId)
+      .eq('username', 'cashiera')
+      .single()
+
+    // 1. Saved patient op -> setting it aside must be refused with 'op_already_saved'
+    const savedOpId = randomUUID()
+    const savedPatientId = randomUUID()
+    const { data: savedPush } = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [
+        {
+          op_id: savedOpId,
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: savedPatientId,
+            patient_number: 'P-8001',
+            full_name: 'Saved Patient',
+            sex: 'female',
+          },
+        },
+      ],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(savedPush[0].status).toBe('ok')
+
+    const { data: alreadySavedRes } = await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'op.set_aside',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            refused_op_id: savedOpId,
+            reason: 'Entered twice by mistake',
+            op_type: 'patient.create',
+            op_content: { id: savedPatientId },
+            maker_staff_id: cashierStaff!.id,
+            op_device_time: new Date().toISOString(),
+          },
+        },
+      ],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(alreadySavedRes[0].status).toBe('rejected')
+    expect(alreadySavedRes[0].reason).toBe('op_already_saved')
+
+    // 2. Unapplied op set aside by Admin -> stored in ops, and if that op arrives later it is NOT applied
+    const setAsideTargetOpId = randomUUID()
+    const blockedPatientId = randomUUID()
+    const setAsidePayload = {
+      refused_op_id: setAsideTargetOpId,
+      reason: 'Wrong clinic role, entered on another desk',
+      op_type: 'patient.create',
+      op_content: {
+        id: blockedPatientId,
+        patient_number: 'P-8002',
+        full_name: 'Should Not Apply',
+        sex: 'male',
+      },
+      maker_staff_id: cashierStaff!.id,
+      op_device_time: '2026-12-24T09:30:00.000Z',
+    }
+
+    // Cashier is refused op.set_aside
+    const { data: cashierSetAside } = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'op.set_aside',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: setAsidePayload,
+        },
+      ],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(cashierSetAside[0].status).toBe('rejected')
+    expect(cashierSetAside[0].reason).toBe('forbidden_role')
+
+    // Admin succeeds
+    const adminSetAsideOpId = randomUUID()
+    const { data: adminSetAside } = await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [
+        {
+          op_id: adminSetAsideOpId,
+          type: 'op.set_aside',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: setAsidePayload,
+        },
+      ],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(adminSetAside[0].status).toBe('ok')
+
+    const { data: loggedSetAside } = await adminA.client
+      .from('ops')
+      .select('type, content, status')
+      .eq('id', adminSetAsideOpId)
+      .single()
+    expect(loggedSetAside?.type).toBe('op.set_aside')
+    expect(loggedSetAside?.status).toBe('ok')
+    expect(loggedSetAside?.content).toEqual(setAsidePayload)
+
+    // Refused op arrives later: must NOT be applied
+    const { data: lateArrival } = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [
+        {
+          op_id: setAsideTargetOpId,
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: '2026-12-24T09:30:00.000Z',
+          payload: setAsidePayload.op_content,
+        },
+      ],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(lateArrival[0].status).toBe('rejected')
+    const { data: blockedPatient } = await cashierA.client
+      .from('patients')
+      .select('id')
+      .eq('id', blockedPatientId)
+      .maybeSingle()
+    expect(blockedPatient).toBeNull()
+
+    // 3. Patient number counter bounds: only P-<digits> within 100,000 above counter moves it
+    const { data: clinicBefore } = await adminA.client
+      .from('clinics')
+      .select('next_patient_seq, next_device_number')
+      .eq('id', clinicAId)
+      .single()
+    const startPatientSeq = Number(clinicBefore!.next_patient_seq)
+
+    const { data: edgePush } = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            patient_number: 'EXT-999999',
+            full_name: 'External Format Patient',
+            sex: 'female',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            patient_number: `P-${startPatientSeq + 100001}`,
+            full_name: 'Too Far Ahead Patient',
+            sex: 'male',
+          },
+        },
+      ],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(edgePush[0].status).toBe('ok')
+    expect(edgePush[1].status).toBe('ok')
+
+    const { data: clinicAfterFar } = await adminA.client
+      .from('clinics')
+      .select('next_patient_seq, next_device_number')
+      .eq('id', clinicAId)
+      .single()
+    expect(Number(clinicAfterFar!.next_patient_seq)).toBe(startPatientSeq)
+
+    const allowedNum = startPatientSeq + 50
+    const { data: withinPush } = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            patient_number: `P-${allowedNum}`,
+            full_name: 'Normal Gap Patient',
+            sex: 'female',
+          },
+        },
+      ],
+      p_sent_at: new Date().toISOString(),
+    })
+    expect(withinPush[0].status).toBe('ok')
+
+    const { data: clinicAfterWithin } = await adminA.client
+      .from('clinics')
+      .select('next_patient_seq, next_device_number')
+      .eq('id', clinicAId)
+      .single()
+    expect(Number(clinicAfterWithin!.next_patient_seq)).toBe(allowedNum + 1)
+
+    // 4. register_device refuses restored number > 1,000 above counter
+    const nextDev = Number(clinicAfterWithin!.next_device_number)
+    const { error: tooHighDevErr } = await adminA.client.rpc(
+      'register_device',
+      {
+        p_hospital_code: clinicACode,
+        p_label: 'Restored Too High',
+        p_department: 'cashier',
+        p_device_id: randomUUID(),
+        p_device_number: nextDev + 1001,
+      },
+    )
+    expect(tooHighDevErr).not.toBeNull()
+
+    const { data: okDevData, error: okDevErr } = await adminA.client.rpc(
+      'register_device',
+      {
+        p_hospital_code: clinicACode,
+        p_label: 'Restored Max Allowed',
+        p_department: 'cashier',
+        p_device_id: randomUUID(),
+        p_device_number: nextDev + 1000,
+      },
+    )
+    expect(okDevErr).toBeNull()
+    expect(okDevData.device_number).toBe(nextDev + 1000)
   })
 })

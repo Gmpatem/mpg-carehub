@@ -43,8 +43,12 @@ describe('permissions rules', () => {
     expect(roleAllowsAction(['admin'], 'service.save')).toBe(true)
     expect(roleAllowsAction(['admin'], 'product.save')).toBe(true)
     expect(roleAllowsAction(['admin'], 'clinic.save')).toBe(true)
+    expect(roleAllowsAction(['admin'], 'op.set_aside')).toBe(true)
     expect(roleAllowsAction(['admin'], 'patient.create')).toBe(false)
     expect(roleAllowsAction(['admin'], 'payment.record')).toBe(false)
+    expect(roleAllowsAction(['cashier'], 'op.set_aside')).toBe(false)
+    expect(roleAllowsAction(['pharmacist'], 'op.set_aside')).toBe(false)
+    expect(roleAllowsAction(['storekeeper'], 'op.set_aside')).toBe(false)
 
     expect(
       getAllowedActionsForRoles(['cashier', 'pharmacist']).has(

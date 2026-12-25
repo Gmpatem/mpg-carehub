@@ -1,6 +1,6 @@
 # CareHub design system: Clear desk
 
-Version 1.8. Locked on 24 December 2026.
+Version 1.9. Locked on 24 December 2026.
 
 This file is the only source for how CareHub looks and is worded. `docs/SPEC.md` decides what the app does. If a screen is not described here, build it from the page layouts and components below. Do not invent a new look.
 
@@ -23,14 +23,15 @@ This file is the only source for how CareHub looks and is worded. `docs/SPEC.md`
 
 ## 2. Tokens
 
-Four finished files come with this document. Copy them as they are. If one is missing, stop and ask for it: do not write your own.
+Five finished files come with this document. Copy them as they are. If one is missing, stop and ask for it: do not write your own.
 
 | File | Holds |
 |---|---|
 | `src/styles/tokens.css` | Every colour, size, corner, shadow, width and time. The only place values are written. |
 | `src/styles/theme.css` | Connects the tokens to Tailwind and shadcn/ui names. It also removes Tailwind's own colours, text sizes, corners, shadows and animations, so a class such as `bg-red-500` does nothing. |
 | `src/styles/motion.css` | All movement, using the times in `tokens.css` |
-| `src/styles/index.css` | Loads the three files above and the font. The only stylesheet the app imports. |
+| `src/styles/states.css` | How open, checked and selected states of shadcn/ui parts are recognised, such as `data-open:` and `data-checked:`. Without it they silently lose their look. |
+| `src/styles/index.css` | Loads the four files above and the font. The only stylesheet the app imports. |
 
 Useful class names: `bg-main`, `text-ink-quiet`, `border-control`, `text-sm` (14), `text-base` (16), `text-lg` (18), `text-2xl` (24), `text-4xl` (40), `rounded-md` (6), `rounded-sm` (4), `shadow-lg`, `h-control` (48), `h-control-sm` (44), `h-control-lg` (56), `h-row` (52), `w-menu`, `w-panel`, `max-w-dialog`, `animate-page`, `animate-dialog`, `animate-glow`.
 
@@ -218,7 +219,7 @@ With one Admin only, a Notice on the Staff page says "Add a second Admin, so the
 - Above it, in one line: "On each computer, open this address in Chrome and log in.", then the address in 18 px bold with a **Copy** button.
 - Columns: Computer, Department, Last sync, and a **Change** button, which opens a dialog with the name and department. Test scanner and the sound choice for this computer are on the same page.
 
-**Services, drugs and stock by hand:** typing, and ticking from the ready drug list, are the only ways to enter them. Three choice buttons at the top: Services, Drugs, Prices and stock. Without a pharmacy, only Services is there. They are in Settings, and a Storekeeper finds Prices and stock under Stock, with the price as plain text.
+**Services, drugs and stock by hand:** typing, and ticking from the ready drug list, are the only ways to enter them. They are three of the sections in Settings: Services, Drugs, Prices and stock. Without a pharmacy, only Services is there. An Admin finds them in Settings, and a Storekeeper finds Prices and stock under Stock, with the price as plain text.
 
 - **Services:** an `EntryTable` with Name, Category and Price.
 - **Drugs:** a search box, then a list with a tick box, drug, strength and form. Rows are 52 px high and the whole row can be pressed. Two choice buttons filter it: "All" and "Chosen", with the number chosen. Each tick is saved at once. When nothing matches, the last row is **Add "Coartem 20/120"**, which opens a dialog for name, strength and form.
@@ -261,13 +262,13 @@ Computers are shared. Any person can use any computer, and changing person takes
 
 | Layout | Structure | Screens |
 |---|---|---|
-| **Work page** | Left: search box, then the table or form. Right: a 304 px panel with the facts and, at its bottom, the main button and up to two other buttons. | Bill, New patient, Dispense, Admit, Discharge, Receive stock, Send to pharmacy, Count stock, Close the day |
+| **Work page** | Left: search box, then the table or form. Right: a 304 px panel with the facts and, at its bottom, the main button and up to two other buttons. | Bill, New patient, Dispense, Admit, Discharge, Receive stock, Send out stock, Count stock, Close the day |
 | **List page** | Title with the main button at the top right, then the search box and filters, then one table across the page. | Cashier home, Patients, Admitted, Pharmacy waiting list, Stock, Staff, Services, Products, Debts, Closings |
 | **Report page** | Title with Export to Excel, then date and report choice, then one row of key figures, then tables. No charts in the test version. | Overview, Daily, Stock report |
 | **Dialog** | One short task over the current page. | Take payment, Refund, Correct, Cancel item, Return, Add or edit staff, price or product |
 
 - Detail pages (Patient, Product) use the work page layout, with the facts and buttons in the right panel.
-- The Admin's settings sections and the reports use the choice buttons (section 4), not extra menu items.
+- The Admin's settings sections and the reports use one row of choice buttons (section 4), not extra menu items. Settings: Hospital, Staff, Services, Drugs, Prices and stock, Computers, About. Reports: Overview, Daily, Debts, Closings, Stock, Activity log, Issues. A date field comes after the row, so the buttons stay in the same place.
 - Login, the hospital code page, setting a password and choosing a PIN use one centred white box, 400 px wide, without the menu. The lock screen and "What is this computer mainly for?" use the same box at 560 px.
 - When a table is longer than the screen, the table area scrolls. The right panel, its buttons and the search box stay visible.
 
@@ -371,8 +372,8 @@ White box, 16 px inside. From the top: title and status label, lines of facts at
 |---|---|---|
 | ok | Paid, Active, Complete | Payé, Actif, Complet |
 | warn | Part-paid, Low, Expiring, Price needed, Count needed | Payé en partie, Stock bas, Expire bientôt, Prix à fixer, Quantité à saisir |
-| bad | Unpaid, Emergency, Expired, Out of stock | Impayé, Urgence, Périmé, Rupture de stock |
-| info | Credit, Admitted, Walk-in, Cancelled, Deactivated, COPY | Avoir, Hospitalisé, Vente directe, Annulé, Désactivé, COPIE |
+| bad | Unpaid, Emergency, Expired, Out of stock, Not saved | Impayé, Urgence, Périmé, Rupture de stock, Non enregistré |
+| info | Credit, Admitted, Walk-in, Cancelled, Deactivated, COPY, 2 returned | Avoir, Hospitalisé, Vente directe, Annulé, Désactivé, COPIE, 2 retournés |
 
 A cancelled bill item stays in the table with its words struck through and the label Cancelled.
 
@@ -388,6 +389,12 @@ A cancelled bill item stays in the table with its words struck through and the l
 Below 1200 px, leave out "Saved on this computer" and "Last sync".
 
 Losing the internet never opens a dialog and never blocks work.
+
+**Connection dialog**, opened from the status: Internet, Last sync, Waiting to be sent, then "Needs attention" with one `bad` Notice for each change the server did not accept. It says what the change was, who made it and why it was not accepted.
+
+- The person who made it sees **Try again**. An Admin sees **Set aside**. An Admin who made the change sees both.
+- Set aside changes the content of the same dialog: "Set this change aside?", the change, "It will not be saved, and leaves this computer. The activity log keeps it with your reason.", a Reason field, then **Go back** and **Set aside** (`danger`).
+- Until it is cleared, the row on this computer shows the label Not saved in place of its usual status.
 
 ### Message (`Notice`)
 
@@ -584,9 +591,20 @@ The working drawing "Cashier flow, working" shows the first three. Build them to
 
 **Pay later.** Under Take payment there is always **Pay later**, except on a walk-in sale. It saves the bill and returns to the list, with the balance shown as Unpaid or Part-paid. Leaving a patient's bill in any other way does the same. Nobody is asked for a reason.
 
-**Admit.** Choose the room, type the bed, Enter. The dialog says "No payment is needed now. You can take a deposit at any time."
+**Admit.** Choose the room, type the bed, Enter. The right panel says "No payment is needed now. You can take a deposit at any time."
 
 **Dispense.** Open the bill, check the quantities, Enter. The list returns with the row gone and a short confirmation.
+
+**Send out stock.** One button on the Stock page opens one page, for the pharmacy and for the departments.
+
+- No place is chosen at first, so nothing goes to the wrong place by habit. Products can be added before or after choosing. A hospital without its own pharmacy does not have this page.
+- The main button says what will happen: **Send to pharmacy** when Pharmacy is chosen, **Give to department** for any other place. Before a choice it says **Send out**, is not available, and the line above it says "Choose where it goes."
+- With a department chosen, a line under the choice buttons says "For supplies the staff use up. Drugs for a patient come from the pharmacy.", and the right panel has the field "Note (optional)". The line and the field have reserved space, so nothing moves.
+- The right panel shows the place and the number of products. No prices.
+- If the store count is lower than a quantity typed, the "Count is lower" dialog opens first (see below).
+- After saving, the Stock list returns with the new store counts and a short confirmation: "Sent to the pharmacy. 3 products." or "Given to Laboratory. 3 products." Rows glow as in section 5.
+
+**Count is lower.** The same dialog on Dispense and Send out stock. It opens when the main button is pressed and a count is lower than the quantity typed. Title: "The count is lower than what you typed". One line for each such product: "Gloves: 4 in stock, 10 typed." Then "The count may be wrong. Continue only if you have them in your hand." Buttons: Go back, Continue. Go back changes nothing and puts the cursor in the first such quantity.
 
 **Items given earlier.** Adding to an older or discharged visit uses the same Bill page, with a notice "This visit is closed. Items you add will be marked as late." and a "Given at" date and time field above the search box.
 
@@ -602,10 +620,18 @@ After every task the person lands on their own main list, with the search box re
 | Take payment | Dialog. Amount to pay now, Paid with, Cash given, Change to give at 40 px. Main button "Save and print receipt". For mobile money, Cash given becomes "Reference (optional)". |
 | Pharmacy waiting list | List page. Emergency is at the top right, as an `other` button. A paid walk-in sale shows the name "Walk-in" and its receipt number in the Number column. Columns: Patient, Number, Drugs to give, Last change, Payment. |
 | Dispense | Work page. Columns: Drug, Left to give, Batch, Expiry, Give now. Main button "Dispense all". It becomes "Dispense" when a quantity is lowered. After a scan, the drug shows how many are checked. |
-| Stock | List page. Filters: All, Low, Expiring, Expired, Out of stock, each with its count. Buttons: Count stock, Send to pharmacy and the main one, Receive stock. |
-| Product | Work page. Shows batches, movements, pack sizes and barcodes. Each barcode has its pack size and, for an Admin, a **Remove** button. **Add barcode** opens a dialog: "Scan the box, or type the code", then the pack size. A code in use says "This barcode belongs to Paracetamol 500 mg." |
+| Stock | List page. Filters: All, Low, Expiring, Expired, Out of stock, each with its count. Buttons: Count stock, Send out stock and the main one, Receive stock. |
+| Product | Work page. Shows batches, movements, pack sizes and barcodes. A movement line for a department shows the date, "Given to Ward", the quantity as a minus, who gave it, and the note if there is one. Each barcode has its pack size and, for an Admin, a **Remove** button. **Add barcode** opens a dialog: "Scan the box, or type the code", then the pack size. A code in use says "This barcode belongs to Paracetamol 500 mg." |
 | Receive stock | Work page. Supplier and invoice, then the search box, then rows with Unit, Quantity, Batch and Expiry. |
+| Send out stock | Work page, one page for both Send to pharmacy and Give to department. Left: "Where to?" as choice buttons (Pharmacy, Ward, Laboratory, Theatre, Emergency, Other), then the search box, then rows with Product, In store, Unit, Quantity and remove. See "Send out stock" in section 7. |
 | Daily report | Report page. Key figures: Billed, Received, Refunds, Received less refunds. |
+| Patient | Work page. Left: Visits, then Payments. Panel: details, Total owed, then New bill `F2` and Edit details. |
+| Bill, payments | Under the items, a Payments table with **Refund** and **Correct** in each row. When the bill is in credit, the panel says "To give back" and Take payment is not available. When the pharmacy took back part of a drug, its row shows the label "2 returned" and a **Take off bill** button. Pressing it adds a line under the item with minus 2, and the first line does not change. |
+| Close the day | Work page. Left: a table of received, refunds and expected for each payment method, then Cash counted and Note (optional). Panel: Expected, Counted, Difference, then Close the day. |
+| Admitted | List page. Columns: Patient, Room and bed, Since, Nights, Total, Paid, Balance. |
+| Discharge | Work page. Warnings first, then every item with the room nights. Panel: the payment, then Discharge and print bill, which asks once. |
+| Count stock | Work page. "Main store" or "Pharmacy" as choice buttons, then rows with App says, Counted and Difference. Products that are not counted stay as they are. |
+| Issues | Report page. "To check" and "Checked" as choice buttons, and a **Checked** button in each row. |
 
 ## 9. Words
 
@@ -685,12 +711,38 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Discharge | Faire sortir |
 | Dispense all | Tout délivrer |
 | Receive stock | Recevoir du stock |
+| Send out stock, Send out | Sortir du stock, Sortir |
+| Where to? | Pour qui ? |
 | Send to pharmacy | Envoyer à la pharmacie |
+| Give to department | Donner au service |
+| Ward, Laboratory, Theatre, Emergency, Other (departments) | Hospitalisation, Laboratoire, Bloc opératoire, Urgences, Autre |
+| Choose where it goes. | Choisissez pour qui. |
+| For supplies the staff use up. Drugs for a patient come from the pharmacy. | Pour le matériel utilisé par le personnel. Les médicaments d'un patient viennent de la pharmacie. |
+| Note (optional) | Remarque (facultatif) |
+| Sent to the pharmacy. 3 products. | Envoyé à la pharmacie. 3 produits. |
+| Given to Laboratory. 3 products. | Donné : Laboratoire. 3 produits. |
+| Given to Ward (product page) | Donné : Hospitalisation |
+| The count is lower than what you typed | Le stock affiché est inférieur à la quantité saisie |
+| Gloves: 4 in stock, 10 typed. | Gants : 4 en stock, 10 saisis. |
+| The count may be wrong. Continue only if you have them in your hand. | Le stock affiché est peut-être faux. Continuez seulement si vous avez les articles en main. |
+| Go back | Retour |
 | Count stock | Compter le stock |
 | Export to Excel | Exporter vers Excel |
 | Save | Enregistrer |
 | Cancel (close without saving) | Fermer |
 | Cancel this item | Annuler cet article |
+| 2 returned | 2 retournés |
+| Take off bill | Retirer de la facture |
+| Taken off the bill: 2 Ceftriaxone 1 g. | Retiré de la facture : 2 Ceftriaxone 1 g. |
+| Needs attention | À vérifier |
+| Try again | Réessayer |
+| Not saved | Non enregistré |
+| A payment was not accepted | Un paiement n'a pas été accepté |
+| After an Admin has fixed the cause, press Try again. | Quand un administrateur a corrigé la cause, appuyez sur Réessayer. |
+| Set aside | Écarter |
+| Set this change aside? | Écarter cette modification ? |
+| It will not be saved, and leaves this computer. The activity log keeps it with your reason. | Elle ne sera pas enregistrée et sera retirée de cet ordinateur. Le journal d'activité la garde avec votre motif. |
+| Reason | Motif |
 | Sign out | Se déconnecter |
 | TEST DATA. Do not enter real patients. | DONNÉES DE TEST. N'entrez pas de vrais patients. |
 
@@ -769,6 +821,7 @@ If a screen seems to need one of these, stop and ask.
 | 1.6 | 24 December 2026 | Simpler setup without join codes. Lock screen with a PIN, one menu for all roles, typing services, drugs and stock by hand, and the Price needed label. | Malcom wants any person to work on any computer, and most hospitals start from paper |
 | 1.7 | 24 December 2026 | What every barcode scan shows, with an optional sound, the scanner test and the barcode list. | Malcom wants USB scanners in the first version |
 | 1.8 | 24 December 2026 | Smaller first version. The setup guide, other paper sizes, stop-paying notices, the logo on papers and Excel import wait until after the first trial. | Agreed by Malcom |
+| 1.9 | 24 December 2026 | Send out stock: one page for Send to pharmacy and the new Give to department, built in Stage 5. The Connection dialog and the label Not saved. Seven more screens in section 8, and one row of sections in Settings and Reports. One "Count is lower" dialog for Dispense and Send out stock. `states.css` added to the token files. The look does not change. | Follows the spec |
 
 ## 13. Changing the UI safely
 

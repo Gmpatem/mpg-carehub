@@ -96,9 +96,33 @@ function RowInner<T extends { id: string }>({
   )
 }
 
-const MemoTableRow = memo(RowInner) as typeof RowInner
+function shallowEqualRow(
+  a: Record<string, unknown>,
+  b: Record<string, unknown>,
+): boolean {
+  if (a === b) return true
+  const keysA = Object.keys(a)
+  const keysB = Object.keys(b)
+  if (keysA.length !== keysB.length) return false
+  for (const k of keysA) {
+    if (!Object.is(a[k], b[k])) return false
+  }
+  return true
+}
 
-export function DataTable<T extends { id: string }>({
+const MemoTableRow = memo(RowInner, (prev, next) => {
+  return (
+    prev.columns === next.columns &&
+    prev.highlighted === next.highlighted &&
+    prev.onRowOpen === next.onRowOpen &&
+    shallowEqualRow(
+      prev.row as Record<string, unknown>,
+      next.row as Record<string, unknown>,
+    )
+  )
+}) as typeof RowInner
+
+function DataTableInner<T extends { id: string }>({
   columns,
   rows,
   totals,
@@ -189,3 +213,5 @@ export function DataTable<T extends { id: string }>({
     </div>
   )
 }
+
+export const DataTable = memo(DataTableInner) as typeof DataTableInner

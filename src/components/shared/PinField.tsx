@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { cn } from 'cn'
 
 export interface PinFieldProps {
@@ -26,7 +26,21 @@ export function PinField({
   className,
 }: PinFieldProps) {
   const inputRef = useRef<HTMLInputElement>(null)
+  const prevErrorRef = useRef<string | undefined>(error)
   const digits = value.replace(/\D+/g, '').slice(0, 4)
+
+  useEffect(() => {
+    const prevError = prevErrorRef.current
+    prevErrorRef.current = error
+    if (error && error !== prevError) {
+      if (digits.length > 0) {
+        onChange('')
+      }
+      if (!disabled) {
+        inputRef.current?.focus()
+      }
+    }
+  }, [error, digits.length, disabled, onChange])
 
   return (
     <div data-slot="pin-field" className={cn('flex flex-col gap-2', className)}>
@@ -34,7 +48,7 @@ export function PinField({
 
       <div
         onClick={() => inputRef.current?.focus()}
-        className="relative flex w-fit items-center gap-3"
+        className="relative flex w-fit items-center gap-2"
       >
         <input
           ref={inputRef}

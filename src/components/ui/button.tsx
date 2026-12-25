@@ -40,6 +40,8 @@ export interface ButtonProps
   shortcut?: string
 }
 
+const WORKING_DELAY_MS = 300
+
 function Button({
   className,
   variant = 'main',
@@ -52,6 +54,21 @@ function Button({
   children,
   ...props
 }: ButtonProps) {
+  const [delayedLoading, setDelayedLoading] = React.useState(false)
+
+  React.useEffect(() => {
+    if (!loading) return
+    const timer = window.setTimeout(() => {
+      setDelayedLoading(true)
+    }, WORKING_DELAY_MS)
+    return () => {
+      window.clearTimeout(timer)
+      setDelayedLoading(false)
+    }
+  }, [loading])
+
+  const showWorking = Boolean(loading && delayedLoading)
+
   if (asChild) {
     return (
       <Slot.Root
@@ -66,36 +83,54 @@ function Button({
     )
   }
 
+  const idleContent = (
+    <>
+      {children}
+      {shortcut ? (
+        <kbd className="rounded-sm border border-current/40 px-1.5 text-sm font-semibold leading-none py-0.5">
+          {shortcut}
+        </kbd>
+      ) : null}
+    </>
+  )
+
   return (
     <button
       data-slot="button"
       data-variant={variant}
       data-size={size}
       data-loading={loading ? 'true' : undefined}
+      data-working={showWorking ? 'true' : undefined}
       disabled={disabled || loading}
       className={cn(
         buttonVariants({ variant, size, className }),
-        loading && variant === 'main' && 'bg-main-dark text-on-main',
+        showWorking &&
+          'inline-grid grid-cols-1 grid-rows-1 justify-items-center',
+        loading &&
+          showWorking &&
+          variant === 'main' &&
+          'bg-main-dark text-on-main',
       )}
       {...props}
     >
-      {loading ? (
+      {showWorking ? (
         <>
           <span
             aria-hidden="true"
-            className="size-4 rounded-full border-2 border-current border-t-transparent animate-ring"
-          />
-          <span>{loadingLabel ?? children}</span>
+            className="invisible col-start-1 row-start-1 inline-flex items-center justify-center gap-2"
+          >
+            {idleContent}
+          </span>
+          <span className="col-start-1 row-start-1 inline-flex items-center justify-center gap-2">
+            <span
+              aria-hidden="true"
+              className="size-4 rounded-full border-2 border-current border-t-transparent animate-ring"
+            />
+            <span>{loadingLabel ?? children}</span>
+          </span>
         </>
       ) : (
-        <>
-          {children}
-          {shortcut ? (
-            <kbd className="rounded-sm border border-current/40 px-1.5 text-sm font-semibold leading-none py-0.5">
-              {shortcut}
-            </kbd>
-          ) : null}
-        </>
+        idleContent
       )}
     </button>
   )

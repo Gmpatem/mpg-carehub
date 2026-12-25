@@ -1,5 +1,5 @@
 begin;
-select plan(26);
+select plan(31);
 
 do $$
 declare
@@ -54,7 +54,7 @@ declare
   v_role text;
   v_ops text[] := array[
     'patient.create', 'patient.update', 'service.save', 'product.save',
-    'barcode.link', 'clinic.save', 'payment.record', 'dispense.record', 'stock.receive'
+    'barcode.link', 'clinic.save', 'op.set_aside', 'payment.record', 'dispense.record', 'stock.receive'
   ];
 begin
   perform set_config('role', 'authenticated', true);
@@ -448,5 +448,110 @@ select throws_ok(
   'clinics.short_name rejects more than 30 characters'
 );
 
+-- 27. op.set_aside refuses already-saved ops with op_already_saved
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000005","role":"authenticated"}';
+select is(
+  (public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '45000000-0000-4000-8000-000000000001',
+    'type', 'op.set_aside',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'refused_op_id', '44000000-0000-4000-8000-000000000001',
+      'reason', 'Already on server',
+      'op_type', 'patient.create',
+      'op_content', jsonb_build_object('id', '52000000-0000-4000-8000-000000000001'),
+      'maker_staff_id', '11111111-1111-4111-8111-000000000001',
+      'op_device_time', now()::text
+    )
+  )), now())->0->>'reason'),
+  'op_already_saved',
+  'op.set_aside refuses setting aside an already saved op'
+);
+
+-- 28. op.set_aside succeeds for unapplied op and blocks its later arrival
+select is(
+  (public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '45000000-0000-4000-8000-000000000002',
+    'type', 'op.set_aside',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'refused_op_id', '45000000-0000-4000-8000-000000000099',
+      'reason', 'Abandoned after role error',
+      'op_type', 'patient.create',
+      'op_content', jsonb_build_object('id', '53000000-0000-4000-8000-000000000099', 'patient_number', 'P-0099', 'full_name', 'Skip Me', 'sex', 'female'),
+      'maker_staff_id', '11111111-1111-4111-8111-000000000001',
+      'op_device_time', now()::text
+    )
+  )), now())->0->>'status'),
+  'ok',
+  'op.set_aside stores unapplied op details for Admin'
+);
+
+select is(
+  (public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '45000000-0000-4000-8000-000000000099',
+    'type', 'patient.create',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object('id', '53000000-0000-4000-8000-000000000099', 'patient_number', 'P-0099', 'full_name', 'Skip Me', 'sex', 'female')
+  )), now())->0->>'reason'),
+  'op_set_aside',
+  'Set-aside op arriving later is rejected and not applied'
+);
+
+-- 30. Patient counter ignores non-P-<digits> or jumps > 100,000 above counter
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000001","role":"authenticated"}';
+do $$
+declare
+  v_before bigint;
+  v_after bigint;
+begin
+  select next_patient_seq into v_before
+  from public.clinics
+  where id = '10000000-0000-4000-8000-000000000001';
+
+  perform public.push_ops('clinic-a', jsonb_build_array(
+    jsonb_build_object(
+      'op_id', '46000000-0000-4000-8000-000000000001',
+      'type', 'patient.create',
+      'device_id', '10000000-dddd-4000-8000-000000000001',
+      'created_at', now()::text,
+      'payload', jsonb_build_object('id', '54000000-0000-4000-8000-000000000001', 'patient_number', 'EXT-55555', 'full_name', 'Ext Pat', 'sex', 'male')
+    ),
+    jsonb_build_object(
+      'op_id', '46000000-0000-4000-8000-000000000002',
+      'type', 'patient.create',
+      'device_id', '10000000-dddd-4000-8000-000000000001',
+      'created_at', now()::text,
+      'payload', jsonb_build_object('id', '54000000-0000-4000-8000-000000000002', 'patient_number', 'P-999999', 'full_name', 'Huge Pat', 'sex', 'female')
+    )
+  ), now());
+
+  select next_patient_seq into v_after
+  from public.clinics
+  where id = '10000000-0000-4000-8000-000000000001';
+
+  perform set_config('app.test_counter_unchanged', (v_before = v_after)::text, true);
+end $$;
+
+select is(
+  current_setting('app.test_counter_unchanged'),
+  'true',
+  'Patient counter does not advance for non-P-<digits> or numbers > 100,000 ahead'
+);
+
+-- 31. register_device refuses restored number > 1,000 above counter
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000005","role":"authenticated"}';
+select throws_ok(
+  $$select public.register_device('clinic-a', 'Restored Too High', 'cashier', '10000000-dddd-4000-8000-000000000999', 5000)$$,
+  'P0001',
+  'invalid_device_restore_params',
+  'register_device refuses restored number > 1,000 above counter'
+);
+
+reset role;
 select * from finish();
 rollback;
