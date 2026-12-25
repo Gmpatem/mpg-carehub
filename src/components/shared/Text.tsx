@@ -55,6 +55,25 @@ export function HelpText({
   return <p className={cn('text-sm text-ink-quiet', className)}>{children}</p>
 }
 
+export function InlineLink({
+  href,
+  children,
+}: {
+  href: string
+  children: React.ReactNode
+}) {
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="underline underline-offset-4 outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+    >
+      {children}
+    </a>
+  )
+}
+
 export function FactRow({
   label,
   value,

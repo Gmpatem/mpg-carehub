@@ -253,6 +253,37 @@ export async function applyPullPage(
         }
       }
 
+      const incomingDevices = byTable.get('devices')
+      if (incomingDevices && incomingDevices.size > 0) {
+        const curCompSetting = await db.device_settings.get('computer')
+        const curComp = curCompSetting?.value as ComputerConfig | undefined
+        if (curComp) {
+          const entry = incomingDevices.get(curComp.device_id)
+          const updatedDevice = entry?.row as
+            | { label?: string; department?: ComputerConfig['department'] }
+            | undefined
+          if (
+            updatedDevice &&
+            ((typeof updatedDevice.label === 'string' &&
+              updatedDevice.label !== curComp.label) ||
+              (updatedDevice.department !== undefined &&
+                updatedDevice.department !== curComp.department))
+          ) {
+            await db.device_settings.put({
+              key: 'computer',
+              value: {
+                ...curComp,
+                label:
+                  typeof updatedDevice.label === 'string'
+                    ? updatedDevice.label
+                    : curComp.label,
+                department: updatedDevice.department ?? curComp.department,
+              },
+            })
+          }
+        }
+      }
+
       if (shadowsToPut.length > 0) {
         for (let off = 0; off < shadowsToPut.length; off += 50) {
           await db.server_shadows.bulkPut(shadowsToPut.slice(off, off + 50))

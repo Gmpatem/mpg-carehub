@@ -358,7 +358,7 @@ export const ONE_TIME_PASSWORD_WORDS: readonly string[] = [
   'ore',
   'otter',
   'owl',
-  'ox',
+  'quail',
   'pace',
   'pack',
   'paddle',

@@ -1344,7 +1344,9 @@ export function AppShell({
             </div>
           </main>
 
-          <FeedbackViewport />
+          <FeedbackViewport
+            soundEnabled={authOverview?.computer?.sound_enabled ?? true}
+          />
         </div>
       </div>
 
