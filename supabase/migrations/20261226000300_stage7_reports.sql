@@ -217,14 +217,14 @@ begin
     raise exception 'sent_at_required' using errcode = '22004';
   end if;
 
+  select * into v_ctx from public._require_active_clinic_staff(p_hospital_code);
+
   if p_ops is null or jsonb_typeof(p_ops) <> 'array' then
     raise exception 'ops_must_be_array' using errcode = '22023';
   end if;
   if jsonb_array_length(p_ops) = 0 or jsonb_array_length(p_ops) > 50 then
     raise exception 'ops_batch_size_must_be_1_to_50' using errcode = '22023';
   end if;
-
-  select * into v_ctx from public._require_active_clinic_staff(p_hospital_code);
 
   for v_op in select value from jsonb_array_elements(p_ops)
   loop
@@ -294,6 +294,10 @@ begin
     v_touched_ids := public._extract_op_touched_ids(v_type, v_payload);
 
     begin
+      if v_device_id is null then
+        raise exception 'missing_device';
+      end if;
+
       select d.clinic_id into v_device_clinic_id
       from public.devices d
       where d.id = v_device_id;
