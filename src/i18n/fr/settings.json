@@ -1,5 +1,15 @@
 {
   "title": "Paramètres",
   "emptyTitle": "Les paramètres de l'hôpital arrivent à l'étape suivante",
-  "emptyBody": "Le profil de l'hôpital, le personnel, les services et les ordinateurs apparaîtront ici."
+  "emptyBody": "Le profil de l'hôpital, le personnel, les services et les ordinateurs apparaîtront ici.",
+  "sectionPlaceholder": "Cette section est prête à être construite.",
+  "tabs": {
+    "hospital": "Hôpital",
+    "staff": "Personnel",
+    "services": "Services",
+    "drugs": "Médicaments",
+    "prices": "Prix et stock",
+    "computers": "Ordinateurs",
+    "about": "À propos"
+  }
 }

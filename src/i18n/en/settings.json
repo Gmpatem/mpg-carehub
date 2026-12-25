@@ -1,5 +1,15 @@
 {
   "title": "Settings",
   "emptyTitle": "Hospital settings come in the next stage",
-  "emptyBody": "Hospital profile, staff, services, and devices will appear here."
+  "emptyBody": "Hospital profile, staff, services, and devices will appear here.",
+  "sectionPlaceholder": "This section is ready to build.",
+  "tabs": {
+    "hospital": "Hospital",
+    "staff": "Staff",
+    "services": "Services",
+    "drugs": "Drugs",
+    "prices": "Prices and stock",
+    "computers": "Computers",
+    "about": "About"
+  }
 }

@@ -11,6 +11,7 @@ import {
 import { cn } from 'cn'
 import {
   getEnabledMenuItems,
+  isSubPathAllowedForMenu,
   preloadAllRouteModulesSequentially,
   preloadMenuRoute,
   type ModuleSettings,
@@ -604,15 +605,14 @@ export function AppShell({
       ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
       : ''
     const hasValidCurrentRoute = Boolean(
-      currentSubPath &&
-      allowedMenu.some((item) => item.path === currentSubPath),
+      currentSubPath && isSubPathAllowedForMenu(currentSubPath, allowedMenu),
     )
 
     let targetPath: string
     if (
       draftPath &&
       !hasValidCurrentRoute &&
-      allowedMenu.some((item) => item.path === draftPath)
+      isSubPathAllowedForMenu(draftPath, allowedMenu)
     ) {
       targetPath = draftPath
     } else if (hasValidCurrentRoute) {
