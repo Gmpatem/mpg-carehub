@@ -468,6 +468,7 @@ export async function setAsideRejectedOpChain(
       db.visits,
       db.bill_items,
       db.payments,
+      db.dispenses,
       db.cash_closings,
       db.visit_totals,
     ],

@@ -17,17 +17,21 @@ export const OP_REASONS = [
   'payment_not_found',
   'bill_item_not_found',
   'service_not_found',
+  'batch_not_found',
   'op_already_saved',
   'op_set_aside',
   'price_required',
   'price_already_set',
   'item_cancelled',
   'item_already_dispensed',
+  'item_has_return_line',
+  'return_exceeds_left',
   'invalid_payment_method',
   'refund_exceeds_payment',
   'payment_already_closed',
   'payment_not_owned',
   'nothing_to_close',
+  'opening_already_exists',
 ] as const
 
 export type OpReasonCode = (typeof OP_REASONS)[number]

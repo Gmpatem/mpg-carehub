@@ -1,0 +1,36 @@
+# Build Progress — Stages 5 to 7
+
+Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission), Stage 7 (Reports & larger test hospital), and Final Round run.
+
+## Baseline (starting from `stage-4-cashier` @ `3f16a94` + `docs/mvp-documents`)
+- Cashier fixes from `docs/prompts/step-4-fixes.md` are already complete at commit `3f16a94` (skipped as instructed).
+- Known pre-existing failure left for the final round: `tests/e2e/stage2b-perf.spec.ts` (`nav` timing: 488.1 ms local Windows / 326.6 ms CI retry #2 vs `< 300 ms`; attempt 1 timed out waiting for `Lock`, retry #1 timed out waiting for `Incoming 1k #999`).
+- Added `test:db:quick` script in `package.json`.
+
+## Stage 5: Pharmacy and Stock (`stage-5-pharmacy-stock`)
+- [x] Part 1: Server migrations (batches, stock_documents/movements kinds, bill_items.takes_back_item_id, dispenses, permissions, push_ops pharmacy gate, visit.open emergency unknown patient)
+- [x] Part 2: Ops, Zod, reasons, localApply / `src/sync/stockApply.ts`, pullApply, batch-selection rule in `src/rules`
+- [ ] Part 3: Pharmacy waiting list & Dexie v7 `visit_totals` (drugs still to give)
+- [ ] Part 4: Dispense screen, unpaid rule, emergency/admitted, take back, scans
+- [ ] Part 5: Cashier side (live pharmacy stock, Dispense now, returned & Take off bill)
+- [ ] Part 6: Stock list, product page, first counts (Prices & stock)
+- [ ] Part 7: Receive stock
+- [ ] Part 8: Send out stock
+- [ ] Part 9: Count stock & drafts notice
+- [ ] Part 10: Filled test hospital (`pnpm try --new`)
+- [ ] Stage 5 verification (`pnpm check`, `pnpm test:db:quick`, `stage5-*.spec.ts`), screenshots, push & PR into `stage-4-cashier`
+
+## Stage 6: Admission (`stage-6-admission`)
+- [ ] Parts 1–8 + verification + PR into `stage-5-pharmacy-stock`
+
+## Stage 7: Reports & Larger Test Hospital (`stage-7-reports`)
+- [ ] Parts 1–11 + verification + PR into `stage-6-admission`
+
+## Final Round (`stage-7-reports`)
+- [ ] Full `pnpm check`, `pnpm test:db`, `pnpm test:e2e`, `pnpm try --new` walkthrough of TRY IT steps 5, 6, 7
+
+## Choices & Notes
+- `stage2b-perf.spec.ts` baseline failure logged above, deferred to the final round as instructed.
+
+## Faults Seen / Not Fixed
+- None yet beyond `stage2b-perf.spec.ts` above.

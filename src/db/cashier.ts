@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, subscribeDraftsChanges } from '@/db/database'
 import { searchPatients } from '@/db/patients'
+import { computeLiveStockByProduct } from '@/db/stock'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import type {
   BillItemRecord,
@@ -722,13 +723,9 @@ export function useCatalogSearchForBill(
     const sliceProducts = matchedProducts.slice(0, limit)
     if (sliceProducts.length > 0) {
       const pIds = sliceProducts.map((p) => p.id)
-      const [units, stockRows] = await Promise.all([
+      const [units, liveByProduct] = await Promise.all([
         db.product_units.where('product_id').anyOf(pIds).toArray(),
-        db.stock_levels
-          .where('product_id')
-          .anyOf(pIds)
-          .and((sl) => sl.location === 'pharmacy')
-          .toArray(),
+        computeLiveStockByProduct(db, pIds),
       ])
 
       const unitsByProduct = new Map<string, ProductUnitRecord[]>()
@@ -738,20 +735,13 @@ export function useCatalogSearchForBill(
         list.push(u)
         unitsByProduct.set(u.product_id, list)
       }
-      const stockByProduct = new Map<string, number>()
-      for (const sl of stockRows) {
-        stockByProduct.set(
-          sl.product_id,
-          (stockByProduct.get(sl.product_id) ?? 0) + sl.quantity,
-        )
-      }
 
       for (const p of sliceProducts) {
         const pUnits = (unitsByProduct.get(p.id) ?? []).sort(
           (a, b) => a.size - b.size,
         )
         const baseName = [p.name, p.strength].filter(Boolean).join(' ')
-        const stockQty = stockByProduct.get(p.id) ?? 0
+        const stockQty = liveByProduct.get(p.id)?.pharmacy ?? 0
         for (const u of pUnits) {
           out.push({
             key: `prd:${p.id}:${u.id}`,
@@ -795,16 +785,13 @@ export async function findProductOptionByBarcode(
     .first()
   if (!link) return null
 
-  const [product, unit, stockRows] = await Promise.all([
+  const [product, unit, liveByProduct] = await Promise.all([
     db.products.get(link.product_id),
     db.product_units.get(link.unit_id),
-    db.stock_levels
-      .where('[clinic_id+product_id+location]')
-      .equals([clinicId, link.product_id, 'pharmacy'])
-      .toArray(),
+    computeLiveStockByProduct(db, [link.product_id]),
   ])
   if (!product || !unit) return null
-  const stockQty = stockRows.reduce((sum, r) => sum + r.quantity, 0)
+  const stockQty = liveByProduct.get(link.product_id)?.pharmacy ?? 0
   const baseName = [product.name, product.strength].filter(Boolean).join(' ')
   return {
     key: `prd:${product.id}:${unit.id}`,

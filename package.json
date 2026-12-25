@@ -18,6 +18,7 @@
     "check:design": "node scripts/check-design.mjs",
     "test": "vitest run",
     "test:db": "supabase test db && vitest run --config vitest.server.config.ts",
+    "test:db:quick": "supabase test db && vitest run --config vitest.server.config.ts -t \"^(?!.*seeds full benchmark hospital).*$\"",
     "test:e2e": "pnpm exec tsc -b && pnpm exec vite build --mode test && playwright test",
     "supabase:start": "supabase start -x imgproxy,logflare,vector,supavisor",
     "supabase:stop": "supabase stop",

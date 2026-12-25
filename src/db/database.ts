@@ -201,6 +201,29 @@ export class CareHubDatabase extends Dexie {
         })
       })
 
+    // v7 adds drugs_to_give on visit_totals and stock/dispense query indexes
+    this.version(7)
+      .stores({
+        bill_items: '&id, clinic_id, visit_id, takes_back_item_id, seq',
+        dispenses: '&id, clinic_id, visit_id, bill_item_id, seq',
+        stock_movements:
+          '&id, clinic_id, product_id, batch_id, document_id, dispense_id, created_at, seq',
+        stock_levels:
+          '&id, clinic_id, product_id, batch_id, location, [clinic_id+product_id+location], [clinic_id+product_id], [clinic_id+batch_id], seq',
+        batches: '&id, clinic_id, product_id, expiry_date, seq',
+        visit_totals:
+          '&visit_id, clinic_id, patient_id, last_activity_at, drugs_to_give, [clinic_id+last_activity_at], [clinic_id+patient_id]',
+      })
+      .upgrade(async (tx) => {
+        const settingsTable = tx.table<DeviceSettingRecord, string>(
+          'device_settings',
+        )
+        await settingsTable.put({
+          key: 'visit_totals_rebuild_pending',
+          value: true,
+        })
+      })
+
     const notifiedTxs = new WeakSet<Transaction>()
     const schedulePatientsNotify = () => {
       const tx = Dexie.currentTransaction

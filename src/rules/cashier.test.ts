@@ -62,6 +62,7 @@ describe('cashier rules', () => {
       balance: 2000,
       status: 'part_paid',
       missing_prices: 1,
+      drugs_to_give: 0,
       last_activity_at: '2026-12-25T08:10:00.000Z',
     })
   })
