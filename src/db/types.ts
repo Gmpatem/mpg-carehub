@@ -199,6 +199,7 @@ export interface BillItemRecord {
   unit_price: number | null
   amount: number | null
   given_at: string | null
+  takes_back_item_id?: string | null
   cancelled_at: string | null
   cancelled_by: string | null
   cancel_reason: string | null
@@ -246,9 +247,12 @@ export interface BatchRecord {
   id: string
   clinic_id: string
   product_id: string
-  batch_number: string
-  expiry_date: string
+  batch_number: string | null
+  expiry_date: string | null
+  is_not_known?: boolean
   unit_cost: number | null
+  cost_unit_name?: string | null
+  cost_unit_size?: number | null
   created_by: string
   created_at: string
   seq: number
@@ -257,11 +261,13 @@ export interface BatchRecord {
 export interface StockDocumentRecord {
   id: string
   clinic_id: string
-  kind: 'delivery' | 'transfer' | 'count' | 'opening'
+  kind: 'delivery' | 'transfer' | 'count' | 'opening' | 'given' | 'removed'
   doc_date: string
   supplier: string | null
   supplier_invoice: string | null
   location: string | null
+  department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
+  reason?: 'expired' | 'damaged' | 'lost' | 'other' | null
   note: string | null
   created_by: string
   created_at: string
@@ -289,9 +295,23 @@ export interface StockMovementRecord {
   batch_id: string
   location: 'store' | 'pharmacy'
   quantity: number
-  kind: 'delivery' | 'transfer' | 'dispense' | 'return' | 'count' | 'opening'
+  kind:
+    | 'delivery'
+    | 'transfer'
+    | 'dispense'
+    | 'return'
+    | 'count'
+    | 'opening'
+    | 'given'
+    | 'removed'
   document_id: string | null
   dispense_id: string | null
+  unit_cost?: number | null
+  cost_unit_name?: string | null
+  cost_unit_size?: number | null
+  department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
+  reason?: 'expired' | 'damaged' | 'lost' | 'other' | null
+  note?: string | null
   created_by: string
   created_at: string
   seq: number
@@ -448,7 +468,7 @@ export interface LocalAppErrorRecord {
   sent_at: string | null
 }
 
-/** Local-only derived summary table, never synced. Updated atomically with visits/bill_items/payments. */
+/** Local-only derived summary table, never synced. Updated atomically with visits/bill_items/payments/dispenses. */
 export interface VisitTotalsRecord {
   visit_id: string
   clinic_id: string
@@ -458,5 +478,6 @@ export interface VisitTotalsRecord {
   balance: number
   status: 'unpaid' | 'part_paid' | 'paid' | 'credit'
   missing_prices: number
+  drugs_to_give?: number
   last_activity_at: string
 }

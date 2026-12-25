@@ -55,6 +55,38 @@ export function HelpText({
   return <p className={cn('text-sm text-ink-quiet', className)}>{children}</p>
 }
 
+export function ToneText({
+  children,
+  tone = 'normal',
+  size = 'sm',
+  numeric = false,
+}: {
+  children: React.ReactNode
+  tone?: 'normal' | 'quiet' | 'bad' | 'warn' | 'ok'
+  size?: 'sm' | 'base'
+  numeric?: boolean
+}) {
+  return (
+    <span
+      className={cn(
+        size === 'sm' ? 'text-sm' : 'text-base',
+        tone === 'bad'
+          ? 'text-bad-ink'
+          : tone === 'warn'
+            ? 'text-warn-ink'
+            : tone === 'ok'
+              ? 'text-ok-ink'
+              : tone === 'quiet'
+                ? 'text-ink-quiet'
+                : 'text-ink',
+        numeric && 'tabular-nums',
+      )}
+    >
+      {children}
+    </span>
+  )
+}
+
 export function InlineLink({
   href,
   children,

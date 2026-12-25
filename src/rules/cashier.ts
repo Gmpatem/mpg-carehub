@@ -39,12 +39,18 @@ export function formatReceiptNumber(
 export interface VisitSummaryTotals extends VisitTotalsSummary {
   visit_id: string
   missing_prices: number
+  drugs_to_give: number
   last_activity_at: string
 }
 
 export function computeVisitSummaryRecord(
   visit: { id: string; opened_at: string; created_at: string },
   billItems: readonly {
+    id?: string
+    kind?: string
+    quantity?: number
+    unit_size?: number
+    takes_back_item_id?: string | null
     amount: number | null
     unit_price: number | null
     cancelled_at: string | null
@@ -54,6 +60,12 @@ export function computeVisitSummaryRecord(
     amount: number
     created_at: string
   }[],
+  dispenses: readonly {
+    bill_item_id: string
+    quantity: number
+    kind: 'dispense' | 'return'
+    created_at: string
+  }[] = [],
 ): VisitSummaryTotals {
   const base = computeVisitTotals(billItems, payments)
   let missingPrices = 0
@@ -62,7 +74,19 @@ export function computeVisitSummaryRecord(
     lastActivityAt = visit.created_at
   }
 
+  const takenOffByItem = new Map<string, number>()
   for (const item of billItems) {
+    if (
+      item.cancelled_at === null &&
+      item.takes_back_item_id &&
+      typeof item.quantity === 'number'
+    ) {
+      takenOffByItem.set(
+        item.takes_back_item_id,
+        (takenOffByItem.get(item.takes_back_item_id) ?? 0) +
+          Math.abs(item.quantity),
+      )
+    }
     if (
       item.cancelled_at === null &&
       (item.unit_price === null || item.amount === null)
@@ -77,6 +101,37 @@ export function computeVisitSummaryRecord(
     }
   }
 
+  const netDispensedByItem = new Map<string, number>()
+  for (const d of dispenses) {
+    const delta = d.kind === 'dispense' ? d.quantity : -d.quantity
+    netDispensedByItem.set(
+      d.bill_item_id,
+      (netDispensedByItem.get(d.bill_item_id) ?? 0) + delta,
+    )
+    if (d.created_at > lastActivityAt) {
+      lastActivityAt = d.created_at
+    }
+  }
+
+  let drugsToGive = 0
+  for (const item of billItems) {
+    if (
+      item.cancelled_at !== null ||
+      item.kind !== 'product' ||
+      item.takes_back_item_id ||
+      !item.id
+    ) {
+      continue
+    }
+    const size = Math.max(1, item.unit_size ?? 1)
+    const billSmallest = Math.max(0, item.quantity ?? 0) * size
+    const takenOffSmallest = (takenOffByItem.get(item.id) ?? 0) * size
+    const netDisp = netDispensedByItem.get(item.id) ?? 0
+    if (billSmallest - takenOffSmallest - netDisp > 0) {
+      drugsToGive += 1
+    }
+  }
+
   for (const p of payments) {
     if (p.created_at > lastActivityAt) {
       lastActivityAt = p.created_at
@@ -87,6 +142,7 @@ export function computeVisitSummaryRecord(
     visit_id: visit.id,
     ...base,
     missing_prices: missingPrices,
+    drugs_to_give: drugsToGive,
     last_activity_at: lastActivityAt,
   }
 }

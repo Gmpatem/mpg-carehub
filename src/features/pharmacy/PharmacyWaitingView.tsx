@@ -1,0 +1,407 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { Choice } from '@/components/shared/Choice'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { EmptyState } from '@/components/shared/EmptyState'
+import { ListPage } from '@/components/shared/ListPage'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { BlankPaperForm } from '@/components/shared/paper/BlankPaperForm'
+import { PrintPortal } from '@/components/shared/paper/PrintHost'
+import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { Status } from '@/components/shared/Status'
+import { BodyText, HelpText } from '@/components/shared/Text'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb } from '@/db/database'
+import { useHospitalRecord } from '@/db/hospital'
+import { searchPatients } from '@/db/patients'
+import { usePharmacyWaitingList, type PharmacyWaitingRow } from '@/db/stock'
+import type { PatientRecord } from '@/db/types'
+import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
+import { formatTime } from '@/lib/format'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import { openEmergencyVisitOp } from '@/sync/stockApply'
+
+interface PharmacyOutletContext {
+  activeStaffId?: string
+  activeDeviceId?: string
+}
+
+function paymentStatusInfo(tot: {
+  total: number
+  paid: number
+  balance: number
+}): {
+  tone: 'ok' | 'warn' | 'bad' | 'info'
+  key: 'paid' | 'part_paid' | 'unpaid' | 'credit'
+} {
+  if (tot.balance < 0) return { tone: 'info', key: 'credit' }
+  if (tot.balance === 0 && tot.total >= 0) return { tone: 'ok', key: 'paid' }
+  if (tot.paid > 0) return { tone: 'warn', key: 'part_paid' }
+  return { tone: 'bad', key: 'unpaid' }
+}
+
+export function PharmacyWaitingView() {
+  const { code = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['pharmacy', 'common'])
+  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<PharmacyOutletContext | undefined>()
+  const clinic = useHospitalRecord(normalizedCode)
+  const clinicId = clinic?.id ?? ''
+  const timeZone = clinic?.time_zone ?? null
+
+  const [fallbackStaffId, setFallbackStaffId] = useState('')
+  useEffect(() => {
+    if (outletCtx?.activeStaffId || !normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .local_staff_auth.toCollection()
+      .first()
+      .then((staff) => {
+        if (!cancelled && staff) setFallbackStaffId(staff.staff_id)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [outletCtx?.activeStaffId, normalizedCode])
+  const staffId = outletCtx?.activeStaffId || fallbackStaffId
+
+  useEffect(() => {
+    if (!normalizedCode || !clinicId) return
+    void backfillVisitTotalsIfPending(normalizedCode)
+  }, [normalizedCode, clinicId])
+
+  const [query, setQuery] = useState('')
+  const [printBlankKey, setPrintBlankKey] = useState<number | null>(null)
+  const [emergencyOpen, setEmergencyOpen] = useState(false)
+  const [emergencyQuery, setEmergencyQuery] = useState('')
+  const [emergencyPatients, setEmergencyPatients] = useState<PatientRecord[]>(
+    [],
+  )
+  const [unknownSex, setUnknownSex] = useState<'unknown' | 'female' | 'male'>(
+    'unknown',
+  )
+  const { submitting, runLocked } = useSubmitLock()
+
+  const { rows, loading } = usePharmacyWaitingList(
+    normalizedCode,
+    clinicId,
+    query,
+  )
+
+  useEffect(() => {
+    if (!emergencyOpen || !clinicId || !emergencyQuery.trim()) {
+      setEmergencyPatients([])
+      return
+    }
+    let cancelled = false
+    void searchPatients(normalizedCode, emergencyQuery, 8).then((res) => {
+      if (!cancelled) setEmergencyPatients(res)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [emergencyOpen, normalizedCode, clinicId, emergencyQuery])
+
+  const openEmergency = (existingPatientId: string | null) => {
+    if (!clinicId) return
+    void runLocked(async () => {
+      const opened = await openEmergencyVisitOp({
+        hospitalCode: normalizedCode,
+        clinicId,
+        staffId,
+        deviceId: outletCtx?.activeDeviceId,
+        existingPatientId,
+        unknownLabel: t('pharmacy:unknownPatient'),
+        sex: unknownSex,
+      })
+      setEmergencyOpen(false)
+      setEmergencyQuery('')
+      navigate(
+        hospitalPath(normalizedCode, `pharmacy/dispense/${opened.visitId}`),
+      )
+    })
+  }
+
+  const columns = useMemo<
+    readonly DataTableColumn<PharmacyWaitingRow & { id: string }>[]
+  >(
+    () => [
+      {
+        key: 'patient',
+        header: t('pharmacy:columns.patient'),
+        render: (row) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <BodyText weight="semibold">
+              {row.visit.is_walk_in
+                ? row.visit.buyer_name || t('pharmacy:walkIn')
+                : row.patient?.is_unknown_patient
+                  ? t('pharmacy:unknownPatient')
+                  : row.patient?.full_name || row.visit.visit_number}
+            </BodyText>
+            {row.visit.is_walk_in ? (
+              <Status tone="info" label={t('pharmacy:walkIn')} />
+            ) : null}
+            {row.visit.is_emergency ? (
+              <Status tone="bad" label={t('pharmacy:status.emergency')} />
+            ) : null}
+            {row.visit.admitted_at && !row.visit.discharged_at ? (
+              <Status tone="info" label={t('pharmacy:status.admitted')} />
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'number',
+        header: t('pharmacy:columns.number'),
+        hideOnCompact: true,
+        render: (row) => (
+          <BodyText tone="quiet" numeric>
+            {row.receipt_number ||
+              row.patient?.patient_number ||
+              row.visit.visit_number}
+          </BodyText>
+        ),
+      },
+      {
+        key: 'drugs',
+        header: t('pharmacy:columns.drugsToGive'),
+        align: 'center',
+        render: (row) =>
+          row.drugs_to_give > 0 ? (
+            <BodyText weight="semibold" numeric>
+              {row.drugs_to_give}
+            </BodyText>
+          ) : (
+            <HelpText>{t('pharmacy:allGiven')}</HelpText>
+          ),
+      },
+      {
+        key: 'lastChange',
+        header: t('pharmacy:columns.lastChange'),
+        align: 'right',
+        hideOnCompact: true,
+        render: (row) => (
+          <BodyText tone="quiet" numeric>
+            {formatTime(row.totals.last_activity_at, lang, timeZone)}
+          </BodyText>
+        ),
+      },
+      {
+        key: 'payment',
+        header: t('pharmacy:columns.payment'),
+        align: 'right',
+        render: (row) => {
+          const st = paymentStatusInfo(row.totals)
+          return (
+            <Status tone={st.tone} label={t(`pharmacy:status.${st.key}`)} />
+          )
+        },
+      },
+    ],
+    [t, lang, timeZone],
+  )
+
+  const tableRows = useMemo(
+    () => rows.map((r) => ({ ...r, id: r.visit_id })),
+    [rows],
+  )
+
+  const searchResults = useMemo<SearchBoxResult[]>(() => {
+    if (!query.trim()) return []
+    return rows.slice(0, 8).map((r) => ({
+      id: r.visit_id,
+      name: r.visit.is_walk_in
+        ? r.visit.buyer_name || t('pharmacy:walkIn')
+        : r.patient?.is_unknown_patient
+          ? t('pharmacy:unknownPatient')
+          : r.patient?.full_name || r.visit.visit_number,
+      meta: [r.receipt_number, r.patient?.patient_number, r.visit.visit_number]
+        .filter(Boolean)
+        .join(' · '),
+      trailing:
+        r.drugs_to_give > 0 ? String(r.drugs_to_give) : t('pharmacy:allGiven'),
+    }))
+  }, [query, rows, t])
+
+  const emergencySearchResults = useMemo<SearchBoxResult[]>(
+    () =>
+      emergencyPatients.map((pt) => ({
+        id: pt.id,
+        name: pt.full_name,
+        meta: [pt.patient_number, pt.phone].filter(Boolean).join(' · '),
+      })),
+    [emergencyPatients],
+  )
+
+  if (loading && !clinic) {
+    return <LoadingRows rows={6} />
+  }
+
+  return (
+    <>
+      <ListPage
+        title={t('pharmacy:title')}
+        subtitle={t('pharmacy:countBills', { count: rows.length })}
+        action={
+          <Button
+            type="button"
+            variant="other"
+            onClick={() => setEmergencyOpen(true)}
+          >
+            {t('pharmacy:emergency')}
+          </Button>
+        }
+        controls={
+          <SearchBox
+            label={t('pharmacy:searchLabel')}
+            placeholder={t('pharmacy:searchPlaceholder')}
+            value={query}
+            onChange={setQuery}
+            results={searchResults}
+            onSelect={(res) => {
+              navigate(
+                hospitalPath(normalizedCode, `pharmacy/dispense/${res.id}`),
+              )
+            }}
+            emptyText={t('pharmacy:emptyTitle')}
+            clearOnSelect={false}
+          />
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <SectionCard>
+            {loading ? (
+              <LoadingRows rows={5} />
+            ) : tableRows.length === 0 ? (
+              <EmptyState
+                title={t('pharmacy:emptyTitle')}
+                body={t('pharmacy:emptyBody')}
+              />
+            ) : (
+              <DataTable
+                columns={columns}
+                rows={tableRows}
+                onRowOpen={(row) =>
+                  navigate(
+                    hospitalPath(
+                      normalizedCode,
+                      `pharmacy/dispense/${row.visit_id}`,
+                    ),
+                  )
+                }
+              />
+            )}
+          </SectionCard>
+
+          <div className="flex items-center gap-3">
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setPrintBlankKey(Date.now())}
+            >
+              {t('pharmacy:printBlankForms')}
+            </Button>
+            <HelpText>{t('pharmacy:printBlankFormsHelp')}</HelpText>
+          </div>
+        </div>
+      </ListPage>
+
+      <Dialog open={emergencyOpen} onOpenChange={setEmergencyOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('pharmacy:emergencyDialog.title')}</DialogTitle>
+            <DialogDescription>
+              {t('pharmacy:emergencyDialog.body')}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-4">
+            <SearchBox
+              label={t('pharmacy:emergencyDialog.searchLabel')}
+              placeholder={t('pharmacy:emergencyDialog.searchPlaceholder')}
+              value={emergencyQuery}
+              onChange={setEmergencyQuery}
+              results={emergencySearchResults}
+              onSelect={(res) => openEmergency(res.id)}
+              emptyText={t('pharmacy:emptyTitle')}
+              clearOnSelect={false}
+              autoFocus
+            />
+
+            <div className="flex flex-col gap-1.5">
+              <HelpText>{t('pharmacy:emergencyDialog.sexLabel')}</HelpText>
+              <Choice
+                ariaLabel={t('pharmacy:emergencyDialog.sexLabel')}
+                value={unknownSex}
+                onChange={(v) =>
+                  setUnknownSex(v as 'unknown' | 'female' | 'male')
+                }
+                options={[
+                  {
+                    value: 'unknown',
+                    label: t('pharmacy:emergencyDialog.sexUnknown'),
+                  },
+                  {
+                    value: 'female',
+                    label: t('pharmacy:emergencyDialog.sexFemale'),
+                  },
+                  {
+                    value: 'male',
+                    label: t('pharmacy:emergencyDialog.sexMale'),
+                  },
+                ]}
+              />
+            </div>
+
+            {emergencyQuery.trim() && emergencyPatients.length === 0 ? (
+              <BodyText tone="quiet">{t('pharmacy:emptyTitle')}</BodyText>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setEmergencyOpen(false)}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              disabled={submitting}
+              onClick={() => openEmergency(null)}
+            >
+              {t('pharmacy:emergencyDialog.unknownButton')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {printBlankKey && clinic ? (
+        <PrintPortal
+          triggerKey={printBlankKey}
+          onAfterPrint={() => setPrintBlankKey(null)}
+        >
+          <BlankPaperForm
+            hospitalName={clinic.name}
+            address={clinic.address}
+            phone={clinic.phone}
+            isTestData={clinic.is_sample}
+          />
+        </PrintPortal>
+      ) : null}
+    </>
+  )
+}

@@ -107,23 +107,43 @@ export async function enqueueAndApplyOp(
     options.type === 'patient.create' || options.type === 'patient.update'
       ? [db.patients]
       : options.type === 'visit.open'
-        ? [db.visits, db.bill_items, db.payments, db.patients, db.visit_totals]
+        ? [
+            db.visits,
+            db.bill_items,
+            db.payments,
+            db.dispenses,
+            db.patients,
+            db.visit_totals,
+          ]
         : options.type === 'visit.move'
           ? [
               db.visits,
               db.bill_items,
               db.payments,
+              db.dispenses,
               db.patients,
               db.visit_totals,
             ]
           : options.type === 'bill.add_items' ||
               options.type === 'bill.cancel_item' ||
               options.type === 'bill.set_price'
-            ? [db.bill_items, db.visits, db.payments, db.visit_totals]
+            ? [
+                db.bill_items,
+                db.visits,
+                db.payments,
+                db.dispenses,
+                db.visit_totals,
+              ]
             : options.type === 'payment.record' ||
                 options.type === 'payment.refund' ||
                 options.type === 'payment.correct'
-              ? [db.payments, db.visits, db.bill_items, db.visit_totals]
+              ? [
+                  db.payments,
+                  db.visits,
+                  db.bill_items,
+                  db.dispenses,
+                  db.visit_totals,
+                ]
               : options.type === 'cash.close'
                 ? [db.cash_closings, db.payments]
                 : options.type === 'service.save'
@@ -1229,6 +1249,7 @@ export async function enqueueBillItemsAndPaymentAtomic(
         db.visits,
         db.bill_items,
         db.payments,
+        db.dispenses,
         db.visit_totals,
         db.local_ops,
         db.pending_marks,

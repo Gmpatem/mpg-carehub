@@ -1,0 +1,216 @@
+import { describe, expect, it } from 'vitest'
+import {
+  computeBatchId,
+  computeLeftToDispense,
+  computeProductStockWarnings,
+  computeStockValue,
+  formatSmallestAsPacks,
+  packsToSmallest,
+  parseExpiryMonthYear,
+  selectBatchesForOutflow,
+} from '@/rules/stock'
+
+describe('stock rules', () => {
+  it('generates deterministic UUIDv5 batch ids ignoring case and whitespace', () => {
+    const a = computeBatchId('clinic-1', 'prod-1', '  ab123 ', '2027-06-30')
+    const b = computeBatchId('clinic-1', 'prod-1', 'AB123', '2027-06-30')
+    const c = computeBatchId('clinic-1', 'prod-1', 'AB124', '2027-06-30')
+    const nk1 = computeBatchId('clinic-1', 'prod-1', null, null, true)
+    const nk2 = computeBatchId('clinic-1', 'prod-1', 'ignored', null, true)
+    expect(a).toBe(b)
+    expect(a).not.toBe(c)
+    expect(nk1).toBe(nk2)
+    expect(nk1).not.toBe(a)
+  })
+
+  it('converts packs to smallest units and formats back as packs + remainder', () => {
+    expect(packsToSmallest(3, 100)).toBe(300)
+    expect(formatSmallestAsPacks(1180, 6)).toBe('196 × 6 + 4')
+    expect(formatSmallestAsPacks(2400, 100)).toBe('24 × 100')
+    expect(formatSmallestAsPacks(4, 10)).toBe('4')
+  })
+
+  it('parses MM/YYYY expiry to the last day of that month', () => {
+    expect(parseExpiryMonthYear('02/2027')).toEqual({
+      ok: true,
+      isoDate: '2027-02-28',
+    })
+    expect(parseExpiryMonthYear('02/2028')).toEqual({
+      ok: true,
+      isoDate: '2028-02-29',
+    })
+    expect(parseExpiryMonthYear('13/2027')).toEqual({
+      ok: false,
+      error: 'month',
+    })
+  })
+
+  it('chooses earliest expiry first, skips expired, splits across batches, and falls back correctly', () => {
+    const today = '2026-12-26'
+    const res = selectBatchesForOutflow(
+      [
+        {
+          batch_id: 'expired',
+          batch_number: 'EX1',
+          expiry_date: '2026-11-30',
+          is_not_known: false,
+          quantity: 100,
+        },
+        {
+          batch_id: 'b2',
+          batch_number: 'PC1147',
+          expiry_date: '2028-03-31',
+          is_not_known: false,
+          quantity: 20,
+        },
+        {
+          batch_id: 'b1',
+          batch_number: 'PC1103',
+          expiry_date: '2027-04-30',
+          is_not_known: false,
+          quantity: 12,
+        },
+      ],
+      20,
+      today,
+      'nk-id',
+    )
+    expect(res.skippedExpired).toBe(true)
+    expect(res.noneInDate).toBe(false)
+    expect(res.shortfall).toBe(0)
+    expect(res.allocations).toEqual([
+      {
+        batch_id: 'b1',
+        batch_number: 'PC1103',
+        expiry_date: '2027-04-30',
+        is_not_known: false,
+        quantity: 12,
+      },
+      {
+        batch_id: 'b2',
+        batch_number: 'PC1147',
+        expiry_date: '2028-03-31',
+        is_not_known: false,
+        quantity: 8,
+      },
+    ])
+
+    // Shortfall goes against the newest unexpired batch
+    const shortRes = selectBatchesForOutflow(
+      [
+        {
+          batch_id: 'b1',
+          batch_number: 'PC1103',
+          expiry_date: '2027-04-30',
+          is_not_known: false,
+          quantity: 5,
+        },
+        {
+          batch_id: 'b2',
+          batch_number: 'PC1147',
+          expiry_date: '2028-03-31',
+          is_not_known: false,
+          quantity: 3,
+        },
+      ],
+      15,
+      today,
+      'nk-id',
+    )
+    expect(shortRes.shortfall).toBe(7)
+    expect(shortRes.allocations).toEqual([
+      {
+        batch_id: 'b1',
+        batch_number: 'PC1103',
+        expiry_date: '2027-04-30',
+        is_not_known: false,
+        quantity: 5,
+      },
+      {
+        batch_id: 'b2',
+        batch_number: 'PC1147',
+        expiry_date: '2028-03-31',
+        is_not_known: false,
+        quantity: 10,
+      },
+    ])
+
+    // None in date -> "Not known" batch, never expired
+    const noneRes = selectBatchesForOutflow(
+      [
+        {
+          batch_id: 'expired',
+          batch_number: 'EX1',
+          expiry_date: '2026-10-31',
+          is_not_known: false,
+          quantity: 50,
+        },
+      ],
+      15,
+      today,
+      'nk-id',
+    )
+    expect(noneRes.skippedExpired).toBe(true)
+    expect(noneRes.noneInDate).toBe(true)
+    expect(noneRes.allocations).toEqual([
+      {
+        batch_id: 'nk-id',
+        batch_number: null,
+        expiry_date: null,
+        is_not_known: true,
+        quantity: 15,
+      },
+    ])
+  })
+
+  it('computes left to dispense and take-off return limits accurately', () => {
+    // 6 vials dispensed, 2 returned -> 2 left to dispense & 2 returnable to take off bill
+    const r = computeLeftToDispense({
+      itemQuantity: 6,
+      unitSize: 1,
+      takenOffUnits: 0,
+      dispensedSmallest: 6,
+      returnedSmallest: 2,
+    })
+    expect(r.leftSmallest).toBe(2)
+    expect(r.maxTakeOffUnits).toBe(2)
+    expect(r.returnedNotTakenOffUnits).toBe(2)
+
+    // After taking 2 off the bill -> 0 left to dispense & 0 more to take off
+    const after = computeLeftToDispense({
+      itemQuantity: 6,
+      unitSize: 1,
+      takenOffUnits: 2,
+      dispensedSmallest: 6,
+      returnedSmallest: 2,
+    })
+    expect(after.leftSmallest).toBe(0)
+    expect(after.maxTakeOffUnits).toBe(0)
+    expect(after.returnedNotTakenOffUnits).toBe(0)
+  })
+
+  it('computes product stock warnings with worst priority order and unrounded stock value', () => {
+    const w = computeProductStockWarnings({
+      active: true,
+      storeQty: 5,
+      pharmacyQty: 2,
+      lowStockLevel: 10,
+      batches: [
+        { expiry_date: '2026-11-30', is_not_known: false, quantity: 3 },
+        { expiry_date: '2027-02-28', is_not_known: false, quantity: 4 },
+      ],
+      todayIsoDate: '2026-12-26',
+    })
+    expect(w.worst).toBe('expired')
+    expect(w.all).toEqual(['expired', 'expiring', 'low'])
+
+    // 100 tablets at 1,500 per box of 100 = 1,500 (never rounded per tablet)
+    // Plus 50 tablets at 1,500 per box of 100 = 750 -> 2,250 total
+    const v = computeStockValue([
+      { quantity: 100, unit_cost: 1500, cost_unit_size: 100 },
+      { quantity: 50, unit_cost: 1500, cost_unit_size: 100 },
+      { quantity: 20, unit_cost: null, cost_unit_size: null },
+    ])
+    expect(v).toEqual({ totalValue: 2250, unknownCostCount: 1 })
+  })
+})

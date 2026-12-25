@@ -172,9 +172,17 @@
     "savedTitle": "Payment saved",
     "receiptLabel": "Receipt {{number}}",
     "printAgain": "Print again",
+    "dispenseNow": "Dispense now",
     "newBill": "New bill",
     "backToCashier": "Back to Cashier",
     "backToBill": "Back to bill"
+  },
+  "returns": {
+    "badge": "{{count}} returned",
+    "takeOffBill": "Take off bill",
+    "takenOffToast": "Taken off the bill: {{count}} {{name}}.",
+    "lineDate": "Returned {{date}}",
+    "cancelReason": "Returned to pharmacy"
   },
   "refund": {
     "title": "Refund payment {{receipt}}",

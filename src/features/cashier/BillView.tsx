@@ -69,6 +69,7 @@ import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { computePaymentRefundEligibility } from '@/rules/cashier'
 import { roleAllowsAction } from '@/rules/permissions'
+import { computeLeftToDispense } from '@/rules/stock'
 import {
   addBillItemsOp,
   cancelBillItemOp,
@@ -80,6 +81,7 @@ import {
 } from '@/sync/cashierOps'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { getHospitalSyncEngine } from '@/sync/receiver'
+import { recordBillTakeOffReturnOp } from '@/sync/stockApply'
 
 interface DraftBillItem {
   id: string
@@ -107,6 +109,10 @@ interface BillTableRow {
   givenAt: string | null
   cancelledAt: string | null
   cancelReason: string | null
+  takesBackItemId: string | null
+  hasReturnLine: boolean
+  netDispensedSmallest: number
+  returnedNotTakenOffUnits: number
   isPending: boolean
   isRejected: boolean
 }
@@ -195,6 +201,10 @@ export function BillView() {
     staffRoles.length === 0 || roleAllowsAction(staffRoles, 'payment.record')
   const canCancelItem =
     staffRoles.length === 0 || roleAllowsAction(staffRoles, 'bill.cancel_item')
+  const canTakeOffReturn =
+    staffRoles.length === 0 ||
+    roleAllowsAction(staffRoles, 'bill.take_off_return')
+  const canDispense = roleAllowsAction(staffRoles, 'dispense.record')
 
   const { data: detail, loading } = useBillDetail(
     normalizedCode,
@@ -684,8 +694,41 @@ export function BillView() {
   )
 
   const tableRows = useMemo<BillTableRow[]>(() => {
-    const savedRows: BillTableRow[] = (detail?.billItems ?? []).map(
-      (it: BillItemRecord) => ({
+    const itemsList = detail?.billItems ?? []
+    const dispList = detail?.dispenses ?? []
+    const takenOffByItem = new Map<string, number>()
+    const hasReturnLineIds = new Set<string>()
+    for (const it of itemsList) {
+      if (it.cancelled_at === null && it.takes_back_item_id) {
+        hasReturnLineIds.add(it.takes_back_item_id)
+        takenOffByItem.set(
+          it.takes_back_item_id,
+          (takenOffByItem.get(it.takes_back_item_id) ?? 0) +
+            Math.abs(it.quantity),
+        )
+      }
+    }
+    const dispByItem = new Map<string, { disp: number; ret: number }>()
+    for (const d of dispList) {
+      const cur = dispByItem.get(d.bill_item_id) ?? { disp: 0, ret: 0 }
+      if (d.kind === 'dispense') cur.disp += d.quantity
+      else cur.ret += d.quantity
+      dispByItem.set(d.bill_item_id, cur)
+    }
+
+    const savedRows: BillTableRow[] = itemsList.map((it: BillItemRecord) => {
+      const dSums = dispByItem.get(it.id) ?? { disp: 0, ret: 0 }
+      const leftInfo =
+        it.kind === 'product' && !it.takes_back_item_id && !it.cancelled_at
+          ? computeLeftToDispense({
+              itemQuantity: it.quantity,
+              unitSize: it.unit_size,
+              takenOffUnits: takenOffByItem.get(it.id) ?? 0,
+              dispensedSmallest: dSums.disp,
+              returnedSmallest: dSums.ret,
+            })
+          : null
+      return {
         id: it.id,
         isDraft: false,
         kind: it.kind,
@@ -698,10 +741,14 @@ export function BillView() {
         givenAt: it.given_at,
         cancelledAt: it.cancelled_at,
         cancelReason: it.cancel_reason,
+        takesBackItemId: it.takes_back_item_id ?? null,
+        hasReturnLine: hasReturnLineIds.has(it.id),
+        netDispensedSmallest: leftInfo?.netDispensedSmallest ?? 0,
+        returnedNotTakenOffUnits: leftInfo?.returnedNotTakenOffUnits ?? 0,
         isPending: detail?.pendingItemIds.has(it.id) ?? false,
         isRejected: detail?.rejectedItemIds.has(it.id) ?? false,
-      }),
-    )
+      }
+    })
     const unsavedRows: BillTableRow[] = draftItems.map((it) => ({
       id: it.id,
       isDraft: true,
@@ -715,6 +762,10 @@ export function BillView() {
       givenAt: it.given_at,
       cancelledAt: null,
       cancelReason: null,
+      takesBackItemId: null,
+      hasReturnLine: false,
+      netDispensedSmallest: 0,
+      returnedNotTakenOffUnits: 0,
       isPending: false,
       isRejected: false,
     }))
@@ -735,24 +786,41 @@ export function BillView() {
         key: 'item',
         header: t('cashier:columns.item'),
         render: (row) => (
-          <div className="flex flex-wrap items-center gap-2">
-            <span>
-              {row.name}
-              {row.unitSize > 1 ? ` (${row.unitName} ${row.unitSize})` : ''}
-            </span>
-            {row.isDraft ? (
-              <Status tone="info" label={t('cashier:bill.unsavedBadge')} />
-            ) : null}
-            {row.cancelledAt ? (
-              <Status tone="info" label={t('cashier:status.cancelled')} />
-            ) : null}
-            {row.givenAt ? (
-              <Status tone="info" label={t('cashier:status.late')} />
-            ) : null}
-            {row.isRejected ? (
-              <Status tone="bad" label={t('cashier:status.not_saved')} />
-            ) : row.isPending ? (
-              <Status tone="warn" label={t('cashier:status.waiting')} />
+          <div className="flex flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                {row.name}
+                {row.unitSize > 1 ? ` (${row.unitName} ${row.unitSize})` : ''}
+              </span>
+              {row.isDraft ? (
+                <Status tone="info" label={t('cashier:bill.unsavedBadge')} />
+              ) : null}
+              {row.cancelledAt ? (
+                <Status tone="info" label={t('cashier:status.cancelled')} />
+              ) : null}
+              {row.givenAt && !row.takesBackItemId ? (
+                <Status tone="info" label={t('cashier:status.late')} />
+              ) : null}
+              {row.returnedNotTakenOffUnits > 0 ? (
+                <Status
+                  tone="info"
+                  label={t('cashier:returns.badge', {
+                    count: row.returnedNotTakenOffUnits,
+                  })}
+                />
+              ) : null}
+              {row.isRejected ? (
+                <Status tone="bad" label={t('cashier:status.not_saved')} />
+              ) : row.isPending ? (
+                <Status tone="warn" label={t('cashier:status.waiting')} />
+              ) : null}
+            </div>
+            {row.takesBackItemId && row.givenAt ? (
+              <HelpText>
+                {t('cashier:returns.lineDate', {
+                  date: formatDateTime(row.givenAt, lang, timeZone),
+                })}
+              </HelpText>
             ) : null}
           </div>
         ),
@@ -833,6 +901,55 @@ export function BillView() {
           }
           return (
             <div className="flex flex-wrap justify-end gap-1">
+              {canTakeOffReturn && row.returnedNotTakenOffUnits > 0 ? (
+                <Button
+                  type="button"
+                  variant="other"
+                  size="sm"
+                  disabled={submitting}
+                  onClick={() => {
+                    const takeQty = row.returnedNotTakenOffUnits
+                    const cancelWhole =
+                      row.netDispensedSmallest === 0 &&
+                      !row.hasReturnLine &&
+                      takeQty >= row.quantity
+                    void runLocked(async () => {
+                      if (cancelWhole) {
+                        await cancelBillItemOp({
+                          hospitalCode: normalizedCode,
+                          clinicId,
+                          staffId,
+                          deviceId: outletCtx?.activeDeviceId,
+                          billItemId: row.id,
+                          reason: t('cashier:returns.cancelReason'),
+                        })
+                      } else {
+                        await recordBillTakeOffReturnOp({
+                          hospitalCode: normalizedCode,
+                          clinicId,
+                          staffId,
+                          deviceId: outletCtx?.activeDeviceId,
+                          payload: {
+                            id: crypto.randomUUID(),
+                            visit_id: visitId,
+                            takes_back_item_id: row.id,
+                            quantity: takeQty,
+                            given_at: row.givenAt,
+                          },
+                        })
+                      }
+                      appFeedback.showToast({
+                        message: t('cashier:returns.takenOffToast', {
+                          count: takeQty,
+                          name: row.name,
+                        }),
+                      })
+                    })
+                  }}
+                >
+                  {t('cashier:returns.takeOffBill')}
+                </Button>
+              ) : null}
               {row.unitPrice === null && canSetPrice ? (
                 <Button
                   type="button"
@@ -846,7 +963,10 @@ export function BillView() {
                   {t('cashier:bill.setPrice')}
                 </Button>
               ) : null}
-              {canCancelItem ? (
+              {canCancelItem &&
+              !row.takesBackItemId &&
+              !row.hasReturnLine &&
+              row.netDispensedSmallest === 0 ? (
                 <Button
                   type="button"
                   variant="ghost"
@@ -868,12 +988,21 @@ export function BillView() {
       t,
       currency,
       lang,
+      timeZone,
       draftItems,
       persistDraft,
       buyerName,
       removeDraftItem,
       canSetPrice,
       canCancelItem,
+      canTakeOffReturn,
+      submitting,
+      runLocked,
+      normalizedCode,
+      clinicId,
+      staffId,
+      outletCtx?.activeDeviceId,
+      visitId,
     ],
   )
 
@@ -1377,6 +1506,16 @@ export function BillView() {
             isCopy: true,
           })
         }}
+        onDispenseNow={
+          canDispense && (detail?.totals?.drugs_to_give ?? 0) > 0
+            ? () => {
+                setSavedPayment(null)
+                navigate(
+                  hospitalPath(normalizedCode, `pharmacy/dispense/${visitId}`),
+                )
+              }
+            : undefined
+        }
         onNewBill={() => {
           setSavedPayment(null)
           navigate(`${hospitalPath(normalizedCode, 'patients/new')}?mode=bill`)

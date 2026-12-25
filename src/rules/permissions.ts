@@ -18,6 +18,7 @@ export const OP_TYPES = [
   'visit.discharge',
   'bill.add_items',
   'bill.cancel_item',
+  'bill.take_off_return',
   'bill.set_price',
   'op.set_aside',
   'payment.record',
@@ -28,6 +29,8 @@ export const OP_TYPES = [
   'dispense.return',
   'stock.receive',
   'stock.transfer',
+  'stock.give',
+  'stock.remove',
   'stock.count',
   'stock.opening',
   'barcode.link',
@@ -79,6 +82,7 @@ export const ROLE_PERMISSIONS: Readonly<
     'visit.discharge',
     'bill.add_items',
     'bill.cancel_item',
+    'bill.take_off_return',
     'payment.record',
     'payment.refund',
     'payment.correct',
@@ -97,6 +101,8 @@ export const ROLE_PERMISSIONS: Readonly<
   storekeeper: [
     'stock.receive',
     'stock.transfer',
+    'stock.give',
+    'stock.remove',
     'stock.count',
     'stock.opening',
     'barcode.link',
@@ -163,8 +169,11 @@ export function isPharmacyModuleOp(opType: string): boolean {
   return (
     opType === 'dispense.record' ||
     opType === 'dispense.return' ||
+    opType === 'bill.take_off_return' ||
     opType === 'stock.receive' ||
     opType === 'stock.transfer' ||
+    opType === 'stock.give' ||
+    opType === 'stock.remove' ||
     opType === 'stock.count' ||
     opType === 'stock.opening' ||
     opType === 'product.save' ||

@@ -19,6 +19,7 @@ export function PaymentSavedDialog({
   payment,
   currency,
   onPrintAgain,
+  onDispenseNow,
   onNewBill,
   onBackToCashier,
   onClose,
@@ -27,6 +28,7 @@ export function PaymentSavedDialog({
   payment: PaymentRecord | null
   currency: string
   onPrintAgain: () => void
+  onDispenseNow?: () => void
   onNewBill: () => void
   onBackToCashier: () => void
   onClose: () => void
@@ -83,6 +85,11 @@ export function PaymentSavedDialog({
           <Button type="button" variant="other" onClick={onBackToCashier}>
             {t('cashier:payment.backToCashier')}
           </Button>
+          {onDispenseNow ? (
+            <Button type="button" variant="other" onClick={onDispenseNow}>
+              {t('cashier:payment.dispenseNow')}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="main"

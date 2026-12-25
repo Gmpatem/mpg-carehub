@@ -134,6 +134,12 @@ const MESSAGES: Record<
     fr: () =>
       "Ce service n'est pas encore arrivé sur le serveur. En attente de la prochaine mise à jour.",
   },
+  batch_not_found: {
+    en: () =>
+      'This batch has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Ce lot n'est pas encore arrivé sur le serveur. En attente de la prochaine mise à jour.",
+  },
   price_required: {
     en: ({ adminName }) =>
       adminName
@@ -158,6 +164,17 @@ const MESSAGES: Record<
     fr: () =>
       "Cette ligne ne peut pas être annulée car la pharmacie l'a déjà délivrée.",
   },
+  item_has_return_line: {
+    en: () =>
+      'This line cannot be cancelled because part of it was already taken off the bill.',
+    fr: () =>
+      'Cette ligne ne peut pas être annulée car une partie a déjà été retirée de la facture.',
+  },
+  return_exceeds_left: {
+    en: () => 'You cannot take off more than what is left on this bill line.',
+    fr: () =>
+      'Vous ne pouvez pas retirer plus que ce qui reste sur cette ligne de facture.',
+  },
   invalid_payment_method: {
     en: () => 'This payment method is not enabled for this hospital.',
     fr: () => "Ce mode de paiement n'est pas activé pour cet hôpital.",
@@ -181,6 +198,12 @@ const MESSAGES: Record<
   nothing_to_close: {
     en: () => 'There are no open payments to close.',
     fr: () => "Il n'y a aucun paiement ouvert à clôturer.",
+  },
+  opening_already_exists: {
+    en: () =>
+      'A first count was already saved for this batch here. Use Count stock to correct it.',
+    fr: () =>
+      'Un premier comptage a déjà été enregistré pour ce lot ici. Utilisez Compter le stock pour le corriger.',
   },
 }
 

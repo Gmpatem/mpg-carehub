@@ -2,6 +2,7 @@ import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { type CareHubDatabase, getHospitalDb } from '@/db/database'
 import type {
   BillItemRecord,
+  DispenseRecord,
   PaymentRecord,
   VisitRecord,
   VisitTotalsRecord,
@@ -34,9 +35,10 @@ export async function recomputeVisitTotalsInTx(
   if (existingVisits.length === 0) return
 
   const existingIds = existingVisits.map((v) => v.id)
-  const [billItems, payments] = await Promise.all([
+  const [billItems, payments, dispenses] = await Promise.all([
     db.bill_items.where('visit_id').anyOf(existingIds).toArray(),
     db.payments.where('visit_id').anyOf(existingIds).toArray(),
+    db.dispenses.where('visit_id').anyOf(existingIds).toArray(),
   ])
 
   const itemsByVisit = new Map<string, BillItemRecord[]>()
@@ -53,11 +55,19 @@ export async function recomputeVisitTotalsInTx(
     else paymentsByVisit.set(p.visit_id, [p])
   }
 
+  const dispensesByVisit = new Map<string, DispenseRecord[]>()
+  for (const d of dispenses) {
+    const list = dispensesByVisit.get(d.visit_id)
+    if (list) list.push(d)
+    else dispensesByVisit.set(d.visit_id, [d])
+  }
+
   const toPut: VisitTotalsRecord[] = existingVisits.map((visit) => {
     const summary = computeVisitSummaryRecord(
       visit,
       itemsByVisit.get(visit.id) ?? [],
       paymentsByVisit.get(visit.id) ?? [],
+      dispensesByVisit.get(visit.id) ?? [],
     )
     return {
       visit_id: visit.id,
@@ -68,6 +78,7 @@ export async function recomputeVisitTotalsInTx(
       balance: summary.balance,
       status: summary.status,
       missing_prices: summary.missing_prices,
+      drugs_to_give: summary.drugs_to_give,
       last_activity_at: summary.last_activity_at,
     }
   })
@@ -81,7 +92,9 @@ interface VisitAgg {
   total: number
   paid: number
   missing_prices: number
+  drugs_to_give: number
   last_activity_at: string
+  products: Map<string, number> // bill_item_id -> remaining smallest units to dispense
 }
 
 const DEFAULT_REBUILD_CHUNK_SIZE = 10_000
@@ -135,8 +148,10 @@ export function backfillVisitTotalsIfPending(
           total: 0,
           paid: 0,
           missing_prices: 0,
+          drugs_to_give: 0,
           last_activity_at:
             v.created_at > v.opened_at ? v.created_at : v.opened_at,
+          products: new Map(),
         })
       }
       await yieldToEventLoop()
@@ -163,6 +178,22 @@ export function backfillVisitTotalsIfPending(
             agg.missing_prices += 1
           } else {
             agg.total += item.amount
+          }
+          if (item.kind === 'product') {
+            const size = Math.max(1, item.unit_size)
+            if (item.takes_back_item_id) {
+              const prev = agg.products.get(item.takes_back_item_id) ?? 0
+              agg.products.set(
+                item.takes_back_item_id,
+                prev - Math.abs(item.quantity) * size,
+              )
+            } else {
+              const prev = agg.products.get(item.id) ?? 0
+              agg.products.set(
+                item.id,
+                prev + Math.max(0, item.quantity) * size,
+              )
+            }
           }
         }
         if (item.created_at > agg.last_activity_at) {
@@ -199,10 +230,42 @@ export function backfillVisitTotalsIfPending(
       await yieldToEventLoop()
     }
 
-    // 4. Write visit_totals in large chunks, skipping visits updated concurrently
+    // 4. Scan dispenses sequentially in table order and subtract from products remaining
+    let lastDispenseId: string | null = null
+    while (true) {
+      const disps: DispenseRecord[] =
+        lastDispenseId === null
+          ? await db.dispenses.orderBy('id').limit(scanSize).toArray()
+          : await db.dispenses
+              .where('id')
+              .above(lastDispenseId)
+              .limit(scanSize)
+              .toArray()
+      if (disps.length === 0) break
+      lastDispenseId = disps[disps.length - 1].id
+      for (const d of disps) {
+        const agg = aggByVisit.get(d.visit_id)
+        if (!agg) continue
+        const delta = d.kind === 'dispense' ? -d.quantity : d.quantity
+        const prev = agg.products.get(d.bill_item_id)
+        if (prev !== undefined) {
+          agg.products.set(d.bill_item_id, prev + delta)
+        }
+        if (d.created_at > agg.last_activity_at) {
+          agg.last_activity_at = d.created_at
+        }
+      }
+      await yieldToEventLoop()
+    }
+
+    // 5. Write visit_totals in large chunks, skipping visits updated concurrently
     let batch: VisitTotalsRecord[] = []
     for (const [visitId, agg] of aggByVisit) {
       if (dirtySet.has(visitId)) continue
+      let drugsToGive = 0
+      for (const rem of agg.products.values()) {
+        if (rem > 0) drugsToGive += 1
+      }
       const balance = agg.total - agg.paid
       batch.push({
         visit_id: visitId,
@@ -213,6 +276,7 @@ export function backfillVisitTotalsIfPending(
         balance,
         status: computeVisitPaymentStatus(agg.total, agg.paid),
         missing_prices: agg.missing_prices,
+        drugs_to_give: drugsToGive,
         last_activity_at: agg.last_activity_at,
       })
       if (batch.length >= writeSize) {
@@ -238,13 +302,14 @@ export function backfillVisitTotalsIfPending(
       })
     }
 
-    // 5. Recompute any visits touched during the rebuild and clear the flag atomically
+    // 6. Recompute any visits touched during the rebuild and clear the flag atomically
     await db.transaction(
       'rw',
       [
         db.visits,
         db.bill_items,
         db.payments,
+        db.dispenses,
         db.visit_totals,
         db.device_settings,
       ],

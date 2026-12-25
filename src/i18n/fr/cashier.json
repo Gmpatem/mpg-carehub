@@ -172,9 +172,17 @@
     "savedTitle": "Paiement enregistré",
     "receiptLabel": "Reçu {{number}}",
     "printAgain": "Réimprimer",
+    "dispenseNow": "Délivrer maintenant",
     "newBill": "Nouvelle facture",
     "backToCashier": "Retour à la caisse",
     "backToBill": "Retour à la facture"
+  },
+  "returns": {
+    "badge": "{{count}} retourné(s)",
+    "takeOffBill": "Retirer de la facture",
+    "takenOffToast": "Retiré de la facture : {{count}} {{name}}.",
+    "lineDate": "Retourné le {{date}}",
+    "cancelReason": "Retourné à la pharmacie"
   },
   "refund": {
     "title": "Rembourser le paiement {{receipt}}",

@@ -654,6 +654,13 @@ export default function PricesSection() {
           value={filter}
           onChange={setFilter}
         />
+        <Button
+          type="button"
+          variant="other"
+          onClick={() => navigate(hospitalPath(normalizedCode, 'stock/prices'))}
+        >
+          {t('inventory:enterCounts', { defaultValue: 'Enter counts' })}
+        </Button>
       </div>
 
       <div className="flex shrink-0 flex-col gap-0.5">

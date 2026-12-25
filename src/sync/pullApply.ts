@@ -127,13 +127,14 @@ export async function applyPullPage(
   const touchesVisitTotals =
     byTable.has('visits') ||
     byTable.has('bill_items') ||
-    byTable.has('payments')
+    byTable.has('payments') ||
+    byTable.has('dispenses')
 
   const touchedTableObjs = Array.from(byTable.keys()).map((name) =>
     db.table(name),
   )
   const extraTotalsTables = touchesVisitTotals
-    ? [db.visits, db.bill_items, db.payments, db.visit_totals]
+    ? [db.visits, db.bill_items, db.payments, db.dispenses, db.visit_totals]
     : []
   const nowIso = new Date().toISOString()
   const serverTimeMs = new Date(page.server_time).getTime()
@@ -270,7 +271,11 @@ export async function applyPullPage(
           appliedCount += 1
           if (tableName === 'visits') {
             touchedVisitIds.add(id)
-          } else if (tableName === 'bill_items' || tableName === 'payments') {
+          } else if (
+            tableName === 'bill_items' ||
+            tableName === 'payments' ||
+            tableName === 'dispenses'
+          ) {
             const vid = incoming.row.visit_id
             if (typeof vid === 'string' && vid) touchedVisitIds.add(vid)
           }
