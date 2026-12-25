@@ -1,6 +1,10 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { ErrorState } from '@/components/shared/ErrorState'
 import { Button } from '@/components/ui/button'
+import {
+  resetAllBlockedLazyLoads,
+  subscribeLazyOnlineRecovery,
+} from '@/lib/lazyWithRetry'
 
 export interface PanelErrorBoundaryProps {
   resetKey: string
@@ -46,6 +50,7 @@ export class PanelErrorBoundary extends Component<
     hasError: false,
     lastResetKey: this.props.resetKey,
   }
+  private unsubOnlineRecovery: (() => void) | null = null
 
   static getDerivedStateFromError(): Partial<PanelErrorBoundaryState> {
     return { hasError: true }
@@ -61,11 +66,44 @@ export class PanelErrorBoundary extends Component<
     return null
   }
 
+  componentDidUpdate(
+    _prevProps: PanelErrorBoundaryProps,
+    prevState: PanelErrorBoundaryState,
+  ): void {
+    if (this.state.hasError && !this.unsubOnlineRecovery) {
+      this.unsubOnlineRecovery = subscribeLazyOnlineRecovery(() => {
+        if (this.state.hasError) {
+          this.handleRetry()
+        }
+      })
+    } else if (
+      !this.state.hasError &&
+      prevState.hasError &&
+      this.unsubOnlineRecovery
+    ) {
+      this.unsubOnlineRecovery()
+      this.unsubOnlineRecovery = null
+    }
+  }
+
+  componentWillUnmount(): void {
+    this.unsubOnlineRecovery?.()
+    this.unsubOnlineRecovery = null
+  }
+
   componentDidCatch(error: unknown, _info: ErrorInfo): void {
     this.props.onErrorCapture?.(deriveCode(error))
+    if (!this.unsubOnlineRecovery) {
+      this.unsubOnlineRecovery = subscribeLazyOnlineRecovery(() => {
+        if (this.state.hasError) {
+          this.handleRetry()
+        }
+      })
+    }
   }
 
   private handleRetry = () => {
+    resetAllBlockedLazyLoads()
     this.props.onRetry?.()
     this.setState({ hasError: false })
   }

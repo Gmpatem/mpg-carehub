@@ -34,6 +34,7 @@ export interface EnqueueOpOptions {
   deviceId: string
   maker: OpMakerInfo
   payload: Record<string, unknown>
+  clearDraftScreen?: string
 }
 
 export interface EnqueueOpResult extends LocalOpRecord {
@@ -91,6 +92,7 @@ export async function enqueueAndApplyOp(
     db.pending_marks,
     db.server_shadows,
     db.device_settings,
+    ...(options.clearDraftScreen ? [db.drafts] : []),
   ]
 
   beginLocalSave()
@@ -243,6 +245,13 @@ export async function enqueueAndApplyOp(
                   ]
                 : [{ key: 'local_op_seq', value: nextLocalSeq }],
             ),
+            ...(options.clearDraftScreen
+              ? [
+                  db.drafts.delete(
+                    `${options.maker.staffId}:${options.clearDraftScreen}`,
+                  ),
+                ]
+              : []),
           ]
           await Promise.all(writes)
           return
@@ -540,6 +549,11 @@ export async function enqueueAndApplyOp(
           op_id: opId,
           status: 'waiting',
         })
+      }
+      if (options.clearDraftScreen) {
+        await db.drafts.delete(
+          `${options.maker.staffId}:${options.clearDraftScreen}`,
+        )
       }
     })
   } finally {

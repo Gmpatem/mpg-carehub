@@ -163,7 +163,9 @@ export function TrySavingPage({
       onTriggerSync()
       return
     }
-    void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
+    if (normalizedCode) {
+      getHospitalSyncEngine(normalizedCode).requestSaveSync()
+    }
   }
 
   const handleSaveNew = async (event: React.FormEvent) => {
@@ -198,6 +200,7 @@ export function TrySavingPage({
           clinicId: resolvedMeta.clinicId,
           deviceId: resolvedMeta.deviceId,
           maker: resolvedMeta.maker,
+          clearDraftScreen: 'try',
           payload: {
             full_name: trimmed,
             phone: null,
@@ -229,19 +232,7 @@ export function TrySavingPage({
       })
       setHighlightedId(id)
       nameInputRef.current?.focus()
-      // Defer background draft write and network sync well past the 200ms paint frame
-      // so IDB/sync work never competes with painting the new row on slow 4x-CPU hardware.
-      if (postSaveTimeoutIdRef.current !== null) {
-        window.clearTimeout(postSaveTimeoutIdRef.current)
-      }
-      const flushPostSave = () => {
-        postSaveTimerRef.current = null
-        postSaveTimeoutIdRef.current = null
-        persistDraft(latestNameRef.current, renameTargetId, renameValue, true)
-        triggerSync()
-      }
-      postSaveTimerRef.current = flushPostSave
-      postSaveTimeoutIdRef.current = window.setTimeout(flushPostSave, 300)
+      triggerSync()
     })
   }
 
@@ -270,6 +261,7 @@ export function TrySavingPage({
           clinicId: resolvedMeta.clinicId,
           deviceId: resolvedMeta.deviceId,
           maker: resolvedMeta.maker,
+          clearDraftScreen: 'try',
           payload: {
             id: renameTargetId,
             full_name: trimmed,
@@ -278,7 +270,6 @@ export function TrySavingPage({
         setHighlightedId(renameTargetId)
         setRenameTargetId(null)
         setRenameValue('')
-        persistDraft(name, null, '')
         triggerSync()
       } catch {
         setRenameError(t('patients:saveFailed'))

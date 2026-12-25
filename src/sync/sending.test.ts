@@ -586,4 +586,33 @@ describe('Stage 2b Step 4: Sending engine', () => {
     )
     expect((await db.patients.get(p1))?.full_name).toBe('Rejected Edit')
   })
+
+  it('Stage 3 Step 1.1: deletes the form draft atomically in the same Dexie transaction that saves the record and op', async () => {
+    const db = await seedTestDb('send-test')
+    const { savePersonDraft, readPersonDraft } = await import('@/db/drafts')
+    await savePersonDraft('send-test', CASHIER_1.staffId, 'patient-new', {
+      fullName: 'Draft Patient',
+    })
+    expect(
+      await readPersonDraft('send-test', CASHIER_1.staffId, 'patient-new'),
+    ).not.toBeNull()
+
+    await enqueueAndApplyOp('send-test', {
+      type: 'patient.create',
+      maker: CASHIER_1,
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      clearDraftScreen: 'patient-new',
+      payload: { full_name: 'Saved Patient', sex: 'female' },
+    })
+
+    // Draft must ALREADY be gone immediately when enqueueAndApplyOp resolves (no 300ms delay)
+    expect(
+      await readPersonDraft('send-test', CASHIER_1.staffId, 'patient-new'),
+    ).toBeNull()
+    expect(
+      await db.patients.where('full_name').equals('Saved Patient').count(),
+    ).toBe(1)
+    expect(await db.local_ops.count()).toBe(1)
+  })
 })
