@@ -774,35 +774,75 @@ export class SyncEngine {
       patient: [],
       visit: [],
     }
-    if (current.patient.length >= 100) return
-
-    const res = await callStaffRpc<{ start: number; end: number }>(
-      this.hospitalCode,
-      staffId,
-      'reserve_numbers',
-      {
-        p_hospital_code: this.hospitalCode,
-        p_kind: 'patient',
-        p_count: 200,
-      },
-      PULL_TIMEOUT_MS,
-    )
-    if (res.kind !== 'ok' || !res.data) return
-
-    await db.transaction('rw', db.device_settings, async () => {
-      const latest = ((await db.device_settings.get('reserved_numbers'))
-        ?.value as ReservedNumbersState | undefined) ?? {
-        patient: [],
-        visit: [],
+    if (current.patient.length < 100) {
+      const res = await callStaffRpc<{ start: number; end: number }>(
+        this.hospitalCode,
+        staffId,
+        'reserve_numbers',
+        {
+          p_hospital_code: this.hospitalCode,
+          p_kind: 'patient',
+          p_count: 200,
+        },
+        PULL_TIMEOUT_MS,
+      )
+      if (res.kind === 'ok' && res.data) {
+        await db.transaction('rw', db.device_settings, async () => {
+          const latest = ((await db.device_settings.get('reserved_numbers'))
+            ?.value as ReservedNumbersState | undefined) ?? {
+            patient: [],
+            visit: [],
+          }
+          const existingSet = new Set(latest.patient)
+          for (let n = res.data.start; n <= res.data.end; n++) {
+            if (!existingSet.has(n)) {
+              latest.patient.push(n)
+            }
+          }
+          await db.device_settings.put({
+            key: 'reserved_numbers',
+            value: latest,
+          })
+        })
       }
-      const existingSet = new Set(latest.patient)
-      for (let n = res.data.start; n <= res.data.end; n++) {
-        if (!existingSet.has(n)) {
-          latest.patient.push(n)
-        }
+    }
+
+    const afterPatient =
+      ((await db.device_settings.get('reserved_numbers'))?.value as
+        | ReservedNumbersState
+        | undefined) ?? { patient: [], visit: [] }
+    if (afterPatient.visit.length < 100) {
+      const res = await callStaffRpc<{ start: number; end: number }>(
+        this.hospitalCode,
+        staffId,
+        'reserve_numbers',
+        {
+          p_hospital_code: this.hospitalCode,
+          p_kind: 'visit',
+          p_count: 200,
+        },
+        PULL_TIMEOUT_MS,
+      )
+      if (res.kind === 'ok' && res.data) {
+        await db.transaction('rw', db.device_settings, async () => {
+          const latest = ((await db.device_settings.get('reserved_numbers'))
+            ?.value as ReservedNumbersState | undefined) ?? {
+            patient: [],
+            visit: [],
+          }
+          const existingSet = new Set(latest.visit)
+          for (let n = res.data.start; n <= res.data.end; n++) {
+            if (!existingSet.has(n)) {
+              latest.visit.push(n)
+            }
+          }
+          await db.device_settings.put({
+            key: 'reserved_numbers',
+            value: latest,
+          })
+        })
       }
-      await db.device_settings.put({ key: 'reserved_numbers', value: latest })
-    })
+    }
   }
 
   private async getReceiveCandidates(): Promise<string[]> {

@@ -355,7 +355,13 @@ export async function performDatabaseRestore(
   const tableObjs = SYNCED_TABLES.map((name) => db.table(name))
   await db.transaction(
     'rw',
-    [...tableObjs, db.pending_marks, db.local_ops, db.device_settings],
+    [
+      ...tableObjs,
+      db.visit_totals,
+      db.pending_marks,
+      db.local_ops,
+      db.device_settings,
+    ],
     async () => {
       const latestJob = (await db.device_settings.get(RESTORE_JOB_KEY))
         ?.value as RestoreJobState | undefined
@@ -450,6 +456,9 @@ export async function performDatabaseRestore(
         )
         if (toDelete.length > 0) {
           await tbl.bulkDelete(toDelete)
+          if (tableName === 'visits') {
+            await db.visit_totals.bulkDelete(toDelete)
+          }
         }
       }
 

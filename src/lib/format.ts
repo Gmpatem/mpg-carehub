@@ -199,3 +199,111 @@ export function formatLastSyncRelative(
   }
   return `${dateLabel}, ${timeStr}`
 }
+
+/**
+ * Returns the UTC ISO `[startIso, endIso]` bounds covering the calendar day of `refDate`
+ * in the hospital's time zone (e.g. `Africa/Douala`).
+ */
+export function hospitalDayRangeUtcIso(
+  refDate: Date = new Date(),
+  timeZone?: string | null,
+): { startIso: string; endIso: string } {
+  const { year, month, day } = datePartsInTimeZone(refDate, timeZone)
+  const cleanTz = timeZone?.trim()
+  if (!cleanTz) {
+    const start = new Date(year, month, day, 0, 0, 0, 0)
+    const end = new Date(year, month, day + 1, 0, 0, 0, 0)
+    return { startIso: start.toISOString(), endIso: new Date(end.getTime() - 1).toISOString() }
+  }
+
+  // Approximate midnight UTC then adjust by observed wall-clock offset in `cleanTz`.
+  const approxMidnight = Date.UTC(year, month, day, 0, 0, 0, 0)
+  const partsAtApprox = getCachedDateTimeFormat('en-CA', `ymdhm:${cleanTz}`, {
+    timeZone: cleanTz,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(approxMidnight))
+  const py = Number(partsAtApprox.find((p) => p.type === 'year')?.value)
+  const pm = Number(partsAtApprox.find((p) => p.type === 'month')?.value) - 1
+  const pd = Number(partsAtApprox.find((p) => p.type === 'day')?.value)
+  const ph = Number(partsAtApprox.find((p) => p.type === 'hour')?.value) % 24
+  const pmin = Number(partsAtApprox.find((p) => p.type === 'minute')?.value)
+  const psec = Number(partsAtApprox.find((p) => p.type === 'second')?.value)
+  const observedWallUtc = Date.UTC(py, pm, pd, ph, pmin, psec, 0)
+  const offsetMs = observedWallUtc - approxMidnight
+  const startMs = approxMidnight - offsetMs
+  const endMs = startMs + 24 * 60 * 60 * 1000 - 1
+  return {
+    startIso: new Date(startMs).toISOString(),
+    endIso: new Date(endMs).toISOString(),
+  }
+}
+
+/**
+ * Formats an ISO timestamp as `{ date: 'YYYY-MM-DD', time: 'HH:MM' }` in the hospital time zone.
+ */
+export function dateTimeInputPartsInTimeZone(
+  iso: string | Date,
+  timeZone?: string | null,
+): { date: string; time: string } {
+  const dateObj = typeof iso === 'string' ? new Date(iso) : iso
+  const valid = Number.isNaN(dateObj.getTime()) ? new Date() : dateObj
+  const { year, month, day } = datePartsInTimeZone(valid, timeZone)
+  const time = formatTime(valid.toISOString(), 'en', timeZone)
+  return {
+    date: `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`,
+    time: time || '00:00',
+  }
+}
+
+/**
+ * Combines a local `YYYY-MM-DD` and `HH:MM` typed in the hospital time zone into a UTC ISO string.
+ */
+export function localHospitalDateTimeToIso(
+  dateStr: string,
+  timeStr: string,
+  timeZone?: string | null,
+): string | null {
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateStr.trim())
+  const tm = /^(\d{2}):(\d{2})$/.exec(timeStr.trim())
+  if (!dm || !tm) return null
+  const y = Number(dm[1])
+  const m = Number(dm[2]) - 1
+  const d = Number(dm[3])
+  const h = Number(tm[1])
+  const min = Number(tm[2])
+  const cleanTz = timeZone?.trim()
+  if (!cleanTz) {
+    const dt = new Date(y, m, d, h, min, 0, 0)
+    return Number.isNaN(dt.getTime()) ? null : dt.toISOString()
+  }
+  const approxUtc = Date.UTC(y, m, d, h, min, 0, 0)
+  try {
+    const parts = getCachedDateTimeFormat('en-CA', `ymdhm:${cleanTz}`, {
+      timeZone: cleanTz,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false,
+    }).formatToParts(new Date(approxUtc))
+    const py = Number(parts.find((p) => p.type === 'year')?.value)
+    const pm = Number(parts.find((p) => p.type === 'month')?.value) - 1
+    const pd = Number(parts.find((p) => p.type === 'day')?.value)
+    const ph = Number(parts.find((p) => p.type === 'hour')?.value) % 24
+    const pmin = Number(parts.find((p) => p.type === 'minute')?.value)
+    const psec = Number(parts.find((p) => p.type === 'second')?.value)
+    const observedWallUtc = Date.UTC(py, pm, pd, ph, pmin, psec, 0)
+    const offsetMs = observedWallUtc - approxUtc
+    return new Date(approxUtc - offsetMs).toISOString()
+  } catch {
+    return new Date(approxUtc).toISOString()
+  }
+}

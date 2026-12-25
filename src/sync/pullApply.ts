@@ -1,5 +1,6 @@
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
+import { recomputeVisitTotalsInTx } from '@/db/visitTotals'
 import type {
   ComputerConfig,
   LocalOpRecord,
@@ -122,9 +123,17 @@ export async function applyPullPage(
     }
   }
 
+  const touchesVisitTotals =
+    byTable.has('visits') ||
+    byTable.has('bill_items') ||
+    byTable.has('payments')
+
   const touchedTableObjs = Array.from(byTable.keys()).map((name) =>
     db.table(name),
   )
+  const extraTotalsTables = touchesVisitTotals
+    ? [db.visits, db.bill_items, db.payments, db.visit_totals]
+    : []
   const nowIso = new Date().toISOString()
   const serverTimeMs = new Date(page.server_time).getTime()
   const skewMs = Number.isFinite(serverTimeMs)
@@ -142,6 +151,7 @@ export async function applyPullPage(
     'rw',
     [
       ...touchedTableObjs,
+      ...extraTotalsTables,
       db.pending_marks,
       db.server_shadows,
       db.local_ops,
@@ -209,6 +219,7 @@ export async function applyPullPage(
       }
 
       const shadowsToPut: ServerShadowRecord[] = []
+      const touchedVisitIds = new Set<string>()
 
       for (const [tableName, rowMap] of byTable.entries()) {
         const tbl = db.table(tableName)
@@ -256,6 +267,12 @@ export async function applyPullPage(
 
           rowsToPut.push(incoming.row)
           appliedCount += 1
+          if (tableName === 'visits') {
+            touchedVisitIds.add(id)
+          } else if (tableName === 'bill_items' || tableName === 'payments') {
+            const vid = incoming.row.visit_id
+            if (typeof vid === 'string' && vid) touchedVisitIds.add(vid)
+          }
         }
 
         if (rowsToPut.length > 0) {
@@ -300,6 +317,10 @@ export async function applyPullPage(
         for (let off = 0; off < shadowsToPut.length; off += 50) {
           await db.server_shadows.bulkPut(shadowsToPut.slice(off, off + 50))
         }
+      }
+
+      if (touchedVisitIds.size > 0) {
+        await recomputeVisitTotalsInTx(db, touchedVisitIds)
       }
 
       const lastTable =

@@ -1,0 +1,758 @@
+import { useEffect } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb } from '@/db/database'
+import { searchPatients } from '@/db/patients'
+import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
+import type {
+  BillItemRecord,
+  CashClosingRecord,
+  DeviceRecord,
+  PatientRecord,
+  PaymentRecord,
+  ProductBarcodeRecord,
+  ProductRecord,
+  ProductUnitRecord,
+  ServiceRecord,
+  VisitRecord,
+  VisitTotalsRecord,
+} from '@/db/types'
+import { hospitalDayRangeUtcIso } from '@/lib/format'
+import {
+  computeCashClosingPreview,
+  computeVisitSummaryRecord,
+  type CashClosingPreview,
+} from '@/rules/cashier'
+import { normalizePatientSearchText } from '@/rules/patients'
+
+export interface CashierTodayBillRow {
+  visit_id: string
+  visit: VisitRecord
+  patient: PatientRecord | null
+  receipt_number: string | null
+  totals: VisitTotalsRecord
+  has_pending: boolean
+  has_rejected: boolean
+}
+
+export function useCashierTodayBills(
+  code: string,
+  clinicId: string,
+  timeZone?: string | null,
+  limit = 100,
+): { rows: CashierTodayBillRow[]; loading: boolean } {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+
+  useEffect(() => {
+    if (!valid) return
+    void backfillVisitTotalsIfPending(normalized)
+  }, [normalized, valid])
+
+  const result = useLiveQuery(async () => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const { startIso, endIso } = hospitalDayRangeUtcIso(new Date(), timeZone)
+
+    const totalsList = await db.visit_totals
+      .where('[clinic_id+last_activity_at]')
+      .between([clinicId, startIso], [clinicId, endIso], true, true)
+      .reverse()
+      .limit(limit)
+      .toArray()
+
+    if (totalsList.length === 0) return []
+
+    const visitIds = totalsList.map((t) => t.visit_id)
+    const [visitsRaw, marksRaw] = await Promise.all([
+      db.visits.bulkGet(visitIds),
+      db.pending_marks.where('record_id').anyOf(visitIds).toArray(),
+    ])
+    const visits = visitsRaw.filter((v): v is VisitRecord => Boolean(v))
+    const visitById = new Map(visits.map((v) => [v.id, v]))
+
+    const patientIds = Array.from(
+      new Set(
+        visits
+          .map((v) => v.patient_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    )
+    const walkInVisitIds = visits.filter((v) => v.is_walk_in).map((v) => v.id)
+    const [patientsRaw, walkInPayments] = await Promise.all([
+      patientIds.length > 0 ? db.patients.bulkGet(patientIds) : [],
+      walkInVisitIds.length > 0
+        ? db.payments.where('visit_id').anyOf(walkInVisitIds).toArray()
+        : [],
+    ])
+
+    const patientById = new Map<string, PatientRecord>()
+    for (const p of patientsRaw) {
+      if (p) patientById.set(p.id, p)
+    }
+
+    const firstReceiptByVisit = new Map<string, string>()
+    for (const p of walkInPayments) {
+      if (p.kind === 'payment' || p.kind === 'deposit') {
+        if (!firstReceiptByVisit.has(p.visit_id)) {
+          firstReceiptByVisit.set(p.visit_id, p.receipt_number)
+        }
+      }
+    }
+
+    const pendingVisitIds = new Set<string>()
+    const rejectedVisitIds = new Set<string>()
+    for (const m of marksRaw) {
+      if (m.table !== 'visits') continue
+      if (m.status === 'rejected') rejectedVisitIds.add(m.record_id)
+      else pendingVisitIds.add(m.record_id)
+    }
+
+    const rows: CashierTodayBillRow[] = []
+    for (const totals of totalsList) {
+      const visit = visitById.get(totals.visit_id)
+      if (!visit) continue
+      rows.push({
+        visit_id: visit.id,
+        visit,
+        patient: visit.patient_id
+          ? (patientById.get(visit.patient_id) ?? null)
+          : null,
+        receipt_number: visit.is_walk_in
+          ? (firstReceiptByVisit.get(visit.id) ?? null)
+          : null,
+        totals,
+        has_pending: pendingVisitIds.has(visit.id),
+        has_rejected: rejectedVisitIds.has(visit.id),
+      })
+    }
+    return rows
+  }, [normalized, valid, clinicId, timeZone, limit])
+
+  return { rows: result ?? [], loading: result === undefined }
+}
+
+export interface UnfinishedBillDraftInfo {
+  draftKey: string
+  visitId: string
+  itemCount: number
+  label: string
+  isWalkIn: boolean
+  updatedAt: string
+}
+
+export function useUnfinishedBillDrafts(
+  code: string,
+  staffId: string | null | undefined,
+): UnfinishedBillDraftInfo[] {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(staffId)
+
+  const result = useLiveQuery(async () => {
+    if (!valid || !staffId) return []
+    const db = getHospitalDb(normalized)
+    const drafts = await db.drafts
+      .where('staff_id')
+      .equals(staffId)
+      .toArray()
+
+    const billDrafts = drafts.filter((d) => d.screen.startsWith('bill:'))
+    const infos: UnfinishedBillDraftInfo[] = []
+    for (const d of billDrafts) {
+      const items = Array.isArray(d.data.items) ? d.data.items : []
+      if (items.length === 0) continue
+      const visitId = d.screen.slice('bill:'.length)
+      const visit = await db.visits.get(visitId)
+      let label = visit?.visit_number ?? ''
+      if (visit?.is_walk_in) {
+        label = visit.buyer_name?.trim() || ''
+      } else if (visit?.patient_id) {
+        const pt = await db.patients.get(visit.patient_id)
+        if (pt) label = pt.full_name
+      }
+      infos.push({
+        draftKey: d.key,
+        visitId,
+        itemCount: items.length,
+        label,
+        isWalkIn: Boolean(visit?.is_walk_in),
+        updatedAt: d.updated_at,
+      })
+    }
+    infos.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    return infos
+  }, [normalized, valid, staffId])
+
+  return result ?? []
+}
+
+export interface CashierSearchPatientHit {
+  patient: PatientRecord
+  openVisitId: string | null
+  balance: number
+}
+
+export interface CashierSearchReceiptHit {
+  payment: PaymentRecord
+  visit: VisitRecord
+  patient: PatientRecord | null
+  totals: VisitTotalsRecord | null
+}
+
+export function useCashierSearch(
+  code: string,
+  clinicId: string,
+  rawQuery: string,
+): {
+  patients: CashierSearchPatientHit[]
+  receipts: CashierSearchReceiptHit[]
+  loading: boolean
+} {
+  const normalized = normalizeHospitalCode(code)
+  const query = rawQuery.trim()
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId) && query.length > 0
+
+  const result = useLiveQuery(async () => {
+    if (!valid) return { patients: [], receipts: [] }
+    const db = getHospitalDb(normalized)
+
+    const upperQ = query.toUpperCase()
+    const [patientRows, matchingPayments, matchingVisits] = await Promise.all([
+      searchPatients(normalized, query, 20),
+      db.payments
+        .where('receipt_number')
+        .between(upperQ, `${upperQ}\uffff`, true, true)
+        .limit(20)
+        .toArray(),
+      /^V-?\d/i.test(query)
+        ? db.visits
+            .where('visit_number')
+            .between(upperQ, `${upperQ}\uffff`, true, true)
+            .limit(10)
+            .toArray()
+        : Promise.resolve([] as VisitRecord[]),
+    ])
+
+    const filteredPayments = matchingPayments.filter(
+      (p) => p.clinic_id === clinicId,
+    )
+    const pVisitIds = Array.from(
+      new Set([
+        ...filteredPayments.map((p) => p.visit_id),
+        ...matchingVisits
+          .filter((v) => v.clinic_id === clinicId)
+          .map((v) => v.id),
+      ]),
+    )
+
+    const patientIds = patientRows.map((p) => p.id)
+    const [ptVisits, rVisitsRaw, rTotalsRaw] = await Promise.all([
+      patientIds.length > 0
+        ? db.visits.where('patient_id').anyOf(patientIds).toArray()
+        : [],
+      pVisitIds.length > 0 ? db.visits.bulkGet(pVisitIds) : [],
+      pVisitIds.length > 0 ? db.visit_totals.bulkGet(pVisitIds) : [],
+    ])
+
+    const ptVisitIds = ptVisits.map((v) => v.id)
+    const ptTotalsRaw =
+      ptVisitIds.length > 0 ? await db.visit_totals.bulkGet(ptVisitIds) : []
+    const ptTotalsMap = new Map<string, VisitTotalsRecord>()
+    for (const t of ptTotalsRaw) {
+      if (t) ptTotalsMap.set(t.visit_id, t)
+    }
+
+    const rVisitMap = new Map<string, VisitRecord>()
+    const extraPatientIds = new Set<string>()
+    for (const v of rVisitsRaw) {
+      if (!v) continue
+      rVisitMap.set(v.id, v)
+      if (v.patient_id) extraPatientIds.add(v.patient_id)
+    }
+    const extraPatientsRaw =
+      extraPatientIds.size > 0
+        ? await db.patients.bulkGet(Array.from(extraPatientIds))
+        : []
+    const extraPatientMap = new Map<string, PatientRecord>()
+    for (const p of extraPatientsRaw) {
+      if (p) extraPatientMap.set(p.id, p)
+    }
+    const rTotalsMap = new Map<string, VisitTotalsRecord>()
+    for (const t of rTotalsRaw) {
+      if (t) rTotalsMap.set(t.visit_id, t)
+    }
+
+    const patients: CashierSearchPatientHit[] = patientRows.map((patient) => {
+      const visitsForPt = ptVisits
+        .filter((v) => v.patient_id === patient.id)
+        .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+      let balance = 0
+      let openVisitId: string | null = null
+      for (const v of visitsForPt) {
+        const tot = ptTotalsMap.get(v.id)
+        if (tot) balance += tot.balance
+        if (!openVisitId && !v.discharged_at && (tot?.balance ?? 0) >= 0) {
+          openVisitId = v.id
+        }
+      }
+      return { patient, openVisitId, balance }
+    })
+
+    const receipts: CashierSearchReceiptHit[] = []
+    const seenVisitIds = new Set<string>()
+    for (const payment of filteredPayments) {
+      const visit = rVisitMap.get(payment.visit_id)
+      if (!visit) continue
+      seenVisitIds.add(visit.id)
+      receipts.push({
+        payment,
+        visit,
+        patient: visit.patient_id
+          ? (extraPatientMap.get(visit.patient_id) ?? null)
+          : null,
+        totals: rTotalsMap.get(visit.id) ?? null,
+      })
+    }
+
+    return { patients, receipts }
+  }, [normalized, valid, clinicId, query])
+
+  return {
+    patients: result?.patients ?? [],
+    receipts: result?.receipts ?? [],
+    loading: valid && result === undefined,
+  }
+}
+
+export async function findLatestOpenVisitForPatient(
+  code: string,
+  patientId: string,
+): Promise<VisitRecord | null> {
+  const db = getHospitalDb(normalizeHospitalCode(code))
+  const visits = await db.visits
+    .where('patient_id')
+    .equals(patientId)
+    .toArray()
+  const open = visits
+    .filter((v) => !v.discharged_at)
+    .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+  return open[0] ?? null
+}
+
+export interface BillDetailData {
+  visit: VisitRecord | null
+  patient: PatientRecord | null
+  billItems: BillItemRecord[]
+  payments: PaymentRecord[]
+  totals: VisitTotalsRecord | null
+  olderDebtTotal: number
+  olderDebtVisitCount: number
+  oldestDebtVisitId: string | null
+  staffNames: Record<string, string>
+  pendingItemIds: Set<string>
+  rejectedItemIds: Set<string>
+  pendingPaymentIds: Set<string>
+  rejectedPaymentIds: Set<string>
+  visitPending: boolean
+  visitRejected: boolean
+  deviceNumbers: Record<string, number>
+}
+
+export function useBillDetail(
+  code: string,
+  clinicId: string,
+  visitId: string | null | undefined,
+): { data: BillDetailData | null; loading: boolean } {
+  const normalized = normalizeHospitalCode(code)
+  const valid =
+    isValidHospitalCode(normalized) && Boolean(clinicId) && Boolean(visitId)
+
+  const result = useLiveQuery(async (): Promise<BillDetailData | null> => {
+    if (!valid || !visitId) return null
+    const db = getHospitalDb(normalized)
+    const visit = await db.visits.get(visitId)
+    if (!visit || visit.clinic_id !== clinicId) {
+      return {
+        visit: null,
+        patient: null,
+        billItems: [],
+        payments: [],
+        totals: null,
+        olderDebtTotal: 0,
+        olderDebtVisitCount: 0,
+        oldestDebtVisitId: null,
+        staffNames: {},
+        pendingItemIds: new Set(),
+        rejectedItemIds: new Set(),
+        pendingPaymentIds: new Set(),
+        rejectedPaymentIds: new Set(),
+        visitPending: false,
+        visitRejected: false,
+        deviceNumbers: {},
+      }
+    }
+
+    const [patient, billItems, payments, cachedTotals, otherVisits] =
+      await Promise.all([
+        visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
+        db.bill_items.where('visit_id').equals(visitId).toArray(),
+        db.payments.where('visit_id').equals(visitId).toArray(),
+        db.visit_totals.get(visitId),
+        visit.patient_id
+          ? db.visits.where('patient_id').equals(visit.patient_id).toArray()
+          : [],
+      ])
+
+    billItems.sort((a, b) => a.created_at.localeCompare(b.created_at))
+    payments.sort((a, b) => a.created_at.localeCompare(b.created_at))
+
+    const computed =
+      cachedTotals ??
+      ({
+        ...computeVisitSummaryRecord(visit, billItems, payments),
+        clinic_id: visit.clinic_id,
+        patient_id: visit.patient_id,
+      } satisfies VisitTotalsRecord)
+
+    // Older debt across other visits for this patient
+    const otherVisitIds = otherVisits
+      .filter((v) => v.id !== visitId)
+      .map((v) => v.id)
+    let olderDebtTotal = 0
+    let olderDebtVisitCount = 0
+    let oldestDebtVisitId: string | null = null
+    let oldestDebtDate = ''
+    if (otherVisitIds.length > 0) {
+      const otherTotals = await db.visit_totals.bulkGet(otherVisitIds)
+      const otherVisitById = new Map(otherVisits.map((v) => [v.id, v]))
+      for (const tot of otherTotals) {
+        if (tot && tot.balance > 0) {
+          olderDebtTotal += tot.balance
+          olderDebtVisitCount += 1
+          const ov = otherVisitById.get(tot.visit_id)
+          if (ov && (!oldestDebtDate || ov.opened_at < oldestDebtDate)) {
+            oldestDebtDate = ov.opened_at
+            oldestDebtVisitId = ov.id
+          }
+        }
+      }
+    }
+
+    const markIds = [
+      visitId,
+      ...billItems.map((i) => i.id),
+      ...payments.map((p) => p.id),
+    ]
+    const staffIds = Array.from(
+      new Set([
+        visit.created_by,
+        ...billItems.map((i) => i.created_by),
+        ...billItems
+          .map((i) => i.cancelled_by)
+          .filter((x): x is string => Boolean(x)),
+        ...payments.map((p) => p.created_by),
+      ]),
+    )
+    const deviceIds = Array.from(
+      new Set(payments.map((p) => p.device_id).filter(Boolean)),
+    )
+
+    const [marks, staffRows, deviceRows] = await Promise.all([
+      db.pending_marks.where('record_id').anyOf(markIds).toArray(),
+      staffIds.length > 0 ? db.staff.bulkGet(staffIds) : [],
+      deviceIds.length > 0 ? db.devices.bulkGet(deviceIds) : [],
+    ])
+
+    const pendingItemIds = new Set<string>()
+    const rejectedItemIds = new Set<string>()
+    const pendingPaymentIds = new Set<string>()
+    const rejectedPaymentIds = new Set<string>()
+    let visitPending = false
+    let visitRejected = false
+
+    for (const m of marks) {
+      if (m.table === 'visits' && m.record_id === visitId) {
+        if (m.status === 'rejected') visitRejected = true
+        else visitPending = true
+      } else if (m.table === 'bill_items') {
+        if (m.status === 'rejected') rejectedItemIds.add(m.record_id)
+        else pendingItemIds.add(m.record_id)
+      } else if (m.table === 'payments') {
+        if (m.status === 'rejected') rejectedPaymentIds.add(m.record_id)
+        else pendingPaymentIds.add(m.record_id)
+      }
+    }
+
+    const staffNames: Record<string, string> = {}
+    for (const s of staffRows) {
+      if (s) staffNames[s.id] = s.full_name
+    }
+    const deviceNumbers: Record<string, number> = {}
+    for (const d of deviceRows) {
+      if (d) deviceNumbers[d.id] = d.device_number
+    }
+
+    return {
+      visit,
+      patient: patient ?? null,
+      billItems,
+      payments,
+      totals: computed,
+      olderDebtTotal,
+      olderDebtVisitCount,
+      oldestDebtVisitId,
+      staffNames,
+      pendingItemIds,
+      rejectedItemIds,
+      pendingPaymentIds,
+      rejectedPaymentIds,
+      visitPending,
+      visitRejected,
+      deviceNumbers,
+    }
+  }, [normalized, valid, clinicId, visitId])
+
+  return { data: result ?? null, loading: valid && result === undefined }
+}
+
+export interface CatalogBillItemOption {
+  key: string
+  kind: 'service' | 'product'
+  serviceId: string | null
+  productId: string | null
+  name: string
+  displayLabel: string
+  unitName: string
+  unitSize: number
+  price: number | null
+  pharmacyStockSmallest: number | null
+  smallestUnitName: string
+  category: string
+}
+
+export function useCatalogSearchForBill(
+  code: string,
+  clinicId: string,
+  rawQuery: string,
+  options: { onlyProducts?: boolean; limit?: number } = {},
+): CatalogBillItemOption[] {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+  const queryNorm = normalizePatientSearchText(rawQuery)
+  const limit = options.limit ?? 30
+  const onlyProducts = Boolean(options.onlyProducts)
+
+  const result = useLiveQuery(async (): Promise<CatalogBillItemOption[]> => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const out: CatalogBillItemOption[] = []
+
+    if (!onlyProducts) {
+      const services = await db.services
+        .where('clinic_id')
+        .equals(clinicId)
+        .and((s: ServiceRecord) => s.active)
+        .toArray()
+      for (const s of services) {
+        if (
+          queryNorm &&
+          !normalizePatientSearchText(`${s.name} ${s.category}`).includes(
+            queryNorm,
+          )
+        ) {
+          continue
+        }
+        out.push({
+          key: `svc:${s.id}`,
+          kind: 'service',
+          serviceId: s.id,
+          productId: null,
+          name: s.name,
+          displayLabel: s.name,
+          unitName: 'service',
+          unitSize: 1,
+          price: s.price,
+          pharmacyStockSmallest: null,
+          smallestUnitName: '',
+          category: s.category,
+        })
+      }
+    }
+
+    const products = await db.products
+      .where('clinic_id')
+      .equals(clinicId)
+      .and((p: ProductRecord) => p.active)
+      .toArray()
+    const matchedProducts = products.filter((p) => {
+      if (!queryNorm) return true
+      const hay = normalizePatientSearchText(
+        `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`,
+      )
+      return hay.includes(queryNorm)
+    })
+
+    const sliceProducts = matchedProducts.slice(0, limit)
+    if (sliceProducts.length > 0) {
+      const pIds = sliceProducts.map((p) => p.id)
+      const [units, stockRows] = await Promise.all([
+        db.product_units.where('product_id').anyOf(pIds).toArray(),
+        db.stock_levels
+          .where('product_id')
+          .anyOf(pIds)
+          .and((sl) => sl.location === 'pharmacy')
+          .toArray(),
+      ])
+
+      const unitsByProduct = new Map<string, ProductUnitRecord[]>()
+      for (const u of units) {
+        if (!u.active) continue
+        const list = unitsByProduct.get(u.product_id) ?? []
+        list.push(u)
+        unitsByProduct.set(u.product_id, list)
+      }
+      const stockByProduct = new Map<string, number>()
+      for (const sl of stockRows) {
+        stockByProduct.set(
+          sl.product_id,
+          (stockByProduct.get(sl.product_id) ?? 0) + sl.quantity,
+        )
+      }
+
+      for (const p of sliceProducts) {
+        const pUnits = (unitsByProduct.get(p.id) ?? []).sort(
+          (a, b) => a.size - b.size,
+        )
+        const baseName = [p.name, p.strength].filter(Boolean).join(' ')
+        const stockQty = stockByProduct.get(p.id) ?? 0
+        for (const u of pUnits) {
+          out.push({
+            key: `prd:${p.id}:${u.id}`,
+            kind: 'product',
+            serviceId: null,
+            productId: p.id,
+            name: baseName,
+            displayLabel: `${baseName}, ${u.name}${u.size > 1 ? ` (${u.size})` : ''}`,
+            unitName: u.name,
+            unitSize: u.size,
+            price: u.selling_price,
+            pharmacyStockSmallest: stockQty,
+            smallestUnitName: p.smallest_unit_name,
+            category: p.category,
+          })
+        }
+      }
+    }
+
+    return out.slice(0, limit)
+  }, [normalized, valid, clinicId, queryNorm, onlyProducts, limit])
+
+  return result ?? []
+}
+
+export async function findProductOptionByBarcode(
+  code: string,
+  clinicId: string,
+  barcode: string,
+): Promise<CatalogBillItemOption | null> {
+  const cleanCode = barcode.trim()
+  if (!cleanCode) return null
+  const db = getHospitalDb(normalizeHospitalCode(code))
+  const link = await db.product_barcodes
+    .where('code')
+    .equals(cleanCode)
+    .and(
+      (b: ProductBarcodeRecord) => b.clinic_id === clinicId && b.active === true,
+    )
+    .first()
+  if (!link) return null
+
+  const [product, unit, stockRows] = await Promise.all([
+    db.products.get(link.product_id),
+    db.product_units.get(link.unit_id),
+    db.stock_levels
+      .where('[clinic_id+product_id+location]')
+      .equals([clinicId, link.product_id, 'pharmacy'])
+      .toArray(),
+  ])
+  if (!product || !unit) return null
+  const stockQty = stockRows.reduce((sum, r) => sum + r.quantity, 0)
+  const baseName = [product.name, product.strength].filter(Boolean).join(' ')
+  return {
+    key: `prd:${product.id}:${unit.id}`,
+    kind: 'product',
+    serviceId: null,
+    productId: product.id,
+    name: baseName,
+    displayLabel: `${baseName}, ${unit.name}${unit.size > 1 ? ` (${unit.size})` : ''}`,
+    unitName: unit.name,
+    unitSize: unit.size,
+    price: unit.selling_price,
+    pharmacyStockSmallest: stockQty,
+    smallestUnitName: product.smallest_unit_name,
+    category: product.category,
+  }
+}
+
+export interface CashClosingViewData {
+  preview: CashClosingPreview
+  otherDeviceLabels: string[]
+  lastClosing: CashClosingRecord | null
+  openCount: number
+}
+
+export function useCashClosingData(
+  code: string,
+  clinicId: string,
+  staffId: string | null | undefined,
+  deviceId: string | null | undefined,
+  clinicMethods: readonly string[],
+): { data: CashClosingViewData | null; loading: boolean } {
+  const normalized = normalizeHospitalCode(code)
+  const valid =
+    isValidHospitalCode(normalized) &&
+    Boolean(clinicId) &&
+    Boolean(staffId) &&
+    Boolean(deviceId)
+
+  const methodsKey = clinicMethods.join(',')
+  const result = useLiveQuery(async () => {
+    if (!valid || !staffId || !deviceId) return null
+    const db = getHospitalDb(normalized)
+    const [allPayments, closings] = await Promise.all([
+      db.payments.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_closings
+        .where('clinic_id')
+        .equals(clinicId)
+        .and((c) => c.cashier_id === staffId && c.device_id === deviceId)
+        .toArray(),
+    ])
+
+    const preview = computeCashClosingPreview(
+      allPayments,
+      staffId,
+      deviceId,
+      clinicMethods,
+    )
+
+    let otherDeviceLabels: string[] = []
+    if (preview.otherDeviceIdsWithOpenPayments.length > 0) {
+      const devices = await db.devices.bulkGet(
+        preview.otherDeviceIdsWithOpenPayments,
+      )
+      otherDeviceLabels = devices
+        .filter((d): d is DeviceRecord => Boolean(d))
+        .map((d) => d.label)
+    }
+
+    closings.sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    return {
+      preview,
+      otherDeviceLabels,
+      lastClosing: closings[0] ?? null,
+      openCount: preview.paymentIdsToClose.length,
+    }
+  }, [normalized, valid, clinicId, staffId, deviceId, methodsKey])
+
+  return { data: result ?? null, loading: valid && result === undefined }
+}

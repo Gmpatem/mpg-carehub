@@ -1,5 +1,6 @@
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
+import { recomputeVisitTotalsInTx } from '@/db/visitTotals'
 import type { LocalOpRecord, PatientRecord } from '@/db/types'
 import { buildPatientSearchTokens } from '@/rules/patients'
 import {
@@ -468,6 +469,7 @@ export async function setAsideRejectedOpChain(
       db.bill_items,
       db.payments,
       db.cash_closings,
+      db.visit_totals,
     ],
     async () => {
       const activeOps = (
@@ -534,6 +536,7 @@ export async function setAsideRejectedOpChain(
         }
       }
 
+      const touchedVisitIds = new Set<string>()
       for (const key of touchedKeys) {
         const remainingOp = stillPendingByKey.get(key)
         if (remainingOp) {
@@ -554,6 +557,21 @@ export async function setAsideRejectedOpChain(
         await db.pending_marks.delete(key)
         const shadow = await db.server_shadows.get(key)
         if (shadow) {
+          if (shadow.table === 'visits') {
+            touchedVisitIds.add(shadow.record_id)
+          } else if (
+            shadow.table === 'bill_items' ||
+            shadow.table === 'payments'
+          ) {
+            const curRow = (await db
+              .table(shadow.table)
+              .get(shadow.record_id)) as { visit_id?: string } | undefined
+            if (curRow?.visit_id) touchedVisitIds.add(curRow.visit_id)
+            const shadowVid = shadow.row?.visit_id
+            if (typeof shadowVid === 'string' && shadowVid) {
+              touchedVisitIds.add(shadowVid)
+            }
+          }
           const tbl = db.table(shadow.table)
           if (shadow.row === null) {
             await tbl.delete(shadow.record_id)
@@ -568,6 +586,10 @@ export async function setAsideRejectedOpChain(
           }
           await db.server_shadows.delete(key)
         }
+      }
+
+      if (touchedVisitIds.size > 0) {
+        await recomputeVisitTotalsInTx(db, touchedVisitIds)
       }
     },
   )

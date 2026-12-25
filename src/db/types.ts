@@ -447,3 +447,16 @@ export interface LocalAppErrorRecord {
   occurred_at: string
   sent_at: string | null
 }
+
+/** Local-only derived summary table, never synced. Updated atomically with visits/bill_items/payments. */
+export interface VisitTotalsRecord {
+  visit_id: string
+  clinic_id: string
+  patient_id: string | null
+  total: number
+  paid: number
+  balance: number
+  status: 'unpaid' | 'part_paid' | 'paid' | 'credit'
+  missing_prices: number
+  last_activity_at: string
+}

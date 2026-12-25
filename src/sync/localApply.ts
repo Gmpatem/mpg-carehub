@@ -1,5 +1,6 @@
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
+import { recomputeVisitTotalsInTx } from '@/db/visitTotals'
 import type {
   AffectedRecordRef,
   BillItemRecord,
@@ -106,17 +107,17 @@ export async function enqueueAndApplyOp(
     options.type === 'patient.create' || options.type === 'patient.update'
       ? [db.patients]
       : options.type === 'visit.open'
-        ? [db.visits, db.bill_items, db.patients]
+        ? [db.visits, db.bill_items, db.payments, db.patients, db.visit_totals]
         : options.type === 'visit.move'
-          ? [db.visits, db.patients]
+          ? [db.visits, db.bill_items, db.payments, db.patients, db.visit_totals]
           : options.type === 'bill.add_items' ||
               options.type === 'bill.cancel_item' ||
               options.type === 'bill.set_price'
-            ? [db.bill_items, db.visits]
+            ? [db.bill_items, db.visits, db.payments, db.visit_totals]
             : options.type === 'payment.record' ||
                 options.type === 'payment.refund' ||
                 options.type === 'payment.correct'
-              ? [db.payments, db.visits, db.bill_items]
+              ? [db.payments, db.visits, db.bill_items, db.visit_totals]
               : options.type === 'cash.close'
                 ? [db.cash_closings, db.payments]
                 : options.type === 'service.save'
@@ -1127,6 +1128,22 @@ export async function enqueueAndApplyOp(
           value: options.pendingBrandFilesTask,
         })
       }
+
+      const visitIdsToRecompute = new Set<string>()
+      for (const ref of affected) {
+        if (ref.table === 'visits') {
+          visitIdsToRecompute.add(ref.id)
+        } else if (ref.table === 'bill_items') {
+          const itemRow = await db.bill_items.get(ref.id)
+          if (itemRow?.visit_id) visitIdsToRecompute.add(itemRow.visit_id)
+        } else if (ref.table === 'payments' && options.type !== 'cash.close') {
+          const payRow = await db.payments.get(ref.id)
+          if (payRow?.visit_id) visitIdsToRecompute.add(payRow.visit_id)
+        }
+      }
+      if (visitIdsToRecompute.size > 0) {
+        await recomputeVisitTotalsInTx(db, visitIdsToRecompute)
+      }
     })
   } finally {
     endLocalSave()
@@ -1140,4 +1157,310 @@ export async function enqueueAndApplyOp(
     needsPatientNumberReplenish,
     needsVisitNumberReplenish,
   }
+}
+
+export interface AtomicBillItemsAndPaymentInput {
+  clinicId: string
+  visitId: string
+  deviceId?: string
+  maker: OpMakerInfo
+  items: Array<Record<string, unknown>>
+  payment?: {
+    id?: string
+    receipt_number?: string
+    kind: 'payment' | 'deposit'
+    method: string
+    amount: number
+    reference?: string | null
+    taken_at?: string
+  }
+  clearDraftScreen?: string
+  createdAt?: string
+}
+
+/**
+ * Saves unsaved bill draft items first and optional payment second in ONE atomic Dexie transaction
+ * as two distinct ops in exact order, updating visit_totals and clearing the draft atomically.
+ */
+export async function enqueueBillItemsAndPaymentAtomic(
+  hospitalCode: string,
+  input: AtomicBillItemsAndPaymentInput,
+): Promise<{
+  itemsOp: LocalOpRecord | null
+  paymentOp: LocalOpRecord | null
+  paymentRecord: PaymentRecord | null
+}> {
+  const code = normalizeHospitalCode(hospitalCode)
+  const db = getHospitalDb(code)
+  const createdAt = input.createdAt ?? new Date().toISOString()
+
+  let itemsOp: LocalOpRecord | null = null
+  let paymentOp: LocalOpRecord | null = null
+  let paymentRecord: PaymentRecord | null = null
+
+  beginLocalSave()
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.visits,
+        db.bill_items,
+        db.payments,
+        db.visit_totals,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+        db.drafts,
+      ],
+      async () => {
+        const compVal = (await db.device_settings.get('computer'))?.value as
+          | ComputerConfig
+          | undefined
+        const resolvedDeviceId =
+          input.deviceId ?? compVal?.device_id ?? 'offline-device'
+        const deviceNumber = compVal?.device_number ?? 1
+
+        // 1. Save bill.add_items op first if there are unsaved items
+        if (input.items.length > 0) {
+          const opId = crypto.randomUUID()
+          const normalizedItems: Array<Record<string, unknown>> = []
+          const affected: AffectedRecordRef[] = []
+
+          for (const rawItem of input.items) {
+            const itemId =
+              typeof rawItem.id === 'string' && rawItem.id
+                ? rawItem.id
+                : crypto.randomUUID()
+            const itemRec: BillItemRecord = {
+              id: itemId,
+              clinic_id: input.clinicId,
+              visit_id: input.visitId,
+              kind: (rawItem.kind as BillItemRecord['kind']) ?? 'service',
+              service_id:
+                typeof rawItem.service_id === 'string'
+                  ? rawItem.service_id
+                  : null,
+              product_id:
+                typeof rawItem.product_id === 'string'
+                  ? rawItem.product_id
+                  : null,
+              name: String(rawItem.name ?? '').trim(),
+              unit_name: String(rawItem.unit_name ?? '').trim(),
+              unit_size: Number(rawItem.unit_size ?? 1),
+              quantity: Number(rawItem.quantity ?? 1),
+              unit_price:
+                rawItem.unit_price === null || rawItem.unit_price === undefined
+                  ? null
+                  : Number(rawItem.unit_price),
+              amount:
+                rawItem.amount === null || rawItem.amount === undefined
+                  ? null
+                  : Number(rawItem.amount),
+              given_at:
+                typeof rawItem.given_at === 'string' ? rawItem.given_at : null,
+              cancelled_at: null,
+              cancelled_by: null,
+              cancel_reason: null,
+              created_by: input.maker.staffId,
+              created_at: createdAt,
+              seq: 0,
+            }
+            normalizedItems.push({
+              id: itemRec.id,
+              kind: itemRec.kind,
+              service_id: itemRec.service_id,
+              product_id: itemRec.product_id,
+              name: itemRec.name,
+              unit_name: itemRec.unit_name,
+              unit_size: itemRec.unit_size,
+              quantity: itemRec.quantity,
+              unit_price: itemRec.unit_price,
+              amount: itemRec.amount,
+              given_at: itemRec.given_at,
+            })
+            await db.server_shadows.put({
+              key: `bill_items:${itemId}`,
+              table: 'bill_items',
+              record_id: itemId,
+              seq: 0,
+              row: null,
+            })
+            await db.bill_items.put(itemRec)
+            affected.push({ table: 'bill_items', id: itemId })
+          }
+
+          let dependsOnOpId: string | null = null
+          const visitMark = await db.pending_marks.get(
+            `visits:${input.visitId}`,
+          )
+          if (visitMark) {
+            const visitOp = await db.local_ops.get(visitMark.op_id)
+            if (
+              visitOp &&
+              (visitOp.status === 'pending' || visitOp.status === 'rejected')
+            ) {
+              dependsOnOpId = visitOp.op_id
+            }
+          }
+
+          const localSeq = await allocateNextLocalOpSeq(db)
+          itemsOp = {
+            op_id: opId,
+            type: 'bill.add_items',
+            device_id: resolvedDeviceId,
+            created_at: createdAt,
+            local_seq: localSeq,
+            payload: {
+              visit_id: input.visitId,
+              items: normalizedItems,
+            },
+            maker_staff_id: input.maker.staffId,
+            maker_name: input.maker.fullName,
+            maker_username: input.maker.username,
+            status: 'pending',
+            seq: null,
+            reason: null,
+            detail: null,
+            depends_on_op_id: dependsOnOpId,
+            affected_records: affected,
+            retry_after_pull: false,
+            attempts: 0,
+            sent_at: null,
+          }
+          await db.local_ops.put(itemsOp)
+          for (const ref of affected) {
+            await db.pending_marks.put({
+              key: `${ref.table}:${ref.id}`,
+              table: ref.table,
+              record_id: ref.id,
+              op_id: opId,
+              status: 'waiting',
+            })
+          }
+        }
+
+        // 2. Save payment.record op second (if taking payment)
+        if (input.payment) {
+          const payOpId = crypto.randomUUID()
+          const payId = input.payment.id ?? crypto.randomUUID()
+          const recSeqVal = (await db.device_settings.get('receipt_seq'))?.value
+          const prevRec =
+            typeof recSeqVal === 'number' && Number.isFinite(recSeqVal)
+              ? recSeqVal
+              : 0
+          const nextRec = input.payment.receipt_number ? prevRec : prevRec + 1
+          const receiptNumber =
+            input.payment.receipt_number?.trim() ||
+            formatReceiptNumber(deviceNumber, nextRec)
+          if (!input.payment.receipt_number) {
+            await db.device_settings.put({ key: 'receipt_seq', value: nextRec })
+          }
+
+          const takenAt = input.payment.taken_at ?? createdAt
+          const payRec: PaymentRecord = {
+            id: payId,
+            clinic_id: input.clinicId,
+            visit_id: input.visitId,
+            receipt_number: receiptNumber,
+            kind: input.payment.kind,
+            method: input.payment.method,
+            amount: input.payment.amount,
+            reference:
+              input.payment.reference && input.payment.reference.trim()
+                ? input.payment.reference.trim()
+                : null,
+            corrects_payment_id: null,
+            reason: null,
+            taken_at: takenAt,
+            device_id: resolvedDeviceId,
+            closing_id: null,
+            created_by: input.maker.staffId,
+            created_at: createdAt,
+            seq: 0,
+          }
+          await db.server_shadows.put({
+            key: `payments:${payId}`,
+            table: 'payments',
+            record_id: payId,
+            seq: 0,
+            row: null,
+          })
+          await db.payments.put(payRec)
+          paymentRecord = payRec
+
+          let dependsOnOpId: string | null = itemsOp?.op_id ?? null
+          if (!dependsOnOpId) {
+            const visitMark = await db.pending_marks.get(
+              `visits:${input.visitId}`,
+            )
+            if (visitMark) {
+              const visitOp = await db.local_ops.get(visitMark.op_id)
+              if (
+                visitOp &&
+                (visitOp.status === 'pending' || visitOp.status === 'rejected')
+              ) {
+                dependsOnOpId = visitOp.op_id
+              }
+            }
+          }
+
+          const payLocalSeq = await allocateNextLocalOpSeq(db)
+          paymentOp = {
+            op_id: payOpId,
+            type: 'payment.record',
+            device_id: resolvedDeviceId,
+            created_at: createdAt,
+            local_seq: payLocalSeq,
+            payload: {
+              id: payId,
+              visit_id: input.visitId,
+              receipt_number: receiptNumber,
+              kind: input.payment.kind,
+              method: input.payment.method,
+              amount: input.payment.amount,
+              reference: payRec.reference,
+              taken_at: takenAt,
+            },
+            maker_staff_id: input.maker.staffId,
+            maker_name: input.maker.fullName,
+            maker_username: input.maker.username,
+            status: 'pending',
+            seq: null,
+            reason: null,
+            detail: null,
+            depends_on_op_id: dependsOnOpId,
+            affected_records: [{ table: 'payments', id: payId }],
+            retry_after_pull: false,
+            attempts: 0,
+            sent_at: null,
+          }
+          await db.local_ops.put(paymentOp)
+          await db.pending_marks.put({
+            key: `payments:${payId}`,
+            table: 'payments',
+            record_id: payId,
+            op_id: payOpId,
+            status: 'waiting',
+          })
+        }
+
+        if (input.clearDraftScreen) {
+          await db.drafts.delete(
+            `${input.maker.staffId}:${input.clearDraftScreen}`,
+          )
+        }
+
+        await recomputeVisitTotalsInTx(db, [input.visitId])
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+
+  globalThis.setTimeout(() => {
+    notifyHospitalDbChanged(code)
+  }, 0)
+
+  return { itemsOp, paymentOp, paymentRecord }
 }

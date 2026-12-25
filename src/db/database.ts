@@ -28,6 +28,7 @@ import type {
   StockLevelRecord,
   StockMovementRecord,
   VisitRecord,
+  VisitTotalsRecord,
 } from '@/db/types'
 
 export class CareHubDatabase extends Dexie {
@@ -60,6 +61,7 @@ export class CareHubDatabase extends Dexie {
   device_settings!: Table<DeviceSettingRecord, string>
   local_staff_auth!: Table<LocalStaffAuthRecord, string>
   local_app_errors!: Table<LocalAppErrorRecord, string>
+  visit_totals!: Table<VisitTotalsRecord, string>
 
   constructor(code: string) {
     const normalized = normalizeHospitalCode(code)
@@ -179,6 +181,22 @@ export class CareHubDatabase extends Dexie {
         )
         await settingsTable.put({
           key: 'search_reindex_v4_pending',
+          value: true,
+        })
+      })
+
+    // v6 adds local-only visit_totals summary table, built incrementally without re-downloading
+    this.version(6)
+      .stores({
+        visit_totals:
+          '&visit_id, clinic_id, patient_id, last_activity_at, [clinic_id+last_activity_at], [clinic_id+patient_id]',
+      })
+      .upgrade(async (tx) => {
+        const settingsTable = tx.table<DeviceSettingRecord, string>(
+          'device_settings',
+        )
+        await settingsTable.put({
+          key: 'visit_totals_rebuild_pending',
           value: true,
         })
       })
