@@ -1,6 +1,6 @@
 # CareHub design system: Clear desk
 
-Version 1.13. Locked on 24 December 2026.
+Version 1.14. Locked on 24 December 2026.
 
 This file is the only source for how CareHub looks and is worded. `docs/SPEC.md` decides what the app does. If a screen is not described here, build it from the page layouts and components below. Do not invent a new look.
 
@@ -276,12 +276,12 @@ Computers are shared. Any person can use any computer, and changing person takes
 |---|---|---|
 | **Work page** | Left: search box, then the table or form. Right: a 304 px panel with the facts and, at its bottom, the main button and up to two other buttons. | Bill, New patient, Dispense, Admit, Discharge, Receive stock, Send out stock, Count stock, Close the day |
 | **List page** | Title with the main button at the top right, then the search box and filters, then one table across the page. | Cashier home, Patients, Admitted, Pharmacy waiting list, Stock, Staff, Services, Products, Debts, Closings |
-| **Report page** | Title with Export to Excel, then date and report choice, then one row of key figures, then tables. No charts in the test version. | Overview, Daily, Stock report |
+| **Report page** | Title with Export to Excel, then date and report choice, then one row of key figures, then tables. No charts in the test version. | Overview, Money, Stock report |
 | **Dialog** | One short task over the current page. | Take payment, Refund, Correct, Cancel item, Return, Add or edit staff, price or product |
 
 - Detail pages (Patient, Product) use the work page layout, with the facts and buttons in the right panel.
 - On a Work page, the right panel stays in place while a long table scrolls, so its main button is always there.
-- The Admin's settings sections and the reports use one row of choice buttons (section 4), not extra menu items. Settings: Hospital, Staff, Services, Drugs, Prices and stock, Computers, About. Reports: Overview, Daily, Debts, Closings, Stock, Activity log, Issues. A date field comes after the row, so the buttons stay in the same place.
+- The Admin's settings sections and the reports use one row of choice buttons (section 4), not extra menu items. Settings: Hospital, Staff, Services, Drugs, Prices and stock, Computers, About. Reports: Overview, Money, Debts, Closings, Stock, Activity log, Issues. A date field comes after the row, so the buttons stay in the same place.
 - Login, the hospital code page, setting a password and choosing a PIN use one centred white box, 400 px wide, without the menu. The lock screen and "What is this computer mainly for?" use the same box at 560 px.
 - When a table is longer than the screen, the table area scrolls. The right panel, its buttons and the search box stay visible.
 
@@ -294,7 +294,7 @@ The first size to design and test is 1366 × 768. The space left inside the app 
 | 1200 px and more | As drawn |
 | 900 to 1199 px (10-inch tablet, lying down) | The menu becomes 104 px wide, with the word under the icon. The name and Lock stay, and language moves into the person's dialog. The Bill table hides the Price column. The right panel stays. |
 | 600 to 899 px (tablet, upright) | The menu becomes a button at the top left. The right panel moves under the content, and its main button stays fixed at the bottom with the balance. |
-| Below 600 px (phone) | Only Reports must work. Tables scroll sideways inside their box. |
+| Below 600 px (phone) | Only Reports must work. The menu becomes a short bar at the top with the hospital, Reports, Settings for an Admin, and Lock. Key figures stand two in a row. Tables scroll sideways inside their box, and the first column stays in place. |
 
 On screens wider than 1600 px, the page content stops growing at 1392 px and stays on the left.
 
@@ -590,7 +590,7 @@ The working drawing "Cashier flow, working" shows the first three. Build them to
 
 **Emergency.** `F2`, then **Emergency, open bill now**. The bill opens at once, with a name or as "Unknown patient". Items can be added and drugs given straight away. **Add patient details** stays beside the name until it is filled in or matched to an existing record.
 
-**After the emergency.** The pharmacist enters drugs and stock items from the nurse's paper on the Dispense page, with the search box and a "Given at" field. Items already recorded stay in view under "Given out". An emergency stays in the waiting list for the whole day, also when nothing is left to give, so the paper can be entered later. "Drugs to give" then says "All given", or "None yet". The cashier adds procedures and other services on the Bill page.
+**After the emergency.** The pharmacist enters drugs and stock items from the nurse's paper on the Dispense page, with the search box and a "Given at" field. Items already recorded stay in view under "Given out". An emergency stays in the waiting list for 24 hours after it was opened, also when nothing is left to give, so the paper can be entered later. "Drugs to give" then says "All given", or "None yet". The cashier adds procedures and other services on the Bill page.
 
 - If the cashier picks a drug on an emergency bill, a warn Notice says "The pharmacy records drugs for emergencies. Check that this one is not already on the bill." The item can still be added.
 - Take payment and Discharge on an emergency visit show a warn Notice at the top of the dialog or page: "Check that all services are on the bill." It does not block.
@@ -628,7 +628,42 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - A correction of a payment from a closed day has its own line under Expected: "Corrections of earlier closings", with "Not part of the cash expected today" below it. It never changes Expected or Difference. The printed summary has the same line. It is left out when there is none.
 - With no payment and no such correction since the last closing, the page says "Nothing to close".
 
-**Admit.** Choose the room, type the bed, Enter. The right panel says "No payment is needed now. You can take a deposit at any time."
+**Admit.** Press **Admit** on the bill. The Admit page asks for the room and the bed, and Enter saves.
+
+- No room is chosen at first, so nobody lands in the wrong ward by habit. Each room button shows its price per night. Without a room, the field says "Choose a room." Without a bed, it says "Type the bed, as written on the bed or door."
+- Under Bed, the beds in use in that room are listed: "In use here: B2, B4." Typing one of them shows a warn Notice with the name of the patient in it. It does not block.
+- "Admitted at" is now, and can be earlier, never later. The first night is on the bill from that moment, never 0.
+- The panel shows Owed now, Room so far and After admitting, and says "No payment is needed now. You can take a deposit at any time."
+- Two buttons: **Admit** `Enter`, and **Admit and take a deposit**, which opens Take payment on the bill afterwards.
+
+**The bill of an admitted patient.** It is the same Bill page, with these additions:
+
+- "Given at" with a date and a time stands before the search box, for items given earlier. An empty Time means now. It is also there on a closed bill.
+- **By item** adds up the same item over the days. **Day by day** lists each day under its own heading, with the room at the end. Print bill prints the view on screen, and says "Not the final bill" at the top while the patient is admitted.
+- The room is one line that is still counting: "21 to 24 December, still counting", "3 nights". When the hospital charges per day, the word is "days" everywhere.
+- The cross on an item given on several days opens Day by day with the Notice "Which day? Press the cross beside the one to cancel."
+- The panel says "Total so far". When the deposit is larger, Balance to pay becomes "Left from the deposit" and Take payment stays available. "To give back" is only for a patient who has left.
+- A payment above the bill so far shows "16,500 XAF more than the bill so far. It is kept as a deposit." Nothing else changes, and it does not ask again.
+- If the cashier picks a drug, a warn Notice says "The pharmacy records drugs for admitted patients and emergencies. Check that this one is not already on the bill." The item can still be added.
+- The panel buttons are Take payment `F4`, **Change bed**, **Discharge** and **Done** `Esc`. This is the one page with three other buttons.
+
+**Change bed.** A dialog with the bed now, the new room, the bed, and "When did they move?" with Now, From the start of this bed, or Another time.
+
+- Now says "Tonight is charged at the new price. Nights already spent stay the same."
+- From the start of this bed is for a bed typed wrongly. It says what it does before saving: "This replaces Shared ward, B4. All its nights are charged at the new price." Then the sum: "Room charges so far: 15,000 becomes 30,000 XAF."
+- Another time cannot be later than now or earlier than the start of the current bed: "They came to this bed on 21 December, 16:05."
+
+**Discharge.** The page shows what still needs a decision first, then the whole bill.
+
+- Drugs on the bill that were not given are listed, each with **Take off bill**. That button takes off only what is still to give, and it is the same button and the same line with a minus as for a return. If nothing was given, it cancels the item in the usual way.
+- "Left at" is now, and can be earlier, not later than now and not before the last bed began. An earlier time shows where the room charges stop: "Room charges stop on 23 December at 19:00, at 2 nights."
+- **Discharge and print bill** asks once, with one sentence that fits the bill: "23,500 XAF stays as a debt.", "Everything is paid." or "9,000 XAF from the deposit must be given back." Then the final bill prints, and the patient is under **Discharged today**.
+- If the deposit was larger, the closed bill opens with "To give back" and "Press Refund beside the payment to give it back."
+- Nothing here blocks: a patient can leave with a debt, with drugs not given, or while the computer is offline. Each has its warn Notice.
+
+**Undo discharge.** A button in the Notice "This visit is closed" on a discharged bill. The dialog says "The patient is admitted again in the same bed, and the nights count on as if they never left. Payments stay as they are." and needs a reason. The old room lines stay on the bill as cancelled. It is not possible when the patient has been admitted again on another visit: the button is then not shown.
+
+**Admitted by mistake.** Discharge the patient, then cancel the room line with a reason. There is no separate button.
 
 **Dispense.** Open the bill, check the quantities, Enter. The list returns with the row gone and a short confirmation. If something is left to give, the row stays and the confirmation says "1 still to give."
 
@@ -671,7 +706,7 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 
 **First counts.** While a chosen drug still needs its first count, the Stock page shows an info Notice above the table: "22 drugs still need a first count.", with **Enter counts**, which opens Prices and stock. It goes away by itself when none is left. For a wrong count later, use Count stock.
 
-**Leaving before it is saved.** Receive stock, Send out stock and Count stock have **Back to Stock** `Esc`, not Cancel. What was typed is kept on this computer. The Stock page then shows a warn Notice, such as "A delivery was not finished. 2 products. Nothing is lost.", with **Discard** and **Open delivery**. Discard offers Undo.
+**Leaving before it is saved.** Receive stock, Send out stock and Count stock have **Back to Stock** `Esc`, not Cancel. What was typed is kept on this computer, for the person who typed it. When that person opens Stock again, the page shows a warn Notice, such as "A delivery was not finished. 2 products. Nothing is lost.", with **Discard** and **Open delivery**. Discard offers Undo.
 
 **Remove from stock.** For stock that is expired, damaged or lost. Each batch on the product page has a **Remove from stock** button. It opens a dialog with the product and batch, then:
 
@@ -682,6 +717,19 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - Buttons: Cancel and **Remove from stock** (`danger`).
 
 If the count is lower, the same dialog changes to the "Count is lower" text and buttons. Its last line is then "The count may be wrong. Continue only if the quantity you typed is right.", because lost stock is not in anyone's hand. After saving, the batch row and the new movement glow, with a short confirmation.
+
+**Reading the reports.** Overview answers "Is everything all right today?". Each figure and each row on it opens the report behind it, so nobody has to search.
+
+- **Overview:** four figures with a second line to compare with: Received today, with yesterday; Received this month, with the month before; Owed by patients, with the number of patients; Admitted now, with what they owe so far. Below are "Needs a look", with only what needs one, and "Largest debts". When all is well, it says "Nothing needs a look".
+- **Money:** **Day** or **Month**, with one arrow back and one forward. The forward arrow is off on the current day or month. Under the month, "Day by day" has one row per day, and a day opens on its own. A month is always the sum of its days.
+- What counts when: an item on the day it was given, room charges on the day the patient left, a payment on the day it was taken, a refund on the day it was given back, and a correction on the day of the payment it corrects. One help line under the figures says so in short: "Billed is the care given in this time. Received is the money taken in this time, also for older bills. Something typed late counts on the day it happened, so a past day can still change. A closing never does."
+- **Debts:** the largest first, with the phone number and the age of the oldest unpaid visit. Filters: All, Older than 30 days, Still admitted. A name opens a dialog with the unpaid visits, inside Reports, also for a Viewer.
+- **Closings:** "Not closed yet" first, one row for each cashier and computer, with its last sync and the line "Money typed on a computer after its last sync is missing here." Then the closed ones, with the filter "With a difference". One opens as a dialog with the label COPY and **Print again**.
+- **Stock report:** "Products to look at" is one table with filters, not four tables. A product is in it once, with its worst label: Expired, Out of stock, Expiring, then Low.
+- **Activity log:** by day and person. "About" finds a patient, a receipt or a bill. The person first picks one from the list, and only then is the log read. The Notice "Bill V-01850" shows what was picked, with **Show everything**. This report alone needs the internet.
+- **Issues:** each one says what happened and who does what now, because **Checked** repairs nothing by itself. Checked offers Undo, and the Checked list has **Open again**. A Viewer sees the list and "An Admin does the step and marks the issue as checked."
+- Offline, every other report still opens, with one warn Notice: "The numbers are from 10:42. Work on other computers since then is missing."
+- **Export to Excel** exports what is on screen: the same report, dates and filter.
 
 **Items given earlier.** Adding to an older or discharged visit uses the same Bill page, with a notice "This visit is closed. Items you add will be marked as late." and a "Given at" date and time field above the search box.
 
@@ -702,15 +750,20 @@ After every task the person lands on their own main list, with the search box re
 | Product | Work page. Shows batches, movements, pack sizes and barcodes. A movement line for a department shows the date, "Given to Ward", the quantity as a minus, who gave it, and the note if there is one. A removal shows "Removed, damaged" in the same way. Each batch has a **Remove from stock** button. Each barcode has its pack size and, for an Admin, a **Remove** button. **Add barcode** opens a dialog: "Scan the box, or type the code", then the pack size. A code in use says "This barcode belongs to Paracetamol 500 mg." Stage 3 builds it with packs, prices and barcodes, and Edit product for an Admin. Batches, movements and the stock buttons follow in Stage 5. |
 | Receive stock | Work page. Supplier, Supplier invoice and Delivery date, then the search box, then rows with Unit, Quantity, Batch, Expiry and Cost (optional). See section 7. |
 | Send out stock | Work page, one page for both Send to pharmacy and Give to department. Left: "Where to?" as choice buttons (Pharmacy, Ward, Laboratory, Theatre, Emergency, Other, Back to main store), then the search box, then rows with Product, In store, In pharmacy, Unit, Quantity and remove. See "Send out stock" in section 7. |
-| Daily report | Report page. Key figures: Billed, Received, Refunds, Received less refunds. |
+| Overview | Report page. Received today, Received this month, Owed by patients, Admitted now. Then Needs a look and Largest debts. See "Reading the reports" in section 7. |
+| Money | Report page, for one day or one month. Key figures: Billed, Received, Refunds, Received less refunds. Tables: Received by cashier, with a column for each payment method, Billed by type, Refunds, and for a month Day by day. |
 | Patient | Work page. Left: Visits, then Payments. Panel: details, Total owed, then New bill `F2` and Edit details. While a visit is open, the main button is **Open bill** instead. An admitted patient has the label "Admitted" with the room and bed beside the name. Facts nobody gave say "Not given". In Edit details, a phone number that another patient has is only a remark, never an error, because families share phones. |
 | Bill, payments | Under the items, a Payments table with **Print**, **Refund** and **Correct** in each row. Print gives the same receipt with COPY at the top. When the bill is in credit, the panel says "To give back" and Take payment is not available. When the pharmacy took back part of a drug, its row shows the label "2 returned" and a **Take off bill** button. Pressing it adds a line under the item with minus 2, and the first line does not change. |
 | Close the day | Work page. Left: a table of received, refunds and expected for each payment method, then Cash counted and Note (optional). Panel: Expected, Counted, Difference, then Close the day. See section 7. |
-| Admitted | List page. Columns: Patient, Room and bed, Since, Nights, Total, Paid, Balance. |
-| Discharge | Work page. Warnings first, then every item with the room nights. Panel: the payment, then Discharge and print bill, which asks once. |
+| Admitted | List page. Columns: Patient, Room and bed, Since, Nights, Total, Paid, Balance. Search by name, number or bed. Filters: All, one for each room with patients in it, and Discharged today, each with its count. A minus under Balance is money left from a deposit. A row opens the bill. A Pharmacist sees Drugs to give instead of the four last columns, and a row opens Dispense. |
+| Admit | Work page. Room, Bed, Admitted at. Panel: Owed now, Room so far, After admitting. See section 7. |
+| Discharge | Work page. Warnings first, then Left at, then every item with the room nights. Panel: the payment, then Discharge and print bill, which asks once, Take payment and Back to the bill. See section 7. |
 | Count stock | Work page. "Main store" or "Pharmacy" as choice buttons, then rows with App says, Counted, Difference and Add batch, one for each batch. Batches that are not counted stay as they are. See section 7. |
-| Stock report | Report page. Key figures: Stock value, Products, Without a known cost, Expired. Tables: Low, expiring or expired; Count differences; Removed this month, with Reason, Products and Value, and a total. |
-| Issues | Report page. "To check" and "Checked" as choice buttons, and a **Checked** button in each row. |
+| Stock report | Report page. Key figures: Stock value, Products, Without a known cost, Expired. Tables: Products to look at, with filters; Count differences this month; Removed this month, with Reason, Products and Value, and a total. |
+| Debts | List page inside Reports. Key figures: Owed by patients, Patients who owe, Older than 30 days. Columns: Patient, Number, Phone, Oldest unpaid visit, Owed. |
+| Closings | List page inside Reports. Not closed yet, then Closed with Expected, Counted, Difference and Note. |
+| Activity log | List page inside Reports. Date, Who and About, then Time, Who, Computer and What. No Export. |
+| Issues | Report page. "To check" and "Checked" as choice buttons. Each row says what happened, what to do first, when and who, with a **Checked** button for an Admin. |
 
 ## 9. Words
 
@@ -915,6 +968,54 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Set this change aside? | Écarter cette modification ? |
 | It will not be saved, and leaves this computer. The activity log keeps it with your reason. | Elle ne sera pas enregistrée et sera retirée de cet ordinateur. Le journal d'activité la garde avec votre motif. |
 | Reason | Motif |
+| Room, Bed, Room and bed | Chambre, Lit, Chambre et lit |
+| 5,000 XAF per night, per day | 5 000 XAF par nuit, par jour |
+| Choose a room. | Choisissez une chambre. |
+| Type the bed, as written on the bed or door. | Saisissez le lit, comme écrit sur le lit ou la porte. |
+| In use here: B2, B4. | Occupés ici : B2, B4. |
+| Peter Njoh Elangwe is in B4. Check the bed, or continue if it is right. | Peter Njoh Elangwe est au lit B4. Vérifiez le lit, ou continuez si c'est juste. |
+| Admitted at, Left at, Since | Hospitalisé le, Sorti le, Depuis |
+| Owed now, Room so far, After admitting | Dû maintenant, Chambre à ce jour, Après l'hospitalisation |
+| No payment is needed now. You can take a deposit at any time. | Aucun paiement n'est nécessaire maintenant. Vous pouvez prendre un acompte à tout moment. |
+| Admit and take a deposit | Hospitaliser et prendre un acompte |
+| 16,500 XAF more than the bill so far. It is kept as a deposit. | 16 500 XAF de plus que la facture à ce jour. Gardé comme acompte. |
+| Left from the deposit, To give back | Reste de l'acompte, À rendre |
+| Total so far | Total à ce jour |
+| By item, Day by day | Par article, Jour par jour |
+| 3 nights, 3 days | 3 nuits, 3 jours |
+| still counting | en cours |
+| Not the final bill | Facture non définitive |
+| Which day? Press the cross beside the one to cancel. | Quel jour ? Appuyez sur la croix à côté de l'article à annuler. |
+| The pharmacy records drugs for admitted patients and emergencies | La pharmacie saisit les médicaments des patients hospitalisés et des urgences |
+| Change bed | Changer de lit |
+| When did they move? | Quand le patient a-t-il changé de lit ? |
+| Now, From the start of this bed, Another time | Maintenant, Depuis le début de ce lit, Autre moment |
+| Tonight is charged at the new price. Nights already spent stay the same. | Cette nuit est facturée au nouveau prix. Les nuits passées ne changent pas. |
+| Room charges so far: 15,000 becomes 30,000 XAF. | Frais de chambre à ce jour : 15 000 devient 30 000 XAF. |
+| Drugs on the bill that were not given | Médicaments facturés mais non délivrés |
+| Ask the pharmacy, take them off, or discharge anyway. | Demandez à la pharmacie, retirez-les, ou faites sortir quand même. |
+| Room charges stop now, at 3 nights. | Les frais de chambre s'arrêtent maintenant, à 3 nuits. |
+| 23,500 XAF stays as a debt. | 23 500 XAF restent en dette. |
+| Everything is paid. | Tout est payé. |
+| 9,000 XAF from the deposit must be given back. | Il faut rendre 9 000 XAF de l'acompte. |
+| Discharge and print bill, Back to the bill | Faire sortir et imprimer, Retour à la facture |
+| Discharged today | Sortis aujourd'hui |
+| Undo discharge | Annuler la sortie |
+| Overview, Money, Debts, Closings, Activity log, Issues | Aperçu, Argent, Dettes, Clôtures, Journal d'activité, Problèmes |
+| Day, Month | Jour, Mois |
+| Billed, Received, Refunds, Received less refunds | Facturé, Encaissé, Remboursements, Encaissé moins remboursements |
+| Received by cashier, Billed by type | Encaissé par caissier, Facturé par type |
+| Owed by patients, Admitted now | Dû par les patients, Hospitalisés en ce moment |
+| Needs a look, Nothing needs a look | À regarder, Rien à regarder |
+| Largest debts, See all debts | Plus grandes dettes, Voir toutes les dettes |
+| Oldest unpaid visit, Older than 30 days, Still admitted | Plus ancienne visite impayée, Plus de 30 jours, Encore hospitalisés |
+| Not closed yet, Closed, With a difference | Pas encore clôturé, Clôturé, Avec un écart |
+| Money typed on a computer after its last sync is missing here. | L'argent saisi sur un ordinateur après sa dernière synchronisation manque ici. |
+| Products to look at | Produits à regarder |
+| About: a patient, a receipt or a bill | Concerne : un patient, un reçu ou une facture |
+| Show everything | Tout afficher |
+| To check, Checked, Open again | À vérifier, Vérifié, Rouvrir |
+| The numbers are from 10:42. Work on other computers since then is missing. | Les chiffres datent de 10:42. Le travail fait depuis sur les autres ordinateurs manque. |
 | Sign out | Se déconnecter |
 | TEST DATA. Do not enter real patients. | DONNÉES DE TEST. N'entrez pas de vrais patients. |
 
@@ -998,6 +1099,7 @@ If a screen seems to need one of these, stop and ask.
 | 1.11 | 25 December 2026 | Settings and Patients completed before Stage 3: stopping a service or drug, activating a person again, the way to the product page, New patient on the Patients page, and what Stage 3 builds of each. The look does not change. | Asked for by Malcom |
 | 1.12 | 25 December 2026 | Cashier completed before Stage 4: older debt, money taken earlier on paper, printing a receipt again, finding a paid walk-in sale, refunds and corrections, closing the day, blank paper forms. A "Stopped" label in the Stock list. The look does not change. | Asked for by Malcom |
 | 1.13 | 25 December 2026 | Pharmacy and Stock completed before Stage 5: which box to take, none in date, Take back, delivery date and cost, back to the main store, counting by batch, unfinished work kept. A correction follows the payment it corrects. The look does not change. | Asked for by Malcom |
+| 1.14 | 25 December 2026 | Admission completed before Stage 6 and Reports before Stage 7: choosing a room and bed, the bill of an admitted patient, change bed, discharge and its undo. The Daily report is now Money, for a day or a month. Overview opens every report behind it, and Reports work on a phone. An emergency stays in the pharmacy's list for 24 hours, and unfinished stock work belongs to the person who started it. The look does not change. | Asked for by Malcom |
 
 ## 13. Changing the UI safely
 
@@ -1051,7 +1153,7 @@ They run on every pull request, and nothing is merged until they pass.
   - the changed row shows the new value and is the only one that glows
   - the other rows are the same page elements as before, not rebuilt ones
   - no placeholder, ring or page fade appeared
-- **Screenshots:** Playwright compares the gallery and the main screens (Cashier home, New patient, Bill, Take payment, Waiting list, Dispense, Stock, Daily report) with saved pictures, at 1366 × 700 in English and French, the Bill at 1024 × 700, and the Bill in blue with a wide logo and with a square logo. Use invented data with fixed dates, and turn motion off.
+- **Screenshots:** Playwright compares the gallery and the main screens (Cashier home, New patient, Bill, Take payment, Waiting list, Dispense, Stock, Money for one day) with saved pictures, at 1366 × 700 in English and French, the Bill at 1024 × 700, and the Bill in blue with a wide logo and with a square logo. Use invented data with fixed dates, and turn motion off.
   - Compare only in GitHub Actions, because Windows draws text slightly differently.
   - Saved pictures are updated only by a manually started GitHub Actions job, in the same pull request as a planned change. Show before and after in that pull request.
   - A picture that changed without a planned reason is a bug. Fix the code, not the picture.
