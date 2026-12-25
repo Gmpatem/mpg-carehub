@@ -206,7 +206,7 @@ export function PatientDetailView() {
         header: t('patients:colDate'),
         render: (row) => {
           const ts = row.payment.taken_at ?? row.payment.created_at
-          return `${formatDate(ts, i18n.language)}, ${formatTime(ts, i18n.language)}`
+          return `${formatDate(ts, i18n.language, clinic?.time_zone)}, ${formatTime(ts, i18n.language, clinic?.time_zone)}`
         },
       },
       {
@@ -240,7 +240,7 @@ export function PatientDetailView() {
         render: (row) => row.cashierName,
       },
     ],
-    [t, i18n.language, currency],
+    [t, i18n.language, clinic?.time_zone, currency],
   )
 
   if (!detail) {
@@ -278,7 +278,7 @@ export function PatientDetailView() {
   }
 
   const p = detail.patient
-  const age = ageFromBirthDate(p.birth_date)
+  const age = ageFromBirthDate(p.birth_date, new Date(), clinic?.time_zone)
   const ageText = age
     ? age.unit === 'months'
       ? t('patients:ageMonths', { count: age.value })
@@ -405,7 +405,7 @@ export function PatientDetailView() {
 
       {clinic && editOpen ? (
         <EditPatientDialog
-          key={`${p.id}:${p.seq}:${p.full_name}:${p.phone ?? ''}:${p.birth_date ?? ''}`}
+          key={p.id}
           open={editOpen}
           onOpenChange={(nextOpen) => {
             setEditOpen(nextOpen)
@@ -419,6 +419,7 @@ export function PatientDetailView() {
           }}
           hospitalCode={normalizedCode}
           clinicId={clinic.id}
+          clinicTimeZone={clinic.time_zone}
           staffId={effectiveStaffId || undefined}
           patient={p}
           onSaved={() => {

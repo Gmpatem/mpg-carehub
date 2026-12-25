@@ -15,6 +15,7 @@ import {
   type ModuleCode,
   type ModuleSettings,
 } from '@/config/hospital'
+import { ensureI18nNamespaces } from '@/i18n'
 import { loadWithRetry, retryableLazy } from '@/lib/lazyWithRetry'
 import type { RoleCode } from '@/rules/permissions'
 
@@ -66,6 +67,16 @@ export function preloadMenuRoute(subPath: string): Promise<void> {
   const handle = ROUTE_HANDLES[rootPath as keyof typeof ROUTE_HANDLES]
   if (!handle) return Promise.resolve()
   const pending: Array<Promise<unknown>> = [handle.preload()]
+  if (rootPath === 'patients' || rootPath === 'admitted') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['patients'])))
+  } else if (rootPath === 'settings') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['settings'])))
+  }
+  if (rootPath === 'patients' || rootPath === 'admitted') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['patients'])))
+  } else if (rootPath === 'settings') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['settings'])))
+  }
   // Load shared route wrappers concurrently so an opened area page never chains 2-3 RTTs
   if (rootPath !== 'reports' && rootPath !== 'settings') {
     pending.push(loadWithRetry(() => import('@/components/shared/ListPage')))
@@ -94,6 +105,8 @@ export async function preloadAllRouteModulesSequentially(
   const steps: Array<() => Promise<unknown>> = [
     () => loadWithRetry(() => import('@/components/shared/ListPage'), 2),
     () => loadWithRetry(() => import('@/components/shared/EmptyState'), 2),
+    () => loadWithRetry(() => ensureI18nNamespaces(['patients']), 2),
+    () => loadWithRetry(() => ensureI18nNamespaces(['settings']), 2),
     ...PRELOAD_ROUTE_ORDER.map((k) => () => ROUTE_HANDLES[k].preload()),
     () => loadWithRetry(() => import('@/sync/ops/op.set_aside'), 2),
   ]

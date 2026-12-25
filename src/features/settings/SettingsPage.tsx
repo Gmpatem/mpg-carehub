@@ -29,6 +29,7 @@ import {
   SettingsSectionProvider,
   type LeaveGuardFn,
 } from '@/features/settings/settingsContext'
+import { useI18nNamespaces } from '@/i18n'
 import { retryableLazy } from '@/lib/lazyWithRetry'
 
 type SettingsTab =
@@ -89,6 +90,14 @@ function PharmacyOnlyRoute({
 }
 
 export function SettingsPage() {
+  const i18nReady = useI18nNamespaces(['settings'])
+  if (!i18nReady) {
+    return <LoadingRows rows={6} />
+  }
+  return <SettingsPageContent />
+}
+
+function SettingsPageContent() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const { t } = useTranslation(['settings', 'common'])

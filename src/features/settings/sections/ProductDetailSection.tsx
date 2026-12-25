@@ -35,6 +35,7 @@ import {
 } from '@/features/settings/catalogHelpers'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { uuidV5 } from '@/lib/uuidV5'
 import {
   formatFormDisplay,
   formatUnitDisplay,
@@ -100,6 +101,22 @@ export default function ProductDetailSection() {
     packOf?: string
     packPrice?: string
   }>({})
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.key === 'Escape' &&
+        !event.repeat &&
+        !addBarcodeOpen &&
+        !editOpen
+      ) {
+        event.preventDefault()
+        void navigate(hospitalPath(normalizedCode, 'settings/prices'))
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [addBarcodeOpen, editOpen, navigate, normalizedCode])
 
   const translateForm = useCallback(
     (codeVal: string) =>
@@ -306,7 +323,7 @@ export default function ProductDetailSection() {
       })
     } else if (priceOne !== null || packSize === null) {
       unitsPayload.push({
-        id: crypto.randomUUID(),
+        id: uuidV5(clinic.id, `${detail.product.id}:unit1`),
         name:
           detail.product.smallest_unit_name ||
           smallestUnitForForm(detail.product.form ?? 'piece'),
@@ -326,7 +343,7 @@ export default function ProductDetailSection() {
       })
     } else if (packSize !== null) {
       unitsPayload.push({
-        id: crypto.randomUUID(),
+        id: uuidV5(clinic.id, `${detail.product.id}:pack`),
         name: 'pack',
         size: packSize,
         selling_price: packPrice,
@@ -472,7 +489,7 @@ export default function ProductDetailSection() {
 
   const subtitle = [
     detail.product.strength ?? '',
-    formatFormDisplay(detail.product.form, translateForm),
+    formatFormDisplay(detail.product.form, translateForm).toLowerCase(),
   ]
     .filter(Boolean)
     .join(' ')
@@ -513,6 +530,7 @@ export default function ProductDetailSection() {
                   type="button"
                   variant="other"
                   size="lg"
+                  shortcut="Esc"
                   onClick={() =>
                     void navigate(
                       hospitalPath(normalizedCode, 'settings/prices'),

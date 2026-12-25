@@ -66,6 +66,7 @@
     "notSavedYet": "Pas encore enregistré.",
     "everythingSaved": "Tout est enregistré.",
     "savedToast": "Paramètres de l'hôpital enregistrés",
+    "remoteUpdatedNotice": "Mis à jour depuis un autre ordinateur : {{fields}}.",
     "appIconNoticeTitle": "Les ordinateurs qui ont déjà l'application gardent l'ancienne icône jusqu'à ce que quelqu'un ouvre le menu de l'application et choisisse Vérifier les mises à jour.",
     "leaveConfirmTitle": "Enregistrer les modifications ?",
     "leaveConfirmBody": "Vous avez modifié des informations sur cette page sans les enregistrer.",

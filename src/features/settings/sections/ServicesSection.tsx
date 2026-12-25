@@ -20,6 +20,7 @@ import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
 import type { ServiceRecord } from '@/db/types'
 import { saveServiceOp } from '@/features/settings/catalogHelpers'
+import { formatInteger } from '@/lib/format'
 import { normalizeSearchText } from '@/rules/drugs'
 import { useSyncSnapshot } from '@/sync/receiver'
 
@@ -45,13 +46,13 @@ interface ServiceEntryRow {
   priceError?: string
   active: boolean
   isNew: boolean
+  isPersisted: boolean
   isDirty: boolean
   isPending: boolean
   hasNullSavedPrice: boolean
 }
 
 const DRAFT_SCREEN = 'settings.services'
-const NEW_ROW_ID = '__new_service__'
 
 function toCategory(val: string): ServiceCategory {
   if (
@@ -68,7 +69,7 @@ function toCategory(val: string): ServiceCategory {
 export default function ServicesSection() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
-  const { t } = useTranslation(['settings', 'common'])
+  const { t, i18n } = useTranslation(['settings', 'common'])
   const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
   const clinic = useHospitalRecord(normalizedCode)
   const snapshot = useHospitalServices(normalizedCode)
@@ -79,7 +80,13 @@ export default function ServicesSection() {
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<ServiceFilter>('all')
   const [drafts, setDrafts] = useState<Record<string, ServiceRowDraft>>({})
+  const [blankRowId, setBlankRowId] = useState<string>(() =>
+    crypto.randomUUID(),
+  )
   const [draftLoadedForStaff, setDraftLoadedForStaff] = useState('')
+  const lastCommittedSigRef = useRef<Map<string, string>>(new Map())
+  const rowVersionRef = useRef<Map<string, number>>(new Map())
+  const pendingClearRef = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
     if (outletCtx?.activeStaffId || !normalizedCode) return
@@ -106,7 +113,31 @@ export default function ServicesSection() {
       const savedMap = d?.data?.rows as
         Record<string, ServiceRowDraft> | undefined
       if (savedMap && typeof savedMap === 'object') {
-        setDrafts(savedMap)
+        const currentDrafts = latestRef.current.drafts
+        const merged: Record<string, ServiceRowDraft> = { ...currentDrafts }
+        let restoredBlankId: string | null = null
+        let added = false
+        for (const [k, row] of Object.entries(savedMap)) {
+          if (k === '__new_service__') {
+            if (Object.keys(currentDrafts).length > 0) continue
+            const freshId = crypto.randomUUID()
+            merged[freshId] = { ...row, id: freshId, isNew: true }
+            restoredBlankId = freshId
+            added = true
+          } else if (
+            !(k in merged) &&
+            (rowVersionRef.current.get(k) ?? 0) === 0
+          ) {
+            merged[k] = row
+            if (row.isNew) restoredBlankId = row.id
+            added = true
+          }
+        }
+        if (added) {
+          latestRef.current.drafts = merged
+          setDrafts(merged)
+          if (restoredBlankId) setBlankRowId(restoredBlankId)
+        }
       }
     })
     return () => {
@@ -157,41 +188,70 @@ export default function ServicesSection() {
     clinic,
     staffId,
     normalizedCode,
+    blankRowId,
     t,
     persistDraftsMap,
   })
   useEffect(() => {
     latestRef.current = {
-      drafts,
+      drafts: latestRef.current.drafts,
       servicesById,
       clinic,
       staffId,
       normalizedCode,
+      blankRowId,
       t,
       persistDraftsMap,
     }
   })
 
+  useEffect(() => {
+    if (pendingClearRef.current.size === 0) return
+    const curDrafts = latestRef.current.drafts
+    let changed = false
+    const next = { ...curDrafts }
+    for (const [rowId, committedVersion] of pendingClearRef.current.entries()) {
+      if (!servicesById.has(rowId)) continue
+      pendingClearRef.current.delete(rowId)
+      if ((rowVersionRef.current.get(rowId) ?? 0) !== committedVersion) {
+        continue
+      }
+      if (rowId in next) {
+        delete next[rowId]
+        changed = true
+      }
+    }
+    if (changed) {
+      latestRef.current.drafts = next
+      setDrafts(next)
+    }
+  }, [servicesById])
+
   const updateRowDraft = useCallback(
     (rowId: string, patch: Partial<ServiceRowDraft>) => {
-      setDrafts((prev) => {
-        const curSaved = latestRef.current.servicesById.get(rowId)
-        const base: ServiceRowDraft = prev[rowId] ?? {
-          id: rowId,
-          name: curSaved?.name ?? '',
-          category: toCategory(curSaved?.category ?? 'other'),
-          priceRaw:
-            curSaved && curSaved.price !== null ? String(curSaved.price) : '',
-          isNew: !curSaved,
-        }
-        const nextRow: ServiceRowDraft = {
-          ...base,
-          ...patch,
-        }
-        const nextMap = { ...prev, [rowId]: nextRow }
-        latestRef.current.persistDraftsMap(nextMap)
-        return nextMap
-      })
+      lastCommittedSigRef.current.delete(rowId)
+      rowVersionRef.current.set(
+        rowId,
+        (rowVersionRef.current.get(rowId) ?? 0) + 1,
+      )
+      const prev = latestRef.current.drafts
+      const curSaved = latestRef.current.servicesById.get(rowId)
+      const base: ServiceRowDraft = prev[rowId] ?? {
+        id: rowId,
+        name: curSaved?.name ?? '',
+        category: toCategory(curSaved?.category ?? 'other'),
+        priceRaw:
+          curSaved && curSaved.price !== null ? String(curSaved.price) : '',
+        isNew: !curSaved,
+      }
+      const nextRow: ServiceRowDraft = {
+        ...base,
+        ...patch,
+      }
+      const nextMap = { ...prev, [rowId]: nextRow }
+      latestRef.current.drafts = nextMap
+      latestRef.current.persistDraftsMap(nextMap)
+      setDrafts(nextMap)
     },
     [],
   )
@@ -218,13 +278,14 @@ export default function ServicesSection() {
   )
 
   const commitRow = useCallback(
-    (rowId: string) => {
+    (rowId: string): void | string | 'error' => {
       const {
         drafts: curDrafts,
         servicesById: curById,
         clinic: curClinic,
         staffId: curStaffId,
         normalizedCode: curCode,
+        blankRowId: curBlankId,
         t: translate,
         persistDraftsMap: persistFn,
       } = latestRef.current
@@ -251,7 +312,7 @@ export default function ServicesSection() {
         updateRowDraft(rowId, {
           nameError: translate('settings:services.nameRequiredError'),
         })
-        return
+        return 'error'
       }
 
       let parsedPrice: number | null = null
@@ -260,7 +321,7 @@ export default function ServicesSection() {
           updateRowDraft(rowId, {
             priceError: translate('settings:services.invalidPriceError'),
           })
-          return
+          return 'error'
         }
         parsedPrice = Number(rawPrice)
       }
@@ -272,21 +333,34 @@ export default function ServicesSection() {
         saved.price === parsedPrice
       ) {
         if (draft) {
-          setDrafts((prev) => {
-            const next = { ...prev }
-            delete next[rowId]
-            persistFn(next)
-            return next
-          })
+          const next = { ...latestRef.current.drafts }
+          delete next[rowId]
+          latestRef.current.drafts = next
+          persistFn(next)
+          setDrafts(next)
         }
         return
       }
 
-      const targetId = saved ? saved.id : crypto.randomUUID()
+      const sig = `${name}|${category}|${parsedPrice ?? 'null'}`
+      if (lastCommittedSigRef.current.get(rowId) === sig) {
+        return rowId === curBlankId ? curBlankId : undefined
+      }
+      lastCommittedSigRef.current.set(rowId, sig)
+
+      let nextBlankId: string | undefined
+      if (rowId === curBlankId) {
+        nextBlankId = crypto.randomUUID()
+        setBlankRowId(nextBlankId)
+      }
+
+      const targetId = saved ? saved.id : rowId
+      const committedVersion = rowVersionRef.current.get(rowId) ?? 0
       void saveServiceOp({
         hospitalCode: curCode,
         clinicId: curClinic.id,
         staffId: curStaffId,
+        clearDraftRow: curStaffId ? { screen: DRAFT_SCREEN, rowId } : undefined,
         payload: {
           id: targetId,
           name,
@@ -294,14 +368,29 @@ export default function ServicesSection() {
           price: parsedPrice,
           active: saved ? saved.active : true,
         },
-      }).then(() => {
-        setDrafts((prev) => {
-          const next = { ...prev }
-          delete next[rowId]
-          persistFn(next)
-          return next
-        })
       })
+        .then(() => {
+          const curVer = rowVersionRef.current.get(rowId) ?? 0
+          if (curVer !== committedVersion) {
+            return
+          }
+          // Wait until liveQuery reflects newly created row before dropping its draft
+          if (!latestRef.current.servicesById.has(rowId)) {
+            pendingClearRef.current.set(rowId, committedVersion)
+            return
+          }
+          const curDrafts = latestRef.current.drafts
+          if (!(rowId in curDrafts)) return
+          const next = { ...curDrafts }
+          delete next[rowId]
+          latestRef.current.drafts = next
+          setDrafts(next)
+        })
+        .catch(() => {
+          lastCommittedSigRef.current.delete(rowId)
+        })
+
+      return nextBlankId
     },
     [updateRowDraft],
   )
@@ -381,6 +470,14 @@ export default function ServicesSection() {
   const getNameError = useCallback((r: ServiceEntryRow) => r.nameError, [])
   const getCatValue = useCallback((r: ServiceEntryRow) => r.category, [])
   const getPriceValue = useCallback((r: ServiceEntryRow) => r.priceRaw, [])
+  const formatPriceDisplay = useCallback(
+    (raw: string) => {
+      const clean = raw.replace(/\s+/g, '').replace(/,/g, '').trim()
+      if (!/^\d+$/.test(clean)) return raw
+      return formatInteger(Number(clean), i18n.language)
+    },
+    [i18n.language],
+  )
   const getPriceError = useCallback((r: ServiceEntryRow) => r.priceError, [])
 
   const columns: EntryTableColumn<ServiceEntryRow>[] = useMemo(
@@ -408,6 +505,7 @@ export default function ServicesSection() {
         align: 'right',
         inputMode: 'numeric',
         getValue: getPriceValue,
+        displayValue: formatPriceDisplay,
         getError: getPriceError,
         onChange: onPriceChange,
         onCommitRow: commitRow,
@@ -423,6 +521,7 @@ export default function ServicesSection() {
       getCatValue,
       onCategoryChange,
       getPriceValue,
+      formatPriceDisplay,
       getPriceError,
       onPriceChange,
     ],
@@ -456,7 +555,7 @@ export default function ServicesSection() {
 
   const renderRowAction = useCallback(
     (row: ServiceEntryRow) => {
-      if (row.isNew) return null
+      if (row.isNew || !row.isPersisted) return null
       return (
         <Button
           type="button"
@@ -513,6 +612,7 @@ export default function ServicesSection() {
           priceError: d?.priceError,
           active: s.active,
           isNew: false,
+          isPersisted: true,
           isDirty: Boolean(d),
           isPending: pending,
           hasNullSavedPrice: s.price === null,
@@ -520,9 +620,28 @@ export default function ServicesSection() {
       })
 
     if (filter === 'all' && !query) {
-      const blank = drafts[NEW_ROW_ID]
+      const savedIds = new Set(mapped.map((m) => m.id))
+      for (const [dId, d] of Object.entries(drafts)) {
+        if (!d.isNew || savedIds.has(dId) || dId === blankRowId) continue
+        mapped.push({
+          id: dId,
+          name: d.name,
+          category: d.category,
+          priceRaw: d.priceRaw,
+          nameError: d.nameError,
+          priceError: d.priceError,
+          active: true,
+          isNew: false,
+          isPersisted: false,
+          isDirty: false,
+          isPending: true,
+          hasNullSavedPrice: false,
+        })
+      }
+
+      const blank = drafts[blankRowId]
       mapped.push({
-        id: NEW_ROW_ID,
+        id: blankRowId,
         name: blank?.name ?? '',
         category: blank?.category ?? 'other',
         priceRaw: blank?.priceRaw ?? '',
@@ -530,6 +649,7 @@ export default function ServicesSection() {
         priceError: blank?.priceError,
         active: true,
         isNew: true,
+        isPersisted: false,
         isDirty: Boolean(blank),
         isPending: false,
         hasNullSavedPrice: false,
@@ -537,7 +657,15 @@ export default function ServicesSection() {
     }
 
     return mapped
-  }, [search, filter, stoppedServices, activeServices, drafts, pendingIds])
+  }, [
+    search,
+    filter,
+    stoppedServices,
+    activeServices,
+    drafts,
+    pendingIds,
+    blankRowId,
+  ])
 
   if (!clinic || !snapshot) {
     return <LoadingRows rows={6} />

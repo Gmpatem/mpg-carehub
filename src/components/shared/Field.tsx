@@ -34,6 +34,10 @@ export interface FieldProps {
   maxLength?: number
   /** Optional rows for textarea fields. */
   rows?: number
+  /** Small left-aligned numeric field (e.g. Age). */
+  compact?: boolean
+  /** Optional control placed inline beside the input (stays aligned if error shows below). */
+  inline?: React.ReactNode
   className?: string
   inputRef?: React.Ref<HTMLInputElement>
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement | HTMLTextAreaElement>
@@ -67,6 +71,8 @@ export function Field({
   placeholder,
   maxLength,
   rows,
+  compact = false,
+  inline,
   className,
   inputRef,
   onKeyDown,
@@ -105,62 +111,73 @@ export function Field({
           onKeyDown={onKeyDown}
         />
       ) : (
-        <div className="relative flex items-center">
-          <Input
-            ref={inputRef}
-            id={fieldId}
-            type={
-              type === 'password'
-                ? passwordVisible
-                  ? 'text'
-                  : 'password'
-                : type === 'number-formatted'
-                  ? 'text'
-                  : type
-            }
-            inputMode={type === 'number-formatted' ? 'numeric' : undefined}
-            value={displayValue}
-            placeholder={placeholder}
-            disabled={disabled}
-            autoFocus={autoFocus}
-            autoComplete={autoComplete}
-            maxLength={maxLength}
-            aria-invalid={error ? true : undefined}
-            aria-describedby={describedBy}
+        <div className={cn('flex items-center gap-2', !inline && 'w-full')}>
+          <div
             className={cn(
-              type === 'number-formatted' && 'text-right tabular-nums',
-              type === 'password' && showPasswordLabel && 'pr-24',
+              'relative flex items-center',
+              compact ? 'w-24' : 'w-full',
             )}
-            onFocus={() => {
-              setFocused(true)
-              if (type === 'number-formatted') {
-                onChange(value.replace(/\D+/g, ''))
+          >
+            <Input
+              ref={inputRef}
+              id={fieldId}
+              type={
+                type === 'password'
+                  ? passwordVisible
+                    ? 'text'
+                    : 'password'
+                  : type === 'number-formatted'
+                    ? 'text'
+                    : type
               }
-            }}
-            onChange={(event) => {
-              if (type === 'number-formatted') {
-                onChange(event.target.value.replace(/\D+/g, ''))
-              } else {
-                onChange(event.target.value)
-              }
-            }}
-            onBlur={() => {
-              setFocused(false)
-              onBlur?.()
-            }}
-            onKeyDown={onKeyDown}
-          />
-          {type === 'password' && showPasswordLabel && hidePasswordLabel ? (
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              onClick={() => setPasswordVisible((prev) => !prev)}
-              className="absolute right-1"
-            >
-              {passwordVisible ? hidePasswordLabel : showPasswordLabel}
-            </Button>
-          ) : null}
+              inputMode={type === 'number-formatted' ? 'numeric' : undefined}
+              value={displayValue}
+              placeholder={placeholder}
+              disabled={disabled}
+              autoFocus={autoFocus}
+              autoComplete={autoComplete}
+              maxLength={maxLength}
+              aria-invalid={error ? true : undefined}
+              aria-describedby={describedBy}
+              className={cn(
+                type === 'number-formatted' &&
+                  (compact
+                    ? 'text-left tabular-nums'
+                    : 'text-right tabular-nums'),
+                type === 'password' && showPasswordLabel && 'pr-24',
+              )}
+              onFocus={() => {
+                setFocused(true)
+                if (type === 'number-formatted') {
+                  onChange(value.replace(/\D+/g, ''))
+                }
+              }}
+              onChange={(event) => {
+                if (type === 'number-formatted') {
+                  onChange(event.target.value.replace(/\D+/g, ''))
+                } else {
+                  onChange(event.target.value)
+                }
+              }}
+              onBlur={() => {
+                setFocused(false)
+                onBlur?.()
+              }}
+              onKeyDown={onKeyDown}
+            />
+            {type === 'password' && showPasswordLabel && hidePasswordLabel ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setPasswordVisible((prev) => !prev)}
+                className="absolute right-1"
+              >
+                {passwordVisible ? hidePasswordLabel : showPasswordLabel}
+              </Button>
+            ) : null}
+          </div>
+          {inline}
         </div>
       )}
 

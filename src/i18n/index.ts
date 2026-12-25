@@ -1,23 +1,21 @@
+import { useEffect, useState } from 'react'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import authEn from './en/auth.json'
 import cashierEn from './en/cashier.json'
 import commonEn from './en/common.json'
 import inventoryEn from './en/inventory.json'
-import patientsEn from './en/patients.json'
 import pharmacyEn from './en/pharmacy.json'
 import reportsEn from './en/reports.json'
-import settingsEn from './en/settings.json'
 import authFr from './fr/auth.json'
 import cashierFr from './fr/cashier.json'
 import commonFr from './fr/common.json'
 import inventoryFr from './fr/inventory.json'
-import patientsFr from './fr/patients.json'
 import pharmacyFr from './fr/pharmacy.json'
 import reportsFr from './fr/reports.json'
-import settingsFr from './fr/settings.json'
 
 export type AppLanguage = 'en' | 'fr'
+export type LazyI18nNamespace = 'patients' | 'settings'
 
 const LANG_STORAGE_KEY = 'mpg-carehub:lang'
 
@@ -36,6 +34,82 @@ export function setAppLanguage(lang: AppLanguage) {
   return i18n.changeLanguage(lang)
 }
 
+const namespaceLoads = new Map<LazyI18nNamespace, Promise<void>>()
+
+async function loadLazyNamespace(ns: LazyI18nNamespace): Promise<void> {
+  if (i18n.hasResourceBundle('en', ns) && i18n.hasResourceBundle('fr', ns)) {
+    return
+  }
+  const pending = namespaceLoads.get(ns)
+  if (pending) return pending
+
+  const promise = (async () => {
+    const [enMod, frMod] =
+      ns === 'patients'
+        ? await Promise.all([
+            import('./en/patients.json'),
+            import('./fr/patients.json'),
+          ])
+        : await Promise.all([
+            import('./en/settings.json'),
+            import('./fr/settings.json'),
+          ])
+    i18n.addResourceBundle('en', ns, enMod.default, true, true)
+    i18n.addResourceBundle('fr', ns, frMod.default, true, true)
+  })().catch((err) => {
+    namespaceLoads.delete(ns)
+    throw err
+  })
+
+  namespaceLoads.set(ns, promise)
+  return promise
+}
+
+export function hasI18nNamespaces(
+  namespaces: readonly LazyI18nNamespace[],
+): boolean {
+  return namespaces.every(
+    (ns) =>
+      i18n.hasResourceBundle('en', ns) && i18n.hasResourceBundle('fr', ns),
+  )
+}
+
+export function ensureI18nNamespaces(
+  namespaces: readonly LazyI18nNamespace[],
+): Promise<void> {
+  if (hasI18nNamespaces(namespaces)) return Promise.resolve()
+  return Promise.all(namespaces.map((ns) => loadLazyNamespace(ns))).then(
+    () => undefined,
+  )
+}
+
+export function useI18nNamespaces(
+  namespaces: readonly LazyI18nNamespace[],
+): boolean {
+  const nsKey = namespaces.join(',')
+  const [ready, setReady] = useState(() => hasI18nNamespaces(namespaces))
+
+  useEffect(() => {
+    if (hasI18nNamespaces(namespaces)) {
+      setReady(true)
+      return
+    }
+    let cancelled = false
+    void ensureI18nNamespaces(namespaces)
+      .then(() => {
+        if (!cancelled) setReady(true)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+    // nsKey stabilizes the namespace list across renders
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nsKey])
+
+  return ready
+}
+
 void i18n.use(initReactI18next).init({
   lng: getInitialLanguage(),
   fallbackLng: 'en',
@@ -48,21 +122,17 @@ void i18n.use(initReactI18next).init({
       common: commonEn,
       auth: authEn,
       cashier: cashierEn,
-      patients: patientsEn,
       pharmacy: pharmacyEn,
       inventory: inventoryEn,
       reports: reportsEn,
-      settings: settingsEn,
     },
     fr: {
       common: commonFr,
       auth: authFr,
       cashier: cashierFr,
-      patients: patientsFr,
       pharmacy: pharmacyFr,
       inventory: inventoryFr,
       reports: reportsFr,
-      settings: settingsFr,
     },
   },
 })

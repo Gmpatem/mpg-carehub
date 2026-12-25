@@ -150,6 +150,22 @@ export class CareHubDatabase extends Dexie {
           }
         })
       })
+
+    // v4 ensures phone-suffix and compact patient-number tokens (P2 / P-2) exist for upgraded DBs
+    this.version(4)
+      .stores({
+        patients:
+          '&id, clinic_id, patient_number, full_name, phone, seq, created_at, *search_tokens',
+      })
+      .upgrade(async (tx) => {
+        const settingsTable = tx.table<DeviceSettingRecord, string>(
+          'device_settings',
+        )
+        await settingsTable.put({
+          key: 'search_reindex_v4_pending',
+          value: true,
+        })
+      })
   }
 }
 

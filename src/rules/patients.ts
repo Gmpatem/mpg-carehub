@@ -1,3 +1,5 @@
+import { datePartsInTimeZone } from '@/lib/format'
+
 export function formatPatientNumber(seq: number): string {
   return `P-${String(seq).padStart(4, '0')}`
 }
@@ -38,13 +40,44 @@ export function buildPatientSearchTokens(patient: {
     const strippedPrefix = numLower.replace(/^p-/, '')
     if (strippedPrefix) {
       tokens.add(strippedPrefix)
+      tokens.add(`p${strippedPrefix}`)
       const unpadded = strippedPrefix.replace(/^0+/, '')
-      if (unpadded) tokens.add(unpadded)
+      if (unpadded) {
+        tokens.add(unpadded)
+        tokens.add(`p-${unpadded}`)
+        tokens.add(`p${unpadded}`)
+      }
     }
   }
   const digits = normalizePhoneDigits(patient.phone)
-  if (digits) tokens.add(digits)
+  if (digits) {
+    tokens.add(digits)
+    // Index every phone suffix of length >= 4 so trailing digits match directly
+    for (let i = 1; i <= digits.length - 4; i += 1) {
+      tokens.add(digits.slice(i))
+    }
+  }
   return Array.from(tokens)
+}
+
+export function tokenizePatientSearchQuery(query: string): {
+  tokens: string[]
+  phoneDigits: string
+} {
+  const norm = normalizePatientSearchText(query)
+  const phoneDigits = normalizePhoneDigits(query)
+  const tokens: string[] = []
+  for (const rawPart of norm.split(/[\s',./]+/)) {
+    if (!rawPart) continue
+    if (/^p-\d+$/.test(rawPart)) {
+      tokens.push(rawPart)
+    } else {
+      for (const sub of rawPart.split('-')) {
+        if (sub) tokens.push(sub)
+      }
+    }
+  }
+  return { tokens, phoneDigits }
 }
 
 function pad2(n: number): string {
@@ -55,11 +88,10 @@ export function birthDateFromAge(
   ageValue: number,
   unit: 'years' | 'months',
   refDate: Date = new Date(),
+  timeZone?: string | null,
 ): string {
   const clean = Math.max(0, Math.floor(ageValue))
-  const year = refDate.getFullYear()
-  const month = refDate.getMonth()
-  const day = refDate.getDate()
+  const { year, month, day } = datePartsInTimeZone(refDate, timeZone)
 
   if (unit === 'years') {
     const targetYear = year - clean
@@ -79,6 +111,7 @@ export function birthDateFromAge(
 export function ageFromBirthDate(
   birthDateIso: string | null | undefined,
   refDate: Date = new Date(),
+  timeZone?: string | null,
 ): { value: number; unit: 'years' | 'months' } | null {
   if (!birthDateIso) return null
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birthDateIso.trim())
@@ -96,9 +129,11 @@ export function ageFromBirthDate(
     return null
   }
 
-  const rYear = refDate.getFullYear()
-  const rMonth = refDate.getMonth()
-  const rDay = refDate.getDate()
+  const {
+    year: rYear,
+    month: rMonth,
+    day: rDay,
+  } = datePartsInTimeZone(refDate, timeZone)
 
   let years = rYear - bYear
   if (rMonth < bMonth || (rMonth === bMonth && rDay < bDay)) {
@@ -116,11 +151,20 @@ export function ageFromBirthDate(
 }
 
 export function comparePatientOrderNewestFirst(
-  a: { id: string; created_at: string },
-  b: { id: string; created_at: string },
+  a: { id: string; created_at: string; seq?: number | null },
+  b: { id: string; created_at: string; seq?: number | null },
 ): number {
-  const timeCmp = b.created_at.localeCompare(a.created_at)
-  if (timeCmp !== 0) return timeCmp
+  const ta = Date.parse(a.created_at)
+  const tb = Date.parse(b.created_at)
+  if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) {
+    return tb - ta
+  }
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) {
+    const timeCmp = b.created_at.localeCompare(a.created_at)
+    if (timeCmp !== 0) return timeCmp
+  }
+  const seqDiff = (b.seq ?? 0) - (a.seq ?? 0)
+  if (seqDiff !== 0) return seqDiff
   return b.id.localeCompare(a.id)
 }
 
@@ -181,26 +225,25 @@ export function isPotentialDuplicatePatient(
     return true
   }
 
-  const inputWords = normalizePatientSearchText(input.fullName)
-    .split(/[\s\-',./]+/)
-    .filter((w) => w.length >= 2)
-  if (inputWords.length === 0) return false
+  const inputWords = Array.from(
+    new Set(
+      normalizePatientSearchText(input.fullName)
+        .split(/[\s\-',./]+/)
+        .filter(Boolean),
+    ),
+  )
+  const candWords = Array.from(
+    new Set(
+      normalizePatientSearchText(candidate.full_name)
+        .split(/[\s\-',./]+/)
+        .filter(Boolean),
+    ),
+  )
 
-  const candWords = normalizePatientSearchText(candidate.full_name)
-    .split(/[\s\-',./]+/)
-    .filter((w) => w.length >= 2)
-  if (candWords.length === 0) return false
+  const shorter = inputWords.length <= candWords.length ? inputWords : candWords
+  const longerSet = new Set(
+    inputWords.length <= candWords.length ? candWords : inputWords,
+  )
 
-  if (inputWords.length === 1) {
-    const w = inputWords[0]
-    return w.length >= 3 && candWords.some((cw) => cw.startsWith(w))
-  }
-
-  let matchedWords = 0
-  for (const iw of inputWords) {
-    if (candWords.some((cw) => cw.startsWith(iw) || iw.startsWith(cw))) {
-      matchedWords += 1
-    }
-  }
-  return matchedWords >= Math.min(2, inputWords.length)
+  return shorter.length >= 2 && shorter.every((w) => longerSet.has(w))
 }

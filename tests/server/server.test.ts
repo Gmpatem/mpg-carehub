@@ -316,6 +316,8 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     const migrationFiles = [
       '20261224000300_sync_and_ops.sql',
       '20261224000600_stage2b_op_set_aside_and_counter_bounds.sql',
+      '20261225000100_stage3_server_additions.sql',
+      '20261225000200_stage3_fixes.sql',
     ]
     const reasonSet = new Set<string>(OP_REASONS)
     for (const fileName of migrationFiles) {
@@ -1784,5 +1786,252 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     expect(new Date(devAfterPull!.last_seen).getTime()).toBeGreaterThan(
       new Date(oldSeen).getTime(),
     )
+  })
+
+  it('preserves offline batch patient order and rejects barcode already used by another active product with owner detail', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierA = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+    const nowMs = Date.now()
+    const baseIso = new Date(nowMs - 500).toISOString()
+    const midIso = new Date(nowMs - 400).toISOString()
+    const topIso = new Date(nowMs - 300).toISOString()
+
+    const { data: reserved } = await cashierA.client.rpc('reserve_numbers', {
+      p_hospital_code: clinicACode,
+      p_kind: 'patient',
+      p_count: 5,
+    })
+    const startNum = Number(reserved.start)
+
+    const pUnId = randomUUID()
+    const pDeuxId = randomUUID()
+    const pTroisId = randomUUID()
+    const { data: batchAnswers, error: batchErr } = await cashierA.client.rpc(
+      'push_ops',
+      {
+        p_hospital_code: clinicACode,
+        p_sent_at: new Date().toISOString(),
+        p_ops: [
+          {
+            op_id: randomUUID(),
+            type: 'patient.create',
+            device_id: clinicADeviceId,
+            created_at: baseIso,
+            payload: {
+              id: pUnId,
+              patient_number: `P-${String(startNum).padStart(4, '0')}`,
+              full_name: 'Order Check Un',
+              sex: 'female',
+              birth_date: '1990-01-01',
+            },
+          },
+          {
+            op_id: randomUUID(),
+            type: 'patient.create',
+            device_id: clinicADeviceId,
+            created_at: midIso,
+            payload: {
+              id: pDeuxId,
+              patient_number: `P-${String(startNum + 1).padStart(4, '0')}`,
+              full_name: 'Order Check Deux',
+              sex: 'male',
+              birth_date: '1990-01-01',
+            },
+          },
+          {
+            op_id: randomUUID(),
+            type: 'patient.create',
+            device_id: clinicADeviceId,
+            created_at: topIso,
+            payload: {
+              id: pTroisId,
+              patient_number: `P-${String(startNum + 2).padStart(4, '0')}`,
+              full_name: 'Order Check Trois',
+              sex: 'female',
+              birth_date: '1990-01-01',
+            },
+          },
+        ],
+      },
+    )
+    expect(batchErr).toBeNull()
+    expect(batchAnswers).toEqual([
+      expect.objectContaining({ status: 'ok' }),
+      expect.objectContaining({ status: 'ok' }),
+      expect.objectContaining({ status: 'ok' }),
+    ])
+
+    const { data: savedOrderRows } = await adminA.client
+      .from('patients')
+      .select('id, created_at, seq')
+      .in('id', [pUnId, pDeuxId, pTroisId])
+    const orderMap = new Map(
+      (savedOrderRows ?? []).map((r) => [r.id as string, r]),
+    )
+    expect(new Date(orderMap.get(pUnId)!.created_at).getTime()).toBe(
+      new Date(baseIso).getTime(),
+    )
+    expect(new Date(orderMap.get(pDeuxId)!.created_at).getTime()).toBe(
+      new Date(midIso).getTime(),
+    )
+    expect(new Date(orderMap.get(pTroisId)!.created_at).getTime()).toBe(
+      new Date(topIso).getTime(),
+    )
+
+    // With wrong clock (>5 min off), server assigns ascending timestamps inside the batch
+    const cwFirstId = randomUUID()
+    const cwSecondId = randomUUID()
+    const badSentAt = new Date(nowMs - 20 * 60_000).toISOString()
+    const { data: cwAnswers } = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: badSentAt,
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: badSentAt,
+          payload: {
+            id: cwFirstId,
+            patient_number: `P-${String(startNum + 3).padStart(4, '0')}`,
+            full_name: 'Clock Wrong First',
+            sex: 'female',
+            birth_date: '1991-01-01',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date(nowMs - 30 * 60_000).toISOString(),
+          payload: {
+            id: cwSecondId,
+            patient_number: `P-${String(startNum + 4).padStart(4, '0')}`,
+            full_name: 'Clock Wrong Second',
+            sex: 'male',
+            birth_date: '1991-01-01',
+          },
+        },
+      ],
+    })
+    expect(cwAnswers.map((a: { status: string }) => a.status)).toEqual([
+      'ok',
+      'ok',
+    ])
+    const { data: cwRows } = await adminA.client
+      .from('patients')
+      .select('id, created_at')
+      .in('id', [cwFirstId, cwSecondId])
+    const cwMap = new Map((cwRows ?? []).map((r) => [r.id as string, r]))
+    expect(
+      new Date(cwMap.get(cwSecondId)!.created_at).getTime(),
+    ).toBeGreaterThan(new Date(cwMap.get(cwFirstId)!.created_at).getTime())
+
+    // Active product barcode conflict must reject instead of stealing
+    const prodAId = randomUUID()
+    const unitAId = randomUUID()
+    const prodBId = randomUUID()
+    const unitBId = randomUUID()
+    const sharedCode = '6150009998882'
+
+    await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'product.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: prodAId,
+            name: 'Amoxicillin Owns It',
+            strength: '500 mg',
+            form: 'tablet',
+            category: 'antibiotics',
+            smallest_unit_name: 'tablet',
+            low_stock_level: 0,
+            active: true,
+            units: [
+              {
+                id: unitAId,
+                name: 'tablet',
+                size: 1,
+                selling_price: 200,
+                active: true,
+              },
+            ],
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'product.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: prodBId,
+            name: 'Ciprofloxacin Steal Attempt',
+            strength: '500 mg',
+            form: 'tablet',
+            category: 'antibiotics',
+            smallest_unit_name: 'tablet',
+            low_stock_level: 0,
+            active: true,
+            units: [
+              {
+                id: unitBId,
+                name: 'tablet',
+                size: 1,
+                selling_price: 300,
+                active: true,
+              },
+            ],
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'barcode.link',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            product_id: prodAId,
+            unit_id: unitAId,
+            code: sharedCode,
+            active: true,
+          },
+        },
+      ],
+    })
+
+    const { data: stealAnswers, error: stealErr } = await adminA.client.rpc(
+      'push_ops',
+      {
+        p_hospital_code: clinicACode,
+        p_sent_at: new Date().toISOString(),
+        p_ops: [
+          {
+            op_id: randomUUID(),
+            type: 'barcode.link',
+            device_id: clinicADeviceId,
+            created_at: new Date().toISOString(),
+            payload: {
+              id: randomUUID(),
+              product_id: prodBId,
+              unit_id: unitBId,
+              code: sharedCode,
+              active: true,
+            },
+          },
+        ],
+      },
+    )
+    expect(stealErr).toBeNull()
+    expect(stealAnswers[0].status).toBe('rejected')
+    expect(stealAnswers[0].reason).toBe('barcode_in_use')
+    expect(stealAnswers[0].detail).toContain('Amoxicillin Owns It')
   })
 })

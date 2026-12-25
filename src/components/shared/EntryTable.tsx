@@ -1,5 +1,12 @@
 import * as React from 'react'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import { cn } from 'cn'
 import { CheckIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -25,11 +32,15 @@ export interface EntryTableColumn<T extends { id: string }> {
   align?: 'left' | 'right' | 'center'
   inputMode?: 'text' | 'numeric'
   getValue: (row: T) => string
+  displayValue?: (raw: string, row: T) => string
   getSubtitle?: (row: T) => string | undefined
   getError?: (row: T) => string | undefined
   options?: readonly EntryTableSelectOption[]
   onChange?: (rowId: string, nextValue: string) => void
-  onCommitRow?: (rowId: string) => void
+  onCommitRow?: (
+    rowId: string,
+    meta?: { advance?: boolean },
+  ) => void | string | 'error'
   onLinkClick?: (rowId: string) => void
   placeholder?: string
 }
@@ -85,6 +96,7 @@ function EntryRowInner<T extends { id: string }>({
   renderStatusExtra,
 }: MemoEntryRowProps<T>) {
   const state = getRowState(row)
+  const [focusedColKey, setFocusedColKey] = useState<string | null>(null)
 
   return (
     <TableRow
@@ -150,6 +162,13 @@ function EntryRowInner<T extends { id: string }>({
           )
         }
 
+        const isFocused = focusedColKey === col.key
+        const rawValue = col.getValue(row)
+        const displayedValue =
+          !isFocused && col.displayValue
+            ? col.displayValue(rawValue, row)
+            : rawValue
+
         return (
           <TableCell key={col.key} className="py-2 align-top">
             <div className="flex flex-col gap-1">
@@ -159,8 +178,12 @@ function EntryRowInner<T extends { id: string }>({
                 inputMode={col.inputMode}
                 aria-label={`${col.header} ${rowIndex + 1}`}
                 aria-invalid={error ? true : undefined}
-                value={col.getValue(row)}
+                value={displayedValue}
                 placeholder={col.placeholder}
+                onFocus={() => setFocusedColKey(col.key)}
+                onBlur={() =>
+                  setFocusedColKey((cur) => (cur === col.key ? null : cur))
+                }
                 onChange={(event) => col.onChange?.(row.id, event.target.value)}
                 onKeyDown={(event) =>
                   onCellKeyDown(event, rowIndex, colIndex, false)
@@ -218,11 +241,22 @@ export function EntryTable<T extends { id: string }>({
   const cellRefs = useRef<Map<string, HTMLInputElement | HTMLSelectElement>>(
     new Map(),
   )
+  const pendingFocusRef = useRef<{ rowId: string; colKey: string } | null>(null)
   const visibleRows = rows.slice(0, windowLimit)
 
   const navStateRef = useRef({ visibleRows, columns })
   useEffect(() => {
     navStateRef.current = { visibleRows, columns }
+  })
+
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current
+    if (!target) return
+    const node = cellRefs.current.get(`${target.rowId}:${target.colKey}`)
+    if (node) {
+      pendingFocusRef.current = null
+      node.focus()
+    }
   })
 
   const registerCellRef = useCallback(
@@ -252,13 +286,44 @@ export function EntryTable<T extends { id: string }>({
         cellRefs.current.get(`${targetRow.id}:${targetCol.key}`)?.focus()
       }
 
-      if (event.key === 'Enter') {
+      const curFocusPos = focusableCols.indexOf(colIndex)
+      const isLastCol =
+        curFocusPos !== -1 && curFocusPos === focusableCols.length - 1
+
+      if (
+        event.key === 'Enter' ||
+        (event.key === 'Tab' && !event.shiftKey && isLastCol)
+      ) {
         event.preventDefault()
-        const curFocusPos = focusableCols.indexOf(colIndex)
         if (curFocusPos !== -1 && curFocusPos + 1 < focusableCols.length) {
           focusCell(rowIndex, focusableCols[curFocusPos + 1])
-        } else if (rowIndex + 1 < curRows.length && focusableCols.length > 0) {
-          focusCell(rowIndex + 1, focusableCols[0])
+          return
+        }
+
+        const currentRow = curRows[rowIndex]
+        const firstCol = curCols[focusableCols[0] ?? 0]
+        if (!currentRow || !firstCol) return
+
+        const commitFn = curCols.find((c) => c.onCommitRow)?.onCommitRow
+        const result = commitFn
+          ? commitFn(currentRow.id, { advance: true })
+          : undefined
+        if (result === 'error') {
+          return
+        }
+
+        if (typeof result === 'string' && result.length > 0) {
+          const direct = cellRefs.current.get(`${result}:${firstCol.key}`)
+          if (direct) {
+            direct.focus()
+          } else {
+            pendingFocusRef.current = { rowId: result, colKey: firstCol.key }
+          }
+          return
+        }
+
+        if (rowIndex + 1 < curRows.length) {
+          focusCell(rowIndex + 1, focusableCols[0] ?? 0)
         }
       } else if (!isSelect && event.key === 'ArrowDown') {
         event.preventDefault()

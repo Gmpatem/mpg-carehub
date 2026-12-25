@@ -88,14 +88,17 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.getByLabel('Full name').fill('Grace Offline Op')
       await page.getByRole('radio', { name: 'Female' }).click()
       await page.getByLabel('Age', { exact: true }).fill('30')
-      await page.waitForTimeout(150)
       const dismissGraceDup = page.getByRole('button', {
         name: 'No, register a new patient',
       })
       if (await dismissGraceDup.isVisible().catch(() => false)) {
         await dismissGraceDup.click()
+      } else {
+        await page.getByRole('button', { name: /Save patient/ }).click()
+        if (await dismissGraceDup.isVisible().catch(() => false)) {
+          await dismissGraceDup.click()
+        }
       }
-      await page.getByRole('button', { name: /Save patient/ }).click()
       await expect(
         page.getByRole('heading', { name: 'Grace Offline Op' }),
       ).toBeVisible()

@@ -24,6 +24,8 @@ import {
 } from '@/features/settings/catalogHelpers'
 import { AddDrugDialog } from '@/features/settings/components/AddDrugDialog'
 import { useSettingsSectionContext } from '@/features/settings/settingsContext'
+import { formatInteger } from '@/lib/format'
+import { uuidV5 } from '@/lib/uuidV5'
 import {
   formatFormDisplay,
   hasActiveUnitPrice,
@@ -61,7 +63,7 @@ const DRAFT_SCREEN = 'settings.prices'
 export default function PricesSection() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
-  const { t } = useTranslation(['settings', 'common'])
+  const { t, i18n } = useTranslation(['settings', 'common'])
   const navigate = useNavigate()
   const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
   const { setHeaderAction } = useSettingsSectionContext()
@@ -76,6 +78,8 @@ export default function PricesSection() {
   const [addOpen, setAddOpen] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, PriceRowDraft>>({})
   const [draftLoadedForStaff, setDraftLoadedForStaff] = useState('')
+  const lastCommittedSigRef = useRef<Map<string, string>>(new Map())
+  const rowVersionRef = useRef<Map<string, number>>(new Map())
 
   useEffect(() => {
     setHeaderAction(
@@ -113,7 +117,19 @@ export default function PricesSection() {
       const savedMap = d?.data?.rows as
         Record<string, PriceRowDraft> | undefined
       if (savedMap && typeof savedMap === 'object') {
-        setDrafts(savedMap)
+        const currentDrafts = latestRef.current.drafts
+        const merged: Record<string, PriceRowDraft> = { ...currentDrafts }
+        let added = false
+        for (const [k, row] of Object.entries(savedMap)) {
+          if (!(k in merged) && (rowVersionRef.current.get(k) ?? 0) === 0) {
+            merged[k] = row
+            added = true
+          }
+        }
+        if (added) {
+          latestRef.current.drafts = merged
+          setDrafts(merged)
+        }
       }
     })
     return () => {
@@ -166,7 +182,7 @@ export default function PricesSection() {
   })
   useEffect(() => {
     latestRef.current = {
-      drafts,
+      drafts: latestRef.current.drafts,
       productsById,
       unitsByProduct,
       clinic,
@@ -179,26 +195,31 @@ export default function PricesSection() {
 
   const updateRowDraft = useCallback(
     (productId: string, patch: Partial<PriceRowDraft>) => {
-      setDrafts((prev) => {
-        const units = latestRef.current.unitsByProduct.get(productId) ?? []
-        const { smallestUnit, packUnit } = findPrimaryUnits(units)
-        const base: PriceRowDraft = prev[productId] ?? {
-          productId,
-          priceRaw:
-            smallestUnit &&
-            smallestUnit.active &&
-            smallestUnit.selling_price !== null
-              ? String(smallestUnit.selling_price)
-              : '',
-          packOfRaw: packUnit && packUnit.active ? String(packUnit.size) : '',
-        }
-        const nextMap = {
-          ...prev,
-          [productId]: { ...base, ...patch },
-        }
-        latestRef.current.persistDraftsMap(nextMap)
-        return nextMap
-      })
+      lastCommittedSigRef.current.delete(productId)
+      rowVersionRef.current.set(
+        productId,
+        (rowVersionRef.current.get(productId) ?? 0) + 1,
+      )
+      const prev = latestRef.current.drafts
+      const units = latestRef.current.unitsByProduct.get(productId) ?? []
+      const { smallestUnit, packUnit } = findPrimaryUnits(units)
+      const base: PriceRowDraft = prev[productId] ?? {
+        productId,
+        priceRaw:
+          smallestUnit &&
+          smallestUnit.active &&
+          smallestUnit.selling_price !== null
+            ? String(smallestUnit.selling_price)
+            : '',
+        packOfRaw: packUnit && packUnit.active ? String(packUnit.size) : '',
+      }
+      const nextMap = {
+        ...prev,
+        [productId]: { ...base, ...patch },
+      }
+      latestRef.current.drafts = nextMap
+      latestRef.current.persistDraftsMap(nextMap)
+      setDrafts(nextMap)
     },
     [],
   )
@@ -218,7 +239,7 @@ export default function PricesSection() {
   )
 
   const commitRow = useCallback(
-    (productId: string) => {
+    (productId: string): void | 'error' => {
       const {
         drafts: curDrafts,
         productsById: curProds,
@@ -253,7 +274,7 @@ export default function PricesSection() {
           updateRowDraft(productId, {
             priceError: translate('settings:prices.invalidNumberError'),
           })
-          return
+          return 'error'
         }
         nextPrice = Number(cleanPrice)
       }
@@ -264,7 +285,7 @@ export default function PricesSection() {
           updateRowDraft(productId, {
             packError: translate('settings:prices.invalidPackSizeError'),
           })
-          return
+          return 'error'
         }
         const n = Number(cleanPack)
         nextPackSize = n === 1 ? null : n
@@ -279,14 +300,19 @@ export default function PricesSection() {
       const prevPack = packUnit && packUnit.active ? packUnit.size : null
 
       if (nextPrice === prevPrice && nextPackSize === prevPack) {
-        setDrafts((prev) => {
-          const next = { ...prev }
-          delete next[productId]
-          persistFn(next)
-          return next
-        })
+        const next = { ...latestRef.current.drafts }
+        delete next[productId]
+        latestRef.current.drafts = next
+        persistFn(next)
+        setDrafts(next)
         return
       }
+
+      const sig = `${nextPrice ?? 'null'}|${nextPackSize ?? 'null'}`
+      if (lastCommittedSigRef.current.get(productId) === sig) {
+        return
+      }
+      lastCommittedSigRef.current.set(productId, sig)
 
       const nextUnits: ProductSavePayload['units'] = []
 
@@ -301,7 +327,7 @@ export default function PricesSection() {
         })
       } else if (nextPrice !== null || nextPackSize === null) {
         nextUnits.push({
-          id: crypto.randomUUID(),
+          id: uuidV5(curClinic.id, `${product.id}:unit1`),
           name:
             product.smallest_unit_name ||
             smallestUnitForForm(product.form ?? 'piece'),
@@ -332,7 +358,7 @@ export default function PricesSection() {
         }
       } else if (nextPackSize !== null) {
         nextUnits.push({
-          id: crypto.randomUUID(),
+          id: uuidV5(curClinic.id, `${product.id}:pack`),
           name: 'pack',
           size: nextPackSize,
           selling_price: null,
@@ -352,10 +378,14 @@ export default function PricesSection() {
         }
       }
 
+      const committedVersion = rowVersionRef.current.get(productId) ?? 0
       void saveProductOp({
         hospitalCode: curCode,
         clinicId: curClinic.id,
         staffId: curStaffId,
+        clearDraftRow: curStaffId
+          ? { screen: DRAFT_SCREEN, rowId: productId }
+          : undefined,
         payload: {
           id: product.id,
           name: product.name,
@@ -367,14 +397,23 @@ export default function PricesSection() {
           active: product.active,
           units: nextUnits,
         },
-      }).then(() => {
-        setDrafts((prev) => {
-          const next = { ...prev }
-          delete next[productId]
-          persistFn(next)
-          return next
-        })
       })
+        .then(() => {
+          if (
+            (rowVersionRef.current.get(productId) ?? 0) !== committedVersion
+          ) {
+            return
+          }
+          const curDrafts = latestRef.current.drafts
+          if (!(productId in curDrafts)) return
+          const next = { ...curDrafts }
+          delete next[productId]
+          latestRef.current.drafts = next
+          setDrafts(next)
+        })
+        .catch(() => {
+          lastCommittedSigRef.current.delete(productId)
+        })
     },
     [updateRowDraft],
   )
@@ -427,7 +466,7 @@ export default function PricesSection() {
         const pUnits = unitsByProduct.get(p.id) ?? []
         const { smallestUnit, packUnit } = findPrimaryUnits(pUnits)
         const d = drafts[p.id]
-        const formLabel = formatFormDisplay(p.form, translateForm)
+        const formLabel = formatFormDisplay(p.form, translateForm).toLowerCase()
         const subtitle = [p.strength ?? '', formLabel].filter(Boolean).join(' ')
 
         return {
@@ -467,6 +506,14 @@ export default function PricesSection() {
   const getPriceErr = useCallback((r: PriceEntryRow) => r.priceError, [])
   const getPackVal = useCallback((r: PriceEntryRow) => r.packOfRaw, [])
   const getPackErr = useCallback((r: PriceEntryRow) => r.packError, [])
+  const formatNumberDisplay = useCallback(
+    (raw: string) => {
+      const clean = raw.replace(/\s+/g, '').replace(/,/g, '').trim()
+      if (!/^\d+$/.test(clean)) return raw
+      return formatInteger(Number(clean), i18n.language)
+    },
+    [i18n.language],
+  )
 
   const columns: EntryTableColumn<PriceEntryRow>[] = useMemo(
     () => [
@@ -484,6 +531,7 @@ export default function PricesSection() {
         align: 'right',
         inputMode: 'numeric',
         getValue: getPriceVal,
+        displayValue: formatNumberDisplay,
         getError: getPriceErr,
         onChange: onPriceChange,
         onCommitRow: commitRow,
@@ -494,6 +542,7 @@ export default function PricesSection() {
         align: 'right',
         inputMode: 'numeric',
         getValue: getPackVal,
+        displayValue: formatNumberDisplay,
         getError: getPackErr,
         onChange: onPackOfChange,
         onCommitRow: commitRow,
@@ -505,6 +554,7 @@ export default function PricesSection() {
       getDrugSub,
       handleOpenProduct,
       getPriceVal,
+      formatNumberDisplay,
       getPriceErr,
       onPriceChange,
       commitRow,

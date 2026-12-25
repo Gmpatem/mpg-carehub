@@ -66,6 +66,7 @@
     "notSavedYet": "Not saved yet.",
     "everythingSaved": "Everything is saved.",
     "savedToast": "Hospital settings saved",
+    "remoteUpdatedNotice": "Updated from another computer: {{fields}}.",
     "appIconNoticeTitle": "Computers that already have the app keep the old icon until someone opens the app's menu and chooses Review app update.",
     "leaveConfirmTitle": "Save your changes?",
     "leaveConfirmBody": "You changed details on this page that have not been saved yet.",

@@ -57,7 +57,11 @@ export function PatientNewView() {
 
   const clinic = useHospitalRecord(normalizedCode)
   const currency = clinic?.currency ?? 'XAF'
+  const timeZone = clinic?.time_zone ?? null
   const nextNumberPreview = useNextPatientNumberPreview(normalizedCode)
+  const yesOpenRecordRef = useRef<HTMLButtonElement>(null)
+  const duplicateShownAtRef = useRef(0)
+  const keyRepeatActiveRef = useRef(false)
 
   const [fallbackStaffId, setFallbackStaffId] = useState('')
   useEffect(() => {
@@ -235,6 +239,14 @@ export function PatientNewView() {
   const showDuplicatePanel =
     candidates.length > 0 && candidateKey !== dismissedKey
 
+  useEffect(() => {
+    if (showDuplicatePanel) {
+      duplicateShownAtRef.current = performance.now()
+    } else {
+      duplicateShownAtRef.current = 0
+    }
+  }, [showDuplicatePanel, candidateKey])
+
   const sexOptions: ChoiceOption<'female' | 'male'>[] = useMemo(
     () => [
       { value: 'female', label: t('patients:sexFemale') },
@@ -282,7 +294,12 @@ export function PatientNewView() {
       return
     }
 
-    const birthDate = birthDateFromAge(Number(cleanAge), ageUnit)
+    const birthDate = birthDateFromAge(
+      Number(cleanAge),
+      ageUnit,
+      new Date(),
+      timeZone,
+    )
     const newId = crypto.randomUUID()
 
     void runLocked(async () => {
@@ -341,6 +358,7 @@ export function PatientNewView() {
     age,
     sex,
     ageUnit,
+    timeZone,
     runLocked,
     normalizedCode,
     staffId,
@@ -365,7 +383,7 @@ export function PatientNewView() {
   }, [handleCancel])
 
   const formatCandidateAge = (birthDate: string | null) => {
-    const computed = ageFromBirthDate(birthDate)
+    const computed = ageFromBirthDate(birthDate, new Date(), timeZone)
     if (!computed) return t('patients:notGiven')
     return computed.unit === 'months'
       ? t('patients:ageMonths', { count: computed.value })
@@ -381,10 +399,29 @@ export function PatientNewView() {
         actions={
           <div className="flex flex-col gap-2">
             <Button
+              ref={yesOpenRecordRef}
               type="button"
               variant="main"
               size="lg"
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.repeat) {
+                  keyRepeatActiveRef.current = true
+                  e.preventDefault()
+                  e.stopPropagation()
+                }
+              }}
+              onKeyUp={(e) => {
+                if (e.key === 'Enter') {
+                  keyRepeatActiveRef.current = false
+                }
+              }}
               onClick={() => {
+                if (
+                  keyRepeatActiveRef.current ||
+                  performance.now() - duplicateShownAtRef.current < 600
+                ) {
+                  return
+                }
                 if (draftTimerRef.current !== null) {
                   window.clearTimeout(draftTimerRef.current)
                   draftTimerRef.current = null
@@ -410,7 +447,10 @@ export function PatientNewView() {
             <Button
               type="button"
               variant="other"
-              onClick={() => setDismissedKey(candidateKey)}
+              onClick={() => {
+                setDismissedKey(candidateKey)
+                handleSave()
+              }}
             >
               {t('patients:noRegisterNew')}
             </Button>
@@ -439,7 +479,7 @@ export function PatientNewView() {
               {cand.lastVisitAt ? (
                 <HelpText>
                   {t('patients:candidateLastVisit', {
-                    date: formatDate(cand.lastVisitAt, i18n.language),
+                    date: formatDate(cand.lastVisitAt, i18n.language, timeZone),
                   })}
                 </HelpText>
               ) : null}
@@ -478,6 +518,12 @@ export function PatientNewView() {
               size="lg"
               shortcut="Enter"
               loading={submitting}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.repeat) {
+                  e.preventDefault()
+                  e.stopPropagation()
+                }
+              }}
               onClick={handleSave}
             >
               {t('patients:savePatient')}
@@ -502,8 +548,32 @@ export function PatientNewView() {
       <SectionCard>
         <form
           className="flex flex-col gap-4"
+          onKeyDownCapture={(e) => {
+            if (e.key === 'Enter' && !e.altKey && !e.ctrlKey && !e.metaKey) {
+              e.preventDefault()
+              e.stopPropagation()
+              if (e.repeat) {
+                keyRepeatActiveRef.current = true
+                return
+              }
+              if (showDuplicatePanel) {
+                yesOpenRecordRef.current?.focus()
+                return
+              }
+              handleSave()
+            }
+          }}
+          onKeyUpCapture={(e) => {
+            if (e.key === 'Enter') {
+              keyRepeatActiveRef.current = false
+            }
+          }}
           onSubmit={(e) => {
             e.preventDefault()
+            if (showDuplicatePanel) {
+              yesOpenRecordRef.current?.focus()
+              return
+            }
             handleSave()
           }}
         >
@@ -551,30 +621,42 @@ export function PatientNewView() {
               />
             </FieldGroup>
 
-            <div className="flex items-end gap-2">
-              <Field
-                label={t('patients:ageLabel')}
-                type="number-formatted"
-                locale={i18n.language}
-                maxLength={3}
-                value={age}
-                error={errors.age}
-                onChange={(val) => {
-                  setAge(val)
-                  if (errors.age) setErrors((p) => ({ ...p, age: undefined }))
-                  scheduleDraftSave({ fullName, phone, sex, age: val, ageUnit })
-                }}
-              />
-              <Choice<'years' | 'months'>
-                ariaLabel={t('patients:ageUnitAria')}
-                options={ageUnitOptions}
-                value={ageUnit}
-                onChange={(val) => {
-                  setAgeUnit(val)
-                  scheduleDraftSave({ fullName, phone, sex, age, ageUnit: val })
-                }}
-              />
-            </div>
+            <Field
+              label={t('patients:ageLabel')}
+              type="number-formatted"
+              compact
+              maxLength={3}
+              value={age}
+              error={errors.age}
+              onChange={(val) => {
+                setAge(val)
+                if (errors.age) setErrors((p) => ({ ...p, age: undefined }))
+                scheduleDraftSave({
+                  fullName,
+                  phone,
+                  sex,
+                  age: val,
+                  ageUnit,
+                })
+              }}
+              inline={
+                <Choice<'years' | 'months'>
+                  ariaLabel={t('patients:ageUnitAria')}
+                  options={ageUnitOptions}
+                  value={ageUnit}
+                  onChange={(val) => {
+                    setAgeUnit(val)
+                    scheduleDraftSave({
+                      fullName,
+                      phone,
+                      sex,
+                      age,
+                      ageUnit: val,
+                    })
+                  }}
+                />
+              }
+            />
           </div>
         </form>
       </SectionCard>

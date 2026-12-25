@@ -38,6 +38,7 @@ export async function saveProductOp(params: {
   staffId?: string
   payload: ProductSavePayload
   clearDraftScreen?: string
+  clearDraftRow?: { screen: string; rowId: string }
 }): Promise<void> {
   const { maker, deviceId } = await resolveOpActorAndDevice(
     params.hospitalCode,
@@ -49,6 +50,7 @@ export async function saveProductOp(params: {
     deviceId,
     maker,
     clearDraftScreen: params.clearDraftScreen,
+    clearDraftRow: params.clearDraftRow,
     payload: params.payload as unknown as Record<string, unknown>,
   })
   getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
@@ -58,6 +60,7 @@ export async function saveServiceOp(params: {
   hospitalCode: string
   clinicId: string
   staffId?: string
+  clearDraftRow?: { screen: string; rowId: string }
   payload: {
     id: string
     name: string
@@ -75,6 +78,7 @@ export async function saveServiceOp(params: {
     clinicId: params.clinicId,
     deviceId,
     maker,
+    clearDraftRow: params.clearDraftRow,
     payload: params.payload,
   })
   getHospitalSyncEngine(params.hospitalCode).requestSaveSync()

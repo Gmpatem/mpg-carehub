@@ -12,6 +12,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { getHospitalDb } from '@/db/database'
 import { readPersonDraft, savePersonDraft } from '@/db/drafts'
 import type { PatientRecord } from '@/db/types'
 import { findSharedPhonePatient } from '@/db/patients'
@@ -24,9 +25,19 @@ export interface EditPatientDialogProps {
   onOpenChange: (open: boolean) => void
   hospitalCode: string
   clinicId: string
+  clinicTimeZone?: string | null
   staffId?: string
   patient: PatientRecord
   onSaved: () => void
+}
+
+type DirtyFields = {
+  fullName?: boolean
+  phone?: boolean
+  sex?: boolean
+  age?: boolean
+  address?: boolean
+  nextOfKin?: boolean
 }
 
 export function EditPatientDialog({
@@ -34,14 +45,19 @@ export function EditPatientDialog({
   onOpenChange,
   hospitalCode,
   clinicId,
+  clinicTimeZone,
   staffId,
   patient,
   onSaved,
 }: EditPatientDialogProps) {
-  const { t, i18n } = useTranslation(['patients', 'common'])
+  const { t } = useTranslation(['patients', 'common'])
   const { submitting, runLocked } = useSubmitLock()
 
-  const initialAge = ageFromBirthDate(patient.birth_date)
+  const initialAge = ageFromBirthDate(
+    patient.birth_date,
+    new Date(),
+    clinicTimeZone,
+  )
   const [fullName, setFullName] = useState(
     patient.is_unknown_patient ? '' : patient.full_name,
   )
@@ -56,6 +72,8 @@ export function EditPatientDialog({
   const [ageDirty, setAgeDirty] = useState(false)
   const [address, setAddress] = useState(patient.address ?? '')
   const [nextOfKin, setNextOfKin] = useState(patient.next_of_kin ?? '')
+  const [dirtyFields, setDirtyFields] = useState<DirtyFields>({})
+  const [remoteUpdatedLabels, setRemoteUpdatedLabels] = useState<string[]>([])
   const [sharedPhoneRemark, setSharedPhoneRemark] = useState(false)
   const [errors, setErrors] = useState<{
     fullName?: string
@@ -64,31 +82,109 @@ export function EditPatientDialog({
     server?: string
   }>({})
   const fullNameRef = useRef<HTMLInputElement>(null)
+  const prevPatientRef = useRef<PatientRecord>(patient)
+  const dirtyRef = useRef<DirtyFields>({})
   const draftScreen = `patients_detail:${patient.id}`
   const draftTimerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    dirtyRef.current = dirtyFields
+  }, [dirtyFields])
+
+  useEffect(() => {
+    const prev = prevPatientRef.current
+    if (prev === patient) return
+    prevPatientRef.current = patient
+
+    const dirty = dirtyRef.current
+    const changedLabels: string[] = []
+    if (prev.full_name !== patient.full_name) {
+      changedLabels.push(t('patients:fullNameLabel'))
+      if (!dirty.fullName) {
+        setFullName(patient.is_unknown_patient ? '' : patient.full_name)
+      }
+    }
+    if ((prev.phone ?? '') !== (patient.phone ?? '')) {
+      changedLabels.push(t('patients:colPhone'))
+      if (!dirty.phone) setPhone(patient.phone ?? '')
+    }
+    if (prev.sex !== patient.sex) {
+      changedLabels.push(t('patients:colSex'))
+      if (!dirty.sex) {
+        setSex(
+          patient.sex === 'female' || patient.sex === 'male' ? patient.sex : '',
+        )
+      }
+    }
+    if (prev.birth_date !== patient.birth_date) {
+      changedLabels.push(t('patients:colAge'))
+      if (!dirty.age) {
+        const nextAge = ageFromBirthDate(
+          patient.birth_date,
+          new Date(),
+          clinicTimeZone,
+        )
+        setAge(nextAge ? String(nextAge.value) : '')
+        setAgeUnit(nextAge?.unit ?? 'years')
+      }
+    }
+    if ((prev.address ?? '') !== (patient.address ?? '')) {
+      changedLabels.push(t('patients:addressLabel'))
+      if (!dirty.address) setAddress(patient.address ?? '')
+    }
+    if ((prev.next_of_kin ?? '') !== (patient.next_of_kin ?? '')) {
+      changedLabels.push(t('patients:nextOfKinLabel'))
+      if (!dirty.nextOfKin) setNextOfKin(patient.next_of_kin ?? '')
+    }
+    if (changedLabels.length > 0) {
+      setRemoteUpdatedLabels((cur) =>
+        Array.from(new Set([...cur, ...changedLabels])),
+      )
+    }
+  }, [patient, clinicTimeZone, t])
 
   useEffect(() => {
     if (!open || !staffId) return
     let cancelled = false
     void readPersonDraft(hospitalCode, staffId, draftScreen).then((draft) => {
       if (cancelled || !draft) return
-      if (typeof draft.data.fullName === 'string')
+      const restoredDirty: DirtyFields = {}
+      if (typeof draft.data.fullName === 'string') {
         setFullName(draft.data.fullName)
-      if (typeof draft.data.phone === 'string') setPhone(draft.data.phone)
+        restoredDirty.fullName = true
+      }
+      if (typeof draft.data.phone === 'string') {
+        setPhone(draft.data.phone)
+        restoredDirty.phone = true
+      }
       if (draft.data.sex === 'female' || draft.data.sex === 'male') {
         setSex(draft.data.sex)
+        restoredDirty.sex = true
       }
-      if (typeof draft.data.age === 'string') setAge(draft.data.age)
+      if (typeof draft.data.age === 'string') {
+        setAge(draft.data.age)
+        restoredDirty.age = true
+      }
       if (draft.data.ageUnit === 'years' || draft.data.ageUnit === 'months') {
         setAgeUnit(draft.data.ageUnit)
       }
       if (typeof draft.data.ageDirty === 'boolean') {
         setAgeDirty(draft.data.ageDirty)
+        if (draft.data.ageDirty) restoredDirty.age = true
       }
-      if (typeof draft.data.address === 'string') setAddress(draft.data.address)
+      if (typeof draft.data.address === 'string') {
+        setAddress(draft.data.address)
+        restoredDirty.address = true
+      }
       if (typeof draft.data.nextOfKin === 'string') {
         setNextOfKin(draft.data.nextOfKin)
+        restoredDirty.nextOfKin = true
       }
+      if (draft.data.dirty && typeof draft.data.dirty === 'object') {
+        Object.assign(restoredDirty, draft.data.dirty as DirtyFields)
+      }
+      setDirtyFields(restoredDirty)
+      dirtyRef.current = restoredDirty
       window.requestAnimationFrame(() => {
         fullNameRef.current?.focus()
       })
@@ -108,6 +204,7 @@ export function EditPatientDialog({
       ageDirty: boolean
       address: string
       nextOfKin: string
+      dirty: DirtyFields
     }) => {
       if (!staffId) return
       if (draftTimerRef.current !== null) {
@@ -182,18 +279,45 @@ export function EditPatientDialog({
     void runLocked(async () => {
       try {
         setErrors({})
+        const latest =
+          (await getHospitalDb(hospitalCode).patients.get(patient.id)) ??
+          patient
+        const dirty = dirtyRef.current
         const payload: Parameters<typeof updatePatientOp>[0]['payload'] = {
           id: patient.id,
-          full_name: trimmedName,
-          phone: phone.trim() ? phone.trim() : null,
-          sex: sex as 'female' | 'male',
-          is_unknown_patient: false,
-          address: address.trim() ? address.trim() : null,
-          next_of_kin: nextOfKin.trim() ? nextOfKin.trim() : null,
+          full_name: dirty.fullName ? trimmedName : latest.full_name,
+          phone: dirty.phone
+            ? phone.trim()
+              ? phone.trim()
+              : null
+            : latest.phone,
+          sex: dirty.sex ? (sex as 'female' | 'male') : latest.sex,
+          is_unknown_patient:
+            latest.is_unknown_patient && !dirty.fullName
+              ? latest.is_unknown_patient
+              : false,
+          address: dirty.address
+            ? address.trim()
+              ? address.trim()
+              : null
+            : latest.address,
+          next_of_kin: dirty.nextOfKin
+            ? nextOfKin.trim()
+              ? nextOfKin.trim()
+              : null
+            : latest.next_of_kin,
         }
-        if (ageDirty && cleanAge) {
-          payload.birth_date = birthDateFromAge(Number(cleanAge), ageUnit)
+        if ((dirty.age || ageDirty) && cleanAge) {
+          payload.birth_date = birthDateFromAge(
+            Number(cleanAge),
+            ageUnit,
+            new Date(),
+            clinicTimeZone,
+          )
           payload.birth_date_is_estimated = true
+        } else if (latest.birth_date !== undefined) {
+          payload.birth_date = latest.birth_date
+          payload.birth_date_is_estimated = latest.birth_date_is_estimated
         }
 
         if (draftTimerRef.current !== null) {
@@ -228,6 +352,14 @@ export function EditPatientDialog({
             handleSave()
           }}
         >
+          {remoteUpdatedLabels.length > 0 ? (
+            <Notice
+              tone="info"
+              title={t('patients:remoteUpdatedNotice', {
+                fields: remoteUpdatedLabels.join(', '),
+              })}
+            />
+          ) : null}
           <Field
             label={t('patients:fullNameLabel')}
             inputRef={fullNameRef}
@@ -236,6 +368,8 @@ export function EditPatientDialog({
             value={fullName}
             error={errors.fullName}
             onChange={(val) => {
+              const nextDirty = { ...dirtyRef.current, fullName: true }
+              setDirtyFields(nextDirty)
               setFullName(val)
               if (errors.fullName)
                 setErrors((p) => ({ ...p, fullName: undefined }))
@@ -248,6 +382,7 @@ export function EditPatientDialog({
                 ageDirty,
                 address,
                 nextOfKin,
+                dirty: nextDirty,
               })
             }}
           />
@@ -260,6 +395,8 @@ export function EditPatientDialog({
                 maxLength={40}
                 value={phone}
                 onChange={(val) => {
+                  const nextDirty = { ...dirtyRef.current, phone: true }
+                  setDirtyFields(nextDirty)
                   setPhone(val)
                   scheduleDraft({
                     fullName,
@@ -270,6 +407,7 @@ export function EditPatientDialog({
                     ageDirty,
                     address,
                     nextOfKin,
+                    dirty: nextDirty,
                   })
                 }}
               />
@@ -280,6 +418,8 @@ export function EditPatientDialog({
                 options={sexOptions}
                 value={sex}
                 onChange={(val) => {
+                  const nextDirty = { ...dirtyRef.current, sex: true }
+                  setDirtyFields(nextDirty)
                   setSex(val)
                   if (errors.sex) setErrors((p) => ({ ...p, sex: undefined }))
                   scheduleDraft({
@@ -291,6 +431,7 @@ export function EditPatientDialog({
                     ageDirty,
                     address,
                     nextOfKin,
+                    dirty: nextDirty,
                   })
                 }}
               />
@@ -300,50 +441,56 @@ export function EditPatientDialog({
             <Notice tone="info" title={t('patients:sharedPhoneRemark')} />
           ) : null}
 
-          <div className="flex items-end gap-2">
-            <Field
-              label={t('patients:ageLabel')}
-              type="number-formatted"
-              locale={i18n.language}
-              maxLength={3}
-              value={age}
-              error={errors.age}
-              onChange={(val) => {
-                setAge(val)
-                setAgeDirty(true)
-                if (errors.age) setErrors((p) => ({ ...p, age: undefined }))
-                scheduleDraft({
-                  fullName,
-                  phone,
-                  sex,
-                  age: val,
-                  ageUnit,
-                  ageDirty: true,
-                  address,
-                  nextOfKin,
-                })
-              }}
-            />
-            <Choice<'years' | 'months'>
-              ariaLabel={t('patients:ageUnitAria')}
-              options={ageUnitOptions}
-              value={ageUnit}
-              onChange={(val) => {
-                setAgeUnit(val)
-                setAgeDirty(true)
-                scheduleDraft({
-                  fullName,
-                  phone,
-                  sex,
-                  age,
-                  ageUnit: val,
-                  ageDirty: true,
-                  address,
-                  nextOfKin,
-                })
-              }}
-            />
-          </div>
+          <Field
+            label={t('patients:ageLabel')}
+            type="number-formatted"
+            compact
+            maxLength={3}
+            value={age}
+            error={errors.age}
+            onChange={(val) => {
+              const nextDirty = { ...dirtyRef.current, age: true }
+              setDirtyFields(nextDirty)
+              setAge(val)
+              setAgeDirty(true)
+              if (errors.age) setErrors((p) => ({ ...p, age: undefined }))
+              scheduleDraft({
+                fullName,
+                phone,
+                sex,
+                age: val,
+                ageUnit,
+                ageDirty: true,
+                address,
+                nextOfKin,
+                dirty: nextDirty,
+              })
+            }}
+            inline={
+              <Choice<'years' | 'months'>
+                ariaLabel={t('patients:ageUnitAria')}
+                options={ageUnitOptions}
+                value={ageUnit}
+                onChange={(val) => {
+                  const nextDirty = { ...dirtyRef.current, age: true }
+                  setDirtyFields(nextDirty)
+                  setAgeUnit(val)
+                  setAgeDirty(true)
+                  scheduleDraft({
+                    fullName,
+                    phone,
+                    sex,
+                    age,
+                    ageUnit: val,
+                    ageDirty: true,
+                    address,
+                    nextOfKin,
+                    dirty: nextDirty,
+                  })
+                }}
+              />
+            }
+          />
 
           <div className="grid gap-4 md:grid-cols-2">
             <Field
@@ -351,6 +498,8 @@ export function EditPatientDialog({
               maxLength={240}
               value={address}
               onChange={(val) => {
+                const nextDirty = { ...dirtyRef.current, address: true }
+                setDirtyFields(nextDirty)
                 setAddress(val)
                 scheduleDraft({
                   fullName,
@@ -361,6 +510,7 @@ export function EditPatientDialog({
                   ageDirty,
                   address: val,
                   nextOfKin,
+                  dirty: nextDirty,
                 })
               }}
             />
@@ -369,6 +519,8 @@ export function EditPatientDialog({
               maxLength={200}
               value={nextOfKin}
               onChange={(val) => {
+                const nextDirty = { ...dirtyRef.current, nextOfKin: true }
+                setDirtyFields(nextDirty)
                 setNextOfKin(val)
                 scheduleDraft({
                   fullName,
@@ -379,6 +531,7 @@ export function EditPatientDialog({
                   ageDirty,
                   address,
                   nextOfKin: val,
+                  dirty: nextDirty,
                 })
               }}
             />

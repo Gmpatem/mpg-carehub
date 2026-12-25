@@ -52,6 +52,7 @@ import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 import { LockScreen } from '@/features/auth/LockScreen'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { retryableLazy } from '@/lib/lazyWithRetry'
+import { formatTime } from '@/lib/format'
 
 const choosePinHandle = retryableLazy(() =>
   import('@/features/auth/ChoosePinPage').then((m) => ({
@@ -1172,10 +1173,7 @@ export function AppShell({
           : 'offline'
 
   const formattedLastSync = syncSnap.lastSyncAt
-    ? new Date(syncSnap.lastSyncAt).toLocaleTimeString(
-        currentLang === 'fr' ? 'fr-FR' : 'en-US',
-        { hour: '2-digit', minute: '2-digit' },
-      )
+    ? formatTime(syncSnap.lastSyncAt, currentLang, clinicRecord?.time_zone)
     : t('shell.connectionNever')
 
   const syncLabel =

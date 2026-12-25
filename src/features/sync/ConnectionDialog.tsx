@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { formatTime } from '@/lib/format'
 import { Field } from '@/components/shared/Field'
 import { Notice } from '@/components/shared/Notice'
 import {
@@ -63,10 +64,7 @@ function getOpSummaryDescriptor(
   op: LocalOpRecord,
   locale: string,
 ): SyncRecordSummary {
-  const time = new Date(op.created_at).toLocaleTimeString(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const time = formatTime(op.created_at, locale)
   if (op.type === 'patient.create' || op.type === 'patient.update') {
     const name = String(op.payload.full_name ?? '')
     return {
@@ -130,10 +128,7 @@ export function ConnectionDialog({
     rejectedOps.length > 0 || (isAdmin && deactivatedOps.length > 0)
 
   const formattedLastSync = snap.lastSyncAt
-    ? new Date(snap.lastSyncAt).toLocaleTimeString(locale, {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+    ? formatTime(snap.lastSyncAt, lang)
     : t('common:shell.connectionNever')
 
   const handleClose = (nextOpen: boolean) => {
@@ -340,7 +335,7 @@ export function ConnectionDialog({
                         body={`${op.maker_name}: ${describeOpReason(
                           op.reason,
                           lang,
-                          { adminName },
+                          { adminName, detail: op.detail },
                         )}`}
                         action={
                           <div className="flex flex-wrap items-center gap-2">

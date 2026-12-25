@@ -627,7 +627,7 @@ export class SyncEngine {
     this.syncRequestedAgain = false
     const runLoop = async (): Promise<boolean> => {
       let ok = await this.runSyncCycle()
-      while (ok && this.syncRequestedAgain && !this.stopped) {
+      while (this.syncRequestedAgain && !this.stopped) {
         this.syncRequestedAgain = false
         ok = await this.runSyncCycle()
       }

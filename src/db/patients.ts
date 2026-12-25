@@ -11,12 +11,14 @@ import type {
   VisitRecord,
 } from '@/db/types'
 import {
+  buildPatientSearchTokens,
   comparePatientOrderNewestFirst,
   computeVisitTotals,
   formatPatientNumber,
   isPotentialDuplicatePatient,
   normalizePatientSearchText,
   normalizePhoneDigits,
+  tokenizePatientSearchQuery,
   type VisitTotalsSummary,
 } from '@/rules/patients'
 
@@ -27,7 +29,7 @@ export interface PatientListRow {
   id: string
   patient: PatientRecord
   lastVisitAt: string | null
-  balance: number
+  balance: number | null
   isPending: boolean
   isRejected: boolean
 }
@@ -38,30 +40,79 @@ export interface PatientsListSnapshot {
   hasMore: boolean
 }
 
-function tokenizeQuery(query: string): {
-  tokens: string[]
-  phoneDigits: string
-} {
-  const norm = normalizePatientSearchText(query)
-  const tokens = norm.split(/[\s\-',./]+/).filter(Boolean)
-  const phoneDigits = normalizePhoneDigits(query)
-  return { tokens, phoneDigits }
+function intersectPrimaryKeySets(lists: readonly string[][]): string[] {
+  if (lists.length === 0) return []
+  const sets = lists.map((list) => new Set(list))
+  sets.sort((a, b) => a.size - b.size)
+  const [smallest, ...rest] = sets
+  const result: string[] = []
+  for (const id of smallest) {
+    if (rest.every((s) => s.has(id))) {
+      result.push(id)
+    }
+  }
+  return result
 }
 
 function matchesAllTokens(
   patient: PatientRecord,
   tokens: readonly string[],
   phoneDigits: string,
+  hasLetters: boolean,
 ): boolean {
   const haystack = patient.search_tokens ?? []
-  if (tokens.length === 0) return true
-  if (
-    phoneDigits.length >= 4 &&
-    haystack.some((tok) => tok.startsWith(phoneDigits))
-  ) {
-    return true
+  if (!hasLetters && phoneDigits.length >= 4) {
+    return haystack.some((tok) => tok.startsWith(phoneDigits))
   }
+  if (tokens.length === 0) return true
   return tokens.every((qt) => haystack.some((ht) => ht.startsWith(qt)))
+}
+
+const activeReindexByHospital = new Map<string, Promise<void>>()
+
+export function reindexPatientSearchTokensIfPending(
+  code: string,
+): Promise<void> {
+  const normalized = normalizeHospitalCode(code)
+  if (!isValidHospitalCode(normalized)) return Promise.resolve()
+  const existing = activeReindexByHospital.get(normalized)
+  if (existing) return existing
+
+  const task = (async () => {
+    const db = getHospitalDb(normalized)
+    const flag = await db.device_settings.get('search_reindex_v4_pending')
+    if (!flag?.value) return
+
+    let offset = 0
+    const chunkSize = 200
+    while (true) {
+      const batch = await db.patients.offset(offset).limit(chunkSize).toArray()
+      if (batch.length === 0) break
+      const changed: PatientRecord[] = []
+      for (const patient of batch) {
+        const nextTokens = buildPatientSearchTokens(patient)
+        const prev = patient.search_tokens ?? []
+        if (
+          prev.length !== nextTokens.length ||
+          prev.some((tok, idx) => tok !== nextTokens[idx])
+        ) {
+          changed.push({ ...patient, search_tokens: nextTokens })
+        }
+      }
+      if (changed.length > 0) {
+        await db.patients.bulkPut(changed)
+      }
+      offset += batch.length
+      if (batch.length < chunkSize) break
+      await new Promise((resolve) => globalThis.setTimeout(resolve, 0))
+    }
+    await db.device_settings.delete('search_reindex_v4_pending')
+  })().finally(() => {
+    activeReindexByHospital.delete(normalized)
+  })
+
+  activeReindexByHospital.set(normalized, task)
+  return task
 }
 
 export function usePatientsPageList(
@@ -73,9 +124,13 @@ export function usePatientsPageList(
   const valid = isValidHospitalCode(normalized)
   const [remoteTick, setRemoteTick] = useState(0)
   const lastTotalCountRef = useRef<number>(0)
+  const summaryCacheRef = useRef<
+    Map<string, { lastVisitAt: string | null; balance: number }>
+  >(new Map())
 
   useEffect(() => {
     if (!valid) return
+    void reindexPatientSearchTokensIfPending(normalized)
     return subscribeHospitalDbChanges(normalized, () => {
       setRemoteTick((prev) => prev + 1)
     })
@@ -112,35 +167,14 @@ export function usePatientsPageList(
       patients = hasMore ? fetched.slice(0, limit) : fetched
       patients.sort(comparePatientOrderNewestFirst)
     } else {
-      const { tokens, phoneDigits } = tokenizeQuery(cleanQuery)
-      const singleTokenOnly =
-        tokens.length <= 1 &&
-        (phoneDigits.length < 4 || phoneDigits === tokens[0])
-      const scanLimit = singleTokenOnly ? 48 : 160
-      const candidatesMap = new Map<string, PatientRecord>()
+      const { tokens, phoneDigits } = tokenizePatientSearchQuery(cleanQuery)
+      const hasLetters = /[a-z]/i.test(normalizePatientSearchText(cleanQuery))
+      const prefixes =
+        !hasLetters && phoneDigits.length >= 4
+          ? [phoneDigits]
+          : Array.from(new Set(tokens))
 
-      const primary = tokens[0]
-      if (primary) {
-        const byPrimary = await db.patients
-          .where('search_tokens')
-          .startsWith(primary)
-          .limit(scanLimit)
-          .toArray()
-        for (const p of byPrimary) candidatesMap.set(p.id, p)
-      }
-      if (phoneDigits.length >= 4 && phoneDigits !== primary) {
-        const byPhone = await db.patients
-          .where('search_tokens')
-          .startsWith(phoneDigits)
-          .limit(80)
-          .toArray()
-        for (const p of byPhone) candidatesMap.set(p.id, p)
-      }
-
-      const matched = Array.from(candidatesMap.values()).filter((p) =>
-        matchesAllTokens(p, tokens, phoneDigits),
-      )
-      matched.sort((a, b) => {
+      const compareSearchMatches = (a: PatientRecord, b: PatientRecord) => {
         const numMatchA = a.patient_number
           .toLowerCase()
           .includes(cleanQuery.toLowerCase())
@@ -153,9 +187,212 @@ export function usePatientsPageList(
           : 1
         if (numMatchA !== numMatchB) return numMatchA - numMatchB
         return comparePatientOrderNewestFirst(a, b)
-      })
-      patients = matched.slice(0, PATIENT_SEARCH_LIMIT)
-      hasMore = false
+      }
+
+      if (prefixes.length === 0) {
+        patients = []
+        totalCount = 0
+        hasMore = false
+      } else {
+        const limitedPerToken = await Promise.all(
+          prefixes.map((tok) =>
+            db.patients
+              .where('search_tokens')
+              .startsWith(tok)
+              .limit(300)
+              .primaryKeys(),
+          ),
+        )
+
+        if (limitedPerToken.some((list) => list.length === 0)) {
+          patients = []
+          totalCount = 0
+          hasMore = false
+        } else {
+          let smallestIdx = -1
+          let smallestLen = 300
+          for (let i = 0; i < limitedPerToken.length; i += 1) {
+            if (limitedPerToken[i].length < smallestLen) {
+              smallestLen = limitedPerToken[i].length
+              smallestIdx = i
+            }
+          }
+
+          if (smallestIdx !== -1) {
+            const candidateIds = Array.from(
+              new Set(limitedPerToken[smallestIdx]),
+            )
+            const rows = (await db.patients.bulkGet(candidateIds)).filter(
+              (row): row is PatientRecord => Boolean(row),
+            )
+            const verified = rows.filter((p) =>
+              matchesAllTokens(p, tokens, phoneDigits, hasLetters),
+            )
+            verified.sort(compareSearchMatches)
+            totalCount = verified.length
+            hasMore = verified.length > limit
+            patients = verified.slice(0, limit)
+          } else if (prefixes.length === 1) {
+            const tokCount = await db.patients
+              .where('search_tokens')
+              .startsWith(prefixes[0])
+              .count()
+            if (tokCount <= 2000) {
+              const keys = await db.patients
+                .where('search_tokens')
+                .startsWith(prefixes[0])
+                .primaryKeys()
+              const uniqueIds = Array.from(new Set(keys))
+              totalCount = uniqueIds.length
+              hasMore = uniqueIds.length > limit
+              if (uniqueIds.length <= 500) {
+                const rows = (await db.patients.bulkGet(uniqueIds)).filter(
+                  (row): row is PatientRecord => Boolean(row),
+                )
+                const verified = rows.filter((p) =>
+                  matchesAllTokens(p, tokens, phoneDigits, hasLetters),
+                )
+                verified.sort(compareSearchMatches)
+                totalCount = verified.length
+                hasMore = verified.length > limit
+                patients = verified.slice(0, limit)
+              } else {
+                const matchedSet = new Set(uniqueIds)
+                const topRows: PatientRecord[] = []
+                const targetCount = limit + 32
+                await db.patients
+                  .orderBy('created_at')
+                  .reverse()
+                  .until(() => topRows.length >= targetCount)
+                  .each((row) => {
+                    if (matchedSet.has(row.id)) {
+                      topRows.push(row)
+                    }
+                  })
+                topRows.sort(compareSearchMatches)
+                patients = topRows.slice(0, limit)
+              }
+            } else {
+              totalCount = tokCount
+              hasMore = tokCount > limit
+              const topRows: PatientRecord[] = []
+              const targetCount = limit + 32
+              await db.patients
+                .orderBy('created_at')
+                .reverse()
+                .until(() => topRows.length >= targetCount)
+                .each((row) => {
+                  if (matchesAllTokens(row, tokens, phoneDigits, hasLetters)) {
+                    topRows.push(row)
+                  }
+                })
+              topRows.sort(compareSearchMatches)
+              patients = topRows.slice(0, limit)
+            }
+          } else {
+            const perTokenIds = await Promise.all(
+              prefixes.map((tok) =>
+                db.patients
+                  .where('search_tokens')
+                  .startsWith(tok)
+                  .primaryKeys(),
+              ),
+            )
+            const matchedIds = intersectPrimaryKeySets(perTokenIds)
+            totalCount = matchedIds.length
+            hasMore = matchedIds.length > limit
+
+            if (matchedIds.length === 0) {
+              patients = []
+            } else if (matchedIds.length <= 500) {
+              const rows = (await db.patients.bulkGet(matchedIds)).filter(
+                (row): row is PatientRecord => Boolean(row),
+              )
+              const verified = rows.filter((p) =>
+                matchesAllTokens(p, tokens, phoneDigits, hasLetters),
+              )
+              verified.sort(compareSearchMatches)
+              totalCount = verified.length
+              hasMore = verified.length > limit
+              patients = verified.slice(0, limit)
+            } else if (prefixes.length === 1) {
+              const tokCount = await db.patients
+                .where('search_tokens')
+                .startsWith(prefixes[0])
+                .count()
+              if (tokCount <= 2000) {
+                const keys = await db.patients
+                  .where('search_tokens')
+                  .startsWith(prefixes[0])
+                  .primaryKeys()
+                const uniqueIds = Array.from(new Set(keys))
+                totalCount = uniqueIds.length
+                hasMore = uniqueIds.length > limit
+                if (uniqueIds.length <= 500) {
+                  const rows = (await db.patients.bulkGet(uniqueIds)).filter(
+                    (row): row is PatientRecord => Boolean(row),
+                  )
+                  const verified = rows.filter((p) =>
+                    matchesAllTokens(p, tokens, phoneDigits, hasLetters),
+                  )
+                  verified.sort(compareSearchMatches)
+                  totalCount = verified.length
+                  hasMore = verified.length > limit
+                  patients = verified.slice(0, limit)
+                } else {
+                  const matchedSet = new Set(uniqueIds)
+                  const topRows: PatientRecord[] = []
+                  const targetCount = limit + 32
+                  await db.patients
+                    .orderBy('created_at')
+                    .reverse()
+                    .until(() => topRows.length >= targetCount)
+                    .each((row) => {
+                      if (matchedSet.has(row.id)) {
+                        topRows.push(row)
+                      }
+                    })
+                  topRows.sort(compareSearchMatches)
+                  patients = topRows.slice(0, limit)
+                }
+              } else {
+                totalCount = tokCount
+                hasMore = tokCount > limit
+                const topRows: PatientRecord[] = []
+                const targetCount = limit + 32
+                await db.patients
+                  .orderBy('created_at')
+                  .reverse()
+                  .until(() => topRows.length >= targetCount)
+                  .each((row) => {
+                    if (
+                      matchesAllTokens(row, tokens, phoneDigits, hasLetters)
+                    ) {
+                      topRows.push(row)
+                    }
+                  })
+                topRows.sort(compareSearchMatches)
+                patients = topRows.slice(0, limit)
+              }
+            } else {
+              const matchedSet = new Set(matchedIds)
+              const topRows: PatientRecord[] = []
+              const targetCount = limit + 32
+              await db.patients
+                .orderBy('created_at')
+                .reverse()
+                .until(() => topRows.length >= targetCount)
+                .each((row) => {
+                  if (matchedSet.has(row.id)) {
+                    topRows.push(row)
+                  }
+                })
+              topRows.sort(compareSearchMatches)
+              patients = topRows.slice(0, limit)
+            }
+          }
+        }
+      }
     }
 
     if (patients.length === 0) {
@@ -197,7 +434,7 @@ export function usePatientsPageList(
     }
     const timer = globalThis.setTimeout(() => {
       setSettledIdsKey(patientIdsKey)
-    }, 250)
+    }, 60)
     return () => {
       globalThis.clearTimeout(timer)
     }
@@ -270,16 +507,37 @@ export function usePatientsPageList(
   const activeSummaries =
     summaries && summaries.key === patientIdsKey ? summaries : null
 
+  useEffect(() => {
+    if (!summaries || !summaries.key) return
+    for (const id of summaries.key.split(',')) {
+      if (!id) continue
+      summaryCacheRef.current.set(id, {
+        lastVisitAt: summaries.lastVisitByPatient.get(id) ?? null,
+        balance: summaries.balanceByPatient.get(id) ?? 0,
+      })
+    }
+  }, [summaries])
+
   return useMemo(() => {
     if (!baseSnapshot) return undefined
     const rows: PatientListRow[] = baseSnapshot.patients.map((patient) => {
       const status = baseSnapshot.markById.get(patient.id)
+      const cached = summaryCacheRef.current.get(patient.id)
+      const lastVisitAt = activeSummaries
+        ? (activeSummaries.lastVisitByPatient.get(patient.id) ?? null)
+        : cached
+          ? cached.lastVisitAt
+          : null
+      const balance = activeSummaries
+        ? (activeSummaries.balanceByPatient.get(patient.id) ?? 0)
+        : cached
+          ? cached.balance
+          : null
       return {
         id: patient.id,
         patient,
-        lastVisitAt:
-          activeSummaries?.lastVisitByPatient.get(patient.id) ?? null,
-        balance: activeSummaries?.balanceByPatient.get(patient.id) ?? 0,
+        lastVisitAt,
+        balance,
         isPending: status === 'waiting',
         isRejected: status === 'rejected',
       }
@@ -333,40 +591,54 @@ export async function findDuplicateCandidates(
   if (!isValidHospitalCode(normalized)) return []
   const db = getHospitalDb(normalized)
 
-  const words = normalizePatientSearchText(fullName)
-    .split(/[\s\-',./]+/)
-    .filter((w) => w.length >= 2)
+  const words = Array.from(
+    new Set(
+      normalizePatientSearchText(fullName)
+        .split(/[\s\-',./]+/)
+        .filter(Boolean),
+    ),
+  )
   const phoneDigits = normalizePhoneDigits(phone)
 
-  const candidateMap = new Map<string, PatientRecord>()
-  if (words.length > 0) {
-    const firstWord = words[0]
-    const byFirst = await db.patients
-      .where('search_tokens')
-      .startsWith(firstWord)
-      .limit(40)
-      .toArray()
-    for (const p of byFirst) candidateMap.set(p.id, p)
-    if (words.length > 1) {
-      const secondWord = words[1]
-      const bySecond = await db.patients
-        .where('search_tokens')
-        .startsWith(secondWord)
-        .limit(40)
-        .toArray()
-      for (const p of bySecond) candidateMap.set(p.id, p)
+  const matchCounts = new Map<string, number>()
+  if (words.length >= 2) {
+    const perWordIds = await Promise.all(
+      words.map((w) =>
+        db.patients.where('search_tokens').equals(w).primaryKeys(),
+      ),
+    )
+    for (const list of perWordIds) {
+      for (const id of new Set(list)) {
+        matchCounts.set(id, (matchCounts.get(id) ?? 0) + 1)
+      }
     }
   }
-  if (phoneDigits.length >= 6) {
-    const byPhone = await db.patients
-      .where('search_tokens')
-      .equals(phoneDigits)
-      .limit(10)
-      .toArray()
-    for (const p of byPhone) candidateMap.set(p.id, p)
+
+  const candidateIds = new Set<string>()
+  const nameMatchedIds = Array.from(matchCounts.entries())
+    .filter(([, count]) => count >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 300)
+  for (const [id] of nameMatchedIds) {
+    candidateIds.add(id)
   }
 
-  const matched = Array.from(candidateMap.values())
+  if (phoneDigits.length >= 6) {
+    const phoneIds = await db.patients
+      .where('search_tokens')
+      .equals(phoneDigits)
+      .primaryKeys()
+    for (const id of phoneIds.slice(0, 20)) {
+      candidateIds.add(id)
+    }
+  }
+
+  if (candidateIds.size === 0) return []
+  const candidates = (
+    await db.patients.bulkGet(Array.from(candidateIds))
+  ).filter((row): row is PatientRecord => Boolean(row))
+
+  const matched = candidates
     .filter((c) =>
       isPotentialDuplicatePatient(c, { fullName, phone, excludeId }),
     )

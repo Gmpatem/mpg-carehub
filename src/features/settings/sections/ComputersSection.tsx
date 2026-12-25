@@ -28,6 +28,7 @@ import { getHospitalDb } from '@/db/database'
 import { setThisComputerSoundEnabled, useHospitalDevices } from '@/db/devices'
 import { useHospitalRecord } from '@/db/hospital'
 import type { ComputerConfig, DeviceRecord } from '@/db/types'
+import { formatLastSyncRelative } from '@/lib/format'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
@@ -46,28 +47,12 @@ export interface ComputersSectionProps {
   callUpdateDevice?: UpdateDeviceCaller
 }
 
-function formatLastSeen(iso: string | null | undefined, lang: string): string {
-  if (!iso) return ''
-  const date = new Date(iso)
-  if (Number.isNaN(date.getTime())) return ''
-  const locale = lang.startsWith('fr') ? 'fr-FR' : 'en-US'
-  const now = new Date()
-  const sameDay =
-    date.getFullYear() === now.getFullYear() &&
-    date.getMonth() === now.getMonth() &&
-    date.getDate() === now.getDate()
-  if (sameDay) {
-    return date.toLocaleTimeString(locale, {
-      hour: '2-digit',
-      minute: '2-digit',
-    })
-  }
-  return date.toLocaleString(locale, {
-    day: 'numeric',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+function formatLastSeen(
+  iso: string | null | undefined,
+  lang: string,
+  timeZone?: string | null,
+): string {
+  return formatLastSyncRelative(iso, lang, timeZone)
 }
 
 export default function ComputersSection({
@@ -306,7 +291,11 @@ export default function ComputersSection({
         key: 'lastSync',
         header: t('settings:computers.colLastSync'),
         render: (row) => {
-          const formatted = formatLastSeen(row.last_seen, i18n.language)
+          const formatted = formatLastSeen(
+            row.last_seen,
+            i18n.language,
+            clinic?.time_zone,
+          )
           return formatted || t('settings:computers.neverSynced')
         },
       },
@@ -330,6 +319,7 @@ export default function ComputersSection({
       t,
       snapshot?.currentComputer?.device_id,
       i18n.language,
+      clinic?.time_zone,
       online,
       openChangeDialog,
     ],

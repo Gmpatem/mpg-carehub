@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
@@ -16,7 +16,7 @@ import {
   usePatientsPageList,
   type PatientListRow,
 } from '@/db/patients'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatInteger } from '@/lib/format'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
 
@@ -31,6 +31,7 @@ export function PatientListView() {
 
   const clinic = useHospitalRecord(normalizedCode)
   const currency = clinic?.currency ?? 'XAF'
+  const timeZone = clinic?.time_zone ?? null
   const canCreate = outletCtx?.activeStaffRoles
     ? roleAllowsAction(outletCtx.activeStaffRoles, 'patient.create')
     : true
@@ -38,6 +39,14 @@ export function PatientListView() {
   const [query, setQuery] = useState('')
   const [limit, setLimit] = useState(PATIENTS_PAGE_SIZE)
   const snapshot = usePatientsPageList(normalizedCode, query, limit)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const tableWrapRef = useRef<HTMLDivElement>(null)
+  const [isScrolled, setIsScrolled] = useState(false)
+  const [isTableFocused, setIsTableFocused] = useState(false)
+  const [pinnedAnchorId, setPinnedAnchorId] = useState<string | null>(null)
+  const [highlightedIds, setHighlightedIds] = useState<Set<string> | undefined>(
+    undefined,
+  )
 
   const openNewPatient = useCallback(
     (initialName?: string) => {
@@ -75,13 +84,13 @@ export function PatientListView() {
 
   const formatAge = useCallback(
     (birthDate: string | null) => {
-      const age = ageFromBirthDate(birthDate)
+      const age = ageFromBirthDate(birthDate, new Date(), timeZone)
       if (!age) return ''
       return age.unit === 'months'
         ? t('patients:ageMonths', { count: age.value })
         : t('patients:ageYears', { count: age.value })
     },
-    [t],
+    [t, timeZone],
   )
 
   const formatSex = useCallback(
@@ -137,25 +146,74 @@ export function PatientListView() {
         key: 'lastVisit',
         header: t('patients:colLastVisit'),
         render: (row) =>
-          row.lastVisitAt ? formatDate(row.lastVisitAt, i18n.language) : '',
+          row.lastVisitAt
+            ? formatDate(row.lastVisitAt, i18n.language, timeZone)
+            : '',
       },
       {
         key: 'balance',
         header: t('patients:colBalance'),
         align: 'right',
-        render: (row) => (
-          <Money
-            amount={row.balance}
-            currency={currency}
-            locale={i18n.language}
-          />
-        ),
+        render: (row) =>
+          row.balance === null ? null : (
+            <Money
+              amount={row.balance}
+              currency={currency}
+              locale={i18n.language}
+            />
+          ),
       },
     ],
-    [t, formatSex, formatAge, i18n.language, currency],
+    [t, formatSex, formatAge, i18n.language, timeZone, currency],
   )
 
   const cleanQuery = query.trim()
+
+  const anchorIndex = useMemo(() => {
+    if (cleanQuery || !pinnedAnchorId || !snapshot) return -1
+    return snapshot.rows.findIndex((r) => r.id === pinnedAnchorId)
+  }, [cleanQuery, pinnedAnchorId, snapshot])
+
+  const heldNewCount = anchorIndex > 0 ? anchorIndex : 0
+  const displayedRows = useMemo(() => {
+    if (!snapshot) return []
+    return heldNewCount > 0 ? snapshot.rows.slice(heldNewCount) : snapshot.rows
+  }, [snapshot, heldNewCount])
+
+  useEffect(() => {
+    if (!highlightedIds || highlightedIds.size === 0) return
+    const timer = window.setTimeout(() => setHighlightedIds(undefined), 2000)
+    return () => window.clearTimeout(timer)
+  }, [highlightedIds])
+
+  const handleRevealNewPatients = () => {
+    if (snapshot && heldNewCount > 0) {
+      setHighlightedIds(
+        new Set(snapshot.rows.slice(0, heldNewCount).map((r) => r.id)),
+      )
+    }
+    setPinnedAnchorId(null)
+    if (bodyRef.current) {
+      bodyRef.current.scrollTop = 0
+    }
+    setIsScrolled(false)
+  }
+
+  const captureAnchorIfNeeded = () => {
+    if (cleanQuery || pinnedAnchorId || !snapshot || snapshot.rows.length === 0)
+      return
+    setPinnedAnchorId(snapshot.rows[0].id)
+  }
+
+  const handleBodyScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const scrolled = event.currentTarget.scrollTop > 0
+    setIsScrolled(scrolled)
+    if (scrolled) {
+      captureAnchorIfNeeded()
+    } else if (!isTableFocused) {
+      setPinnedAnchorId(null)
+    }
+  }
 
   const searchControl = (
     <Field
@@ -165,6 +223,7 @@ export function PatientListView() {
       value={query}
       onChange={(next) => {
         setQuery(next)
+        setPinnedAnchorId(null)
         if (!next.trim()) setLimit(PATIENTS_PAGE_SIZE)
       }}
       onKeyDown={(e) => {
@@ -210,7 +269,13 @@ export function PatientListView() {
       title={t('patients:title')}
       subtitle={
         snapshot
-          ? t('patients:patientCount', { count: snapshot.totalCount })
+          ? t('patients:patientCount', {
+              count: snapshot.totalCount,
+              formatParams: { count: {} },
+            }).replace(
+              String(snapshot.totalCount),
+              formatInteger(snapshot.totalCount, i18n.language),
+            )
           : undefined
       }
       action={
@@ -226,18 +291,49 @@ export function PatientListView() {
         ) : undefined
       }
       controls={searchControl}
+      bodyRef={bodyRef}
+      onBodyScroll={handleBodyScroll}
     >
       {!snapshot ? (
         <LoadingRows rows={6} />
       ) : (
-        <div className="flex flex-col gap-3">
+        <div
+          ref={tableWrapRef}
+          className="flex flex-col gap-3"
+          onFocusCapture={() => {
+            setIsTableFocused(true)
+            captureAnchorIfNeeded()
+          }}
+          onBlurCapture={(event) => {
+            const next = event.relatedTarget as Node | null
+            if (!event.currentTarget.contains(next)) {
+              setIsTableFocused(false)
+              if (!isScrolled) {
+                setPinnedAnchorId(null)
+              }
+            }
+          }}
+        >
+          {heldNewCount > 0 ? (
+            <div className="flex items-center">
+              <Button
+                type="button"
+                variant="other"
+                onClick={handleRevealNewPatients}
+              >
+                {t('patients:newPatientsShow', { count: heldNewCount })}
+              </Button>
+            </div>
+          ) : null}
           <DataTable
             columns={columns}
-            rows={snapshot.rows}
+            rows={displayedRows}
+            highlightedIds={highlightedIds}
+            pageSize={Math.max(PATIENTS_PAGE_SIZE, displayedRows.length)}
             empty={emptyState}
             onRowOpen={handleRowOpen}
           />
-          {snapshot.hasMore && !cleanQuery ? (
+          {snapshot.hasMore ? (
             <div>
               <Button
                 type="button"

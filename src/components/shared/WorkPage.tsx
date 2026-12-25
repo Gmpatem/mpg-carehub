@@ -57,10 +57,12 @@ export function WorkPage({
 
       {notice ? <div className="shrink-0">{notice}</div> : null}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-stretch">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto md:flex-row md:items-stretch md:overflow-visible">
+        <div className="flex min-w-0 flex-col gap-4 md:min-h-0 md:flex-1">
           {controls ? <div className="shrink-0">{controls}</div> : null}
-          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+          <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
+            {children}
+          </div>
         </div>
         <div className="w-full shrink-0 md:w-panel">{panel}</div>
       </div>

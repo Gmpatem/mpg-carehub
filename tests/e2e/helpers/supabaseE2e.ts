@@ -501,18 +501,18 @@ export async function registerPatientViaUi(
   await page.getByRole('radio', { name: params.sex ?? 'Female' }).click()
   await page.getByLabel('Age', { exact: true }).fill(params.age ?? '30')
 
-  // Allow 80ms duplicate-detection check to settle so "Yes, open this record"
-  // does not swap under the Save patient click coordinate mid-click.
-  await page.waitForTimeout(150)
-
+  const saveBtn = page.getByRole('button', { name: /Save patient/ })
   const dismissDup = page.getByRole('button', {
     name: 'No, register a new patient',
   })
   if (await dismissDup.isVisible().catch(() => false)) {
     await dismissDup.click()
+  } else {
+    await saveBtn.click()
+    if (await dismissDup.isVisible().catch(() => false)) {
+      await dismissDup.click()
+    }
   }
-
-  await page.getByRole('button', { name: /Save patient/ }).click()
   await expect(page.getByRole('heading', { name: params.name })).toBeVisible({
     timeout: 15_000,
   })

@@ -37,7 +37,6 @@ import { processHospitalLogoFile } from '@/lib/logoUpload'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { readCachedHospitalBrand, writeCachedHospitalBrand } from '@/sync/brand'
-import { queueBrandFilesUpload } from '@/sync/brandUpload'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import type { ClinicSavePayload } from '@/sync/ops/clinic.save'
 import { getHospitalSyncEngine } from '@/sync/receiver'
@@ -118,7 +117,10 @@ export default function HospitalSection() {
 
   const [fallbackStaffId, setFallbackStaffId] = useState('')
   const resolvedStaffId = outletCtx?.activeStaffId || fallbackStaffId
-  const [formValues, setFormValues] = useState<HospitalFormValues | null>(null)
+  const [dirtyValues, setDirtyValues] = useState<Partial<HospitalFormValues>>(
+    {},
+  )
+  const [remoteUpdatedLabels, setRemoteUpdatedLabels] = useState<string[]>([])
   const [draftCheckedForStaff, setDraftCheckedForStaff] = useState('')
   const [iconSourceDataUrl, setIconSourceDataUrl] = useState<string | null>(
     null,
@@ -139,7 +141,13 @@ export default function HospitalSection() {
   )
   const nameInputRef = useRef<HTMLInputElement>(null)
   const shortNameInputRef = useRef<HTMLInputElement>(null)
+  const prevSavedRef = useRef<HospitalFormValues | null>(null)
+  const dirtyRef = useRef<Partial<HospitalFormValues>>({})
   const { submitting: saving, runLocked } = useSubmitLock()
+
+  useEffect(() => {
+    dirtyRef.current = dirtyValues
+  }, [dirtyValues])
 
   useEffect(() => {
     if (outletCtx?.activeStaffId || !normalizedCode) return
@@ -163,6 +171,39 @@ export default function HospitalSection() {
   )
 
   useEffect(() => {
+    if (!savedValues) return
+    const prev = prevSavedRef.current
+    prevSavedRef.current = savedValues
+    if (!prev) return
+
+    const hasLocalEdits = Object.keys(dirtyRef.current).length > 0
+    if (!hasLocalEdits) return
+
+    const fieldLabels: Array<[keyof HospitalFormValues, string]> = [
+      ['name', t('settings:hospital.fullNameLabel')],
+      ['shortName', t('settings:hospital.shortNameLabel')],
+      ['logo', t('settings:hospital.logoLabel')],
+      ['mainColour', t('settings:hospital.mainColourLabel')],
+      ['address', t('settings:hospital.addressLabel')],
+      ['phone', t('settings:hospital.phoneLabel')],
+      ['receiptFooter', t('settings:hospital.receiptFooterLabel')],
+      ['unpaidDispensing', t('settings:hospital.unpaidDispensingLabel')],
+      ['roomChargeRule', t('settings:hospital.roomChargeLabel')],
+      ['expiryWarningDays', t('settings:hospital.expiryWarnLabel')],
+      ['defaultLanguage', t('settings:hospital.defaultLanguageLabel')],
+    ]
+    const changed: string[] = []
+    for (const [key, label] of fieldLabels) {
+      if (prev[key] !== savedValues[key]) {
+        changed.push(label)
+      }
+    }
+    if (changed.length > 0) {
+      setRemoteUpdatedLabels((cur) => Array.from(new Set([...cur, ...changed])))
+    }
+  }, [savedValues, t])
+
+  useEffect(() => {
     if (
       !clinic ||
       !savedValues ||
@@ -181,45 +222,94 @@ export default function HospitalSection() {
       setDraftCheckedForStaff(resolvedStaffId)
       if (!draft) return
       const d = draft.data
-      setFormValues({
-        name: typeof d.name === 'string' ? d.name : savedValues.name,
-        shortName:
-          typeof d.shortName === 'string' ? d.shortName : savedValues.shortName,
-        logo:
-          d.logo === null || typeof d.logo === 'string'
-            ? (d.logo as string | null)
-            : savedValues.logo,
-        mainColour:
-          typeof d.mainColour === 'string' &&
-          (brandColours as readonly string[]).includes(d.mainColour)
-            ? (d.mainColour as BrandColour)
-            : savedValues.mainColour,
-        address:
-          typeof d.address === 'string' ? d.address : savedValues.address,
-        phone: typeof d.phone === 'string' ? d.phone : savedValues.phone,
-        receiptFooter:
-          typeof d.receiptFooter === 'string'
-            ? d.receiptFooter
-            : savedValues.receiptFooter,
-        unpaidDispensing:
-          d.unpaidDispensing === 'block' || d.unpaidDispensing === 'warn'
-            ? d.unpaidDispensing
-            : savedValues.unpaidDispensing,
-        roomChargeRule:
-          d.roomChargeRule === 'per_day' || d.roomChargeRule === 'per_night'
-            ? d.roomChargeRule
-            : savedValues.roomChargeRule,
-        expiryWarningDays:
-          d.expiryWarningDays === '30' ||
+      const restoredDirty: Partial<HospitalFormValues> = {}
+      const dirtyKeys = Array.isArray(d.dirtyKeys)
+        ? (d.dirtyKeys as Array<keyof HospitalFormValues>)
+        : null
+      const shouldRestore = (key: keyof HospitalFormValues) =>
+        dirtyKeys ? dirtyKeys.includes(key) : true
+
+      if (
+        shouldRestore('name') &&
+        typeof d.name === 'string' &&
+        d.name !== savedValues.name
+      ) {
+        restoredDirty.name = d.name
+      }
+      if (
+        shouldRestore('shortName') &&
+        typeof d.shortName === 'string' &&
+        d.shortName !== savedValues.shortName
+      ) {
+        restoredDirty.shortName = d.shortName
+      }
+      if (
+        shouldRestore('logo') &&
+        (d.logo === null || typeof d.logo === 'string') &&
+        d.logo !== savedValues.logo
+      ) {
+        restoredDirty.logo = d.logo as string | null
+      }
+      if (
+        shouldRestore('mainColour') &&
+        typeof d.mainColour === 'string' &&
+        (brandColours as readonly string[]).includes(d.mainColour) &&
+        d.mainColour !== savedValues.mainColour
+      ) {
+        restoredDirty.mainColour = d.mainColour as BrandColour
+      }
+      if (
+        shouldRestore('address') &&
+        typeof d.address === 'string' &&
+        d.address !== savedValues.address
+      ) {
+        restoredDirty.address = d.address
+      }
+      if (
+        shouldRestore('phone') &&
+        typeof d.phone === 'string' &&
+        d.phone !== savedValues.phone
+      ) {
+        restoredDirty.phone = d.phone
+      }
+      if (
+        shouldRestore('receiptFooter') &&
+        typeof d.receiptFooter === 'string' &&
+        d.receiptFooter !== savedValues.receiptFooter
+      ) {
+        restoredDirty.receiptFooter = d.receiptFooter
+      }
+      if (
+        shouldRestore('unpaidDispensing') &&
+        (d.unpaidDispensing === 'block' || d.unpaidDispensing === 'warn') &&
+        d.unpaidDispensing !== savedValues.unpaidDispensing
+      ) {
+        restoredDirty.unpaidDispensing = d.unpaidDispensing
+      }
+      if (
+        shouldRestore('roomChargeRule') &&
+        (d.roomChargeRule === 'per_day' || d.roomChargeRule === 'per_night') &&
+        d.roomChargeRule !== savedValues.roomChargeRule
+      ) {
+        restoredDirty.roomChargeRule = d.roomChargeRule
+      }
+      if (
+        shouldRestore('expiryWarningDays') &&
+        (d.expiryWarningDays === '30' ||
           d.expiryWarningDays === '60' ||
-          d.expiryWarningDays === '90'
-            ? d.expiryWarningDays
-            : savedValues.expiryWarningDays,
-        defaultLanguage:
-          d.defaultLanguage === 'fr' || d.defaultLanguage === 'en'
-            ? d.defaultLanguage
-            : savedValues.defaultLanguage,
-      })
+          d.expiryWarningDays === '90') &&
+        d.expiryWarningDays !== savedValues.expiryWarningDays
+      ) {
+        restoredDirty.expiryWarningDays = d.expiryWarningDays
+      }
+      if (
+        shouldRestore('defaultLanguage') &&
+        (d.defaultLanguage === 'fr' || d.defaultLanguage === 'en') &&
+        d.defaultLanguage !== savedValues.defaultLanguage
+      ) {
+        restoredDirty.defaultLanguage = d.defaultLanguage
+      }
+      setDirtyValues(restoredDirty)
     })
     return () => {
       cancelled = true
@@ -232,7 +322,10 @@ export default function HospitalSection() {
     draftCheckedForStaff,
   ])
 
-  const effectiveValues = formValues ?? savedValues
+  const effectiveValues = useMemo(
+    () => (savedValues ? { ...savedValues, ...dirtyValues } : null),
+    [savedValues, dirtyValues],
+  )
 
   const isDirty = useMemo(() => {
     if (!effectiveValues || !savedValues) return false
@@ -248,12 +341,16 @@ export default function HospitalSection() {
     key: K,
     val: HospitalFormValues[K],
   ) => {
-    setFormValues((prev) => {
-      const base = prev ?? savedValues
-      if (!base) return prev
-      const next = { ...base, [key]: val }
+    setDirtyValues((prev) => {
+      const next: Partial<HospitalFormValues> = { ...prev }
+      if (savedValues && val === savedValues[key]) {
+        delete next[key]
+      } else {
+        next[key] = val
+      }
       if (resolvedStaffId) {
-        if (savedValues && formsEqual(next, savedValues)) {
+        const keys = Object.keys(next)
+        if (keys.length === 0) {
           void clearPersonDraft(
             normalizedCode,
             resolvedStaffId,
@@ -264,7 +361,10 @@ export default function HospitalSection() {
             normalizedCode,
             resolvedStaffId,
             DRAFT_SCREEN_KEY,
-            next as unknown as Record<string, unknown>,
+            {
+              ...next,
+              dirtyKeys: keys,
+            },
           )
         }
       }
@@ -328,12 +428,36 @@ export default function HospitalSection() {
     let didSave = false
     await runLocked(async () => {
       const db = getHospitalDb(normalizedCode)
-      const [staffRec, deviceEntry] = await Promise.all([
+      const [latestClinic, staffRec, deviceEntry] = await Promise.all([
+        db.clinics.get(clinic.id),
         resolvedStaffId
           ? db.local_staff_auth.get(resolvedStaffId)
           : db.local_staff_auth.toCollection().first(),
         db.device_settings.get('computer'),
       ])
+      const latestSaved = toFormValues(latestClinic ?? clinic)
+      const merged = { ...latestSaved, ...dirtyRef.current }
+      const mergedPayload: ClinicSavePayload = {
+        name: merged.name.trim(),
+        short_name: merged.shortName.trim(),
+        logo: merged.logo,
+        main_colour: merged.mainColour,
+        phone: merged.phone.trim() || null,
+        address: merged.address.trim() || null,
+        receipt_footer: merged.receiptFooter.trim() || null,
+        paper_width:
+          (latestClinic ?? clinic).paper_width === '58' ||
+          (latestClinic ?? clinic).paper_width === 'A4'
+            ? ((latestClinic ?? clinic).paper_width as '58' | 'A4')
+            : '80',
+        default_language: merged.defaultLanguage,
+        unpaid_dispensing: merged.unpaidDispensing,
+        room_charge_rule: merged.roomChargeRule,
+        expiry_warning_days: Number(merged.expiryWarningDays) || 90,
+      }
+      const reparsed = clinicSavePayloadSchema.safeParse(mergedPayload)
+      const finalData = reparsed.success ? reparsed.data : parsed.data
+
       const maker = {
         staffId: staffRec?.staff_id ?? resolvedStaffId ?? 'local-admin',
         fullName: staffRec?.full_name ?? 'Admin',
@@ -343,42 +467,46 @@ export default function HospitalSection() {
         (deviceEntry?.value as ComputerConfig | undefined)?.device_id ??
         'offline-device'
 
+      const brandIdentityChanged =
+        finalData.name !== latestSaved.name ||
+        finalData.short_name !== latestSaved.shortName ||
+        finalData.main_colour !== latestSaved.mainColour ||
+        finalData.logo !== latestSaved.logo
+
       await enqueueAndApplyOp(normalizedCode, {
         type: 'clinic.save',
         clinicId: clinic.id,
         deviceId,
         maker,
-        payload: parsed.data as unknown as Record<string, unknown>,
+        payload: finalData as unknown as Record<string, unknown>,
         clearDraftScreen: DRAFT_SCREEN_KEY,
+        pendingBrandFilesTask: brandIdentityChanged
+          ? {
+              maker_staff_id: maker.staffId,
+              logo_for_icons_data_url:
+                iconSourceDataUrl ?? finalData.logo ?? null,
+              queued_at: new Date().toISOString(),
+            }
+          : undefined,
       })
 
-      applyBrandColour(parsed.data.main_colour)
+      applyBrandColour(finalData.main_colour)
       const prevBrand = readCachedHospitalBrand(normalizedCode)
       writeCachedHospitalBrand({
         code: normalizedCode,
-        name: parsed.data.name,
-        shortName: parsed.data.short_name,
-        colour: parsed.data.main_colour,
-        logo: parsed.data.logo ?? undefined,
+        name: finalData.name,
+        shortName: finalData.short_name,
+        colour: finalData.main_colour,
+        logo: finalData.logo ?? undefined,
         icon192: prevBrand?.icon192,
       })
 
-      const brandIdentityChanged =
-        parsed.data.name !== savedValues.name ||
-        parsed.data.short_name !== savedValues.shortName ||
-        parsed.data.main_colour !== savedValues.mainColour ||
-        parsed.data.logo !== savedValues.logo
-
       if (brandIdentityChanged) {
-        await queueBrandFilesUpload(normalizedCode, {
-          maker_staff_id: maker.staffId,
-          logo_for_icons_data_url: iconSourceDataUrl ?? parsed.data.logo,
-          queued_at: new Date().toISOString(),
-        })
         setShowBrandNotice(true)
       }
 
-      setFormValues(null)
+      setDirtyValues({})
+      setRemoteUpdatedLabels([])
       getHospitalSyncEngine(normalizedCode).requestSaveSync()
       appFeedback.showToast({
         message: t('settings:hospital.savedToast'),
@@ -488,6 +616,12 @@ export default function HospitalSection() {
     .join(', ')
 
   const sampleMoney = formatMoney(2000, clinic.currency, i18n.language)
+  const sampleTotalMoney = formatMoney(
+    2000,
+    clinic.currency,
+    i18n.language,
+    true,
+  )
 
   return (
     <>
@@ -503,6 +637,16 @@ export default function HospitalSection() {
         panel={
           <SidePanel
             title={t('settings:hospital.previewTitle')}
+            warnings={
+              remoteUpdatedLabels.length > 0 ? (
+                <Notice
+                  tone="info"
+                  title={t('settings:hospital.remoteUpdatedNotice', {
+                    fields: remoteUpdatedLabels.join(', '),
+                  })}
+                />
+              ) : undefined
+            }
             actions={
               <div className="flex flex-col gap-2">
                 <HelpText>
@@ -536,7 +680,7 @@ export default function HospitalSection() {
               sampleLineLabel={t('settings:hospital.sampleConsultation')}
               sampleAmountText={sampleMoney}
               totalLabel={t('settings:hospital.sampleTotal')}
-              totalAmountText={sampleMoney}
+              totalAmountText={sampleTotalMoney}
               iconPreviewLabel={t('settings:hospital.iconPreviewLabel')}
               iconSizeText={t('settings:hospital.iconSizeText')}
               logoNaturalDimensions={logoDimensions}
@@ -767,7 +911,8 @@ export default function HospitalSection() {
                     DRAFT_SCREEN_KEY,
                   )
                 }
-                setFormValues(null)
+                setDirtyValues({})
+                setRemoteUpdatedLabels([])
                 resolveLeave(true)
               }}
             >
