@@ -318,6 +318,7 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
       '20261224000600_stage2b_op_set_aside_and_counter_bounds.sql',
       '20261225000100_stage3_server_additions.sql',
       '20261225000200_stage3_fixes.sql',
+      '20261225000300_stage4_cashier.sql',
     ]
     const reasonSet = new Set<string>(OP_REASONS)
     for (const fileName of migrationFiles) {
@@ -2033,5 +2034,357 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     expect(stealAnswers[0].status).toBe('rejected')
     expect(stealAnswers[0].reason).toBe('barcode_in_use')
     expect(stealAnswers[0].detail).toContain('Amoxicillin Owns It')
+  })
+
+  it('Stage 4 cashier RPCs enforce billing, refund/correction, overpaid, later, and closing rules end-to-end', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierAInit = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+    const { data: cashierRow } = await adminClient
+      .from('staff')
+      .select('must_change_password')
+      .eq('user_id', cashierAInit.userId)
+      .single()
+    let cashierA = cashierAInit
+    if (cashierRow?.must_change_password) {
+      const nextPwd = `CashierTest-${runId}!`
+      await unlockOwnPassword(
+        clinicACode,
+        cashierAInit.token,
+        cashierACreds.password,
+        nextPwd,
+      )
+      cashierACreds.password = nextPwd
+      cashierA = await signInStaff(cashierACreds.email, cashierACreds.password)
+    }
+    const adminB = await signInStaff(adminBCreds.email, adminBCreds.password)
+    const { data: devB, error: devBErr } = await adminB.client.rpc(
+      'register_device',
+      {
+        p_hospital_code: clinicBCode,
+        p_label: 'Admin B Desk',
+        p_department: 'office',
+      },
+    )
+    expect(devBErr).toBeNull()
+    const clinicBDeviceId = (devB as { id: string }).id
+
+    const svcId = randomUUID()
+    const unpricedSvcId = randomUUID()
+    const prodId = randomUUID()
+    const unitId = randomUUID()
+    const ptId = randomUUID()
+    const visitId = randomUUID()
+    const itemSvcId = randomUUID()
+    const itemUnpricedId = randomUUID()
+    const pay1Id = randomUUID()
+    const refund1Id = randomUUID()
+    const corrPayId = randomUUID()
+    const newPayId = randomUUID()
+    const closingId = randomUUID()
+
+    // Seed service, unpriced service, product+unit, and patient as Admin + Cashier A
+    const seedAdminOps = await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'service.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: svcId,
+            name: 'Doctor Consult',
+            category: 'consultation',
+            price: 3000,
+            active: true,
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'service.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: unpricedSvcId,
+            name: 'Emergency Sutures',
+            category: 'procedure',
+            price: null,
+            active: true,
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'product.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: prodId,
+            name: 'Ibuprofen 400',
+            strength: '400 mg',
+            form: 'tablet',
+            category: 'analgesics',
+            smallest_unit_name: 'tablet',
+            low_stock_level: 10,
+            active: true,
+            units: [
+              {
+                id: unitId,
+                name: 'tablet',
+                size: 1,
+                selling_price: 200,
+                active: true,
+              },
+            ],
+          },
+        },
+      ],
+    })
+    expect(seedAdminOps.error).toBeNull()
+    expect(seedAdminOps.data.every((r: { status: string }) => r.status === 'ok')).toBe(true)
+
+    const createPt = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: ptId,
+            patient_number: 'P-8801',
+            full_name: 'Stage4 Server Patient',
+            phone: null,
+            sex: 'female',
+            birth_date: null,
+            birth_date_is_estimated: false,
+            is_unknown_patient: false,
+            address: null,
+            next_of_kin: null,
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'visit.open',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: visitId,
+            patient_id: ptId,
+            visit_number: 'V-08801',
+            opened_at: new Date().toISOString(),
+            is_walk_in: false,
+            buyer_name: null,
+            is_emergency: true,
+            items: [
+              {
+                id: itemSvcId,
+                kind: 'service',
+                service_id: svcId,
+                product_id: null,
+                name: 'Doctor Consult',
+                unit_name: 'service',
+                unit_size: 1,
+                quantity: 1,
+                unit_price: 3000,
+                amount: 3000,
+                given_at: null,
+              },
+              {
+                id: itemUnpricedId,
+                kind: 'service',
+                service_id: unpricedSvcId,
+                product_id: null,
+                name: 'Emergency Sutures',
+                unit_name: 'service',
+                unit_size: 1,
+                quantity: 2,
+                unit_price: null,
+                amount: null,
+                given_at: null,
+              },
+            ],
+          },
+        },
+      ],
+    })
+    expect(createPt.error).toBeNull()
+    expect(createPt.data.every((r: { status: string }) => r.status === 'ok')).toBe(true)
+
+    // Admin sets price for unpriced item; Cashier attempts payment.record > total (overpaid)
+    const setPrice = await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'bill.set_price',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            bill_item_id: itemUnpricedId,
+            unit_price: 1500,
+          },
+        },
+      ],
+    })
+    expect(setPrice.error).toBeNull()
+    expect(setPrice.data[0].status).toBe('ok')
+
+    const originalTakenAt = '2026-12-25T09:00:00.000Z'
+    const payRes = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.record',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: pay1Id,
+            visit_id: visitId,
+            receipt_number: 'C1-88001',
+            kind: 'payment',
+            method: 'cash',
+            amount: 8000,
+            reference: null,
+            taken_at: originalTakenAt,
+          },
+        },
+      ],
+    })
+    expect(payRes.error).toBeNull()
+    expect(payRes.data[0].status).toBe('ok')
+
+    // Verify overpaid issue created (total 6000 vs paid 8000 => -2000)
+    const { data: overpaidIssues } = await adminClient
+      .from('issues')
+      .select('kind, details')
+      .eq('clinic_id', clinicAId)
+      .eq('kind', 'overpaid')
+      .eq('record_id', pay1Id)
+    expect(overpaidIssues).toHaveLength(1)
+
+    // Refund 2000, then concurrent offline correct -> saves both + flags payment_changed_twice
+    const refRes = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: refund1Id,
+            visit_id: visitId,
+            corrects_payment_id: pay1Id,
+            receipt_number: 'C1-88002',
+            amount: 2000,
+            reason: 'Give back overpayment',
+            taken_at: new Date().toISOString(),
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'payment.correct',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            visit_id: visitId,
+            corrects_payment_id: pay1Id,
+            correction_payment_id: corrPayId,
+            correction_receipt_number: 'C1-88003',
+            new_payment_id: newPayId,
+            new_receipt_number: 'C1-88004',
+            new_method: 'mtn_momo',
+            new_amount: 6000,
+            new_reference: 'MOMO-88',
+            reason: 'Concurrent offline fix',
+          },
+        },
+      ],
+    })
+    expect(refRes.error).toBeNull()
+    expect(refRes.data[0].status).toBe('ok')
+    expect(refRes.data[1].status).toBe('ok')
+
+    const { data: twiceIssues } = await adminClient
+      .from('issues')
+      .select('kind')
+      .eq('clinic_id', clinicAId)
+      .eq('kind', 'payment_changed_twice')
+      .eq('record_id', pay1Id)
+    expect(twiceIssues).toHaveLength(1)
+
+    // Verify new replacement payment inherited original taken_at
+    const { data: replRow } = await adminClient
+      .from('payments')
+      .select('taken_at, method, amount')
+      .eq('id', newPayId)
+      .single()
+    expect(new Date(replRow!.taken_at).toISOString()).toBe(originalTakenAt)
+    expect(replRow!.method).toBe('mtn_momo')
+    expect(replRow!.amount).toBe(6000)
+
+    // Close open payments for Cashier A on device A (closing only those from our test visit)
+    const closeRes = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'cash.close',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: closingId,
+            closed_at: new Date().toISOString(),
+            counted_cash: 1000,
+            note: 'End of test shift',
+            payment_ids: [pay1Id, refund1Id, corrPayId, newPayId],
+          },
+        },
+      ],
+    })
+    expect(closeRes.error).toBeNull()
+    expect(closeRes.data[0].status).toBe('ok')
+
+    const { data: ccRow } = await adminClient
+      .from('cash_closings')
+      .select('expected_by_method, corrections_by_method, difference, counted_cash')
+      .eq('id', closingId)
+      .single()
+    // cash: +8000 -2000 -8000 = -2000; mtn_momo: +6000; difference = 1000 - (-2000) = 3000
+    expect(ccRow!.expected_by_method).toEqual({ cash: -2000, mtn_momo: 6000 })
+    expect(ccRow!.corrections_by_method).toEqual({})
+    expect(ccRow!.difference).toBe(3000)
+
+    // Clinic B isolation: Hospital B admin cannot set price on Hospital A bill item
+    const crossClinicRes = await adminB.client.rpc('push_ops', {
+      p_hospital_code: clinicBCode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'bill.set_price',
+          device_id: clinicBDeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            bill_item_id: itemUnpricedId,
+            unit_price: 500,
+          },
+        },
+      ],
+    })
+    expect(crossClinicRes.error).toBeNull()
+    expect(crossClinicRes.data[0].status).toBe('rejected')
+    expect(crossClinicRes.data[0].reason).toBe('clinic_conflict')
   })
 })

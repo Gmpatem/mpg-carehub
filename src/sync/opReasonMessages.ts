@@ -110,6 +110,78 @@ const MESSAGES: Record<
     en: () => 'An Admin already set this change aside.',
     fr: () => 'Un administrateur a déjà écarté cette modification.',
   },
+  visit_not_found: {
+    en: () =>
+      'This bill has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Cette facture n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  payment_not_found: {
+    en: () =>
+      'This payment has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Ce paiement n'est pas encore arrivé sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  bill_item_not_found: {
+    en: () =>
+      'This bill line has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Cette ligne de facture n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  service_not_found: {
+    en: () =>
+      'This service has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Ce service n'est pas encore arrivé sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  price_required: {
+    en: ({ adminName }) =>
+      adminName
+        ? `A price is needed before adding this item to a regular bill. Ask your hospital's Admin: ${adminName}.`
+        : 'A price is needed before adding this item to a regular bill.',
+    fr: ({ adminName }) =>
+      adminName
+        ? `Un prix est nécessaire avant d'ajouter cet élément à une facture ordinaire. Demandez à l'administrateur : ${adminName}.`
+        : "Un prix est nécessaire avant d'ajouter cet élément à une facture ordinaire.",
+  },
+  price_already_set: {
+    en: () => 'A price was already set for this line.',
+    fr: () => 'Un prix a déjà été défini pour cette ligne.',
+  },
+  item_cancelled: {
+    en: () => 'This line was already cancelled.',
+    fr: () => 'Cette ligne a déjà été annulée.',
+  },
+  item_already_dispensed: {
+    en: () =>
+      'This line cannot be cancelled because the pharmacy has already given it out.',
+    fr: () =>
+      "Cette ligne ne peut pas être annulée car la pharmacie l'a déjà délivrée.",
+  },
+  invalid_payment_method: {
+    en: () => 'This payment method is not enabled for this hospital.',
+    fr: () => "Ce mode de paiement n'est pas activé pour cet hôpital.",
+  },
+  refund_exceeds_payment: {
+    en: () => 'The refund cannot be higher than the payment itself.',
+    fr: () =>
+      'Le remboursement ne peut pas être supérieur au paiement initial.',
+  },
+  payment_already_closed: {
+    en: () => 'One of the payments was already included in a cash closing.',
+    fr: () =>
+      "L'un des paiements a déjà été inclus dans une clôture de caisse.",
+  },
+  payment_not_owned: {
+    en: () =>
+      'Only the cashier and computer that took a payment can include it in a cash closing.',
+    fr: () =>
+      "Seul le caissier et l'ordinateur ayant encaissé un paiement peuvent l'inclure dans une clôture de caisse.",
+  },
+  nothing_to_close: {
+    en: () => 'There are no open payments to close.',
+    fr: () => "Il n'y a aucun paiement ouvert à clôturer.",
+  },
 }
 
 export function describeOpReason(

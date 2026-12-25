@@ -464,6 +464,10 @@ export async function setAsideRejectedOpChain(
       db.product_units,
       db.product_barcodes,
       db.clinics,
+      db.visits,
+      db.bill_items,
+      db.payments,
+      db.cash_closings,
     ],
     async () => {
       const activeOps = (

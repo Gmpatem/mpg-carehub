@@ -1,0 +1,290 @@
+import {
+  computeVisitTotals,
+  type VisitPaymentStatus,
+  type VisitTotalsSummary,
+} from '@/rules/patients'
+
+export function formatVisitNumber(seq: number): string {
+  return `V-${String(seq).padStart(5, '0')}`
+}
+
+export function formatReceiptNumber(
+  deviceNumber: number,
+  receiptSeq: number,
+): string {
+  return `C${deviceNumber}-${String(receiptSeq).padStart(5, '0')}`
+}
+
+export interface VisitSummaryTotals extends VisitTotalsSummary {
+  visit_id: string
+  missing_prices: number
+  last_activity_at: string
+}
+
+export function computeVisitSummaryRecord(
+  visit: { id: string; opened_at: string; created_at: string },
+  billItems: readonly {
+    amount: number | null
+    unit_price: number | null
+    cancelled_at: string | null
+    created_at: string
+  }[],
+  payments: readonly {
+    amount: number
+    created_at: string
+  }[],
+): VisitSummaryTotals {
+  const base = computeVisitTotals(billItems, payments)
+  let missingPrices = 0
+  let lastActivityAt = visit.opened_at
+  if (visit.created_at > lastActivityAt) {
+    lastActivityAt = visit.created_at
+  }
+
+  for (const item of billItems) {
+    if (
+      item.cancelled_at === null &&
+      (item.unit_price === null || item.amount === null)
+    ) {
+      missingPrices += 1
+    }
+    if (item.created_at > lastActivityAt) {
+      lastActivityAt = item.created_at
+    }
+    if (item.cancelled_at && item.cancelled_at > lastActivityAt) {
+      lastActivityAt = item.cancelled_at
+    }
+  }
+
+  for (const p of payments) {
+    if (p.created_at > lastActivityAt) {
+      lastActivityAt = p.created_at
+    }
+  }
+
+  return {
+    visit_id: visit.id,
+    ...base,
+    missing_prices: missingPrices,
+    last_activity_at: lastActivityAt,
+  }
+}
+
+export interface PaymentRefundEligibility {
+  originalAmount: number
+  alreadyRefunded: number
+  alreadyCorrected: boolean
+  remainingRefundable: number
+  canRefund: boolean
+  canCorrect: boolean
+}
+
+export function computePaymentRefundEligibility(
+  payment: {
+    id: string
+    kind: string
+    amount: number
+    corrects_payment_id: string | null
+  },
+  visitPayments: readonly {
+    id: string
+    kind: string
+    amount: number
+    corrects_payment_id: string | null
+  }[],
+): PaymentRefundEligibility {
+  const isOriginalCollection =
+    (payment.kind === 'payment' || payment.kind === 'deposit') &&
+    payment.amount > 0
+
+  if (!isOriginalCollection) {
+    return {
+      originalAmount: 0,
+      alreadyRefunded: 0,
+      alreadyCorrected: false,
+      remainingRefundable: 0,
+      canRefund: false,
+      canCorrect: false,
+    }
+  }
+
+  let alreadyRefunded = 0
+  let alreadyCorrected = false
+  for (const other of visitPayments) {
+    if (other.corrects_payment_id !== payment.id) continue
+    if (other.kind === 'refund') {
+      alreadyRefunded += Math.abs(other.amount)
+    } else if (other.kind === 'correction') {
+      alreadyCorrected = true
+    }
+  }
+
+  const remainingRefundable = alreadyCorrected
+    ? 0
+    : Math.max(0, payment.amount - alreadyRefunded)
+
+  return {
+    originalAmount: payment.amount,
+    alreadyRefunded,
+    alreadyCorrected,
+    remainingRefundable,
+    canRefund: remainingRefundable > 0,
+    canCorrect: alreadyRefunded === 0 && !alreadyCorrected,
+  }
+}
+
+export function defaultRefundAmount(
+  remainingRefundable: number,
+  visitBalance: number,
+): number {
+  if (remainingRefundable <= 0) return 0
+  if (visitBalance < 0) {
+    return Math.min(remainingRefundable, Math.abs(visitBalance))
+  }
+  return remainingRefundable
+}
+
+export function computeChangeDue(
+  amountToApply: number,
+  amountGiven: number,
+): number {
+  if (!Number.isFinite(amountToApply) || !Number.isFinite(amountGiven)) {
+    return 0
+  }
+  return amountGiven - amountToApply
+}
+
+export interface ClosingCandidatePayment {
+  id: string
+  kind: 'payment' | 'deposit' | 'refund' | 'correction'
+  method: string
+  amount: number
+  corrects_payment_id: string | null
+  closing_id: string | null
+  created_by: string
+  device_id: string
+}
+
+export interface MethodTotalsRow {
+  method: string
+  received: number
+  refunds: number
+  expected: number
+}
+
+export interface CashClosingPreview {
+  paymentIdsToClose: string[]
+  expectedRows: MethodTotalsRow[]
+  expectedByMethod: Record<string, number>
+  expectedCash: number
+  correctionsByMethod: Record<string, number>
+  hasCorrections: boolean
+  otherDeviceIdsWithOpenPayments: string[]
+}
+
+export function computeCashClosingPreview(
+  allPayments: readonly ClosingCandidatePayment[],
+  staffId: string,
+  deviceId: string,
+  clinicMethods: readonly string[],
+): CashClosingPreview {
+  const byId = new Map<string, ClosingCandidatePayment>()
+  for (const p of allPayments) {
+    byId.set(p.id, p)
+  }
+
+  const expectedByMethod: Record<string, number> = {}
+  const receivedByMethod: Record<string, number> = {}
+  const refundsByMethod: Record<string, number> = {}
+  const correctionsByMethod: Record<string, number> = {}
+  const paymentIdsToClose: string[] = []
+  const otherDevices = new Set<string>()
+
+  const resolveCorrectionRoot = (
+    p: ClosingCandidatePayment,
+  ): ClosingCandidatePayment | null => {
+    let cur: ClosingCandidatePayment | undefined = p
+    const seen = new Set<string>()
+    while (cur && cur.corrects_payment_id && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      const parent = byId.get(cur.corrects_payment_id)
+      if (!parent) return null
+      if (parent.closing_id !== null) return parent
+      if (!parent.corrects_payment_id) return parent
+      cur = parent
+    }
+    return cur ?? null
+  }
+
+  for (const p of allPayments) {
+    if (p.closing_id !== null) continue
+
+    let ownerStaff = p.created_by
+    let ownerDevice = p.device_id
+    let countsInCorrectionsOnly = false
+
+    if (p.kind !== 'refund' && p.corrects_payment_id !== null) {
+      const directParent = byId.get(p.corrects_payment_id)
+      const root = resolveCorrectionRoot(p)
+      if (directParent?.closing_id !== null && directParent !== undefined) {
+        ownerStaff = p.created_by
+        ownerDevice = p.device_id
+        countsInCorrectionsOnly = true
+      } else if (root && root.closing_id !== null) {
+        ownerStaff = p.created_by
+        ownerDevice = p.device_id
+        countsInCorrectionsOnly = true
+      } else if (root) {
+        ownerStaff = root.created_by
+        ownerDevice = root.device_id
+      }
+    }
+
+    if (ownerStaff !== staffId) continue
+    if (ownerDevice !== deviceId) {
+      otherDevices.add(ownerDevice)
+      continue
+    }
+
+    paymentIdsToClose.push(p.id)
+    if (countsInCorrectionsOnly) {
+      correctionsByMethod[p.method] =
+        (correctionsByMethod[p.method] ?? 0) + p.amount
+    } else {
+      expectedByMethod[p.method] = (expectedByMethod[p.method] ?? 0) + p.amount
+      if (p.amount >= 0) {
+        receivedByMethod[p.method] =
+          (receivedByMethod[p.method] ?? 0) + p.amount
+      } else {
+        refundsByMethod[p.method] =
+          (refundsByMethod[p.method] ?? 0) + Math.abs(p.amount)
+      }
+    }
+  }
+
+  const orderedMethods = new Set<string>(clinicMethods)
+  for (const m of Object.keys(expectedByMethod)) {
+    orderedMethods.add(m)
+  }
+
+  const expectedRows: MethodTotalsRow[] = Array.from(orderedMethods).map(
+    (method) => ({
+      method,
+      received: receivedByMethod[method] ?? 0,
+      refunds: refundsByMethod[method] ?? 0,
+      expected: expectedByMethod[method] ?? 0,
+    }),
+  )
+
+  return {
+    paymentIdsToClose,
+    expectedRows,
+    expectedByMethod,
+    expectedCash: expectedByMethod.cash ?? 0,
+    correctionsByMethod,
+    hasCorrections: Object.keys(correctionsByMethod).length > 0,
+    otherDeviceIdsWithOpenPayments: Array.from(otherDevices),
+  }
+}
+
+export type VisitPaymentStatusLabel = VisitPaymentStatus

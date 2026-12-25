@@ -214,6 +214,7 @@ export interface CashClosingRecord {
   device_id: string
   closed_at: string
   expected_by_method: Record<string, number>
+  corrections_by_method: Record<string, number>
   counted_cash: number
   difference: number
   note: string | null
@@ -311,7 +312,12 @@ export interface StockLevelRecord {
 export interface IssueRecord {
   id: string
   clinic_id: string
-  kind: 'stock_below_zero' | 'dispensed_twice' | 'overpaid' | 'clock_wrong'
+  kind:
+    | 'stock_below_zero'
+    | 'dispensed_twice'
+    | 'overpaid'
+    | 'payment_changed_twice'
+    | 'clock_wrong'
   record_id: string
   details: Record<string, unknown>
   resolved_at: string | null

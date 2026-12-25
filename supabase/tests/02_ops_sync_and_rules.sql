@@ -1,5 +1,5 @@
 begin;
-select plan(39);
+select plan(47);
 
 do $$
 declare
@@ -684,6 +684,551 @@ select throws_ok(
   'P0001',
   'use_activate_staff',
   'admin_set_staff_active no longer accepts p_active = true'
+);
+
+-- 40-47. Stage 4 Cashier ops, issues, immutability, and closings
+reset role;
+insert into public.patients (id, clinic_id, patient_number, full_name, sex, is_unknown_patient, created_by, seq) values
+  ('aaaaaaaa-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'P-0901', 'Normal Patient', 'female', false, '11111111-1111-4111-8111-000000000001', 10),
+  ('aaaaaaaa-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'P-0902', 'Unknown patient', 'unknown', true, '11111111-1111-4111-8111-000000000002', 10);
+
+insert into public.services (id, clinic_id, name, category, price, active, created_by, seq) values
+  ('bbbbbbbb-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Consult', 'consultation', 2500, true, '11111111-1111-4111-8111-000000000005', 10),
+  ('bbbbbbbb-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Unpriced Care', 'procedure', null, true, '11111111-1111-4111-8111-000000000005', 10);
+
+insert into public.products (id, clinic_id, name, category, smallest_unit_name, active, created_by, seq) values
+  ('cccccccc-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'Amox 500', 'Antibiotic', 'tab', true, '11111111-1111-4111-8111-000000000005', 10);
+
+insert into public.product_units (id, clinic_id, product_id, name, size, selling_price, active, created_by, seq) values
+  ('dddddddd-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'cccccccc-0000-4000-8000-000000000001', 'tab', 1, 100, true, '11111111-1111-4111-8111-000000000005', 10);
+
+-- 40. Regular visit rejects bad amount and unpriced item
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000001","role":"authenticated"}';
+select is(
+  (
+    select jsonb_build_array(
+      (public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+        'op_id', '4a000000-0000-4000-8000-000000000001',
+        'type', 'visit.open',
+        'device_id', '10000000-dddd-4000-8000-000000000001',
+        'created_at', now()::text,
+        'payload', jsonb_build_object(
+          'id', 'eeeeeeee-0000-4000-8000-000000000001',
+          'patient_id', 'aaaaaaaa-0000-4000-8000-000000000001',
+          'visit_number', 'V-00001',
+          'opened_at', now()::text,
+          'is_walk_in', false,
+          'buyer_name', null,
+          'is_emergency', false,
+          'items', jsonb_build_array(jsonb_build_object(
+            'id', 'ffffffff-0000-4000-8000-000000000001',
+            'kind', 'service',
+            'service_id', 'bbbbbbbb-0000-4000-8000-000000000001',
+            'product_id', null,
+            'name', 'Consult',
+            'unit_name', 'service',
+            'unit_size', 1,
+            'quantity', 2,
+            'unit_price', 2500,
+            'amount', 2500,
+            'given_at', null
+          ))
+        )
+      )), now())->0->>'reason'),
+      (public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+        'op_id', '4a000000-0000-4000-8000-000000000002',
+        'type', 'visit.open',
+        'device_id', '10000000-dddd-4000-8000-000000000001',
+        'created_at', now()::text,
+        'payload', jsonb_build_object(
+          'id', 'eeeeeeee-0000-4000-8000-000000000002',
+          'patient_id', 'aaaaaaaa-0000-4000-8000-000000000001',
+          'visit_number', 'V-00002',
+          'opened_at', now()::text,
+          'is_walk_in', false,
+          'buyer_name', null,
+          'is_emergency', false,
+          'items', jsonb_build_array(jsonb_build_object(
+            'id', 'ffffffff-0000-4000-8000-000000000002',
+            'kind', 'service',
+            'service_id', 'bbbbbbbb-0000-4000-8000-000000000002',
+            'product_id', null,
+            'name', 'Unpriced Care',
+            'unit_name', 'service',
+            'unit_size', 1,
+            'quantity', 1,
+            'unit_price', null,
+            'amount', null,
+            'given_at', null
+          ))
+        )
+      )), now())->0->>'reason')
+    )
+  )::text,
+  '["invalid_content", "price_required"]',
+  'visit.open checks amount = quantity * unit_price and rejects unpriced item on ordinary visit'
+);
+
+-- 41. Pharmacist emergency visit.open + Admin bill.set_price + double-price refusal
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000002","role":"authenticated"}';
+do $$
+declare
+  v_non_emerg jsonb;
+  v_emerg jsonb;
+begin
+  v_non_emerg := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000003',
+    'type', 'visit.open',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', 'eeeeeeee-0000-4000-8000-000000000003',
+      'patient_id', 'aaaaaaaa-0000-4000-8000-000000000001',
+      'visit_number', 'V-00003',
+      'opened_at', now()::text,
+      'is_walk_in', false,
+      'buyer_name', null,
+      'is_emergency', false,
+      'items', '[]'::jsonb
+    )
+  )), now());
+
+  v_emerg := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000004',
+    'type', 'visit.open',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'patient_id', 'aaaaaaaa-0000-4000-8000-000000000002',
+      'visit_number', 'V-00004',
+      'opened_at', now()::text,
+      'is_walk_in', false,
+      'buyer_name', null,
+      'is_emergency', true,
+      'items', jsonb_build_array(jsonb_build_object(
+        'id', 'ffffffff-0000-4000-8000-000000000004',
+        'kind', 'service',
+        'service_id', 'bbbbbbbb-0000-4000-8000-000000000002',
+        'product_id', null,
+        'name', 'Unpriced Care',
+        'unit_name', 'service',
+        'unit_size', 1,
+        'quantity', 2,
+        'unit_price', null,
+        'amount', null,
+        'given_at', null
+      ))
+    )
+  )), now());
+
+  perform set_config('app.test_pharm_open', (
+    (v_non_emerg->0->>'reason') = 'forbidden_role'
+    and (v_emerg->0->>'status') = 'ok'
+  )::text, true);
+end $$;
+
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000005","role":"authenticated"}';
+select is(
+  (
+    select jsonb_build_object(
+      'pharm_ok', current_setting('app.test_pharm_open'),
+      'set_ok', public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+        'op_id', '4a000000-0000-4000-8000-000000000005',
+        'type', 'bill.set_price',
+        'device_id', '10000000-dddd-4000-8000-000000000001',
+        'created_at', now()::text,
+        'payload', jsonb_build_object(
+          'bill_item_id', 'ffffffff-0000-4000-8000-000000000004',
+          'unit_price', 1200
+        )
+      )), now())->0->>'status',
+      'set_again', public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+        'op_id', '4a000000-0000-4000-8000-000000000006',
+        'type', 'bill.set_price',
+        'device_id', '10000000-dddd-4000-8000-000000000001',
+        'created_at', now()::text,
+        'payload', jsonb_build_object(
+          'bill_item_id', 'ffffffff-0000-4000-8000-000000000004',
+          'unit_price', 1500
+        )
+      )), now())->0->>'reason'
+    )
+  )::text,
+  '{"set_ok": "ok", "pharm_ok": "true", "set_again": "price_already_set"}',
+  'Pharmacist can open emergency unpriced visit, Admin sets price once'
+);
+
+-- 42. bill.cancel_item blocked while dispensed > returned, allowed after full return
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000001","role":"authenticated"}';
+do $$
+begin
+  perform public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000007',
+    'type', 'bill.add_items',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'items', jsonb_build_array(jsonb_build_object(
+        'id', 'ffffffff-0000-4000-8000-000000000007',
+        'kind', 'product',
+        'service_id', null,
+        'product_id', 'cccccccc-0000-4000-8000-000000000001',
+        'name', 'Amox 500',
+        'unit_name', 'tab',
+        'unit_size', 1,
+        'quantity', 10,
+        'unit_price', 100,
+        'amount', 1000,
+        'given_at', null
+      ))
+    )
+  )), now());
+end $$;
+
+reset role;
+insert into public.dispenses (id, clinic_id, visit_id, bill_item_id, quantity, kind, given_at, created_by, seq) values
+  ('99999999-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 'eeeeeeee-0000-4000-8000-000000000004', 'ffffffff-0000-4000-8000-000000000007', 5, 'dispense', now(), '11111111-1111-4111-8111-000000000002', 20);
+
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000001","role":"authenticated"}';
+do $$
+declare
+  v_blocked jsonb;
+  v_after_return jsonb;
+begin
+  v_blocked := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000008',
+    'type', 'bill.cancel_item',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object('bill_item_id', 'ffffffff-0000-4000-8000-000000000007', 'reason', 'No longer needed')
+  )), now());
+  perform set_config('app.test_cancel_blocked', (v_blocked->0->>'reason'), true);
+end $$;
+
+reset role;
+insert into public.dispenses (id, clinic_id, visit_id, bill_item_id, quantity, kind, given_at, reason, created_by, seq) values
+  ('99999999-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'eeeeeeee-0000-4000-8000-000000000004', 'ffffffff-0000-4000-8000-000000000007', 5, 'return', now(), 'Returned', '11111111-1111-4111-8111-000000000002', 21);
+
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000001","role":"authenticated"}';
+select is(
+  jsonb_build_array(
+    current_setting('app.test_cancel_blocked'),
+    public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+      'op_id', '4a000000-0000-4000-8000-000000000009',
+      'type', 'bill.cancel_item',
+      'device_id', '10000000-dddd-4000-8000-000000000001',
+      'created_at', now()::text,
+      'payload', jsonb_build_object('bill_item_id', 'ffffffff-0000-4000-8000-000000000007', 'reason', 'Returned to shelf')
+    )), now())->0->>'status'
+  )::text,
+  '["item_already_dispensed", "ok"]',
+  'bill.cancel_item refuses while dispensed > returned and succeeds after return'
+);
+
+-- 43. payment.record rejects unknown method and flags overpaid issue when balance < 0 and not admitted
+do $$
+declare
+  v_bad jsonb;
+  v_ok jsonb;
+begin
+  v_bad := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000010',
+    'type', 'payment.record',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '77777777-0000-4000-8000-000000000001',
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'receipt_number', 'C1-00001',
+      'kind', 'payment',
+      'method', 'bitcoin',
+      'amount', 2400,
+      'reference', null,
+      'taken_at', now()::text
+    )
+  )), now());
+  v_ok := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000011',
+    'type', 'payment.record',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '77777777-0000-4000-8000-000000000002',
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'receipt_number', 'C1-00002',
+      'kind', 'payment',
+      'method', 'cash',
+      'amount', 3000,
+      'reference', null,
+      'taken_at', now()::text
+    )
+  )), now());
+  perform set_config('app.test_pay_rec', jsonb_build_array(v_bad->0->>'reason', v_ok->0->>'status')::text, true);
+end $$;
+
+select is(
+  (
+    select (current_setting('app.test_pay_rec')::jsonb || jsonb_build_array(
+      (select count(*)::text from public.issues where clinic_id = '10000000-0000-4000-8000-000000000001' and kind = 'overpaid' and record_id = '77777777-0000-4000-8000-000000000002')
+    ))
+  )::text,
+  '["invalid_payment_method", "ok", "1"]',
+  'payment.record checks hospital payment_methods and creates overpaid issue on non-admitted overpayment'
+);
+
+-- 44-45. payment.refund rejects > payment, saves concurrent offline refunds with payment_changed_twice, and payment.correct keeps original taken_at
+do $$
+declare
+  v_too_high jsonb;
+  v_ref_a jsonb;
+  v_ref_b jsonb;
+begin
+  v_too_high := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000012',
+    'type', 'payment.refund',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '77777777-0000-4000-8000-000000000003',
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'corrects_payment_id', '77777777-0000-4000-8000-000000000002',
+      'receipt_number', 'C1-00003',
+      'amount', 3500,
+      'reason', 'Too high',
+      'taken_at', now()::text
+    )
+  )), now());
+  v_ref_a := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000013',
+    'type', 'payment.refund',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '77777777-0000-4000-8000-000000000004',
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'corrects_payment_id', '77777777-0000-4000-8000-000000000002',
+      'receipt_number', 'C1-00004',
+      'amount', 2000,
+      'reason', 'Offline A',
+      'taken_at', now()::text
+    )
+  )), now());
+  v_ref_b := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000014',
+    'type', 'payment.refund',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '77777777-0000-4000-8000-000000000005',
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'corrects_payment_id', '77777777-0000-4000-8000-000000000002',
+      'receipt_number', 'C1-00005',
+      'amount', 2000,
+      'reason', 'Offline B',
+      'taken_at', now()::text
+    )
+  )), now());
+  perform set_config('app.test_refund_twice', jsonb_build_array(
+    v_too_high->0->>'reason',
+    v_ref_a->0->>'status',
+    v_ref_b->0->>'status'
+  )::text, true);
+end $$;
+
+select is(
+  (
+    select (current_setting('app.test_refund_twice')::jsonb || jsonb_build_array(
+      (select count(*)::text from public.issues where clinic_id = '10000000-0000-4000-8000-000000000001' and kind = 'payment_changed_twice' and record_id = '77777777-0000-4000-8000-000000000002')
+    ))
+  )::text,
+  '["refund_exceeds_payment", "ok", "ok", "1"]',
+  'payment.refund rejects > payment itself and saves overlapping offline refunds with payment_changed_twice'
+);
+
+-- 45. payment.correct + cash.close (closed-day correction goes to corrections_by_method, double close refused)
+do $$
+declare
+  v_orig_taken timestamptz;
+  v_corr_taken timestamptz;
+  v_close1 jsonb;
+  v_close2 jsonb;
+  v_close_recheck jsonb;
+  v_corr_saved jsonb;
+  v_cc2 public.cash_closings%rowtype;
+begin
+  -- Close existing payments (3000 - 2000 - 2000 = -1000 expected cash)
+  v_close1 := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000015',
+    'type', 'cash.close',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '88888888-0000-4000-8000-000000000001',
+      'closed_at', now()::text,
+      'counted_cash', 0,
+      'note', 'Closing 1',
+      'payment_ids', jsonb_build_array(
+        '77777777-0000-4000-8000-000000000002',
+        '77777777-0000-4000-8000-000000000004',
+        '77777777-0000-4000-8000-000000000005'
+      )
+    )
+  )), now());
+
+  -- Double close rejected
+  v_close_recheck := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000016',
+    'type', 'cash.close',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '88888888-0000-4000-8000-000000000002',
+      'closed_at', now()::text,
+      'counted_cash', 0,
+      'note', null,
+      'payment_ids', jsonb_build_array('77777777-0000-4000-8000-000000000002')
+    )
+  )), now());
+
+  -- Correct closed payment 7777...-0002 to 2400 mtn_momo
+  v_corr_saved := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000017',
+    'type', 'payment.correct',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'corrects_payment_id', '77777777-0000-4000-8000-000000000002',
+      'correction_payment_id', '77777777-0000-4000-8000-000000000006',
+      'correction_receipt_number', 'C1-00006',
+      'new_payment_id', '77777777-0000-4000-8000-000000000007',
+      'new_receipt_number', 'C1-00007',
+      'new_method', 'mtn_momo',
+      'new_amount', 2400,
+      'new_reference', 'TXN-99',
+      'reason', 'Was MoMo 2400'
+    )
+  )), now());
+
+  select taken_at into v_orig_taken from public.payments where id = '77777777-0000-4000-8000-000000000002';
+  select taken_at into v_corr_taken from public.payments where id = '77777777-0000-4000-8000-000000000007';
+
+  -- Close those two correction rows in closing 2 -> must populate corrections_by_method, expected = {}
+  v_close2 := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000018',
+    'type', 'cash.close',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '88888888-0000-4000-8000-000000000003',
+      'closed_at', now()::text,
+      'counted_cash', 0,
+      'note', 'Closing 2',
+      'payment_ids', jsonb_build_array(
+        '77777777-0000-4000-8000-000000000006',
+        '77777777-0000-4000-8000-000000000007'
+      )
+    )
+  )), now());
+
+  select * into v_cc2 from public.cash_closings where id = '88888888-0000-4000-8000-000000000003';
+
+  perform set_config('app.test_close_corr', (
+    (v_close1->0->>'status') = 'ok'
+    and (v_close_recheck->0->>'reason') = 'payment_already_closed'
+    and (v_corr_saved->0->>'status') = 'ok'
+    and v_corr_taken = v_orig_taken
+    and (v_close2->0->>'status') = 'ok'
+    and (v_cc2.expected_by_method = '{}'::jsonb)
+    and ((v_cc2.corrections_by_method->>'cash')::integer = -3000)
+    and ((v_cc2.corrections_by_method->>'mtn_momo')::integer = 2400)
+    and v_cc2.difference = 0
+  )::text, true);
+end $$;
+
+select is(
+  current_setting('app.test_close_corr'),
+  'true',
+  'cash.close refuses closed payments and attributes closed-day corrections to corrections_by_method'
+);
+
+-- 46. visit_not_found and payment_not_found return status = later without saving ops
+select is(
+  (
+    select jsonb_build_array(
+      public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+        'op_id', '4a000000-0000-4000-8000-000000000019',
+        'type', 'bill.add_items',
+        'device_id', '10000000-dddd-4000-8000-000000000001',
+        'created_at', now()::text,
+        'payload', jsonb_build_object(
+          'visit_id', 'eeeeeeee-9999-4000-8000-000000000099',
+          'items', jsonb_build_array(jsonb_build_object(
+            'id', 'ffffffff-9999-4000-8000-000000000099',
+            'kind', 'service',
+            'service_id', 'bbbbbbbb-0000-4000-8000-000000000001',
+            'product_id', null,
+            'name', 'Consult',
+            'unit_name', 'service',
+            'unit_size', 1,
+            'quantity', 1,
+            'unit_price', 2500,
+            'amount', 2500,
+            'given_at', null
+          ))
+        )
+      )), now())->0->>'status',
+      public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+        'op_id', '4a000000-0000-4000-8000-000000000020',
+        'type', 'payment.refund',
+        'device_id', '10000000-dddd-4000-8000-000000000001',
+        'created_at', now()::text,
+        'payload', jsonb_build_object(
+          'id', '77777777-9999-4000-8000-000000000099',
+          'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+          'corrects_payment_id', '77777777-9999-4000-8000-000000000098',
+          'receipt_number', 'C1-00099',
+          'amount', 500,
+          'reason', 'Wait',
+          'taken_at', now()::text
+        )
+      )), now())->0->>'status'
+    )
+  )::text,
+  '["later", "later"]',
+  'Missing visit or payment replies later without storing op'
+);
+
+-- 47. visit.move moves unknown emergency visit to identified patient while keeping is_emergency = true
+do $$
+declare
+  v_move jsonb;
+begin
+  v_move := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '4a000000-0000-4000-8000-000000000021',
+    'type', 'visit.move',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'visit_id', 'eeeeeeee-0000-4000-8000-000000000004',
+      'target_patient_id', 'aaaaaaaa-0000-4000-8000-000000000001'
+    )
+  )), now());
+  perform set_config('app.test_visit_move', (v_move->0->>'status'), true);
+end $$;
+
+select is(
+  jsonb_build_array(
+    current_setting('app.test_visit_move'),
+    (select (patient_id = 'aaaaaaaa-0000-4000-8000-000000000001' and is_emergency = true and is_walk_in = false)::text from public.visits where id = 'eeeeeeee-0000-4000-8000-000000000004')
+  )::text,
+  '["ok", "true"]',
+  'visit.move assigns unknown emergency visit to patient while keeping is_emergency'
 );
 
 reset role;

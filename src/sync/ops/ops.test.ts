@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { parseOpPayload } from '@/sync/ops'
+import { describeOpReason, hasTechnicalJargon } from '@/sync/opReasonMessages'
+import { OP_REASONS, parseOpPayload } from '@/sync/ops'
 import { pushOpsBatchSchema } from '@/sync/ops/types'
 
 const VALID_UUID_1 = '11111111-1111-4111-8111-111111111111'
@@ -210,5 +211,148 @@ describe('Stage 2 Part 1 Zod op schemas', () => {
         op_device_time: '2026-12-24T10:15:00.000Z',
       }).success,
     ).toBe(false)
+  })
+
+  it('validates Stage 4 cashier op payloads strictly', () => {
+    expect(
+      parseOpPayload('visit.open', {
+        id: VALID_UUID_1,
+        patient_id: VALID_UUID_2,
+        visit_number: 'V-00001',
+        opened_at: '2026-12-25T10:00:00.000Z',
+        is_walk_in: false,
+        buyer_name: null,
+        is_emergency: false,
+        items: [
+          {
+            id: VALID_UUID_3,
+            kind: 'service',
+            service_id: VALID_UUID_1,
+            product_id: null,
+            name: 'Consultation',
+            unit_name: 'visit',
+            unit_size: 1,
+            quantity: 2,
+            unit_price: 2500,
+            amount: 5000,
+            given_at: null,
+          },
+        ],
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('visit.open', {
+        id: VALID_UUID_1,
+        patient_id: null,
+        visit_number: 'V-00002',
+        opened_at: '2026-12-25T10:00:00.000Z',
+        is_walk_in: true,
+        buyer_name: 'Alice',
+        is_emergency: false,
+        items: [],
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('bill.add_items', {
+        visit_id: VALID_UUID_1,
+        items: [
+          {
+            id: VALID_UUID_2,
+            kind: 'service',
+            service_id: VALID_UUID_3,
+            product_id: null,
+            name: 'Bad amount',
+            unit_name: 'visit',
+            unit_size: 1,
+            quantity: 2,
+            unit_price: 1500,
+            amount: 2000,
+            given_at: null,
+          },
+        ],
+      }).success,
+    ).toBe(false)
+
+    expect(
+      parseOpPayload('visit.move', {
+        visit_id: VALID_UUID_1,
+        target_patient_id: VALID_UUID_2,
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('bill.cancel_item', {
+        bill_item_id: VALID_UUID_1,
+        reason: 'Entered by mistake',
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('bill.set_price', {
+        bill_item_id: VALID_UUID_1,
+        unit_price: 4500,
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('payment.record', {
+        id: VALID_UUID_1,
+        visit_id: VALID_UUID_2,
+        receipt_number: 'C1-00001',
+        kind: 'payment',
+        method: 'cash',
+        amount: 5000,
+        reference: null,
+        taken_at: '2026-12-25T10:05:00.000Z',
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('payment.refund', {
+        id: VALID_UUID_1,
+        visit_id: VALID_UUID_2,
+        corrects_payment_id: VALID_UUID_3,
+        receipt_number: 'C1-00002',
+        amount: 2000,
+        reason: 'Overcharged',
+        taken_at: '2026-12-25T10:10:00.000Z',
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('payment.correct', {
+        visit_id: VALID_UUID_1,
+        corrects_payment_id: VALID_UUID_2,
+        correction_payment_id: VALID_UUID_3,
+        correction_receipt_number: 'C1-00003',
+        new_payment_id: null,
+        new_receipt_number: null,
+        new_method: '',
+        new_amount: 0,
+        new_reference: null,
+        reason: 'Never taken',
+      }).success,
+    ).toBe(true)
+
+    expect(
+      parseOpPayload('cash.close', {
+        id: VALID_UUID_1,
+        closed_at: '2026-12-25T18:00:00.000Z',
+        counted_cash: 15000,
+        note: 'All good',
+        payment_ids: [VALID_UUID_2],
+      }).success,
+    ).toBe(true)
+
+    for (const code of OP_REASONS) {
+      const en = describeOpReason(code, 'en')
+      const fr = describeOpReason(code, 'fr')
+      expect(en.length).toBeGreaterThan(5)
+      expect(fr.length).toBeGreaterThan(5)
+      expect(hasTechnicalJargon(en)).toBe(false)
+      expect(hasTechnicalJargon(fr)).toBe(false)
+    }
   })
 })
