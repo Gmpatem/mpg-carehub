@@ -1,5 +1,6 @@
 import Dexie, { type Table } from 'dexie'
 import { hospitalDbName, normalizeHospitalCode } from '@/config/hospital'
+import { buildPatientSearchTokens } from '@/rules/patients'
 import type {
   BatchRecord,
   BedStayRecord,
@@ -133,6 +134,21 @@ export class CareHubDatabase extends Dexie {
           }
         }
         await settingsTable.put({ key: 'local_op_seq', value: nextSeq })
+      })
+
+    // v3 adds multi-entry *search_tokens on patients while preserving all existing rows
+    this.version(3)
+      .stores({
+        patients:
+          '&id, clinic_id, patient_number, full_name, phone, seq, created_at, *search_tokens',
+      })
+      .upgrade(async (tx) => {
+        const patientsTable = tx.table<PatientRecord, string>('patients')
+        await patientsTable.toCollection().modify((patient) => {
+          if (!Array.isArray(patient.search_tokens)) {
+            patient.search_tokens = buildPatientSearchTokens(patient)
+          }
+        })
       })
   }
 }

@@ -3,11 +3,13 @@ import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
 import type {
   ComputerConfig,
   LocalOpRecord,
+  PatientRecord,
   PendingMarkRecord,
   ServerShadowRecord,
   SyncStateMeta,
   SyncedTableName,
 } from '@/db/types'
+import { buildPatientSearchTokens } from '@/rules/patients'
 import { callStaffRpc } from '@/sync/client'
 
 export const PULL_PAGE_LIMIT = 2000
@@ -242,7 +244,16 @@ export async function applyPullPage(
             }
           }
 
-          rowsToPut.push(incoming.row)
+          const rowToWrite =
+            tableName === 'patients'
+              ? {
+                  ...incoming.row,
+                  search_tokens: buildPatientSearchTokens(
+                    incoming.row as unknown as PatientRecord,
+                  ),
+                }
+              : incoming.row
+          rowsToPut.push(rowToWrite)
           appliedCount += 1
         }
 

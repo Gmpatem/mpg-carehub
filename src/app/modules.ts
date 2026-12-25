@@ -154,6 +154,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     id: 'patients',
     module: 'patients',
     allowedRoles: ['cashier'],
+    hasNestedRoutes: true,
     path: 'patients',
     labelKey: 'common:menu.patients',
     Icon: Users,

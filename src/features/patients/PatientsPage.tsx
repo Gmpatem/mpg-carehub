@@ -1,12 +1,26 @@
-import { useTranslation } from 'react-i18next'
-import { EmptyState } from '@/components/shared/EmptyState'
-import { ListPage } from '@/components/shared/ListPage'
+import { Navigate, Route, Routes, useParams } from 'react-router'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { PatientDetailView } from '@/features/patients/PatientDetailView'
+import { PatientListView } from '@/features/patients/PatientListView'
+import { PatientNewView } from '@/features/patients/PatientNewView'
 
 export function PatientsPage() {
-  const { t } = useTranslation('patients')
+  const { code = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+
   return (
-    <ListPage title={t('title')}>
-      <EmptyState title={t('emptyTitle')} body={t('emptyBody')} />
-    </ListPage>
+    <Routes>
+      <Route index element={<PatientListView />} />
+      <Route path="new" element={<PatientNewView />} />
+      <Route path=":patientId" element={<PatientDetailView />} />
+      <Route
+        path="*"
+        element={
+          <Navigate to={hospitalPath(normalizedCode, 'patients')} replace />
+        }
+      />
+    </Routes>
   )
 }
+
+export default PatientsPage

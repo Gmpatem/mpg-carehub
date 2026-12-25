@@ -234,6 +234,7 @@ describe('Settings Services, Drugs, Prices and Product (Stage 3 Step 6)', () => 
       expect(
         (await getHospitalDb(CODE).products.get(expectedProdId))?.active,
       ).toBe(false)
+      expect(firstCheckbox).not.toBeChecked()
     })
     await user.click(firstCheckbox)
     await waitFor(async () => {

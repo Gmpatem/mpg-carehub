@@ -98,6 +98,8 @@ export interface PatientRecord {
   created_by: string
   created_at: string
   seq: number
+  /** Client-only accent/case-folded tokens indexed in Dexie for < 100 ms prefix search. */
+  search_tokens?: string[]
 }
 
 export interface VisitRecord {

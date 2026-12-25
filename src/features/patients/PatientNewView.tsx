@@ -1,0 +1,507 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router'
+import { Choice, type ChoiceOption } from '@/components/shared/Choice'
+import { Field } from '@/components/shared/Field'
+import { FieldGroup } from '@/components/shared/FieldGroup'
+import { Money } from '@/components/shared/Money'
+import { Notice } from '@/components/shared/Notice'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { SidePanel } from '@/components/shared/SidePanel'
+import { BodyText, HelpText } from '@/components/shared/Text'
+import { WorkPage } from '@/components/shared/WorkPage'
+import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb } from '@/db/database'
+import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
+import { useHospitalRecord } from '@/db/hospital'
+import {
+  findDuplicateCandidates,
+  findSharedPhonePatient,
+  useNextPatientNumberPreview,
+  type DuplicateCandidateInfo,
+} from '@/db/patients'
+import { saveNewPatientOp } from '@/features/patients/patientOps'
+import { formatDate } from '@/lib/format'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import { ageFromBirthDate, birthDateFromAge } from '@/rules/patients'
+
+const NEW_PATIENT_DRAFT_SCREEN = 'patients_new'
+
+interface NewPatientLocationState {
+  initialName?: string
+}
+
+export function PatientNewView() {
+  const { code = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['patients', 'common'])
+  const navigate = useNavigate()
+  const location = useLocation()
+  const locationState = location.state as NewPatientLocationState | null
+  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+
+  const clinic = useHospitalRecord(normalizedCode)
+  const currency = clinic?.currency ?? 'XAF'
+  const nextNumberPreview = useNextPatientNumberPreview(normalizedCode)
+
+  const [fallbackStaffId, setFallbackStaffId] = useState('')
+  useEffect(() => {
+    if (outletCtx?.activeStaffId || !normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .local_staff_auth.toCollection()
+      .first()
+      .then((staff) => {
+        if (!cancelled && staff) setFallbackStaffId(staff.staff_id)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [outletCtx?.activeStaffId, normalizedCode])
+  const staffId = outletCtx?.activeStaffId || fallbackStaffId
+
+  const [fullName, setFullName] = useState(
+    () => locationState?.initialName ?? '',
+  )
+  const [phone, setPhone] = useState('')
+  const [sex, setSex] = useState<'female' | 'male' | ''>('')
+  const [age, setAge] = useState('')
+  const [ageUnit, setAgeUnit] = useState<'years' | 'months'>('years')
+
+  const [errors, setErrors] = useState<{
+    fullName?: string
+    sex?: string
+    age?: string
+    server?: string
+  }>({})
+
+  const [sharedPhoneRemark, setSharedPhoneRemark] = useState(false)
+  const [candidates, setCandidates] = useState<DuplicateCandidateInfo[]>([])
+  const [dismissedKey, setDismissedKey] = useState('')
+  const { submitting, runLocked } = useSubmitLock()
+
+  const fullNameInputRef = useRef<HTMLInputElement>(null)
+  const draftTimerRef = useRef<number | null>(null)
+  const draftLoadedRef = useRef(false)
+
+  // Restore saved draft when returning (unless prefilled from Search no-match button)
+  useEffect(() => {
+    if (!normalizedCode || !staffId || draftLoadedRef.current) return
+    draftLoadedRef.current = true
+    if (locationState?.initialName) return
+    let cancelled = false
+    void readPersonDraft(
+      normalizedCode,
+      staffId,
+      NEW_PATIENT_DRAFT_SCREEN,
+    ).then((draft) => {
+      if (cancelled || !draft) return
+      if (typeof draft.data.fullName === 'string')
+        setFullName(draft.data.fullName)
+      if (typeof draft.data.phone === 'string') setPhone(draft.data.phone)
+      if (draft.data.sex === 'female' || draft.data.sex === 'male') {
+        setSex(draft.data.sex)
+      }
+      if (typeof draft.data.age === 'string') setAge(draft.data.age)
+      if (draft.data.ageUnit === 'years' || draft.data.ageUnit === 'months') {
+        setAgeUnit(draft.data.ageUnit)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedCode, staffId, locationState?.initialName])
+
+  const scheduleDraftSave = useCallback(
+    (next: {
+      fullName: string
+      phone: string
+      sex: 'female' | 'male' | ''
+      age: string
+      ageUnit: 'years' | 'months'
+    }) => {
+      if (!normalizedCode || !staffId) return
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+      }
+      draftTimerRef.current = window.setTimeout(() => {
+        draftTimerRef.current = null
+        if (
+          !next.fullName.trim() &&
+          !next.phone.trim() &&
+          !next.sex &&
+          !next.age.trim()
+        ) {
+          void clearPersonDraft(
+            normalizedCode,
+            staffId,
+            NEW_PATIENT_DRAFT_SCREEN,
+          )
+          return
+        }
+        void savePersonDraft(
+          normalizedCode,
+          staffId,
+          NEW_PATIENT_DRAFT_SCREEN,
+          next,
+        )
+      }, 150)
+    },
+    [normalizedCode, staffId],
+  )
+
+  useEffect(() => {
+    return () => {
+      if (draftTimerRef.current !== null) {
+        window.clearTimeout(draftTimerRef.current)
+      }
+    }
+  }, [])
+
+  // Look up potential duplicates + shared phone remark cleanly by index
+  useEffect(() => {
+    let cancelled = false
+    const timer = window.setTimeout(() => {
+      void Promise.all([
+        findDuplicateCandidates(normalizedCode, fullName, phone),
+        findSharedPhonePatient(normalizedCode, phone),
+      ]).then(([dups, hasSharedPhone]) => {
+        if (cancelled) return
+        setCandidates(dups)
+        setSharedPhoneRemark(hasSharedPhone)
+      })
+    }, 80)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [normalizedCode, fullName, phone])
+
+  const candidateKey = candidates.map((c) => c.patient.id).join(',')
+  const showDuplicatePanel =
+    candidates.length > 0 && candidateKey !== dismissedKey
+
+  const sexOptions: ChoiceOption<'female' | 'male'>[] = useMemo(
+    () => [
+      { value: 'female', label: t('patients:sexFemale') },
+      { value: 'male', label: t('patients:sexMale') },
+    ],
+    [t],
+  )
+
+  const ageUnitOptions: ChoiceOption<'years' | 'months'>[] = useMemo(
+    () => [
+      { value: 'years', label: t('patients:ageUnitYears') },
+      { value: 'months', label: t('patients:ageUnitMonths') },
+    ],
+    [t],
+  )
+
+  const handleCancel = useCallback(() => {
+    if (staffId && normalizedCode) {
+      void clearPersonDraft(normalizedCode, staffId, NEW_PATIENT_DRAFT_SCREEN)
+    }
+    void navigate(hospitalPath(normalizedCode, 'patients'))
+  }, [staffId, normalizedCode, navigate])
+
+  const handleSave = useCallback(() => {
+    if (!clinic) return
+    const trimmedName = fullName.trim()
+    const cleanAge = age.replace(/\s+/g, '').trim()
+    const nextErrors: typeof errors = {}
+
+    if (!trimmedName) nextErrors.fullName = t('patients:fullNameRequired')
+    if (!sex) nextErrors.sex = t('patients:sexRequired')
+    if (!cleanAge) {
+      nextErrors.age = t('patients:ageRequired')
+    } else if (!/^\d+$/.test(cleanAge) || Number(cleanAge) > 120) {
+      nextErrors.age = t('patients:ageInvalid')
+    }
+
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors)
+      return
+    }
+
+    const birthDate = birthDateFromAge(Number(cleanAge), ageUnit)
+    const newId = crypto.randomUUID()
+
+    void runLocked(async () => {
+      try {
+        setErrors({})
+        if (draftTimerRef.current !== null) {
+          window.clearTimeout(draftTimerRef.current)
+          draftTimerRef.current = null
+        }
+        await saveNewPatientOp({
+          hospitalCode: normalizedCode,
+          clinicId: clinic.id,
+          staffId: staffId || undefined,
+          payload: {
+            id: newId,
+            full_name: trimmedName,
+            phone: phone.trim() ? phone.trim() : null,
+            sex: sex as 'female' | 'male',
+            birth_date: birthDate,
+            birth_date_is_estimated: true,
+            is_unknown_patient: false,
+          },
+          clearDraftScreen: NEW_PATIENT_DRAFT_SCREEN,
+        })
+        void navigate(hospitalPath(normalizedCode, `patients/${newId}`), {
+          replace: true,
+        })
+      } catch (err) {
+        const message = err instanceof Error ? err.message : ''
+        setErrors({
+          server:
+            message === 'no_reserved_patient_numbers'
+              ? t('patients:noReservedPatientNumbers')
+              : t('patients:saveFailed'),
+        })
+      }
+    })
+  }, [
+    clinic,
+    fullName,
+    age,
+    sex,
+    ageUnit,
+    runLocked,
+    normalizedCode,
+    staffId,
+    phone,
+    navigate,
+    t,
+  ])
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        handleCancel()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [handleCancel])
+
+  const formatCandidateAge = (birthDate: string | null) => {
+    const computed = ageFromBirthDate(birthDate)
+    if (!computed) return t('patients:notGiven')
+    return computed.unit === 'months'
+      ? t('patients:ageMonths', { count: computed.value })
+      : t('patients:ageYears', { count: computed.value })
+  }
+
+  const primaryCandidate = candidates[0] ?? null
+
+  const sidePanel =
+    showDuplicatePanel && primaryCandidate ? (
+      <SidePanel
+        title={t('patients:samePersonHeading')}
+        actions={
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="main"
+              size="lg"
+              onClick={() => {
+                if (staffId) {
+                  void clearPersonDraft(
+                    normalizedCode,
+                    staffId,
+                    NEW_PATIENT_DRAFT_SCREEN,
+                  )
+                }
+                void navigate(
+                  hospitalPath(
+                    normalizedCode,
+                    `patients/${primaryCandidate.patient.id}`,
+                  ),
+                )
+              }}
+            >
+              {t('patients:yesOpenRecord')}
+            </Button>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setDismissedKey(candidateKey)}
+            >
+              {t('patients:noRegisterNew')}
+            </Button>
+          </div>
+        }
+      >
+        <div className="flex flex-col gap-3">
+          <HelpText>{t('patients:samePersonHelp')}</HelpText>
+          {candidates.map((cand) => (
+            <div key={cand.patient.id} className="flex flex-col gap-1">
+              <Separator />
+              <BodyText weight="bold">{cand.patient.full_name}</BodyText>
+              <HelpText>
+                {[
+                  cand.patient.patient_number,
+                  cand.patient.sex === 'female'
+                    ? t('patients:sexFemale').toLowerCase()
+                    : cand.patient.sex === 'male'
+                      ? t('patients:sexMale').toLowerCase()
+                      : null,
+                  formatCandidateAge(cand.patient.birth_date),
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              </HelpText>
+              {cand.lastVisitAt ? (
+                <HelpText>
+                  {t('patients:candidateLastVisit', {
+                    date: formatDate(cand.lastVisitAt, i18n.language),
+                  })}
+                </HelpText>
+              ) : null}
+              {cand.balance > 0 ? (
+                <Notice
+                  tone="warn"
+                  title={t('patients:olderDebt', { amount: '' })}
+                  action={
+                    <Money
+                      amount={cand.balance}
+                      currency={currency}
+                      locale={i18n.language}
+                      showCurrency
+                    />
+                  }
+                />
+              ) : null}
+            </div>
+          ))}
+        </div>
+      </SidePanel>
+    ) : (
+      <SidePanel
+        title={t('patients:newNumberHeading')}
+        amountValue={nextNumberPreview ?? t('patients:newNumberUnavailable')}
+        warnings={
+          errors.server ? (
+            <Notice tone="bad" title={errors.server} />
+          ) : undefined
+        }
+        actions={
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="main"
+              size="lg"
+              shortcut="Enter"
+              loading={submitting}
+              onClick={handleSave}
+            >
+              {t('patients:savePatient')}
+            </Button>
+            <Button
+              type="button"
+              variant="other"
+              shortcut="Esc"
+              onClick={handleCancel}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+          </div>
+        }
+      >
+        <HelpText>{t('patients:newNumberHelp')}</HelpText>
+      </SidePanel>
+    )
+
+  return (
+    <WorkPage title={t('patients:newPatientTitle')} panel={sidePanel}>
+      <SectionCard>
+        <form
+          className="flex flex-col gap-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            handleSave()
+          }}
+        >
+          <Field
+            label={t('patients:fullNameLabel')}
+            inputRef={fullNameInputRef}
+            autoFocus
+            maxLength={200}
+            value={fullName}
+            error={errors.fullName}
+            onChange={(val) => {
+              setFullName(val)
+              if (errors.fullName)
+                setErrors((p) => ({ ...p, fullName: undefined }))
+              scheduleDraftSave({ fullName: val, phone, sex, age, ageUnit })
+            }}
+          />
+
+          <Field
+            label={t('patients:phoneOptionalLabel')}
+            type="tel"
+            maxLength={40}
+            value={phone}
+            help={t('patients:phoneHelp')}
+            onChange={(val) => {
+              setPhone(val)
+              scheduleDraftSave({ fullName, phone: val, sex, age, ageUnit })
+            }}
+          />
+          {sharedPhoneRemark ? (
+            <Notice tone="info" title={t('patients:sharedPhoneRemark')} />
+          ) : null}
+
+          <div className="flex flex-wrap items-start gap-6">
+            <FieldGroup label={t('patients:sexLabel')} error={errors.sex}>
+              <Choice
+                ariaLabel={t('patients:sexLabel')}
+                options={sexOptions}
+                value={sex}
+                onChange={(val) => {
+                  setSex(val)
+                  if (errors.sex) setErrors((p) => ({ ...p, sex: undefined }))
+                  scheduleDraftSave({ fullName, phone, sex: val, age, ageUnit })
+                }}
+              />
+            </FieldGroup>
+
+            <div className="flex items-end gap-2">
+              <Field
+                label={t('patients:ageLabel')}
+                type="number-formatted"
+                locale={i18n.language}
+                maxLength={3}
+                value={age}
+                error={errors.age}
+                onChange={(val) => {
+                  setAge(val)
+                  if (errors.age) setErrors((p) => ({ ...p, age: undefined }))
+                  scheduleDraftSave({ fullName, phone, sex, age: val, ageUnit })
+                }}
+              />
+              <Choice<'years' | 'months'>
+                ariaLabel={t('patients:ageUnitAria')}
+                options={ageUnitOptions}
+                value={ageUnit}
+                onChange={(val) => {
+                  setAgeUnit(val)
+                  scheduleDraftSave({ fullName, phone, sex, age, ageUnit: val })
+                }}
+              />
+            </div>
+          </div>
+        </form>
+      </SectionCard>
+    </WorkPage>
+  )
+}

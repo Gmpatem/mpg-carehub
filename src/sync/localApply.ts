@@ -12,6 +12,7 @@ import type {
   ServiceRecord,
   SyncedTableName,
 } from '@/db/types'
+import { buildPatientSearchTokens, formatPatientNumber } from '@/rules/patients'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
 
 export interface OpMakerInfo {
@@ -39,10 +40,6 @@ export interface EnqueueOpOptions {
 
 export interface EnqueueOpResult extends LocalOpRecord {
   needsPatientNumberReplenish: boolean
-}
-
-function formatPatientNumber(seqNum: number): string {
-  return `P-${String(seqNum).padStart(4, '0')}`
 }
 
 export async function allocateNextLocalOpSeq(
@@ -196,6 +193,7 @@ export async function enqueueAndApplyOp(
           created_at: createdAt,
           seq: existing?.seq ?? 0,
         }
+        record.search_tokens = buildPatientSearchTokens(record)
         affected.push({ table: 'patients', id })
 
         if (!existing) {
@@ -324,6 +322,7 @@ export async function enqueueAndApplyOp(
                 : null
               : existing.next_of_kin,
         }
+        updated.search_tokens = buildPatientSearchTokens(updated)
         await db.patients.put(updated)
         affected.push({ table: 'patients', id })
       } else if (options.type === 'service.save') {

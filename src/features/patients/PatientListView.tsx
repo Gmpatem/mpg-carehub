@@ -1,0 +1,250 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { EmptyState } from '@/components/shared/EmptyState'
+import { Field } from '@/components/shared/Field'
+import { ListPage } from '@/components/shared/ListPage'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Money } from '@/components/shared/Money'
+import { Status } from '@/components/shared/Status'
+import { Button } from '@/components/ui/button'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { useHospitalRecord } from '@/db/hospital'
+import {
+  PATIENTS_PAGE_SIZE,
+  usePatientsPageList,
+  type PatientListRow,
+} from '@/db/patients'
+import { formatDate } from '@/lib/format'
+import { ageFromBirthDate } from '@/rules/patients'
+import { roleAllowsAction } from '@/rules/permissions'
+
+export function PatientListView() {
+  const { code = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['patients', 'common'])
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<
+    { activeStaffRoles?: readonly string[] } | undefined
+  >()
+
+  const clinic = useHospitalRecord(normalizedCode)
+  const currency = clinic?.currency ?? 'XAF'
+  const canCreate = outletCtx?.activeStaffRoles
+    ? roleAllowsAction(outletCtx.activeStaffRoles, 'patient.create')
+    : true
+
+  const [query, setQuery] = useState('')
+  const [limit, setLimit] = useState(PATIENTS_PAGE_SIZE)
+  const snapshot = usePatientsPageList(normalizedCode, query, limit)
+
+  const openNewPatient = useCallback(
+    (initialName?: string) => {
+      void navigate(hospitalPath(normalizedCode, 'patients/new'), {
+        state: initialName ? { initialName } : undefined,
+      })
+    },
+    [navigate, normalizedCode],
+  )
+
+  useEffect(() => {
+    if (!canCreate) return
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === 'F2' &&
+        !e.repeat &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey
+      ) {
+        e.preventDefault()
+        openNewPatient()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [canCreate, openNewPatient])
+
+  const formatAge = useCallback(
+    (birthDate: string | null) => {
+      const age = ageFromBirthDate(birthDate)
+      if (!age) return ''
+      return age.unit === 'months'
+        ? t('patients:ageMonths', { count: age.value })
+        : t('patients:ageYears', { count: age.value })
+    },
+    [t],
+  )
+
+  const formatSex = useCallback(
+    (sex: PatientListRow['patient']['sex'], isUnknown: boolean) => {
+      if (isUnknown || sex === 'unknown') return ''
+      return sex === 'female' ? t('patients:sexFemale') : t('patients:sexMale')
+    },
+    [t],
+  )
+
+  const columns: DataTableColumn<PatientListRow>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        header: t('patients:colPatient'),
+        render: (row) => (
+          <div className="flex flex-wrap items-center gap-2">
+            <span>
+              {row.patient.is_unknown_patient
+                ? t('patients:unknownPatient')
+                : row.patient.full_name}
+            </span>
+            {row.isPending ? (
+              <Status tone="warn" label={t('patients:statusWaiting')} />
+            ) : row.isRejected ? (
+              <Status tone="bad" label={t('patients:statusNotSaved')} />
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        key: 'number',
+        header: t('patients:colNumber'),
+        render: (row) => row.patient.patient_number,
+      },
+      {
+        key: 'sex',
+        header: t('patients:colSex'),
+        render: (row) =>
+          formatSex(row.patient.sex, row.patient.is_unknown_patient),
+      },
+      {
+        key: 'age',
+        header: t('patients:colAge'),
+        render: (row) => formatAge(row.patient.birth_date),
+      },
+      {
+        key: 'phone',
+        header: t('patients:colPhone'),
+        render: (row) => row.patient.phone ?? '',
+      },
+      {
+        key: 'lastVisit',
+        header: t('patients:colLastVisit'),
+        render: (row) =>
+          row.lastVisitAt ? formatDate(row.lastVisitAt, i18n.language) : '',
+      },
+      {
+        key: 'balance',
+        header: t('patients:colBalance'),
+        align: 'right',
+        render: (row) => (
+          <Money
+            amount={row.balance}
+            currency={currency}
+            locale={i18n.language}
+          />
+        ),
+      },
+    ],
+    [t, formatSex, formatAge, i18n.language, currency],
+  )
+
+  const cleanQuery = query.trim()
+
+  const searchControl = (
+    <Field
+      label={t('patients:findPatientLabel')}
+      placeholder={t('patients:findPatientPlaceholder')}
+      autoFocus
+      value={query}
+      onChange={(next) => {
+        setQuery(next)
+        if (!next.trim()) setLimit(PATIENTS_PAGE_SIZE)
+      }}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && query) {
+          e.preventDefault()
+          setQuery('')
+          return
+        }
+        if (e.key === 'Enter' && snapshot && snapshot.rows.length === 1) {
+          e.preventDefault()
+          const only = snapshot.rows[0]
+          void navigate(hospitalPath(normalizedCode, `patients/${only.id}`))
+        }
+      }}
+    />
+  )
+
+  const emptyState = cleanQuery ? (
+    <EmptyState
+      title={t('patients:nobodyMatches', { query: cleanQuery })}
+      body={t('patients:nobodyMatchesHint')}
+      action={
+        canCreate ? (
+          <Button
+            type="button"
+            variant="main"
+            onClick={() => openNewPatient(cleanQuery)}
+          >
+            {t('patients:registerNamed', { query: cleanQuery })}
+          </Button>
+        ) : undefined
+      }
+    />
+  ) : (
+    <EmptyState
+      title={t('patients:noPatientsTitle')}
+      body={t('patients:noPatientsBody')}
+    />
+  )
+
+  return (
+    <ListPage
+      title={t('patients:title')}
+      subtitle={
+        snapshot
+          ? t('patients:patientCount', { count: snapshot.totalCount })
+          : undefined
+      }
+      action={
+        canCreate ? (
+          <Button
+            type="button"
+            variant="main"
+            shortcut="F2"
+            onClick={() => openNewPatient()}
+          >
+            {t('patients:newPatient')}
+          </Button>
+        ) : undefined
+      }
+      controls={searchControl}
+    >
+      {!snapshot ? (
+        <LoadingRows rows={6} />
+      ) : (
+        <div className="flex flex-col gap-3">
+          <DataTable
+            columns={columns}
+            rows={snapshot.rows}
+            empty={emptyState}
+            onRowOpen={(row) =>
+              void navigate(hospitalPath(normalizedCode, `patients/${row.id}`))
+            }
+          />
+          {snapshot.hasMore && !cleanQuery ? (
+            <div>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setLimit((prev) => prev + PATIENTS_PAGE_SIZE)}
+              >
+                {t('common:actions.showMore')}
+              </Button>
+            </div>
+          ) : null}
+        </div>
+      )}
+    </ListPage>
+  )
+}

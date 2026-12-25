@@ -1,6 +1,7 @@
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
-import type { LocalOpRecord } from '@/db/types'
+import type { LocalOpRecord, PatientRecord } from '@/db/types'
+import { buildPatientSearchTokens } from '@/rules/patients'
 import {
   callStaffRpc,
   deactivateStaffLocally,
@@ -552,6 +553,12 @@ export async function setAsideRejectedOpChain(
           const tbl = db.table(shadow.table)
           if (shadow.row === null) {
             await tbl.delete(shadow.record_id)
+          } else if (shadow.table === 'patients') {
+            const pRow = shadow.row as unknown as PatientRecord
+            await tbl.put({
+              ...pRow,
+              search_tokens: buildPatientSearchTokens(pRow),
+            })
           } else {
             await tbl.put(shadow.row)
           }
