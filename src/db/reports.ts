@@ -1,0 +1,991 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb } from '@/db/database'
+import type {
+  CashClosingRecord,
+  ClinicRecord,
+  DeviceRecord,
+  IssueRecord,
+  PatientRecord,
+  PaymentRecord,
+  StaffRecord,
+  SyncStateMeta,
+  VisitRecord,
+} from '@/db/types'
+import { datePartsInTimeZone, hospitalDayRangeUtcIso } from '@/lib/format'
+import { computeRoomCharges, type RoomChargeRule } from '@/rules/admission'
+import {
+  computeDayMoneyReport,
+  computeDebtsReport,
+  computeMonthMoneyReport,
+  computeNotClosedYetRows,
+  computeStockReportSummary,
+  daysInMonthKey,
+  monthKeyFromDateKey,
+  shiftDateKey,
+  shiftMonthKey,
+  type DayMoneyReport,
+  type DebtsReportSummary,
+  type MonthMoneyReport,
+  type NotClosedYetRow,
+  type ReportBillItemInput,
+  type ReportPaymentInput,
+  type StockReportSummary,
+} from '@/rules/reports'
+
+function dateKeyRangeUtcIso(
+  fromDateKey: string,
+  toDateKey: string,
+  timeZone?: string | null,
+): { startIso: string; endIso: string } {
+  const fromDate = new Date(`${fromDateKey}T12:00:00Z`)
+  const toDate = new Date(`${toDateKey}T12:00:00Z`)
+  // Use hospitalDayRangeUtcIso on noon UTC of each dateKey (safe for UTC-11..UTC+12)
+  const { startIso } = hospitalDayRangeUtcIso(fromDate, timeZone)
+  const { endIso } = hospitalDayRangeUtcIso(toDate, timeZone)
+  return { startIso, endIso }
+}
+
+function monthRangeUtcIso(
+  monthKey: string,
+  timeZone?: string | null,
+): { startIso: string; endIso: string } {
+  const days = daysInMonthKey(monthKey)
+  if (days.length === 0) {
+    return hospitalDayRangeUtcIso(new Date(), timeZone)
+  }
+  return dateKeyRangeUtcIso(days[0]!, days[days.length - 1]!, timeZone)
+}
+
+async function loadMoneyInputsForRange(
+  hospitalCode: string,
+  clinicId: string,
+  fromDateKey: string,
+  toDateKey: string,
+  timeZone: string | null,
+) {
+  const db = getHospitalDb(hospitalCode)
+  const { startIso, endIso } = dateKeyRangeUtcIso(
+    fromDateKey,
+    toDateKey,
+    timeZone,
+  )
+
+  const [
+    createdItems,
+    givenItems,
+    dischargedVisits,
+    paymentsInRange,
+    services,
+    staffList,
+  ] = await Promise.all([
+    db.bill_items
+      .where('created_at')
+      .between(startIso, endIso, true, true)
+      .toArray(),
+    db.bill_items
+      .where('given_at')
+      .between(startIso, endIso, true, true)
+      .toArray(),
+    db.visits
+      .where('discharged_at')
+      .between(startIso, endIso, true, true)
+      .toArray(),
+    db.payments
+      .where('taken_at')
+      .between(startIso, endIso, true, true)
+      .toArray(),
+    db.services.where('clinic_id').equals(clinicId).toArray(),
+    db.staff.where('clinic_id').equals(clinicId).toArray(),
+  ])
+
+  const dischargedIds = dischargedVisits
+    .filter((v) => v.clinic_id === clinicId)
+    .map((v) => v.id)
+  const roomItems =
+    dischargedIds.length > 0
+      ? (
+          await db.bill_items.where('visit_id').anyOf(dischargedIds).toArray()
+        ).filter((it) => it.kind === 'room')
+      : []
+
+  const itemMap = new Map<string, ReportBillItemInput>()
+  for (const it of [...createdItems, ...givenItems, ...roomItems]) {
+    if (it.clinic_id !== clinicId) continue
+    itemMap.set(it.id, it)
+  }
+
+  // Include minus lines that take back items in range, plus originals of minus lines in range
+  const inRangeIds = Array.from(itemMap.keys())
+  const [childReturns, parentRefs] = await Promise.all([
+    inRangeIds.length > 0
+      ? db.bill_items.where('takes_back_item_id').anyOf(inRangeIds).toArray()
+      : Promise.resolve([]),
+    (async () => {
+      const parentIds = Array.from(
+        new Set(
+          Array.from(itemMap.values())
+            .map((i) => i.takes_back_item_id)
+            .filter((x): x is string => Boolean(x) && !itemMap.has(x!)),
+        ),
+      )
+      return parentIds.length > 0 ? db.bill_items.bulkGet(parentIds) : []
+    })(),
+  ])
+
+  const itemLookup = new Map<string, ReportBillItemInput>(itemMap)
+  for (const child of childReturns) {
+    if (child.clinic_id === clinicId) {
+      itemMap.set(child.id, child)
+      itemLookup.set(child.id, child)
+    }
+  }
+  for (const parent of parentRefs) {
+    if (parent && parent.clinic_id === clinicId) {
+      itemLookup.set(parent.id, parent)
+    }
+  }
+
+  // Load any missing visits needed for room discharge dates
+  const neededVisitIds = new Set<string>()
+  for (const it of itemLookup.values()) {
+    if (it.kind === 'room') neededVisitIds.add(it.visit_id)
+  }
+  const visitDischargedAtById = new Map<string, string | null>()
+  for (const v of dischargedVisits) {
+    visitDischargedAtById.set(v.id, v.discharged_at)
+  }
+  const missingVisitIds = Array.from(neededVisitIds).filter(
+    (id) => !visitDischargedAtById.has(id),
+  )
+  if (missingVisitIds.length > 0) {
+    const extraVisits = await db.visits.bulkGet(missingVisitIds)
+    for (const v of extraVisits) {
+      if (v) visitDischargedAtById.set(v.id, v.discharged_at)
+    }
+  }
+
+  // Load original payments referenced by corrections (for cashier attribution)
+  const paymentMap = new Map<string, PaymentRecord>()
+  for (const p of paymentsInRange) {
+    if (p.clinic_id === clinicId) paymentMap.set(p.id, p)
+  }
+  const paymentLookup = new Map<string, ReportPaymentInput>(paymentMap)
+  let toFetchParentIds = Array.from(
+    new Set(
+      Array.from(paymentMap.values())
+        .map((p) => p.corrects_payment_id)
+        .filter((x): x is string => Boolean(x) && !paymentLookup.has(x!)),
+    ),
+  )
+  for (let depth = 0; depth < 5 && toFetchParentIds.length > 0; depth++) {
+    const parents = await db.payments.bulkGet(toFetchParentIds)
+    const nextIds: string[] = []
+    for (const p of parents) {
+      if (!p || p.clinic_id !== clinicId) continue
+      paymentLookup.set(p.id, p)
+      if (p.corrects_payment_id && !paymentLookup.has(p.corrects_payment_id)) {
+        nextIds.push(p.corrects_payment_id)
+      }
+    }
+    toFetchParentIds = Array.from(new Set(nextIds))
+  }
+
+  // Resolve visit & patient info for refund rows
+  const refundVisitIds = Array.from(
+    new Set(
+      Array.from(paymentMap.values())
+        .filter((p) => p.kind === 'refund')
+        .map((p) => p.visit_id),
+    ),
+  )
+  const refundVisits =
+    refundVisitIds.length > 0 ? await db.visits.bulkGet(refundVisitIds) : []
+  const refundPatientIds = Array.from(
+    new Set(
+      refundVisits
+        .filter((v): v is VisitRecord => Boolean(v?.patient_id))
+        .map((v) => v.patient_id!),
+    ),
+  )
+  const refundPatients =
+    refundPatientIds.length > 0
+      ? await db.patients.bulkGet(refundPatientIds)
+      : []
+
+  const patientById = new Map<string, PatientRecord>()
+  for (const pt of refundPatients) {
+    if (pt) patientById.set(pt.id, pt)
+  }
+  const visitMetaById = new Map<
+    string,
+    { visitNumber: string; patientName: string; patientId: string | null }
+  >()
+  for (const v of refundVisits) {
+    if (!v) continue
+    const pt = v.patient_id ? patientById.get(v.patient_id) : undefined
+    visitMetaById.set(v.id, {
+      visitNumber: v.visit_number,
+      patientName: pt?.full_name || v.buyer_name || v.visit_number,
+      patientId: v.patient_id,
+    })
+  }
+
+  const serviceCategoryById = new Map(services.map((s) => [s.id, s.category]))
+  const staffNameById = new Map(staffList.map((s) => [s.id, s.full_name]))
+
+  return {
+    billItems: Array.from(itemMap.values()),
+    payments: Array.from(paymentMap.values()),
+    itemLookup,
+    paymentLookup,
+    serviceCategoryById,
+    visitDischargedAtById,
+    staffNameById,
+    visitMetaById,
+  }
+}
+
+export function useMoneyReportData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+  mode: 'day' | 'month',
+  anchorDateKey: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const clinicId = clinic?.id ?? ''
+  const timeZone = clinic?.time_zone ?? null
+  const monthKey = monthKeyFromDateKey(anchorDateKey)
+
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId) return null
+    const rangeFrom = mode === 'day' ? anchorDateKey : `${monthKey}-01`
+    const rangeTo =
+      mode === 'day'
+        ? anchorDateKey
+        : (daysInMonthKey(monthKey).slice(-1)[0] ?? anchorDateKey)
+
+    const inputs = await loadMoneyInputsForRange(
+      code,
+      clinicId,
+      rangeFrom,
+      rangeTo,
+      timeZone,
+    )
+
+    if (mode === 'day') {
+      const report: DayMoneyReport = computeDayMoneyReport({
+        dayKey: anchorDateKey,
+        billItems: inputs.billItems,
+        payments: inputs.payments,
+        serviceCategoryById: inputs.serviceCategoryById,
+        visitDischargedAtById: inputs.visitDischargedAtById,
+        paymentsByIdLookup: inputs.paymentLookup,
+        billItemsByIdLookup: inputs.itemLookup,
+        timeZone,
+      })
+      return {
+        mode: 'day' as const,
+        dayReport: report,
+        monthReport: null as MonthMoneyReport | null,
+        staffNameById: inputs.staffNameById,
+        visitMetaById: inputs.visitMetaById,
+      }
+    }
+
+    const report: MonthMoneyReport = computeMonthMoneyReport({
+      monthKey,
+      billItems: inputs.billItems,
+      payments: inputs.payments,
+      serviceCategoryById: inputs.serviceCategoryById,
+      visitDischargedAtById: inputs.visitDischargedAtById,
+      paymentsByIdLookup: inputs.paymentLookup,
+      billItemsByIdLookup: inputs.itemLookup,
+      timeZone,
+    })
+    return {
+      mode: 'month' as const,
+      dayReport: null as DayMoneyReport | null,
+      monthReport: report,
+      staffNameById: inputs.staffNameById,
+      visitMetaById: inputs.visitMetaById,
+    }
+  }, [code, clinicId, mode, anchorDateKey, monthKey, timeZone])
+
+  return { data: data ?? null, loading: data === undefined }
+}
+
+async function loadDebtsSummary(
+  hospitalCode: string,
+  clinic: ClinicRecord,
+  todayDateKey: string,
+): Promise<{
+  summary: DebtsReportSummary
+  patientById: Map<string, PatientRecord>
+}> {
+  const db = getHospitalDb(hospitalCode)
+  const clinicId = clinic.id
+  const [totalsRows, admittedVisits, services] = await Promise.all([
+    db.visit_totals.where('clinic_id').equals(clinicId).toArray(),
+    db.visits
+      .where('clinic_id')
+      .equals(clinicId)
+      .filter((v) => v.admitted_at !== null && v.discharged_at === null)
+      .toArray(),
+    db.services.where('clinic_id').equals(clinicId).toArray(),
+  ])
+
+  const svcNames = new Map(services.map((s) => [s.id, s.name]))
+  const totalsById = new Map(totalsRows.map((t) => [t.visit_id, t]))
+  const admittedIds = admittedVisits.map((v) => v.id)
+  const admittedStays =
+    admittedIds.length > 0
+      ? await db.bed_stays.where('visit_id').anyOf(admittedIds).toArray()
+      : []
+
+  const staysByVisit = new Map<string, typeof admittedStays>()
+  for (const s of admittedStays) {
+    let arr = staysByVisit.get(s.visit_id)
+    if (!arr) {
+      arr = []
+      staysByVisit.set(s.visit_id, arr)
+    }
+    arr.push(s)
+  }
+
+  const nowIso = new Date().toISOString()
+  const roomSoFarByVisit = new Map<string, number>()
+  for (const v of admittedVisits) {
+    if (!v.admitted_at) continue
+    const charges = computeRoomCharges({
+      admittedAt: v.admitted_at,
+      leavingAt: nowIso,
+      rule: (v.room_charge_rule ?? clinic.room_charge_rule) as RoomChargeRule,
+      timeZone: clinic.time_zone,
+      bedStays: (staysByVisit.get(v.id) ?? []).map((s) => ({
+        ...s,
+        room_name: svcNames.get(s.room_service_id) ?? 'Room',
+      })),
+    })
+    roomSoFarByVisit.set(v.id, charges.totalAmount)
+  }
+
+  const candidateVisitIds = new Set<string>(admittedIds)
+  for (const t of totalsRows) {
+    if (t.balance > 0) candidateVisitIds.add(t.visit_id)
+  }
+  const candidateIdsArr = Array.from(candidateVisitIds)
+  const candidateVisits =
+    candidateIdsArr.length > 0 ? await db.visits.bulkGet(candidateIdsArr) : []
+
+  const validVisits = candidateVisits.filter(
+    (v): v is VisitRecord => Boolean(v) && v!.clinic_id === clinicId,
+  )
+  const patientIds = Array.from(
+    new Set(
+      validVisits
+        .map((v) => v.patient_id)
+        .filter((x): x is string => Boolean(x)),
+    ),
+  )
+  const patients =
+    patientIds.length > 0 ? await db.patients.bulkGet(patientIds) : []
+  const patientById = new Map<string, PatientRecord>()
+  for (const pt of patients) {
+    if (pt) patientById.set(pt.id, pt)
+  }
+
+  const debtInputs = validVisits.map((v) => {
+    const t = totalsById.get(v.id)
+    const isAdmitted = v.admitted_at !== null && v.discharged_at === null
+    return {
+      visit_id: v.id,
+      visit_number: v.visit_number,
+      patient_id: v.patient_id,
+      buyer_name: v.buyer_name,
+      opened_at: v.opened_at,
+      is_admitted: isAdmitted,
+      total: t?.total ?? 0,
+      room_so_far: isAdmitted ? (roomSoFarByVisit.get(v.id) ?? 0) : 0,
+      paid: t?.paid ?? 0,
+    }
+  })
+
+  return {
+    summary: computeDebtsReport({
+      visits: debtInputs,
+      todayDateKey,
+      timeZone: clinic.time_zone,
+    }),
+    patientById,
+  }
+}
+
+export function useDebtsReportData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+  todayDateKey: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const data = useLiveQuery(async () => {
+    if (!code || !clinic) return null
+    return loadDebtsSummary(code, clinic, todayDateKey)
+  }, [
+    code,
+    clinic?.id,
+    clinic?.room_charge_rule,
+    clinic?.time_zone,
+    todayDateKey,
+  ])
+
+  return { data: data ?? null, loading: data === undefined }
+}
+
+export interface ClosingsReportData {
+  notClosedYet: NotClosedYetRow[]
+  closings: CashClosingRecord[]
+  diffCount: number
+  staffById: Map<string, StaffRecord>
+  deviceById: Map<string, DeviceRecord>
+}
+
+export function useClosingsReportData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+  fromDateKey: string,
+  toDateKey: string,
+  diffOnly: boolean,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const clinicId = clinic?.id ?? ''
+  const timeZone = clinic?.time_zone ?? null
+  const clinicMethods = clinic?.payment_methods ?? [
+    'cash',
+    'mtn_momo',
+    'orange_money',
+  ]
+
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId) return null
+    const db = getHospitalDb(code)
+    const { startIso, endIso } = dateKeyRangeUtcIso(
+      fromDateKey,
+      toDateKey,
+      timeZone,
+    )
+
+    const [openPayments, closingsInRange, staffList, devicesList] =
+      await Promise.all([
+        db.payments
+          .where('clinic_id')
+          .equals(clinicId)
+          .filter((p) => p.closing_id === null)
+          .toArray(),
+        db.cash_closings
+          .where('closed_at')
+          .between(startIso, endIso, true, true)
+          .toArray(),
+        db.staff.where('clinic_id').equals(clinicId).toArray(),
+        db.devices.where('clinic_id').equals(clinicId).toArray(),
+      ])
+
+    // Include closed parents for any unclosed corrections so ownership resolves accurately
+    const parentIds = Array.from(
+      new Set(
+        openPayments
+          .map((p) => p.corrects_payment_id)
+          .filter((x): x is string => Boolean(x)),
+      ),
+    )
+    const extraParents =
+      parentIds.length > 0 ? await db.payments.bulkGet(parentIds) : []
+    const combinedPayments = new Map<string, PaymentRecord>()
+    for (const p of openPayments) combinedPayments.set(p.id, p)
+    for (const p of extraParents) {
+      if (p && p.clinic_id === clinicId) combinedPayments.set(p.id, p)
+    }
+
+    const notClosedYet = computeNotClosedYetRows(
+      Array.from(combinedPayments.values()),
+      clinicMethods,
+    )
+
+    const filteredClosings = closingsInRange
+      .filter((c) => c.clinic_id === clinicId)
+      .sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    const diffCount = filteredClosings.filter((c) => c.difference !== 0).length
+    const closings = diffOnly
+      ? filteredClosings.filter((c) => c.difference !== 0)
+      : filteredClosings
+
+    return {
+      notClosedYet,
+      closings,
+      diffCount,
+      staffById: new Map(staffList.map((s) => [s.id, s])),
+      deviceById: new Map(devicesList.map((d) => [d.id, d])),
+    } satisfies ClosingsReportData
+  }, [code, clinicId, fromDateKey, toDateKey, diffOnly, timeZone])
+
+  return { data: data ?? null, loading: data === undefined }
+}
+
+async function loadStockSummary(
+  hospitalCode: string,
+  clinic: ClinicRecord,
+  todayIso: string,
+  monthKey: string,
+): Promise<{
+  summary: StockReportSummary
+  productNameById: Map<string, string>
+  staffNameById: Map<string, string>
+}> {
+  const db = getHospitalDb(hospitalCode)
+  const clinicId = clinic.id
+  const { startIso, endIso } = monthRangeUtcIso(monthKey, clinic.time_zone)
+
+  const [products, batches, levels, movementsInMonth, staffList] =
+    await Promise.all([
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+      db.batches.where('clinic_id').equals(clinicId).toArray(),
+      db.stock_levels.where('clinic_id').equals(clinicId).toArray(),
+      db.stock_movements
+        .where('created_at')
+        .between(startIso, endIso, true, true)
+        .toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+    ])
+
+  const docIds = Array.from(
+    new Set(
+      movementsInMonth
+        .filter((m) => m.clinic_id === clinicId && m.document_id)
+        .map((m) => m.document_id!),
+    ),
+  )
+  const docs = docIds.length > 0 ? await db.stock_documents.bulkGet(docIds) : []
+  const docDateById = new Map<string, string>()
+  for (const d of docs) {
+    if (d) docDateById.set(d.id, d.doc_date)
+  }
+
+  const countMovements = movementsInMonth
+    .filter((m) => m.clinic_id === clinicId && m.kind === 'count')
+    .map((m) => ({
+      id: m.id,
+      product_id: m.product_id,
+      document_id: m.document_id,
+      quantity: m.quantity,
+      created_by: m.created_by,
+      created_at: m.created_at,
+      doc_date:
+        (m.document_id ? docDateById.get(m.document_id) : null) ??
+        m.created_at.slice(0, 10),
+    }))
+
+  const removedMovements = movementsInMonth
+    .filter((m) => m.clinic_id === clinicId && m.kind === 'removed')
+    .map((m) => ({
+      id: m.id,
+      product_id: m.product_id,
+      batch_id: m.batch_id,
+      quantity: m.quantity,
+      reason: m.reason ?? null,
+    }))
+
+  const summary = computeStockReportSummary({
+    products,
+    batches,
+    levels,
+    countMovements,
+    removedMovements,
+    todayIsoDate: todayIso,
+    expiryWarningDays: clinic.expiry_warning_days,
+  })
+
+  return {
+    summary,
+    productNameById: new Map(
+      products.map((p) => [
+        p.id,
+        [p.name, p.strength].filter(Boolean).join(' '),
+      ]),
+    ),
+    staffNameById: new Map(staffList.map((s) => [s.id, s.full_name])),
+  }
+}
+
+export function useStockReportData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+  todayIso: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const monthKey = monthKeyFromDateKey(todayIso)
+  const data = useLiveQuery(async () => {
+    if (!code || !clinic) return null
+    return loadStockSummary(code, clinic, todayIso, monthKey)
+  }, [
+    code,
+    clinic?.id,
+    clinic?.expiry_warning_days,
+    clinic?.time_zone,
+    todayIso,
+    monthKey,
+  ])
+
+  return { data: data ?? null, loading: data === undefined }
+}
+
+export function useIssuesReportData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const clinicId = clinic?.id ?? ''
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId) return null
+    const db = getHospitalDb(code)
+    const [issues, staffList, products, visits, devices] = await Promise.all([
+      db.issues.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+      db.visits.where('clinic_id').equals(clinicId).toArray(),
+      db.devices.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const patientIds = Array.from(
+      new Set(
+        visits.map((v) => v.patient_id).filter((x): x is string => Boolean(x)),
+      ),
+    )
+    const patients =
+      patientIds.length > 0 ? await db.patients.bulkGet(patientIds) : []
+    const patientById = new Map<string, PatientRecord>()
+    for (const p of patients) {
+      if (p) patientById.set(p.id, p)
+    }
+
+    const sorted = [...issues].sort((a, b) =>
+      b.created_at.localeCompare(a.created_at),
+    )
+    const openIssues: IssueRecord[] = []
+    const checkedIssues: IssueRecord[] = []
+    for (const iss of sorted) {
+      if (iss.resolved_at === null) openIssues.push(iss)
+      else checkedIssues.push(iss)
+    }
+
+    return {
+      openIssues,
+      checkedIssues,
+      staffNameById: new Map(staffList.map((s) => [s.id, s.full_name])),
+      productNameById: new Map(
+        products.map((p) => [
+          p.id,
+          [p.name, p.strength].filter(Boolean).join(' '),
+        ]),
+      ),
+      visitById: new Map(visits.map((v) => [v.id, v])),
+      patientById,
+      deviceLabelById: new Map(devices.map((d) => [d.id, d.label])),
+    }
+  }, [code, clinicId])
+
+  return { data: data ?? null, loading: data === undefined }
+}
+
+export function useOpenIssuesCount(
+  hospitalCode: string,
+  clinicId: string,
+): number {
+  const code = normalizeHospitalCode(hospitalCode)
+  return (
+    useLiveQuery(async () => {
+      if (!code || !clinicId) return 0
+      const db = getHospitalDb(code)
+      return db.issues
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((i) => i.resolved_at === null)
+        .count()
+    }, [code, clinicId]) ?? 0
+  )
+}
+
+export function useReportsOverviewData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+  todayDateKey: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const data = useLiveQuery(async () => {
+    if (!code || !clinic) return null
+    const db = getHospitalDb(code)
+    const clinicId = clinic.id
+    const tz = clinic.time_zone
+    const yesterdayKey = shiftDateKey(todayDateKey, -1)
+    const thisMonthKey = monthKeyFromDateKey(todayDateKey)
+    const prevMonthKey = shiftMonthKey(thisMonthKey, -1)
+    const prevMonthStart = `${prevMonthKey}-01`
+    const thisMonthEnd =
+      daysInMonthKey(thisMonthKey).slice(-1)[0] ?? todayDateKey
+    const thisMonthRange = monthRangeUtcIso(thisMonthKey, tz)
+
+    const [
+      moneyInputs,
+      debtsData,
+      stockData,
+      openIssuesCount,
+      closingsThisMonth,
+    ] = await Promise.all([
+      loadMoneyInputsForRange(code, clinicId, prevMonthStart, thisMonthEnd, tz),
+      loadDebtsSummary(code, clinic, todayDateKey),
+      loadStockSummary(code, clinic, todayDateKey, thisMonthKey),
+      db.issues
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((i) => i.resolved_at === null)
+        .count(),
+      db.cash_closings
+        .where('closed_at')
+        .between(thisMonthRange.startIso, thisMonthRange.endIso, true, true)
+        .toArray(),
+    ])
+
+    const todayReport = computeDayMoneyReport({
+      dayKey: todayDateKey,
+      billItems: moneyInputs.billItems,
+      payments: moneyInputs.payments,
+      serviceCategoryById: moneyInputs.serviceCategoryById,
+      visitDischargedAtById: moneyInputs.visitDischargedAtById,
+      paymentsByIdLookup: moneyInputs.paymentLookup,
+      billItemsByIdLookup: moneyInputs.itemLookup,
+      timeZone: tz,
+    })
+    const yesterdayReport = computeDayMoneyReport({
+      dayKey: yesterdayKey,
+      billItems: moneyInputs.billItems,
+      payments: moneyInputs.payments,
+      serviceCategoryById: moneyInputs.serviceCategoryById,
+      visitDischargedAtById: moneyInputs.visitDischargedAtById,
+      paymentsByIdLookup: moneyInputs.paymentLookup,
+      billItemsByIdLookup: moneyInputs.itemLookup,
+      timeZone: tz,
+    })
+    const thisMonthReport = computeMonthMoneyReport({
+      monthKey: thisMonthKey,
+      billItems: moneyInputs.billItems,
+      payments: moneyInputs.payments,
+      serviceCategoryById: moneyInputs.serviceCategoryById,
+      visitDischargedAtById: moneyInputs.visitDischargedAtById,
+      paymentsByIdLookup: moneyInputs.paymentLookup,
+      billItemsByIdLookup: moneyInputs.itemLookup,
+      timeZone: tz,
+    })
+    const prevMonthReport = computeMonthMoneyReport({
+      monthKey: prevMonthKey,
+      billItems: moneyInputs.billItems,
+      payments: moneyInputs.payments,
+      serviceCategoryById: moneyInputs.serviceCategoryById,
+      visitDischargedAtById: moneyInputs.visitDischargedAtById,
+      paymentsByIdLookup: moneyInputs.paymentLookup,
+      billItemsByIdLookup: moneyInputs.itemLookup,
+      timeZone: tz,
+    })
+
+    const closingsWithDiffCount = closingsThisMonth.filter(
+      (c) => c.clinic_id === clinicId && c.difference !== 0,
+    ).length
+
+    return {
+      receivedToday: todayReport.received,
+      receivedYesterday: yesterdayReport.received,
+      receivedThisMonth: thisMonthReport.received,
+      receivedPrevMonth: prevMonthReport.received,
+      thisMonthKey,
+      prevMonthKey,
+      debts: debtsData.summary,
+      patientById: debtsData.patientById,
+      stock: stockData.summary,
+      openIssuesCount,
+      closingsWithDiffCount,
+    }
+  }, [
+    code,
+    clinic?.id,
+    clinic?.room_charge_rule,
+    clinic?.expiry_warning_days,
+    clinic?.time_zone,
+    todayDateKey,
+  ])
+
+  return { data: data ?? null, loading: data === undefined }
+}
+
+export function useReportsStaffAndSyncMeta(
+  hospitalCode: string,
+  clinicId: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  return (
+    useLiveQuery(async () => {
+      if (!code || !clinicId) return null
+      const db = getHospitalDb(code)
+      const [staff, devices, syncEntry] = await Promise.all([
+        db.staff.where('clinic_id').equals(clinicId).toArray(),
+        db.devices.where('clinic_id').equals(clinicId).toArray(),
+        db.device_settings.get('sync_state'),
+      ])
+      const syncMeta = syncEntry?.value as SyncStateMeta | undefined
+      return {
+        staff,
+        devices,
+        lastSyncAt: syncMeta?.last_sync_at ?? null,
+      }
+    }, [code, clinicId]) ?? null
+  )
+}
+
+export interface ActivitySubjectHit {
+  key: string
+  kind: 'patient' | 'visit' | 'receipt'
+  label: string
+  subLabel?: string
+  recordIds: string[]
+}
+
+export async function searchActivitySubjects(
+  hospitalCode: string,
+  clinicId: string,
+  rawQuery: string,
+): Promise<ActivitySubjectHit[]> {
+  const q = rawQuery.trim()
+  if (q.length < 2) return []
+  const code = normalizeHospitalCode(hospitalCode)
+  const db = getHospitalDb(code)
+  const lower = q.toLowerCase()
+  const upper = q.toUpperCase()
+
+  const [patients, visits, payments] = await Promise.all([
+    db.patients
+      .where('clinic_id')
+      .equals(clinicId)
+      .filter(
+        (p) =>
+          p.full_name.toLowerCase().includes(lower) ||
+          p.patient_number.toUpperCase().includes(upper) ||
+          (p.phone ?? '').includes(q),
+      )
+      .limit(8)
+      .toArray(),
+    db.visits
+      .where('visit_number')
+      .startsWithIgnoreCase(q)
+      .filter((v) => v.clinic_id === clinicId)
+      .limit(6)
+      .toArray(),
+    db.payments
+      .where('receipt_number')
+      .startsWithIgnoreCase(q)
+      .filter((p) => p.clinic_id === clinicId)
+      .limit(6)
+      .toArray(),
+  ])
+
+  const hits: ActivitySubjectHit[] = []
+
+  // For each patient, include all their visit IDs so ops on their visits appear too
+  for (const pt of patients) {
+    const ptVisits = await db.visits.where('patient_id').equals(pt.id).toArray()
+    hits.push({
+      key: `patient:${pt.id}`,
+      kind: 'patient',
+      label: pt.full_name,
+      subLabel: pt.patient_number,
+      recordIds: [pt.id, ...ptVisits.map((v) => v.id)],
+    })
+  }
+
+  for (const v of visits) {
+    hits.push({
+      key: `visit:${v.id}`,
+      kind: 'visit',
+      label: v.visit_number,
+      recordIds: [v.id],
+    })
+  }
+
+  // For each receipt, include linked corrections/refunds referencing it
+  for (const p of payments) {
+    const rootId = p.corrects_payment_id ?? p.id
+    const related = await db.payments
+      .where('visit_id')
+      .equals(p.visit_id)
+      .filter((x) => x.id === rootId || x.corrects_payment_id === rootId)
+      .toArray()
+    const ids = Array.from(new Set([p.id, rootId, ...related.map((r) => r.id)]))
+    hits.push({
+      key: `receipt:${p.id}`,
+      kind: 'receipt',
+      label: p.receipt_number,
+      recordIds: ids,
+    })
+  }
+
+  return hits.slice(0, 12)
+}
+
+export function formatMonthHeadingLabel(
+  monthKey: string,
+  locale: string,
+): string {
+  const m = /^(\d{4})-(\d{2})$/.exec(monthKey)
+  if (!m) return monthKey
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, 15))
+  const intl = locale.startsWith('fr') ? 'fr-FR' : 'en-GB'
+  return new Intl.DateTimeFormat(intl, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(dt)
+}
+
+export function formatDayHeadingLabel(dateKey: string, locale: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey)
+  if (!m) return dateKey
+  const dt = new Date(
+    Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12),
+  )
+  const intl = locale.startsWith('fr') ? 'fr-FR' : 'en-GB'
+  return new Intl.DateTimeFormat(intl, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(dt)
+}
+
+export function formatShortDayLabel(dateKey: string, locale: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dateKey)
+  if (!m) return dateKey
+  const dt = new Date(
+    Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12),
+  )
+  const intl = locale.startsWith('fr') ? 'fr-FR' : 'en-GB'
+  return new Intl.DateTimeFormat(intl, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'long',
+    timeZone: 'UTC',
+  }).format(dt)
+}
+
+export function isSameDayInHospitalTz(
+  iso: string,
+  dateKey: string,
+  timeZone?: string | null,
+): boolean {
+  const parts = datePartsInTimeZone(new Date(iso), timeZone)
+  const k = `${parts.year}-${String(parts.month + 1).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`
+  return k === dateKey
+}

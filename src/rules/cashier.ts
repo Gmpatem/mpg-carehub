@@ -295,6 +295,53 @@ export interface CashClosingPreview {
   otherDeviceIdsWithOpenPayments: string[]
 }
 
+export function resolvePaymentClosingOwner(
+  p: ClosingCandidatePayment,
+  byId: ReadonlyMap<string, ClosingCandidatePayment>,
+): {
+  ownerStaff: string
+  ownerDevice: string
+  countsInCorrectionsOnly: boolean
+} {
+  let ownerStaff = p.created_by
+  let ownerDevice = p.device_id
+  let countsInCorrectionsOnly = false
+
+  if (p.kind !== 'refund' && p.corrects_payment_id !== null) {
+    const directParent = byId.get(p.corrects_payment_id)
+    let cur: ClosingCandidatePayment | undefined = p
+    let root: ClosingCandidatePayment | null = null
+    const seen = new Set<string>()
+    while (cur && cur.corrects_payment_id && !seen.has(cur.id)) {
+      seen.add(cur.id)
+      const parent = byId.get(cur.corrects_payment_id)
+      if (!parent) {
+        root = null
+        break
+      }
+      if (parent.closing_id !== null || !parent.corrects_payment_id) {
+        root = parent
+        break
+      }
+      cur = parent
+    }
+    if (directParent !== undefined && directParent.closing_id !== null) {
+      ownerStaff = p.created_by
+      ownerDevice = p.device_id
+      countsInCorrectionsOnly = true
+    } else if (root && root.closing_id !== null) {
+      ownerStaff = p.created_by
+      ownerDevice = p.device_id
+      countsInCorrectionsOnly = true
+    } else if (root) {
+      ownerStaff = root.created_by
+      ownerDevice = root.device_id
+    }
+  }
+
+  return { ownerStaff, ownerDevice, countsInCorrectionsOnly }
+}
+
 export function computeCashClosingPreview(
   allPayments: readonly ClosingCandidatePayment[],
   staffId: string,
@@ -313,45 +360,11 @@ export function computeCashClosingPreview(
   const paymentIdsToClose: string[] = []
   const otherDevices = new Set<string>()
 
-  const resolveCorrectionRoot = (
-    p: ClosingCandidatePayment,
-  ): ClosingCandidatePayment | null => {
-    let cur: ClosingCandidatePayment | undefined = p
-    const seen = new Set<string>()
-    while (cur && cur.corrects_payment_id && !seen.has(cur.id)) {
-      seen.add(cur.id)
-      const parent = byId.get(cur.corrects_payment_id)
-      if (!parent) return null
-      if (parent.closing_id !== null) return parent
-      if (!parent.corrects_payment_id) return parent
-      cur = parent
-    }
-    return cur ?? null
-  }
-
   for (const p of allPayments) {
     if (p.closing_id !== null) continue
 
-    let ownerStaff = p.created_by
-    let ownerDevice = p.device_id
-    let countsInCorrectionsOnly = false
-
-    if (p.kind !== 'refund' && p.corrects_payment_id !== null) {
-      const directParent = byId.get(p.corrects_payment_id)
-      const root = resolveCorrectionRoot(p)
-      if (directParent?.closing_id !== null && directParent !== undefined) {
-        ownerStaff = p.created_by
-        ownerDevice = p.device_id
-        countsInCorrectionsOnly = true
-      } else if (root && root.closing_id !== null) {
-        ownerStaff = p.created_by
-        ownerDevice = p.device_id
-        countsInCorrectionsOnly = true
-      } else if (root) {
-        ownerStaff = root.created_by
-        ownerDevice = root.device_id
-      }
-    }
+    const { ownerStaff, ownerDevice, countsInCorrectionsOnly } =
+      resolvePaymentClosingOwner(p, byId)
 
     if (ownerStaff !== staffId) continue
     if (ownerDevice !== deviceId) {

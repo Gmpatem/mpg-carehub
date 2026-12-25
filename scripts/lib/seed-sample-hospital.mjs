@@ -48,9 +48,8 @@ function daysAgoIso(daysAgo, hour = 9, minute = 0) {
   return d.toISOString()
 }
 
-function daysFromNowDate(days) {
-  const d = new Date(Date.now() + days * 86_400_000)
-  return d.toISOString().slice(0, 10)
+function daysAgoDate(daysAgo) {
+  return new Date(Date.now() - daysAgo * 86_400_000).toISOString().slice(0, 10)
 }
 
 function monthsFromNowEndIso(months) {
@@ -94,6 +93,7 @@ export const SAMPLE_SERVICES = [
 ]
 
 export const SAMPLE_DRUGS = [
+  // Core 22
   {
     name: 'Paracetamol',
     strength: '500 mg',
@@ -104,8 +104,8 @@ export const SAMPLE_DRUGS = [
     price: 25,
     costPack: 1200,
     low: 500,
-    storeQty: 2000,
-    pharmQty: 400,
+    storeQty: 2200,
+    pharmQty: 600,
     batch: 'PC1147',
     expMonths: 14,
   },
@@ -119,8 +119,8 @@ export const SAMPLE_DRUGS = [
     price: 50,
     costPack: 2800,
     low: 300,
-    storeQty: 1500,
-    pharmQty: 300,
+    storeQty: 1800,
+    pharmQty: 500,
     batch: 'AM2291',
     expMonths: 12,
   },
@@ -134,8 +134,8 @@ export const SAMPLE_DRUGS = [
     price: 1500,
     costPack: 18000,
     low: 30,
-    storeQty: 120,
-    pharmQty: 36,
+    storeQty: 160,
+    pharmQty: 60,
     batch: 'AL2609',
     expMonths: 18,
   },
@@ -149,8 +149,8 @@ export const SAMPLE_DRUGS = [
     price: 3500,
     costPack: 18000,
     low: 20,
-    storeQty: 80,
-    pharmQty: 25,
+    storeQty: 120,
+    pharmQty: 40,
     batch: 'CF3310',
     expMonths: 10,
   },
@@ -164,8 +164,8 @@ export const SAMPLE_DRUGS = [
     price: 50,
     costPack: 2400,
     low: 200,
-    storeQty: 800,
-    pharmQty: 200,
+    storeQty: 1200,
+    pharmQty: 400,
     batch: 'IB4012',
     expMonths: 15,
   },
@@ -179,8 +179,8 @@ export const SAMPLE_DRUGS = [
     price: 25,
     costPack: 1100,
     low: 300,
-    storeQty: 1000,
-    pharmQty: 250,
+    storeQty: 1400,
+    pharmQty: 400,
     batch: 'MZ5008',
     expMonths: 11,
   },
@@ -194,8 +194,8 @@ export const SAMPLE_DRUGS = [
     price: 75,
     costPack: 4200,
     low: 200,
-    storeQty: 600,
-    pharmQty: 150,
+    storeQty: 900,
+    pharmQty: 300,
     batch: 'CP6104',
     expMonths: 16,
   },
@@ -209,8 +209,8 @@ export const SAMPLE_DRUGS = [
     price: 250,
     costPack: 6000,
     low: 40,
-    storeQty: 200,
-    pharmQty: 60,
+    storeQty: 260,
+    pharmQty: 100,
     batch: 'OR7002',
     expMonths: 20,
   },
@@ -224,8 +224,8 @@ export const SAMPLE_DRUGS = [
     price: 1000,
     costPack: 11000,
     low: 20,
-    storeQty: 100,
-    pharmQty: 30,
+    storeQty: 140,
+    pharmQty: 50,
     batch: 'NS8011',
     expMonths: 13,
   },
@@ -239,8 +239,8 @@ export const SAMPLE_DRUGS = [
     price: 1200,
     costPack: 12500,
     low: 20,
-    storeQty: 80,
-    pharmQty: 20,
+    storeQty: 120,
+    pharmQty: 40,
     batch: 'RL8015',
     expMonths: 14,
   },
@@ -254,8 +254,8 @@ export const SAMPLE_DRUGS = [
     price: 100,
     costPack: 5000,
     low: 150,
-    storeQty: 500,
-    pharmQty: 120,
+    storeQty: 600,
+    pharmQty: 200,
     batch: 'OM9022',
     expMonths: 17,
   },
@@ -269,8 +269,8 @@ export const SAMPLE_DRUGS = [
     price: 2500,
     costPack: 13000,
     low: 10,
-    storeQty: 40,
-    pharmQty: 15,
+    storeQty: 50,
+    pharmQty: 20,
     batch: 'OI9030',
     expMonths: 12,
   },
@@ -284,8 +284,8 @@ export const SAMPLE_DRUGS = [
     price: 2000,
     costPack: 11000,
     low: 15,
-    storeQty: 60,
-    pharmQty: 20,
+    storeQty: 70,
+    pharmQty: 25,
     batch: 'AR1120',
     expMonths: 15,
   },
@@ -299,8 +299,8 @@ export const SAMPLE_DRUGS = [
     price: 500,
     costPack: 2200,
     low: 30,
-    storeQty: 100,
-    pharmQty: 30,
+    storeQty: 120,
+    pharmQty: 40,
     batch: 'DC2015',
     expMonths: 19,
   },
@@ -315,7 +315,7 @@ export const SAMPLE_DRUGS = [
     costPack: 8500,
     low: 10,
     storeQty: 40,
-    pharmQty: 12,
+    pharmQty: 15,
     batch: 'TX8841',
     expMonths: 14,
   },
@@ -330,7 +330,7 @@ export const SAMPLE_DRUGS = [
     costPack: 14000,
     low: 10,
     storeQty: 30,
-    pharmQty: 10,
+    pharmQty: 12,
     batch: 'TT5501',
     expMonths: 11,
   },
@@ -344,8 +344,8 @@ export const SAMPLE_DRUGS = [
     price: 50,
     costPack: 2800,
     low: 300,
-    storeQty: 1200,
-    pharmQty: 300,
+    storeQty: 1500,
+    pharmQty: 400,
     batch: 'GX1180',
     expMonths: 24,
   },
@@ -359,8 +359,8 @@ export const SAMPLE_DRUGS = [
     price: 500,
     costPack: 14000,
     low: 40,
-    storeQty: 200,
-    pharmQty: 50,
+    storeQty: 220,
+    pharmQty: 60,
     batch: 'GL2200',
     expMonths: 24,
   },
@@ -374,8 +374,8 @@ export const SAMPLE_DRUGS = [
     price: 100,
     costPack: 3500,
     low: 200,
-    storeQty: 600,
-    pharmQty: 200,
+    storeQty: 700,
+    pharmQty: 250,
     batch: 'SY5521',
     expMonths: 30,
   },
@@ -390,7 +390,7 @@ export const SAMPLE_DRUGS = [
     costPack: 9000,
     low: 10,
     storeQty: 30,
-    pharmQty: 8,
+    pharmQty: 10,
     batch: 'CW0310',
     expMonths: 36,
   },
@@ -404,8 +404,8 @@ export const SAMPLE_DRUGS = [
     price: 300,
     costPack: 4800,
     low: 30,
-    storeQty: 120,
-    pharmQty: 30,
+    storeQty: 140,
+    pharmQty: 40,
     batch: 'AZ4410',
     expMonths: 14,
   },
@@ -424,7 +424,502 @@ export const SAMPLE_DRUGS = [
     batch: 'SB3102',
     expMonths: 15,
   },
-  // LOW stock product
+  // 38 more (60 total)
+  {
+    name: 'Amoxicillin-clavulanate',
+    strength: '625 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 20,
+    price: 350,
+    costPack: 4200,
+    low: 40,
+    storeQty: 120,
+    pharmQty: 40,
+    batch: 'AC1201',
+    expMonths: 15,
+  },
+  {
+    name: 'Metformin',
+    strength: '500 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: 2000,
+    low: 200,
+    storeQty: 800,
+    pharmQty: 200,
+    batch: 'MF2304',
+    expMonths: 18,
+  },
+  {
+    name: 'Amlodipine',
+    strength: '5 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 75,
+    costPack: 2600,
+    low: 150,
+    storeQty: 600,
+    pharmQty: 150,
+    batch: 'AD3408',
+    expMonths: 16,
+  },
+  {
+    name: 'Losartan',
+    strength: '50 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 30,
+    price: 150,
+    costPack: 2100,
+    low: 60,
+    storeQty: 240,
+    pharmQty: 60,
+    batch: 'LS4509',
+    expMonths: 14,
+  },
+  {
+    name: 'Furosemide',
+    strength: '40 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: 1800,
+    low: 100,
+    storeQty: 400,
+    pharmQty: 100,
+    batch: 'FR5612',
+    expMonths: 20,
+  },
+  {
+    name: 'Furosemide injection',
+    strength: '20 mg/2 ml',
+    form: 'injection',
+    unit: 'ampoule',
+    packName: 'Box',
+    packSize: 10,
+    price: 400,
+    costPack: 1900,
+    low: 20,
+    storeQty: 60,
+    pharmQty: 20,
+    batch: 'FI5619',
+    expMonths: 13,
+  },
+  {
+    name: 'Dexamethasone',
+    strength: '4 mg/ml',
+    form: 'injection',
+    unit: 'ampoule',
+    packName: 'Box',
+    packSize: 10,
+    price: 400,
+    costPack: 1700,
+    low: 20,
+    storeQty: 80,
+    pharmQty: 25,
+    batch: 'DX6721',
+    expMonths: 17,
+  },
+  {
+    name: 'Hydrocortisone',
+    strength: '100 mg',
+    form: 'injection',
+    unit: 'vial',
+    packName: 'Box',
+    packSize: 10,
+    price: 1200,
+    costPack: 6500,
+    low: 15,
+    storeQty: 50,
+    pharmQty: 15,
+    batch: 'HC7822',
+    expMonths: 15,
+  },
+  {
+    name: 'Gentamicin',
+    strength: '80 mg/2 ml',
+    form: 'injection',
+    unit: 'ampoule',
+    packName: 'Box',
+    packSize: 10,
+    price: 300,
+    costPack: 1400,
+    low: 30,
+    storeQty: 40,
+    pharmQty: 15,
+    batch: 'GN8923',
+    expMonths: 2,
+  },
+  {
+    name: 'Metronidazole infusion',
+    strength: '500 mg/100 ml',
+    form: 'infusion',
+    unit: 'bottle',
+    packName: 'Carton',
+    packSize: 20,
+    price: 800,
+    costPack: 8500,
+    low: 20,
+    storeQty: 100,
+    pharmQty: 30,
+    batch: 'MI9024',
+    expMonths: 12,
+  },
+  {
+    name: 'Glucose 5%',
+    strength: '500 ml',
+    form: 'infusion',
+    unit: 'bottle',
+    packName: 'Carton',
+    packSize: 20,
+    price: 1000,
+    costPack: 10500,
+    low: 20,
+    storeQty: 80,
+    pharmQty: 25,
+    batch: 'G51025',
+    expMonths: 14,
+  },
+  {
+    name: 'Glucose 50%',
+    strength: '20 ml',
+    form: 'injection',
+    unit: 'ampoule',
+    packName: 'Box',
+    packSize: 10,
+    price: 500,
+    costPack: 2400,
+    low: 15,
+    storeQty: 50,
+    pharmQty: 15,
+    batch: 'G50126',
+    expMonths: 16,
+  },
+  {
+    name: 'Oxytocin',
+    strength: '10 IU/ml',
+    form: 'injection',
+    unit: 'ampoule',
+    packName: 'Box',
+    packSize: 10,
+    price: 600,
+    costPack: 3100,
+    low: 20,
+    storeQty: 60,
+    pharmQty: 20,
+    batch: 'OX1127',
+    expMonths: 11,
+  },
+  {
+    name: 'Magnesium sulfate',
+    strength: '5 g/10 ml',
+    form: 'injection',
+    unit: 'ampoule',
+    packName: 'Box',
+    packSize: 10,
+    price: 1000,
+    costPack: 5000,
+    low: 10,
+    storeQty: 30,
+    pharmQty: 10,
+    batch: 'MS1228',
+    expMonths: 19,
+  },
+  {
+    name: 'Paracetamol syrup',
+    strength: '120 mg/5 ml',
+    form: 'syrup',
+    unit: 'bottle',
+    packName: 'Carton',
+    packSize: 20,
+    price: 1000,
+    costPack: 11000,
+    low: 30,
+    storeQty: 12,
+    pharmQty: 8,
+    batch: 'PS1329',
+    expMonths: 10,
+  },
+  {
+    name: 'Amoxicillin syrup',
+    strength: '250 mg/5 ml',
+    form: 'syrup',
+    unit: 'bottle',
+    packName: 'Carton',
+    packSize: 20,
+    price: 1500,
+    costPack: 16000,
+    low: 20,
+    storeQty: 60,
+    pharmQty: 20,
+    batch: 'AS1430',
+    expMonths: 12,
+  },
+  {
+    name: 'Albendazole',
+    strength: '400 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 50,
+    price: 200,
+    costPack: 4500,
+    low: 40,
+    storeQty: 200,
+    pharmQty: 60,
+    batch: 'AB1531',
+    expMonths: 22,
+  },
+  {
+    name: 'Folic acid',
+    strength: '5 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 25,
+    costPack: 900,
+    low: 200,
+    storeQty: 900,
+    pharmQty: 250,
+    batch: 'FA1632',
+    expMonths: 24,
+  },
+  {
+    name: 'Ferrous sulfate',
+    strength: '200 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 25,
+    costPack: 1000,
+    low: 200,
+    storeQty: 800,
+    pharmQty: 200,
+    batch: 'FS1733',
+    expMonths: 24,
+  },
+  {
+    name: 'Prednisolone',
+    strength: '5 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: 1500,
+    low: 100,
+    storeQty: 400,
+    pharmQty: 100,
+    batch: 'PR1834',
+    expMonths: 15,
+  },
+  {
+    name: 'Cetirizine',
+    strength: '10 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: 1600,
+    low: 100,
+    storeQty: 300,
+    pharmQty: 80,
+    batch: 'CT1935',
+    expMonths: 18,
+  },
+  {
+    name: 'Promethazine',
+    strength: '25 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: 1700,
+    low: 100,
+    storeQty: 300,
+    pharmQty: 80,
+    batch: 'PM2036',
+    expMonths: 16,
+  },
+  {
+    name: 'Metoclopramide',
+    strength: '10 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: 1500,
+    low: 100,
+    storeQty: 250,
+    pharmQty: 70,
+    batch: 'MC2137',
+    expMonths: 14,
+  },
+  {
+    name: 'Hyoscine butylbromide',
+    strength: '10 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 100,
+    costPack: 3200,
+    low: 80,
+    storeQty: 250,
+    pharmQty: 70,
+    batch: 'HB2238',
+    expMonths: 13,
+  },
+  {
+    name: 'Tramadol',
+    strength: '50 mg',
+    form: 'capsule',
+    unit: 'capsule',
+    packName: 'Box',
+    packSize: 100,
+    price: 150,
+    costPack: 6000,
+    low: 50,
+    storeQty: 200,
+    pharmQty: 50,
+    batch: 'TM2339',
+    expMonths: 12,
+  },
+  {
+    name: 'Lidocaine 2%',
+    strength: '20 ml',
+    form: 'injection',
+    unit: 'vial',
+    packName: 'Box',
+    packSize: 10,
+    price: 1200,
+    costPack: 5800,
+    low: 10,
+    storeQty: 40,
+    pharmQty: 12,
+    batch: 'LD2440',
+    expMonths: 17,
+  },
+  {
+    name: 'Povidone iodine',
+    strength: '125 ml',
+    form: 'solution',
+    unit: 'bottle',
+    packName: 'Pack',
+    packSize: 10,
+    price: 1200,
+    costPack: 6500,
+    low: 10,
+    storeQty: 30,
+    pharmQty: 10,
+    batch: 'PI2541',
+    expMonths: 20,
+  },
+  {
+    name: 'Alcohol 70%',
+    strength: '500 ml',
+    form: 'solution',
+    unit: 'bottle',
+    packName: 'Carton',
+    packSize: 12,
+    price: 1500,
+    costPack: 9000,
+    low: 12,
+    storeQty: 36,
+    pharmQty: 12,
+    batch: 'AL2642',
+    expMonths: 24,
+  },
+  {
+    name: 'Gauze bandage',
+    strength: '10 cm',
+    form: 'supply',
+    unit: 'roll',
+    packName: 'Pack',
+    packSize: 20,
+    price: 250,
+    costPack: 2400,
+    low: 30,
+    storeQty: 120,
+    pharmQty: 40,
+    batch: 'GZ2743',
+    expMonths: 36,
+  },
+  {
+    name: 'Plaster tape',
+    strength: '5 cm',
+    form: 'supply',
+    unit: 'roll',
+    packName: 'Box',
+    packSize: 12,
+    price: 750,
+    costPack: 4800,
+    low: 10,
+    storeQty: 36,
+    pharmQty: 12,
+    batch: 'PL2844',
+    expMonths: 30,
+  },
+  {
+    name: 'IV giving set',
+    strength: 'adult',
+    form: 'supply',
+    unit: 'piece',
+    packName: 'Pack',
+    packSize: 50,
+    price: 500,
+    costPack: 10000,
+    low: 40,
+    storeQty: 150,
+    pharmQty: 50,
+    batch: 'IV2945',
+    expMonths: 30,
+  },
+  {
+    name: 'Cannula 20G',
+    strength: '20G',
+    form: 'supply',
+    unit: 'piece',
+    packName: 'Box',
+    packSize: 50,
+    price: 400,
+    costPack: 8500,
+    low: 40,
+    storeQty: 150,
+    pharmQty: 50,
+    batch: 'CN3046',
+    expMonths: 30,
+  },
+  {
+    name: 'Vitamin B complex',
+    strength: '100 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 25,
+    costPack: 1000,
+    low: 100,
+    storeQty: 400,
+    pharmQty: 100,
+    batch: 'VB3147',
+    expMonths: 22,
+  },
   {
     name: 'Quinine',
     strength: '600 mg/2 ml',
@@ -440,7 +935,6 @@ export const SAMPLE_DRUGS = [
     batch: 'QN1001',
     expMonths: 12,
   },
-  // EXPIRING soon product (expires in 1 month)
   {
     name: 'Doxycycline',
     strength: '100 mg',
@@ -456,7 +950,6 @@ export const SAMPLE_DRUGS = [
     batch: 'DX7720',
     expMonths: 1,
   },
-  // EXPIRED product (expired 2 months ago)
   {
     name: 'Erythromycin',
     strength: '500 mg',
@@ -472,40 +965,169 @@ export const SAMPLE_DRUGS = [
     batch: 'ER9901',
     expMonths: -2,
   },
+  {
+    name: 'Chloroquine',
+    strength: '250 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: null,
+    low: 50,
+    storeQty: 40,
+    pharmQty: 10,
+    batch: 'CQ8810',
+    expMonths: 10,
+  },
+  {
+    name: 'Mebendazole',
+    strength: '100 mg',
+    form: 'tablet',
+    unit: 'tablet',
+    packName: 'Box',
+    packSize: 100,
+    price: 50,
+    costPack: 1800,
+    low: 40,
+    storeQty: 0,
+    pharmQty: 0,
+    batch: 'MB5540',
+    expMonths: 12,
+  },
 ]
 
-export const SAMPLE_PATIENTS = [
-  ['Florence Mokube Enanga', 'female', '1992-04-12', '670000142'],
-  ['Emmanuel Tita Fon', 'male', '1984-08-23', '677112233'],
-  ['Peter Njoh Elangwe', 'male', '1964-01-19', '695443322'],
-  ['Aïssatou Bello', 'female', '1999-03-05', '655889900'],
-  ['Mireille Nguefack', 'female', '1988-11-30', '674223344'],
-  ['Samuel Eko Nkongho', 'male', '1976-06-15', '699556677'],
-  ['Beatrice Ashu Agbor', 'female', '1995-09-10', '678334455'],
-  ['Jean-Claude Mbia', 'male', '1972-12-03', '691667788'],
-  ['Nadia Fouda', 'female', '2001-07-21', '656778899'],
-  ['Patrick Ewome', 'male', '1980-02-14', '671889911'],
-  ['Clarisse Tchoumi', 'female', '1990-05-18', '694223311'],
-  ['Oumarou Hamadou', 'male', '1969-10-25', '650334422'],
-  ['Esther Mbarga', 'female', '1997-08-09', '672445533'],
-  ['Victor Tabe', 'male', '1985-03-27', '698556644'],
-  ['Hortense Eyenga', 'female', '1978-01-08', '651667755'],
-  ['Ibrahim Musa', 'male', '1993-04-02', '675778866'],
-  ['Carole Ndamukong', 'female', '1986-09-16', '693889977'],
-  ['Lionel Kamga', 'male', '2000-11-11', '652990088'],
-  ['Sylvie Abena', 'female', '1974-06-29', '676110099'],
-  ['Francis Ayuk', 'male', '1982-12-19', '690221100'],
-  ['Madeleine Ngo Bikoi', 'female', '1967-07-04', '653332211'],
-  ['Kevin Fotso', 'male', '1996-02-28', '679443322'],
-  ['Rose-Marie Etoundi', 'female', '1989-10-12', '696554433'],
-  ['Boubakar Siddiki', 'male', '1971-05-06', '654665544'],
-  ['Juliette Mpondo', 'female', '1994-08-14', '673776655'],
-  ['Georges Nkeng', 'male', '1983-03-01', '692887766'],
-  ['Sandrine Biyiti', 'female', '1998-12-22', '657998877'],
-  ['Eric Che', 'male', '1979-04-17', '670123456'],
-  ['Aminatou Garba', 'female', '1991-01-25', '697234567'],
-  ['Josephine Ndi', 'female', '1987-06-08', '658345678'],
+const FIRST_NAMES_F = [
+  'Florence',
+  'Aïssatou',
+  'Mireille',
+  'Beatrice',
+  'Nadia',
+  'Clarisse',
+  'Esther',
+  'Hortense',
+  'Carole',
+  'Sylvie',
+  'Madeleine',
+  'Rose-Marie',
+  'Juliette',
+  'Sandrine',
+  'Aminatou',
+  'Josephine',
+  'Mercy',
+  'Brenda',
+  'Grace',
+  'Viviane',
+  'Christine',
+  'Delphine',
+  'Nathalie',
+  'Patience',
+  'Yvonne',
+  'Rachel',
+  'Solange',
+  'Fadimatou',
+  'Celine',
+  'Bertha',
 ]
+const FIRST_NAMES_M = [
+  'Emmanuel',
+  'Peter',
+  'Samuel',
+  'Jean-Claude',
+  'Patrick',
+  'Oumarou',
+  'Victor',
+  'Ibrahim',
+  'Lionel',
+  'Francis',
+  'Kevin',
+  'Boubakar',
+  'Georges',
+  'Eric',
+  'Joseph',
+  'Pascal',
+  'Hassan',
+  'David',
+  'Alain',
+  'Benoît',
+  'Martin',
+  'Thierry',
+  'Christian',
+  'Sébastien',
+  'Yannick',
+  'Abdoulaye',
+  'François',
+  'Gilbert',
+  'Richard',
+  'Paul',
+]
+const LAST_NAMES = [
+  'Mokube Enanga',
+  'Tita Fon',
+  'Njoh Elangwe',
+  'Bello',
+  'Nguefack',
+  'Eko Nkongho',
+  'Ashu Agbor',
+  'Mbia',
+  'Fouda',
+  'Ewome',
+  'Tchoumi',
+  'Hamadou',
+  'Mbarga',
+  'Tabe',
+  'Eyenga',
+  'Musa',
+  'Ndamukong',
+  'Kamga',
+  'Abena',
+  'Ayuk Oben',
+  'Ngo Bikoi',
+  'Fotso',
+  'Etoundi',
+  'Siddiki',
+  'Mpondo',
+  'Nkeng',
+  'Biyiti',
+  'Che',
+  'Garba',
+  'Ndi',
+  'Mbella Ngoh',
+  'Achu Tabe',
+  'Ebong Nfor',
+  'Oumarou',
+  'Ngo Bassong',
+  'Tanyi',
+  'Fokou',
+  'Enow',
+  'Ndive',
+  'Tabi',
+]
+
+function buildSamplePatients(count = 150) {
+  const out = []
+  for (let i = 0; i < count; i++) {
+    const isFemale = i % 2 === 0
+    const first = isFemale
+      ? FIRST_NAMES_F[i % FIRST_NAMES_F.length]
+      : FIRST_NAMES_M[i % FIRST_NAMES_M.length]
+    const last = LAST_NAMES[(i * 7 + Math.floor(i / 3)) % LAST_NAMES.length]
+    const year = 1955 + ((i * 11) % 62)
+    const month = padNum(((i * 5) % 12) + 1, 2)
+    const day = padNum(((i * 9) % 28) + 1, 2)
+    const prefix = ['670', '677', '695', '655', '674', '699'][i % 6]
+    const phone = `${prefix}${padNum(100000 + ((i * 7919) % 899999), 6)}`
+    out.push([
+      `${first} ${last}`,
+      isFemale ? 'female' : 'male',
+      `${year}-${month}-${day}`,
+      phone,
+    ])
+  }
+  return out
+}
+
+export const SAMPLE_PATIENTS = buildSamplePatients(150)
 
 async function pushBatch(client, hospitalCode, ops, label) {
   for (let i = 0; i < ops.length; i += 40) {
@@ -573,7 +1195,6 @@ export async function seedFilledSampleHospital({
   clinicId,
   credentialsByUsername,
 }) {
-  // 1. Mark sample logins usable at once (local sample hospital ONLY)
   const { data: clinicCheck } = await adminClient
     .from('clinics')
     .select('is_sample')
@@ -588,7 +1209,6 @@ export async function seedFilledSampleHospital({
     .eq('clinic_id', clinicId)
   if (flagErr) throw flagErr
 
-  // 2. Sign in each role
   const admin = await signInAs(
     createPublishableClient,
     config,
@@ -625,7 +1245,6 @@ export async function seedFilledSampleHospital({
     credentialsByUsername.store1,
   )
 
-  // 3. Register sample computers
   const devCash1 = await registerSampleDevice(
     cashier1,
     hospitalCode,
@@ -651,7 +1270,6 @@ export async function seedFilledSampleHospital({
     'store',
   )
 
-  // 4. Seed 15 services + 25 drugs as Admin
   const serviceRecords = []
   const serviceOps = SAMPLE_SERVICES.map((svc, idx) => {
     const id = randomUUID()
@@ -660,7 +1278,7 @@ export async function seedFilledSampleHospital({
       op_id: randomUUID(),
       type: 'service.save',
       device_id: devStore1.id,
-      created_at: daysAgoIso(10, 8, idx),
+      created_at: daysAgoIso(45, 8, idx),
       payload: {
         id,
         name: svc.name,
@@ -676,26 +1294,21 @@ export async function seedFilledSampleHospital({
     const id = randomUUID()
     const smallestUnitId = randomUUID()
     const packUnitId = randomUUID()
-    const batchId = computeBatchId(
-      clinicId,
-      id,
-      drug.batch,
-      monthsFromNowEndIso(drug.expMonths),
-      false,
-    )
+    const expDate = monthsFromNowEndIso(drug.expMonths)
+    const batchId = computeBatchId(clinicId, id, drug.batch, expDate, false)
     drugRecords.push({
       id,
       smallestUnitId,
       packUnitId,
       batchId,
-      expDate: monthsFromNowEndIso(drug.expMonths),
+      expDate,
       ...drug,
     })
     return {
       op_id: randomUUID(),
       type: 'product.save',
       device_id: devStore1.id,
-      created_at: daysAgoIso(10, 9, idx),
+      created_at: daysAgoIso(45, 9, idx),
       payload: {
         id,
         name: drug.name,
@@ -726,20 +1339,20 @@ export async function seedFilledSampleHospital({
   })
   await pushBatch(admin, hospitalCode, [...serviceOps, ...drugOps], 'catalog')
 
-  // 5. Receive stock + send pharmacy share as Storekeeper (real ops!)
-  const deliveryDate = daysFromNowDate(-8)
+  const stockedDrugs = drugRecords.filter((d) => d.storeQty + d.pharmQty > 0)
+  const deliveryDate1 = daysAgoDate(43)
   const receiveOp = {
     op_id: randomUUID(),
     type: 'stock.receive',
     device_id: devStore1.id,
-    created_at: daysAgoIso(8, 10, 0),
+    created_at: daysAgoIso(43, 10, 0),
     payload: {
       document_id: randomUUID(),
       supplier: 'Fako Medical Supplies',
       supplier_invoice: 'FMS-2214',
-      doc_date: deliveryDate,
-      note: 'Initial sample delivery',
-      lines: drugRecords.map((d) => ({
+      doc_date: deliveryDate1,
+      note: 'Initial 6-week sample delivery',
+      lines: stockedDrugs.map((d) => ({
         product_id: d.id,
         batch_id: d.batchId,
         movement_id: randomUUID(),
@@ -747,8 +1360,9 @@ export async function seedFilledSampleHospital({
         expiry_date: d.expDate,
         quantity: d.storeQty + d.pharmQty,
         unit_cost: d.costPack,
-        cost_unit_name: `${d.packName} of ${d.packSize}`,
-        cost_unit_size: d.packSize,
+        cost_unit_name:
+          d.costPack === null ? null : `${d.packName} of ${d.packSize}`,
+        cost_unit_size: d.costPack === null ? null : d.packSize,
       })),
     },
   }
@@ -756,25 +1370,94 @@ export async function seedFilledSampleHospital({
     op_id: randomUUID(),
     type: 'stock.transfer',
     device_id: devStore1.id,
-    created_at: daysAgoIso(8, 11, 0),
+    created_at: daysAgoIso(43, 11, 0),
     payload: {
       document_id: randomUUID(),
       direction: 'to_pharmacy',
-      doc_date: deliveryDate,
+      doc_date: deliveryDate1,
       note: 'Stocking pharmacy shelves',
-      lines: drugRecords.map((d) => ({
-        product_id: d.id,
-        batch_id: d.batchId,
-        out_movement_id: randomUUID(),
-        in_movement_id: randomUUID(),
-        quantity: d.pharmQty,
-        is_not_known: false,
-      })),
+      lines: stockedDrugs
+        .filter((d) => d.pharmQty > 0)
+        .map((d) => ({
+          product_id: d.id,
+          batch_id: d.batchId,
+          out_movement_id: randomUUID(),
+          in_movement_id: randomUUID(),
+          quantity: d.pharmQty,
+          is_not_known: false,
+        })),
     },
   }
-  await pushBatch(store1, hospitalCode, [receiveOp, transferOp], 'stock')
+  const giveOp = {
+    op_id: randomUUID(),
+    type: 'stock.give',
+    device_id: devStore1.id,
+    created_at: daysAgoIso(12, 10, 30),
+    payload: {
+      document_id: randomUUID(),
+      department: 'laboratory',
+      doc_date: daysAgoDate(12),
+      note: 'Weekly lab supplies',
+      lines: [
+        {
+          product_id: drugRecords[16].id,
+          batch_id: drugRecords[16].batchId,
+          movement_id: randomUUID(),
+          quantity: 50,
+          is_not_known: false,
+        },
+      ],
+    },
+  }
+  const removeOp = {
+    op_id: randomUUID(),
+    type: 'stock.remove',
+    device_id: devStore1.id,
+    created_at: daysAgoIso(6, 14, 0),
+    payload: {
+      document_id: randomUUID(),
+      movement_id: randomUUID(),
+      product_id: drugRecords[13].id,
+      batch_id: drugRecords[13].batchId,
+      location: 'store',
+      quantity: 3,
+      reason: 'damaged',
+      doc_date: daysAgoDate(6),
+      note: 'Broken vials in transit',
+    },
+  }
+  const countDrug = drugRecords[2]
+  const countOp = {
+    op_id: randomUUID(),
+    type: 'stock.count',
+    device_id: devStore1.id,
+    created_at: daysAgoIso(4, 15, 0),
+    payload: {
+      document_id: randomUUID(),
+      location: 'pharmacy',
+      doc_date: daysAgoDate(4),
+      note: 'Routine spot count',
+      lines: [
+        {
+          product_id: countDrug.id,
+          batch_id: countDrug.batchId,
+          batch_number: countDrug.batch,
+          expiry_date: countDrug.expDate,
+          movement_id: randomUUID(),
+          expected_quantity: countDrug.pharmQty,
+          counted_quantity: Math.max(0, countDrug.pharmQty - 2),
+          is_not_known: false,
+        },
+      ],
+    },
+  }
+  await pushBatch(
+    store1,
+    hospitalCode,
+    [receiveOp, transferOp, giveOp, removeOp, countOp],
+    'stock',
+  )
 
-  // 6. Create 30 patients as Cashier 1
   const patients = []
   const patientOps = SAMPLE_PATIENTS.map(
     ([full_name, sex, birth_date, phone], idx) => {
@@ -785,7 +1468,7 @@ export async function seedFilledSampleHospital({
         op_id: randomUUID(),
         type: 'patient.create',
         device_id: devCash1.id,
-        created_at: daysAgoIso(7, 8, idx),
+        created_at: daysAgoIso(42, 8, idx % 55),
         payload: {
           id,
           patient_number,
@@ -801,35 +1484,34 @@ export async function seedFilledSampleHospital({
   )
   await pushBatch(cashier1, hospitalCode, patientOps, 'patients')
 
-  // 7. Create 40 visits over last 7 days up to today
   const methods = ['cash', 'mtn_momo', 'orange_money']
-  const cash1Payments = []
-  const cash2Payments = []
   const visitOps1 = []
   const visitOps2 = []
   const payOps1 = []
   const payOps2 = []
   const dispOps = []
+  const refundOps1 = []
+  const dailyPayments1 = new Map()
+  const dailyPayments2 = new Map()
   let r1 = 1
   let r2 = 1
 
-  for (let i = 0; i < 40; i += 1) {
-    const isToday = i >= 32
-    const daysAgo = isToday ? 0 : 7 - Math.floor((i / 32) * 6)
-    const hour = 8 + (i % 8)
+  for (let i = 0; i < 400; i += 1) {
+    const daysAgo = i >= 388 ? 0 : 41 - Math.floor((i / 388) * 40)
+    const hour = 8 + (i % 9)
     const openedAt = daysAgoIso(daysAgo, hour, (i * 7) % 55)
     const visitId = randomUUID()
-    const visitNum = `V-${padNum(i + 1)}`
-    const isWalkIn = i === 33
-    const isEmergency = i === 34
-    const isWaitingAtPharm = i === 35 || i === 36 || i === 37
-    const useCash2 = i % 2 === 1 && !isWaitingAtPharm
+    const visitNum = `V-${padNum(i + 1, 5)}`
+    const isWalkIn = i % 25 === 0
+    const isEmergency = i === 392
+    const isWaitingAtPharm = i === 393 || i === 394 || i === 395
+    const useCash2 = i % 2 === 1 && !isWaitingAtPharm && !isEmergency
     const dev = useCash2 ? devCash2 : devCash1
     const pt = isWalkIn ? null : patients[i % patients.length]
 
-    const svc = serviceRecords[i % 12]
-    const drug1 = drugRecords[i % 10]
-    const drug2 = drugRecords[(i + 3) % 10]
+    const svc = serviceRecords[i % 13]
+    const drug1 = drugRecords[i % 12]
+    const drug2 = drugRecords[(i + 4) % 12]
     const items = []
     if (!isWalkIn) {
       items.push({
@@ -843,10 +1525,10 @@ export async function seedFilledSampleHospital({
         quantity: 1,
         unit_price: svc.price,
         amount: svc.price,
-        given_at: null,
+        given_at: openedAt,
       })
     }
-    const q1 = isEmergency ? 2 : 10
+    const q1 = isEmergency ? 2 : 2 + (i % 4)
     const dItem1 = {
       id: randomUUID(),
       kind: 'product',
@@ -858,12 +1540,12 @@ export async function seedFilledSampleHospital({
       quantity: q1,
       unit_price: drug1.price,
       amount: drug1.price * q1,
-      given_at: null,
+      given_at: openedAt,
     }
     items.push(dItem1)
     let dItem2 = null
     if (i % 3 === 0 || isWaitingAtPharm) {
-      const q2 = 4
+      const q2 = 2
       dItem2 = {
         id: randomUUID(),
         kind: 'product',
@@ -875,7 +1557,7 @@ export async function seedFilledSampleHospital({
         quantity: q2,
         unit_price: drug2.price,
         amount: drug2.price * q2,
-        given_at: null,
+        given_at: openedAt,
       }
       items.push(dItem2)
     }
@@ -900,17 +1582,21 @@ export async function seedFilledSampleHospital({
     if (useCash2) visitOps2.push(vOp)
     else visitOps1.push(vOp)
 
-    // Payments: unpaid (38, 39), part-paid (10, 20, 30), paid otherwise
     let payAmt = total
-    if (i === 38 || i === 39 || isEmergency) payAmt = 0
-    else if (i === 10 || i === 20 || i === 30) payAmt = Math.floor(total / 2)
+    if (isEmergency || i === 396 || i === 397 || i === 398 || i === 399) {
+      payAmt = 0
+    } else if (i % 19 === 0 && i < 380) {
+      payAmt = Math.floor(total / 2)
+    } else if (i === 350) {
+      payAmt = total + 1500
+    }
 
     if (payAmt > 0) {
       const pId = randomUUID()
       const method = methods[i % 3]
       const rNo = useCash2
-        ? `R-${devCash2.device_number}-${padNum(r2++)}`
-        : `R-${devCash1.device_number}-${padNum(r1++)}`
+        ? `C${devCash2.device_number}-${padNum(r2++, 5)}`
+        : `C${devCash1.device_number}-${padNum(r1++, 5)}`
       const pOp = {
         op_id: randomUUID(),
         type: 'payment.record',
@@ -929,45 +1615,40 @@ export async function seedFilledSampleHospital({
       }
       if (useCash2) {
         payOps2.push(pOp)
-        cash2Payments.push({ id: pId, method, amount: payAmt })
+        if (!dailyPayments2.has(daysAgo)) dailyPayments2.set(daysAgo, [])
+        dailyPayments2.get(daysAgo).push({ id: pId, method, amount: payAmt })
       } else {
         payOps1.push(pOp)
-        cash1Payments.push({ id: pId, method, amount: payAmt })
+        if (!dailyPayments1.has(daysAgo)) dailyPayments1.set(daysAgo, [])
+        dailyPayments1.get(daysAgo).push({ id: pId, method, amount: payAmt })
+      }
+
+      if (!useCash2 && (i === 120 || i === 260) && payAmt >= 1000) {
+        const refId = randomUUID()
+        const refAt = daysAgoIso(daysAgo, Math.min(20, hour + 1), 15)
+        refundOps1.push({
+          op_id: randomUUID(),
+          type: 'payment.refund',
+          device_id: devCash1.id,
+          created_at: refAt,
+          payload: {
+            id: refId,
+            visit_id: visitId,
+            corrects_payment_id: pId,
+            receipt_number: `C${devCash1.device_number}-${padNum(r1++, 5)}`,
+            method: 'cash',
+            amount: 500,
+            reason: 'Test cancelled',
+            taken_at: refAt,
+          },
+        })
+        dailyPayments1
+          .get(daysAgo)
+          .push({ id: refId, method: 'cash', amount: -500 })
       }
     }
 
-    // Dispense older paid visits (leave 35, 36, 37 waiting at pharmacy!)
-    if (!isWaitingAtPharm && !isEmergency && i < 20) {
-      const dispList = [
-        {
-          id: randomUUID(),
-          bill_item_id: dItem1.id,
-          quantity: dItem1.quantity,
-          batches: [
-            {
-              batch_id: drug1.batchId,
-              movement_id: randomUUID(),
-              quantity: dItem1.quantity,
-              is_not_known: false,
-            },
-          ],
-        },
-      ]
-      if (dItem2) {
-        dispList.push({
-          id: randomUUID(),
-          bill_item_id: dItem2.id,
-          quantity: dItem2.quantity,
-          batches: [
-            {
-              batch_id: drug2.batchId,
-              movement_id: randomUUID(),
-              quantity: dItem2.quantity,
-              is_not_known: false,
-            },
-          ],
-        })
-      }
+    if (!isWaitingAtPharm && !isEmergency && i % 4 === 0 && i < 360) {
       dispOps.push({
         op_id: randomUUID(),
         type: 'dispense.record',
@@ -977,7 +1658,21 @@ export async function seedFilledSampleHospital({
           visit_id: visitId,
           given_at: openedAt,
           items: [],
-          dispenses: dispList,
+          dispenses: [
+            {
+              id: randomUUID(),
+              bill_item_id: dItem1.id,
+              quantity: dItem1.quantity,
+              batches: [
+                {
+                  batch_id: drug1.batchId,
+                  movement_id: randomUUID(),
+                  quantity: dItem1.quantity,
+                  is_not_known: false,
+                },
+              ],
+            },
+          ],
         },
       })
     }
@@ -987,49 +1682,179 @@ export async function seedFilledSampleHospital({
   await pushBatch(cashier2, hospitalCode, visitOps2, 'visits2')
   await pushBatch(cashier1, hospitalCode, payOps1, 'payments1')
   await pushBatch(cashier2, hospitalCode, payOps2, 'payments2')
+  await pushBatch(cashier1, hospitalCode, refundOps1, 'refunds1')
   await pushBatch(pharmacist1, hospitalCode, dispOps, 'dispenses')
 
-  // 8. Close all sample payments so the cashier starts clean
-  const makeCloseOp = (dev, payments) => {
-    const cashSum = payments
+  // Admit 4 current patients
+  const sharedWard = serviceRecords[13]
+  const privateRoom = serviceRecords[14]
+  const admitOps = []
+  const admitPayOps = []
+  for (let a = 0; a < 4; a++) {
+    const pt = patients[140 + a]
+    const vId = randomUUID()
+    const admDaysAgo = 2 + a
+    const admAt = daysAgoIso(admDaysAgo, 10, 0)
+    const roomSvc = a % 2 === 0 ? sharedWard : privateRoom
+    admitOps.push(
+      {
+        op_id: randomUUID(),
+        type: 'visit.open',
+        device_id: devCash1.id,
+        created_at: admAt,
+        payload: {
+          id: vId,
+          patient_id: pt.id,
+          visit_number: `V-${padNum(401 + a, 5)}`,
+          opened_at: admAt,
+          is_walk_in: false,
+          buyer_name: null,
+          is_emergency: false,
+          items: [],
+        },
+      },
+      {
+        op_id: randomUUID(),
+        type: 'visit.admit',
+        device_id: devCash1.id,
+        created_at: admAt,
+        payload: {
+          visit_id: vId,
+          bed_stay_id: randomUUID(),
+          room_service_id: roomSvc.id,
+          bed_label: a % 2 === 0 ? `Bed ${a + 1}` : `Room ${a}`,
+          admitted_at: admAt,
+        },
+      },
+    )
+    const depId = randomUUID()
+    admitPayOps.push({
+      op_id: randomUUID(),
+      type: 'payment.record',
+      device_id: devCash1.id,
+      created_at: admAt,
+      payload: {
+        id: depId,
+        visit_id: vId,
+        receipt_number: `C${devCash1.device_number}-${padNum(r1++, 5)}`,
+        kind: 'deposit',
+        method: 'cash',
+        amount: 10000,
+        reference: null,
+        taken_at: admAt,
+      },
+    })
+    if (!dailyPayments1.has(admDaysAgo)) dailyPayments1.set(admDaysAgo, [])
+    dailyPayments1
+      .get(admDaysAgo)
+      .push({ id: depId, method: 'cash', amount: 10000 })
+  }
+  await pushBatch(
+    cashier1,
+    hospitalCode,
+    [...admitOps, ...admitPayOps],
+    'admissions',
+  )
+
+  // Second real issue: stock_below_zero on Quinine
+  const quinine = drugRecords.find((d) => d.name === 'Quinine')
+  if (quinine) {
+    await pushBatch(
+      store1,
+      hospitalCode,
+      [
+        {
+          op_id: randomUUID(),
+          type: 'stock.give',
+          device_id: devStore1.id,
+          created_at: daysAgoIso(2, 11, 0),
+          payload: {
+            document_id: randomUUID(),
+            department: 'ward',
+            doc_date: daysAgoDate(2),
+            note: 'Urgent ward request',
+            lines: [
+              {
+                product_id: quinine.id,
+                batch_id: quinine.batchId,
+                movement_id: randomUUID(),
+                quantity: quinine.storeQty + 2,
+                is_not_known: false,
+              },
+            ],
+          },
+        },
+      ],
+      'stock-below-zero-issue',
+    )
+  }
+
+  // Daily closings for past days (daysAgo >= 1), leaving today open
+  const closeOps1 = []
+  const closeOps2 = []
+  let diffApplied = 0
+  let totalClosed = 0
+
+  for (const [daysAgo, pmts] of Array.from(dailyPayments1.entries()).sort(
+    (a, b) => b[0] - a[0],
+  )) {
+    if (daysAgo === 0 || pmts.length === 0) continue
+    const expectedCash = pmts
       .filter((p) => p.method === 'cash')
       .reduce((s, p) => s + p.amount, 0)
-    return {
+    const delta = diffApplied === 0 && daysAgo <= 10 ? -1000 : 0
+    if (delta !== 0) diffApplied += 1
+    const closedAt = daysAgoIso(daysAgo, 18, 0)
+    closeOps1.push({
       op_id: randomUUID(),
       type: 'cash.close',
-      device_id: dev.id,
-      created_at: new Date().toISOString(),
+      device_id: devCash1.id,
+      created_at: closedAt,
       payload: {
         id: randomUUID(),
-        closed_at: new Date().toISOString(),
-        counted_cash: cashSum,
-        note: 'Sample data initial closing',
-        payment_ids: payments.map((p) => p.id),
+        closed_at: closedAt,
+        counted_cash: Math.max(0, expectedCash + delta),
+        note: delta !== 0 ? 'Change error' : null,
+        payment_ids: pmts.map((p) => p.id),
       },
-    }
+    })
+    totalClosed += pmts.length
   }
-  if (cash1Payments.length > 0) {
-    await pushBatch(
-      cashier1,
-      hospitalCode,
-      [makeCloseOp(devCash1, cash1Payments)],
-      'close1',
-    )
+
+  for (const [daysAgo, pmts] of Array.from(dailyPayments2.entries()).sort(
+    (a, b) => b[0] - a[0],
+  )) {
+    if (daysAgo === 0 || pmts.length === 0) continue
+    const expectedCash = pmts
+      .filter((p) => p.method === 'cash')
+      .reduce((s, p) => s + p.amount, 0)
+    const delta = diffApplied === 1 && daysAgo <= 12 ? 250 : 0
+    if (delta !== 0) diffApplied += 1
+    const closedAt = daysAgoIso(daysAgo, 18, 10)
+    closeOps2.push({
+      op_id: randomUUID(),
+      type: 'cash.close',
+      device_id: devCash2.id,
+      created_at: closedAt,
+      payload: {
+        id: randomUUID(),
+        closed_at: closedAt,
+        counted_cash: Math.max(0, expectedCash + delta),
+        note: delta !== 0 ? 'Small overage' : null,
+        payment_ids: pmts.map((p) => p.id),
+      },
+    })
+    totalClosed += pmts.length
   }
-  if (cash2Payments.length > 0) {
-    await pushBatch(
-      cashier2,
-      hospitalCode,
-      [makeCloseOp(devCash2, cash2Payments)],
-      'close2',
-    )
-  }
+
+  await pushBatch(cashier1, hospitalCode, closeOps1, 'close1')
+  await pushBatch(cashier2, hospitalCode, closeOps2, 'close2')
 
   return {
     patients: patients.length,
-    visits: 40,
+    visits: 404,
     services: serviceRecords.length,
     drugs: drugRecords.length,
-    paymentsClosed: cash1Payments.length + cash2Payments.length,
+    paymentsClosed: totalClosed,
   }
 }

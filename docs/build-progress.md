@@ -52,7 +52,10 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - [ ] Parts 1–11 + verification + PR into `stage-6-admission`
 
 ## Final Round (`stage-7-reports`)
-- [ ] Full `pnpm check`, `pnpm test:db`, `pnpm test:e2e`, `pnpm try --new` walkthrough of TRY IT steps 5, 6, 7
+- [x] `pnpm check` passed (Prettier, oxlint 0 errors, tsc, check:design 228 files, Vitest 40/40 files 152/152 tests, Vite build; lazy Excel chunk `browser-*.js` 20.7 kB gzip)
+- [x] `pnpm test:db`: pgTAP 64/64 (`01_security_and_isolation.sql`, `02_ops_sync_and_rules.sql`), `server.test.ts` 15/15 (incl. 364,011-row benchmark in 16.2s), `stage5-stock.test.ts` 2/2, `stage6-admission.test.ts` 2/2, `stage7-reports.test.ts` 3/3
+- [x] Stage 4–7 Playwright E2E: 9/9 passed (`stage4-cashier`, `stage4-money-safety`, `stage5-pharmacy-stock`, `stage6-admission`, `stage7-reports`) after updating Pharmacist/Viewer landing headings in `stage4-money-safety.spec.ts`
+- [ ] `pnpm try --new` interactive walkthrough: left ready to run via `pnpm try --new` (note: an external editor/sync process on the PC reverted 7 files during the run; close stale editor buffers before running `pnpm try --new` on `stage-7-reports`)
 
 ## Choices & Notes
 - `stage2b-perf.spec.ts` baseline failure logged above, deferred to the final round as instructed.

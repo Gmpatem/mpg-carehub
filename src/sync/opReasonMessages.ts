@@ -240,6 +240,12 @@ const MESSAGES: Record<
     fr: () =>
       'Définissez un tarif pour cette chambre avant toute hospitalisation.',
   },
+  issue_not_found: {
+    en: () =>
+      'This issue has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Cette anomalie n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
 }
 
 export function describeOpReason(
