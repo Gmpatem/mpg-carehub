@@ -347,7 +347,6 @@ test('Item 13: opens previously unopened lazy area pages and Connection dialog o
       ['Stock', 'Stock'],
       ['Reports', 'Reports'],
       ['Settings', 'Settings'],
-      ['Try saving', 'Try saving'],
     ] as const) {
       await page.getByRole('link', { name: linkName, exact: true }).click()
       await expect(

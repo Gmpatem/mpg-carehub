@@ -1,5 +1,6 @@
-import Dexie, { type Table } from 'dexie'
+import Dexie, { type Table, type Transaction } from 'dexie'
 import { hospitalDbName, normalizeHospitalCode } from '@/config/hospital'
+import { buildPatientSearchTokens } from '@/rules/patients'
 import type {
   BatchRecord,
   BedStayRecord,
@@ -134,12 +135,110 @@ export class CareHubDatabase extends Dexie {
         }
         await settingsTable.put({ key: 'local_op_seq', value: nextSeq })
       })
+
+    // v3 adds multi-entry *search_tokens on patients while preserving all existing rows
+    this.version(3)
+      .stores({
+        patients:
+          '&id, clinic_id, patient_number, full_name, phone, seq, created_at, *search_tokens',
+      })
+      .upgrade(async (tx) => {
+        const patientsTable = tx.table<PatientRecord, string>('patients')
+        await patientsTable.toCollection().modify((patient) => {
+          if (!Array.isArray(patient.search_tokens)) {
+            patient.search_tokens = buildPatientSearchTokens(patient)
+          }
+        })
+      })
+
+    // v4 ensures phone-suffix and compact patient-number tokens (P2 / P-2) exist for upgraded DBs
+    this.version(4)
+      .stores({
+        patients:
+          '&id, clinic_id, patient_number, full_name, phone, seq, created_at, *search_tokens',
+      })
+      .upgrade(async (tx) => {
+        const settingsTable = tx.table<DeviceSettingRecord, string>(
+          'device_settings',
+        )
+        await settingsTable.put({
+          key: 'search_reindex_v4_pending',
+          value: true,
+        })
+      })
+
+    // v5 adds pair search tokens (\u0001word1 word2) for fast multi-word lookups on upgraded DBs
+    this.version(5)
+      .stores({
+        patients:
+          '&id, clinic_id, patient_number, full_name, phone, seq, created_at, *search_tokens',
+      })
+      .upgrade(async (tx) => {
+        const settingsTable = tx.table<DeviceSettingRecord, string>(
+          'device_settings',
+        )
+        await settingsTable.put({
+          key: 'search_reindex_v4_pending',
+          value: true,
+        })
+      })
+
+    const notifiedTxs = new WeakSet<Transaction>()
+    const schedulePatientsNotify = () => {
+      const tx = Dexie.currentTransaction
+      if (tx) {
+        if (notifiedTxs.has(tx)) return
+        notifiedTxs.add(tx)
+        tx.on('complete', () => {
+          notifyPatientsChanged(normalized)
+        })
+      } else {
+        queueMicrotask(() => notifyPatientsChanged(normalized))
+      }
+    }
+    this.patients.hook('creating', schedulePatientsNotify)
+    this.patients.hook('updating', schedulePatientsNotify)
+    this.patients.hook('deleting', schedulePatientsNotify)
+    this.pending_marks.hook('creating', schedulePatientsNotify)
+    this.pending_marks.hook('updating', schedulePatientsNotify)
+    this.pending_marks.hook('deleting', schedulePatientsNotify)
   }
 }
 
 const dbInstances = new Map<string, CareHubDatabase>()
 const crossTabChannels = new Map<string, BroadcastChannel>()
 const remoteChangeListeners = new Map<string, Set<() => void>>()
+const deviceMetaListeners = new Map<string, Set<() => void>>()
+const patientsChangeListeners = new Map<string, Set<() => void>>()
+
+function notifyPatientsChanged(code: string) {
+  const normalized = normalizeHospitalCode(code)
+  const listeners = patientsChangeListeners.get(normalized)
+  if (listeners) {
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+}
+
+export function subscribePatientsChanges(
+  code: string,
+  listener: () => void,
+): () => void {
+  const normalized = normalizeHospitalCode(code)
+  let set = patientsChangeListeners.get(normalized)
+  if (!set) {
+    set = new Set()
+    patientsChangeListeners.set(normalized, set)
+  }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set && set.size === 0) {
+      patientsChangeListeners.delete(normalized)
+    }
+  }
+}
 
 function ensureChannel(code: string): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null
@@ -197,6 +296,36 @@ export function subscribeHospitalDbChanges(
     set?.delete(listener)
     if (set && set.size === 0) {
       remoteChangeListeners.delete(normalized)
+    }
+  }
+}
+
+export function notifyDeviceMetaChanged(code: string) {
+  const normalized = normalizeHospitalCode(code)
+  const listeners = deviceMetaListeners.get(normalized)
+  if (listeners) {
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+  notifyHospitalDbChanged(normalized)
+}
+
+export function subscribeDeviceMetaChanges(
+  code: string,
+  listener: () => void,
+): () => void {
+  const normalized = normalizeHospitalCode(code)
+  let set = deviceMetaListeners.get(normalized)
+  if (!set) {
+    set = new Set()
+    deviceMetaListeners.set(normalized, set)
+  }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set && set.size === 0) {
+      deviceMetaListeners.delete(normalized)
     }
   }
 }

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { formatTime } from '@/lib/format'
 import { Field } from '@/components/shared/Field'
 import { Notice } from '@/components/shared/Notice'
 import {
@@ -17,6 +18,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useHospitalRecord } from '@/db/hospital'
 import { useConnectionDialogData } from '@/db/syncState'
 import type { LocalOpRecord } from '@/db/types'
 import { opSetAsidePayloadSchema } from '@/sync/ops/op.set_aside'
@@ -29,6 +31,7 @@ export interface ConnectionDialogProps {
   onOpenChange: (open: boolean) => void
   hospitalCode: string
   clinicId: string
+  clinicTimeZone?: string | null
   deviceId: string
   currentStaff: {
     staffId: string
@@ -62,11 +65,9 @@ type SyncRecordSummary =
 function getOpSummaryDescriptor(
   op: LocalOpRecord,
   locale: string,
+  timeZone?: string | null,
 ): SyncRecordSummary {
-  const time = new Date(op.created_at).toLocaleTimeString(locale, {
-    hour: '2-digit',
-    minute: '2-digit',
-  })
+  const time = formatTime(op.created_at, locale, timeZone)
   if (op.type === 'patient.create' || op.type === 'patient.update') {
     const name = String(op.payload.full_name ?? '')
     return {
@@ -103,6 +104,7 @@ export function ConnectionDialog({
   onOpenChange,
   hospitalCode,
   clinicId,
+  clinicTimeZone,
   deviceId,
   currentStaff,
   onReauthRequested,
@@ -110,6 +112,8 @@ export function ConnectionDialog({
   const { t, i18n } = useTranslation(['common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const locale = lang === 'fr' ? 'fr-FR' : 'en-US'
+  const clinicRecord = useHospitalRecord(hospitalCode)
+  const effectiveTimeZone = clinicTimeZone ?? clinicRecord?.time_zone ?? null
   const snap = useSyncSnapshot(hospitalCode)
 
   const [setAsideTarget, setSetAsideTarget] = useState<LocalOpRecord | null>(
@@ -130,10 +134,7 @@ export function ConnectionDialog({
     rejectedOps.length > 0 || (isAdmin && deactivatedOps.length > 0)
 
   const formattedLastSync = snap.lastSyncAt
-    ? new Date(snap.lastSyncAt).toLocaleTimeString(locale, {
-        hour: '2-digit',
-        minute: '2-digit',
-      })
+    ? formatTime(snap.lastSyncAt, lang, effectiveTimeZone)
     : t('common:shell.connectionNever')
 
   const handleClose = (nextOpen: boolean) => {
@@ -146,7 +147,7 @@ export function ConnectionDialog({
   }
 
   const formatSummary = (op: LocalOpRecord): string => {
-    const desc = getOpSummaryDescriptor(op, locale)
+    const desc = getOpSummaryDescriptor(op, locale, effectiveTimeZone)
     switch (desc.key) {
       case 'common:syncRecords.patient':
         return t('common:syncRecords.patient', desc.params)
@@ -340,7 +341,7 @@ export function ConnectionDialog({
                         body={`${op.maker_name}: ${describeOpReason(
                           op.reason,
                           lang,
-                          { adminName },
+                          { adminName, detail: op.detail },
                         )}`}
                         action={
                           <div className="flex flex-wrap items-center gap-2">
@@ -397,15 +398,40 @@ export function ConnectionDialog({
                         />
                       ))
                     : null}
-                  {rejectedOps.length > 0 ? (
-                    <HelpText>
-                      {isAdmin
-                        ? t('common:shell.needsAttentionAdminHint', {
-                            name: rejectedOps[0]?.maker_name ?? '',
-                          })
-                        : t('common:shell.needsAttentionMakerHint')}
-                    </HelpText>
-                  ) : null}
+                  {(() => {
+                    const roleAccountOps = rejectedOps.filter(
+                      (op) =>
+                        op.reason === 'forbidden_role' ||
+                        op.reason === 'barcode_move_requires_admin',
+                    )
+                    const hasRoleOrAccountCause =
+                      roleAccountOps.length > 0 ||
+                      (isAdmin && deactivatedOps.length > 0)
+                    const hasBarcodeInUse = rejectedOps.some(
+                      (op) => op.reason === 'barcode_in_use',
+                    )
+                    return (
+                      <>
+                        {hasRoleOrAccountCause ? (
+                          <HelpText>
+                            {isAdmin
+                              ? t('common:shell.needsAttentionAdminHint', {
+                                  name:
+                                    roleAccountOps[0]?.maker_name ??
+                                    deactivatedOps[0]?.maker_name ??
+                                    '',
+                                })
+                              : t('common:shell.needsAttentionMakerHint')}
+                          </HelpText>
+                        ) : null}
+                        {hasBarcodeInUse ? (
+                          <HelpText>
+                            {t('common:shell.needsAttentionBarcodeHint')}
+                          </HelpText>
+                        ) : null}
+                      </>
+                    )
+                  })()}
                 </div>
               ) : null}
             </div>

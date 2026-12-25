@@ -40,6 +40,7 @@ describe('Stage 2b Step 5: Receiving engine', () => {
   afterEach(async () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+    vi.unstubAllGlobals()
     await deleteHospitalDb('recv-test')
   })
 
@@ -543,6 +544,41 @@ describe('Stage 2b Step 5: Receiving engine', () => {
   })
 
   it('PR3-followup 1a: non-leader SyncEngine never runs pull/push itself and asks leader via BroadcastChannel', async () => {
+    const channelsByName = new Map<string, Set<MockChannel>>()
+    class MockChannel {
+      readonly name: string
+      private listeners = new Set<(ev: { data: unknown }) => void>()
+      constructor(name: string) {
+        this.name = name
+        let set = channelsByName.get(name)
+        if (!set) {
+          set = new Set()
+          channelsByName.set(name, set)
+        }
+        set.add(this)
+      }
+      postMessage(data: unknown) {
+        const peers = channelsByName.get(this.name) ?? new Set()
+        for (const peer of peers) {
+          if (peer === this) continue
+          for (const fn of peer.listeners) {
+            fn({ data })
+          }
+        }
+      }
+      addEventListener(_type: string, fn: (ev: { data: unknown }) => void) {
+        this.listeners.add(fn)
+      }
+      removeEventListener(_type: string, fn: (ev: { data: unknown }) => void) {
+        this.listeners.delete(fn)
+      }
+      close() {
+        channelsByName.get(this.name)?.delete(this)
+        this.listeners.clear()
+      }
+    }
+    vi.stubGlobal('BroadcastChannel', MockChannel)
+    await deleteHospitalDb('recv-test')
     const db = getHospitalDb('recv-test')
     await db.local_staff_auth.put({
       staff_id: CASHIER_1.staffId,
@@ -602,41 +638,6 @@ describe('Stage 2b Step 5: Receiving engine', () => {
       },
     })
 
-    const channelsByName = new Map<string, Set<MockChannel>>()
-    class MockChannel {
-      readonly name: string
-      private listeners = new Set<(ev: { data: unknown }) => void>()
-      constructor(name: string) {
-        this.name = name
-        let set = channelsByName.get(name)
-        if (!set) {
-          set = new Set()
-          channelsByName.set(name, set)
-        }
-        set.add(this)
-      }
-      postMessage(data: unknown) {
-        const peers = channelsByName.get(this.name) ?? new Set()
-        for (const peer of peers) {
-          if (peer === this) continue
-          for (const fn of peer.listeners) {
-            fn({ data })
-          }
-        }
-      }
-      addEventListener(_type: string, fn: (ev: { data: unknown }) => void) {
-        this.listeners.add(fn)
-      }
-      removeEventListener(_type: string, fn: (ev: { data: unknown }) => void) {
-        this.listeners.delete(fn)
-      }
-      close() {
-        channelsByName.get(this.name)?.delete(this)
-        this.listeners.clear()
-      }
-    }
-    vi.stubGlobal('BroadcastChannel', MockChannel)
-
     const pullA = vi.fn(async ({ sinceSeq }: { sinceSeq: number }) => ({
       kind: 'ok' as const,
       data: {
@@ -688,7 +689,52 @@ describe('Stage 2b Step 5: Receiving engine', () => {
     expect(pullB).not.toHaveBeenCalled()
     expect(pullA.mock.calls.length).toBeGreaterThan(callsBefore)
 
+    // Stage 3 Step 1.3: second window asks leader for its present state when it opens
+    // instead of waiting up to a minute showing Offline.
+    const engineC = new SyncEngine('recv-test', {
+      pushTransport: async () => ({ kind: 'ok', results: [] }),
+      pullTransport: pullB,
+    })
+    engineC.setActiveStaffId(CASHIER_1.staffId)
+    engineC.start()
+    await new Promise((r) => setTimeout(r, 30))
+    expect(engineC.getSnapshot().isLeader).toBe(false)
+    expect(engineC.getSnapshot().online).toBe(true)
+
+    // Stage 3 Step 1.2: leader starts syncing automatically when it sees a new waiting change in local data
+    const pushCountBefore = pullA.mock.calls.length
+    await db.device_settings.put({
+      key: 'computer',
+      value: {
+        device_id: DEVICE_ID,
+        device_number: 1,
+        label: 'Cashier 1',
+        department: 'cashier',
+        clinic_id: CLINIC_ID,
+        sound_enabled: true,
+      },
+    })
+    await db.device_settings.put({
+      key: 'reserved_numbers',
+      value: { patient: [501, 502], visit: [] },
+    })
+    await enqueueAndApplyOp('recv-test', {
+      type: 'patient.create',
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      maker: CASHIER_1,
+      payload: { full_name: 'Closed Window Patient', sex: 'female' },
+    })
+    // Deliver cross-tab db-changed event as if a second window saved and closed immediately
+    const win2DbCh = new BroadcastChannel('mpg-carehub:db:recv-test')
+    win2DbCh.postMessage({ type: 'db-changed', at: Date.now() })
+    win2DbCh.close()
+    await new Promise((r) => setTimeout(r, 350))
+    await engineA.waitForIdle()
+    expect(pullA.mock.calls.length).toBeGreaterThan(pushCountBefore)
+
     engineA.stop()
     engineB.stop()
+    engineC.stop()
   })
 })

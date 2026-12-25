@@ -1,0 +1,963 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { useOutletContext, useParams } from 'react-router'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { appFeedback } from '@/components/shared/FeedbackHost'
+import { Field } from '@/components/shared/Field'
+import { FieldGroup } from '@/components/shared/FieldGroup'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import {
+  MultiChoice,
+  type MultiChoiceOption,
+} from '@/components/shared/MultiChoice'
+import { Notice } from '@/components/shared/Notice'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { Status } from '@/components/shared/Status'
+import { BodyText, FactRow, HelpText } from '@/components/shared/Text'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb } from '@/db/database'
+import { useHospitalStaffList } from '@/db/staff'
+import type { StaffRecord } from '@/db/types'
+import { useSettingsSectionContext } from '@/features/settings/settingsContext'
+import { generateOneTimePassword } from '@/lib/oneTimePassword'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import { ROLES, type RoleCode } from '@/rules/permissions'
+import {
+  checkUsernameAvailability,
+  deriveDefaultUsername,
+  isRemovingLastAdmin,
+} from '@/rules/staffUsername'
+import { useSyncSnapshot } from '@/sync/receiver'
+import {
+  defaultStaffAdminCaller,
+  runStaffAdminAction,
+  type StaffAdminCaller,
+} from '@/sync/staffAdmin'
+
+const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,39}$/
+
+type StaffDialogState =
+  | { kind: 'closed' }
+  | { kind: 'add' }
+  | {
+      kind: 'otp'
+      mode: 'added' | 'reset'
+      fullName: string
+      username: string
+      password: string
+    }
+  | {
+      kind: 'edit'
+      staffId: string
+      subView: 'form' | 'reset_confirm' | 'deactivate_confirm' | 'last_admin'
+    }
+
+export interface StaffSectionProps {
+  onlineOverride?: boolean
+  callStaffAdmin?: StaffAdminCaller
+}
+
+export default function StaffSection({
+  onlineOverride,
+  callStaffAdmin = defaultStaffAdminCaller,
+}: StaffSectionProps = {}) {
+  const { code = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t } = useTranslation(['settings', 'common'])
+  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const { setHeaderAction } = useSettingsSectionContext()
+  const staffRows = useHospitalStaffList(normalizedCode)
+  const syncSnap = useSyncSnapshot(normalizedCode)
+  const online = onlineOverride ?? syncSnap.online
+
+  const [fallbackActorId, setFallbackActorId] = useState('')
+  const actorStaffId = outletCtx?.activeStaffId || fallbackActorId
+  const { submitting, runLocked } = useSubmitLock()
+
+  const [dialog, setDialog] = useState<StaffDialogState>({ kind: 'closed' })
+  const [addFullName, setAddFullName] = useState('')
+  const [addUsername, setAddUsername] = useState('')
+  const [usernameEditedManually, setUsernameEditedManually] = useState(false)
+  const [addRoles, setAddRoles] = useState<RoleCode[]>([])
+  const [addErrors, setAddErrors] = useState<{
+    fullName?: string
+    username?: string
+    roles?: string
+    server?: string
+  }>({})
+
+  const [editFullName, setEditFullName] = useState('')
+  const [editRoles, setEditRoles] = useState<RoleCode[]>([])
+  const [editErrors, setEditErrors] = useState<{
+    fullName?: string
+    roles?: string
+    server?: string
+  }>({})
+
+  const addNameInputRef = useRef<HTMLInputElement>(null)
+  const addUsernameInputRef = useRef<HTMLInputElement>(null)
+  const editNameInputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    if (outletCtx?.activeStaffId || !normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .local_staff_auth.toCollection()
+      .first()
+      .then((staff) => {
+        if (!cancelled && staff) {
+          setFallbackActorId(staff.staff_id)
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [outletCtx?.activeStaffId, normalizedCode])
+
+  const openAddDialog = useCallback(() => {
+    setAddFullName('')
+    setAddUsername('')
+    setUsernameEditedManually(false)
+    setAddRoles([])
+    setAddErrors({})
+    setDialog({ kind: 'add' })
+  }, [])
+
+  useEffect(() => {
+    setHeaderAction(
+      <Button
+        type="button"
+        variant="main"
+        disabled={!online}
+        onClick={openAddDialog}
+      >
+        {t('settings:staff.addStaff')}
+      </Button>,
+    )
+    return () => {
+      setHeaderAction(null)
+    }
+  }, [online, openAddDialog, setHeaderAction, t])
+
+  const roleOptions: MultiChoiceOption<RoleCode>[] = useMemo(
+    () =>
+      ROLES.map((role) => ({
+        value: role,
+        label: t(`settings:staff.roleNames.${role}`),
+      })),
+    [t],
+  )
+
+  const openEditDialog = useCallback((row: StaffRecord) => {
+    setEditFullName(row.full_name)
+    setEditRoles(
+      row.roles.filter((r): r is RoleCode =>
+        (ROLES as readonly string[]).includes(r),
+      ),
+    )
+    setEditErrors({})
+    setDialog({ kind: 'edit', staffId: row.id, subView: 'form' })
+  }, [])
+
+  const staffList = useMemo(() => staffRows ?? [], [staffRows])
+
+  const activeAdminCount = useMemo(
+    () => staffList.filter((s) => s.active && s.roles.includes('admin')).length,
+    [staffList],
+  )
+
+  const liveAddUsernameCheck = useMemo(() => {
+    if (dialog.kind !== 'add') return { taken: false as const }
+    return checkUsernameAvailability(addUsername, addFullName, staffList)
+  }, [dialog.kind, addUsername, addFullName, staffList])
+
+  const editTarget = useMemo(() => {
+    if (dialog.kind !== 'edit') return null
+    return staffList.find((s) => s.id === dialog.staffId) ?? null
+  }, [dialog, staffList])
+
+  const handleAddNameChange = (value: string) => {
+    setAddFullName(value)
+    setAddErrors((prev) => ({
+      ...prev,
+      fullName: undefined,
+      server: undefined,
+    }))
+    if (!usernameEditedManually) {
+      setAddUsername(deriveDefaultUsername(value))
+      setAddErrors((prev) => ({ ...prev, username: undefined }))
+    }
+  }
+
+  const handleCreateSubmit = () => {
+    const trimmedName = addFullName.trim()
+    const cleanUsername = addUsername.trim().toLowerCase()
+
+    if (!trimmedName) {
+      setAddErrors({ fullName: t('settings:staff.fullNameRequired') })
+      addNameInputRef.current?.focus()
+      return
+    }
+    if (!USERNAME_RE.test(cleanUsername)) {
+      setAddErrors({ username: t('settings:staff.usernameInvalid') })
+      addUsernameInputRef.current?.focus()
+      return
+    }
+    const avail = checkUsernameAvailability(
+      cleanUsername,
+      trimmedName,
+      staffList,
+    )
+    if (avail.taken) {
+      setAddErrors({
+        username: t('settings:staff.usernameTaken', {
+          owner: avail.ownerName,
+          suggestion: avail.suggestion,
+        }),
+      })
+      addUsernameInputRef.current?.focus()
+      return
+    }
+    if (addRoles.length === 0) {
+      setAddErrors({ roles: t('settings:staff.chooseRoleError') })
+      return
+    }
+
+    setAddErrors({})
+    void runLocked(async () => {
+      const otp = generateOneTimePassword()
+      const res = await runStaffAdminAction(
+        normalizedCode,
+        actorStaffId,
+        {
+          action: 'create',
+          full_name: trimmedName,
+          username: cleanUsername,
+          password: otp,
+          roles: [...addRoles],
+          must_change_password: true,
+        },
+        callStaffAdmin,
+      )
+      if (!res.ok) {
+        if (res.kind === 'username_taken') {
+          setAddErrors({ username: t('settings:staff.usernameTakenGeneric') })
+          addUsernameInputRef.current?.focus()
+        } else {
+          setAddErrors({ server: t('settings:staff.requestFailed') })
+        }
+        return
+      }
+      setDialog({
+        kind: 'otp',
+        mode: 'added',
+        fullName: res.staff.full_name,
+        username: res.staff.username,
+        password: otp,
+      })
+    })
+  }
+
+  const handleSaveEdit = () => {
+    if (!editTarget || dialog.kind !== 'edit') return
+    const trimmedName = editFullName.trim()
+    if (!trimmedName) {
+      setEditErrors({ fullName: t('settings:staff.fullNameRequired') })
+      editNameInputRef.current?.focus()
+      return
+    }
+    if (editRoles.length === 0) {
+      setEditErrors({ roles: t('settings:staff.chooseRoleError') })
+      return
+    }
+
+    if (
+      isRemovingLastAdmin(
+        editTarget.id,
+        editRoles,
+        editTarget.active,
+        staffList,
+      )
+    ) {
+      setDialog({
+        kind: 'edit',
+        staffId: editTarget.id,
+        subView: 'last_admin',
+      })
+      return
+    }
+
+    const nameChanged = trimmedName !== editTarget.full_name
+    const rolesChanged =
+      editRoles.length !== editTarget.roles.length ||
+      editRoles.some((r) => !editTarget.roles.includes(r))
+
+    if (!nameChanged && !rolesChanged) {
+      setDialog({ kind: 'closed' })
+      return
+    }
+
+    setEditErrors({})
+    void runLocked(async () => {
+      if (nameChanged) {
+        const resName = await runStaffAdminAction(
+          normalizedCode,
+          actorStaffId,
+          {
+            action: 'set_name',
+            staff_id: editTarget.id,
+            full_name: trimmedName,
+          },
+          callStaffAdmin,
+        )
+        if (!resName.ok) {
+          setEditErrors({ server: t('settings:staff.requestFailed') })
+          return
+        }
+      }
+      if (rolesChanged) {
+        const resRoles = await runStaffAdminAction(
+          normalizedCode,
+          actorStaffId,
+          {
+            action: 'set_roles',
+            staff_id: editTarget.id,
+            roles: [...editRoles],
+          },
+          callStaffAdmin,
+        )
+        if (!resRoles.ok) {
+          if (resRoles.kind === 'last_admin') {
+            setDialog({
+              kind: 'edit',
+              staffId: editTarget.id,
+              subView: 'last_admin',
+            })
+          } else {
+            setEditErrors({ server: t('settings:staff.requestFailed') })
+          }
+          return
+        }
+      }
+      appFeedback.showToast({ message: t('settings:staff.savedToast') })
+      setDialog({ kind: 'closed' })
+    })
+  }
+
+  const handleConfirmResetPassword = () => {
+    if (!editTarget) return
+    void runLocked(async () => {
+      const otp = generateOneTimePassword()
+      const res = await runStaffAdminAction(
+        normalizedCode,
+        actorStaffId,
+        {
+          action: 'reset_password',
+          staff_id: editTarget.id,
+          password: otp,
+          must_change_password: true,
+        },
+        callStaffAdmin,
+      )
+      if (!res.ok) {
+        setEditErrors({ server: t('settings:staff.requestFailed') })
+        return
+      }
+      setDialog({
+        kind: 'otp',
+        mode: 'reset',
+        fullName: res.staff.full_name,
+        username: res.staff.username,
+        password: otp,
+      })
+    })
+  }
+
+  const handleConfirmDeactivate = () => {
+    if (!editTarget) return
+    void runLocked(async () => {
+      const res = await runStaffAdminAction(
+        normalizedCode,
+        actorStaffId,
+        {
+          action: 'deactivate',
+          staff_id: editTarget.id,
+        },
+        callStaffAdmin,
+      )
+      if (!res.ok) {
+        if (res.kind === 'last_admin') {
+          setDialog({
+            kind: 'edit',
+            staffId: editTarget.id,
+            subView: 'last_admin',
+          })
+        } else {
+          setEditErrors({ server: t('settings:staff.requestFailed') })
+        }
+        return
+      }
+      appFeedback.showToast({ message: t('settings:staff.savedToast') })
+      setDialog({ kind: 'closed' })
+    })
+  }
+
+  const handleActivateAgain = () => {
+    if (!editTarget) return
+    void runLocked(async () => {
+      const otp = generateOneTimePassword()
+      const res = await runStaffAdminAction(
+        normalizedCode,
+        actorStaffId,
+        {
+          action: 'activate',
+          staff_id: editTarget.id,
+          password: otp,
+        },
+        callStaffAdmin,
+      )
+      if (!res.ok) {
+        setEditErrors({ server: t('settings:staff.requestFailed') })
+        return
+      }
+      setDialog({
+        kind: 'otp',
+        mode: 'reset',
+        fullName: res.staff.full_name,
+        username: res.staff.username,
+        password: otp,
+      })
+    })
+  }
+
+  const columns: DataTableColumn<StaffRecord>[] = useMemo(
+    () => [
+      {
+        key: 'name',
+        header: t('settings:staff.colName'),
+        render: (row) => row.full_name,
+      },
+      {
+        key: 'username',
+        header: t('settings:staff.colUsername'),
+        render: (row) => row.username,
+      },
+      {
+        key: 'roles',
+        header: t('settings:staff.colRoles'),
+        render: (row) =>
+          row.roles
+            .map((r) => t(`settings:staff.roleNames.${r}`, { defaultValue: r }))
+            .join(', '),
+      },
+      {
+        key: 'status',
+        header: t('settings:staff.colStatus'),
+        render: (row) =>
+          !row.active ? (
+            <Status tone="info" label={t('settings:staff.statusDeactivated')} />
+          ) : row.must_change_password ? (
+            <Status tone="warn" label={t('settings:staff.statusFirstLogin')} />
+          ) : (
+            <Status tone="ok" label={t('settings:staff.statusActive')} />
+          ),
+      },
+      {
+        key: 'actions',
+        header: '',
+        align: 'right',
+        render: (row) => (
+          <Button
+            type="button"
+            variant="other"
+            size="sm"
+            disabled={!online}
+            onClick={() => openEditDialog(row)}
+          >
+            {t('settings:staff.edit')}
+          </Button>
+        ),
+      },
+    ],
+    [online, openEditDialog, t],
+  )
+
+  if (staffRows === undefined) {
+    return <LoadingRows rows={5} />
+  }
+
+  const addUsernameError =
+    addErrors.username ??
+    (liveAddUsernameCheck.taken
+      ? t('settings:staff.usernameTaken', {
+          owner: liveAddUsernameCheck.ownerName,
+          suggestion: liveAddUsernameCheck.suggestion,
+        })
+      : undefined)
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      {!online ? (
+        <Notice
+          tone="warn"
+          title={t('settings:staff.offlineTitle')}
+          body={t('settings:staff.offlineBody')}
+        />
+      ) : null}
+
+      {activeAdminCount === 1 ? (
+        <Notice
+          tone="warn"
+          title={t('settings:staff.onlyOneAdminTitle')}
+          body={t('settings:staff.onlyOneAdminBody')}
+          action={
+            <Button
+              type="button"
+              variant="other"
+              size="sm"
+              disabled={!online}
+              onClick={openAddDialog}
+            >
+              {t('settings:staff.addStaff')}
+            </Button>
+          }
+        />
+      ) : null}
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <DataTable columns={columns} rows={staffList} />
+      </div>
+
+      {/* Add staff member */}
+      <Dialog
+        open={dialog.kind === 'add'}
+        onOpenChange={(open) => {
+          if (!open) setDialog({ kind: 'closed' })
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('settings:staff.addStaff')}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleCreateSubmit()
+            }}
+          >
+            <Field
+              label={t('settings:staff.fullNameLabel')}
+              inputRef={addNameInputRef}
+              maxLength={160}
+              autoFocus
+              value={addFullName}
+              error={addErrors.fullName}
+              onChange={handleAddNameChange}
+            />
+
+            <Field
+              label={t('settings:staff.usernameLabel')}
+              inputRef={addUsernameInputRef}
+              maxLength={40}
+              help={t('settings:staff.usernameHelp')}
+              value={addUsername}
+              error={addUsernameError}
+              onChange={(val) => {
+                setUsernameEditedManually(true)
+                setAddUsername(val.toLowerCase())
+                setAddErrors((prev) => ({
+                  ...prev,
+                  username: undefined,
+                  server: undefined,
+                }))
+              }}
+            />
+
+            <FieldGroup
+              label={t('settings:staff.rolesLabel')}
+              error={addErrors.roles}
+            >
+              <MultiChoice<RoleCode>
+                ariaLabel={t('settings:staff.rolesLabel')}
+                options={roleOptions}
+                values={addRoles}
+                onChange={(next) => {
+                  setAddRoles(next)
+                  setAddErrors((prev) => ({ ...prev, roles: undefined }))
+                }}
+              />
+            </FieldGroup>
+
+            {addRoles.length > 0 ? (
+              <div className="flex flex-col gap-1">
+                {addRoles.map((role) => (
+                  <HelpText key={role}>
+                    {t(`settings:staff.roleDescriptions.${role}`)}
+                  </HelpText>
+                ))}
+              </div>
+            ) : null}
+
+            {addErrors.server ? (
+              <Notice tone="bad" title={addErrors.server} />
+            ) : null}
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setDialog({ kind: 'closed' })}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button type="submit" variant="main" loading={submitting}>
+                {t('settings:staff.addStaff')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* One-time password display (shown once) */}
+      <Dialog
+        open={dialog.kind === 'otp'}
+        onOpenChange={(open) => {
+          if (!open) setDialog({ kind: 'closed' })
+        }}
+      >
+        <DialogContent>
+          {dialog.kind === 'otp' ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>
+                  {dialog.mode === 'added'
+                    ? t('settings:staff.addedTitle', { name: dialog.fullName })
+                    : t('settings:staff.newPasswordTitle', {
+                        name: dialog.fullName,
+                      })}
+                </DialogTitle>
+              </DialogHeader>
+              <div className="flex flex-col gap-4">
+                <BodyText>
+                  {t('settings:staff.otpGiveToStaff', {
+                    name: dialog.fullName,
+                  })}
+                </BodyText>
+                <SectionCard>
+                  <FactRow
+                    label={t('settings:staff.usernameLabel')}
+                    value={dialog.username}
+                  />
+                  <FactRow
+                    label={t('settings:staff.oneTimePasswordLabel')}
+                    value={dialog.password}
+                    numeric
+                  />
+                </SectionCard>
+                <HelpText>{t('settings:staff.otpShownOnceHelp')}</HelpText>
+              </div>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="other"
+                  onClick={() => {
+                    const text = `${dialog.username} / ${dialog.password}`
+                    if (navigator.clipboard?.writeText) {
+                      void navigator.clipboard
+                        .writeText(text)
+                        .catch(() => undefined)
+                    }
+                    appFeedback.showToast({
+                      message: t('settings:staff.copied'),
+                    })
+                  }}
+                >
+                  {t('settings:staff.copy')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="main"
+                  onClick={() => setDialog({ kind: 'closed' })}
+                >
+                  {t('common:actions.close')}
+                </Button>
+              </DialogFooter>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      {/* Edit / Deactivate / Reset password / Activate again / Last Admin */}
+      <Dialog
+        open={dialog.kind === 'edit'}
+        onOpenChange={(open) => {
+          if (!open) setDialog({ kind: 'closed' })
+        }}
+      >
+        <DialogContent>
+          {dialog.kind === 'edit' && editTarget ? (
+            dialog.subView === 'last_admin' ? (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {t('settings:staff.lastAdminTitle', {
+                      name: editTarget.full_name,
+                    })}
+                  </DialogTitle>
+                </DialogHeader>
+                <BodyText>{t('settings:staff.lastAdminBody')}</BodyText>
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="main"
+                    onClick={() => setDialog({ kind: 'closed' })}
+                  >
+                    {t('common:actions.close')}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : !editTarget.active ? (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {t('settings:staff.deactivatedTitle', {
+                      name: editTarget.full_name,
+                    })}
+                  </DialogTitle>
+                </DialogHeader>
+                <BodyText>{t('settings:staff.deactivatedBody')}</BodyText>
+                {editErrors.server ? (
+                  <Notice tone="bad" title={editErrors.server} />
+                ) : null}
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="other"
+                    onClick={() => setDialog({ kind: 'closed' })}
+                  >
+                    {t('common:actions.cancel')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="main"
+                    loading={submitting}
+                    onClick={handleActivateAgain}
+                  >
+                    {t('settings:staff.activateAgain')}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : dialog.subView === 'reset_confirm' ? (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {t('settings:staff.resetConfirmTitle', {
+                      name: editTarget.full_name,
+                    })}
+                  </DialogTitle>
+                </DialogHeader>
+                <BodyText>{t('settings:staff.resetConfirmBody')}</BodyText>
+                {editErrors.server ? (
+                  <Notice tone="bad" title={editErrors.server} />
+                ) : null}
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="other"
+                    onClick={() =>
+                      setDialog({
+                        kind: 'edit',
+                        staffId: editTarget.id,
+                        subView: 'form',
+                      })
+                    }
+                  >
+                    {t('settings:staff.goBack')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="main"
+                    loading={submitting}
+                    onClick={handleConfirmResetPassword}
+                  >
+                    {t('settings:staff.giveNewPassword')}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : dialog.subView === 'deactivate_confirm' ? (
+              <>
+                <DialogHeader>
+                  <DialogTitle>
+                    {t('settings:staff.deactivateConfirmTitle', {
+                      name: editTarget.full_name,
+                    })}
+                  </DialogTitle>
+                </DialogHeader>
+                <BodyText>
+                  {t('settings:staff.deactivateConfirmBody', {
+                    name: editTarget.full_name,
+                  })}
+                </BodyText>
+                {editErrors.server ? (
+                  <Notice tone="bad" title={editErrors.server} />
+                ) : null}
+                <DialogFooter>
+                  <Button
+                    type="button"
+                    variant="other"
+                    onClick={() =>
+                      setDialog({
+                        kind: 'edit',
+                        staffId: editTarget.id,
+                        subView: 'form',
+                      })
+                    }
+                  >
+                    {t('settings:staff.keepActive')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="danger"
+                    loading={submitting}
+                    onClick={handleConfirmDeactivate}
+                  >
+                    {t('settings:staff.deactivate')}
+                  </Button>
+                </DialogFooter>
+              </>
+            ) : (
+              <>
+                <DialogHeader>
+                  <DialogTitle>{editTarget.full_name}</DialogTitle>
+                </DialogHeader>
+                <form
+                  className="flex flex-col gap-4"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    handleSaveEdit()
+                  }}
+                >
+                  <Field
+                    label={t('settings:staff.fullNameLabel')}
+                    inputRef={editNameInputRef}
+                    maxLength={160}
+                    value={editFullName}
+                    error={editErrors.fullName}
+                    onChange={(val) => {
+                      setEditFullName(val)
+                      setEditErrors((prev) => ({
+                        ...prev,
+                        fullName: undefined,
+                        server: undefined,
+                      }))
+                    }}
+                  />
+
+                  <FactRow
+                    label={t('settings:staff.usernameLabel')}
+                    value={editTarget.username}
+                  />
+
+                  <FieldGroup
+                    label={t('settings:staff.rolesLabel')}
+                    error={editErrors.roles}
+                  >
+                    <MultiChoice<RoleCode>
+                      ariaLabel={t('settings:staff.rolesLabel')}
+                      options={roleOptions}
+                      values={editRoles}
+                      onChange={(next) => {
+                        setEditRoles(next)
+                        setEditErrors((prev) => ({ ...prev, roles: undefined }))
+                      }}
+                    />
+                  </FieldGroup>
+
+                  {editRoles.length > 0 ? (
+                    <div className="flex flex-col gap-1">
+                      {editRoles.map((role) => (
+                        <HelpText key={role}>
+                          {t(`settings:staff.roleDescriptions.${role}`)}
+                        </HelpText>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="other"
+                      onClick={() =>
+                        setDialog({
+                          kind: 'edit',
+                          staffId: editTarget.id,
+                          subView: 'reset_confirm',
+                        })
+                      }
+                    >
+                      {t('settings:staff.resetPassword')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="other"
+                      onClick={() => {
+                        if (
+                          isRemovingLastAdmin(
+                            editTarget.id,
+                            editTarget.roles,
+                            false,
+                            staffList,
+                          )
+                        ) {
+                          setDialog({
+                            kind: 'edit',
+                            staffId: editTarget.id,
+                            subView: 'last_admin',
+                          })
+                          return
+                        }
+                        setDialog({
+                          kind: 'edit',
+                          staffId: editTarget.id,
+                          subView: 'deactivate_confirm',
+                        })
+                      }}
+                    >
+                      {t('settings:staff.deactivate')}
+                    </Button>
+                  </div>
+
+                  {editErrors.server ? (
+                    <Notice tone="bad" title={editErrors.server} />
+                  ) : null}
+
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="other"
+                      onClick={() => setDialog({ kind: 'closed' })}
+                    >
+                      {t('common:actions.cancel')}
+                    </Button>
+                    <Button type="submit" variant="main" loading={submitting}>
+                      {t('common:actions.save')}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </>
+            )
+          ) : null}
+        </DialogContent>
+      </Dialog>
+    </div>
+  )
+}

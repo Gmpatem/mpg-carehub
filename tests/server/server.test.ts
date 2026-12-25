@@ -316,6 +316,8 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     const migrationFiles = [
       '20261224000300_sync_and_ops.sql',
       '20261224000600_stage2b_op_set_aside_and_counter_bounds.sql',
+      '20261225000100_stage3_server_additions.sql',
+      '20261225000200_stage3_fixes.sql',
     ]
     const reasonSet = new Set<string>(OP_REASONS)
     for (const fileName of migrationFiles) {
@@ -1517,5 +1519,519 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
     )
     expect(okDevErr).toBeNull()
     expect(okDevData.device_number).toBe(nextDev + 1000)
+  })
+
+  it('supports Stage 3 Step 2 additions: nullable service price, staff activate & set_name, update_device & pull last_seen', async () => {
+    const adminClient = makeAdminClient()
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierA = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+
+    // 1. Nullable service price
+    const nullPriceSvcId = randomUUID()
+    const { data: nullSvcPush, error: nullSvcErr } = await adminA.client.rpc(
+      'push_ops',
+      {
+        p_hospital_code: clinicACode,
+        p_ops: [
+          {
+            op_id: randomUUID(),
+            type: 'service.save',
+            device_id: clinicADeviceId,
+            created_at: new Date().toISOString(),
+            payload: {
+              id: nullPriceSvcId,
+              name: 'Unpriced Consultation',
+              category: 'consultation',
+              price: null,
+              active: true,
+            },
+          },
+        ],
+        p_sent_at: new Date().toISOString(),
+      },
+    )
+    expect(nullSvcErr).toBeNull()
+    expect(nullSvcPush[0].status).toBe('ok')
+    const { data: svcRow } = await adminA.client
+      .from('services')
+      .select('price')
+      .eq('id', nullPriceSvcId)
+      .single()
+    expect(svcRow?.price).toBeNull()
+
+    // 2. staff-admin: set_name, set_active rejects active: true, activate sets OTP + must_change_password + logs + ends old sessions
+    const { data: cRow } = await adminClient
+      .from('staff')
+      .select('id, user_id')
+      .eq('clinic_id', clinicAId)
+      .eq('username', 'cashiera')
+      .single()
+
+    const setNameRes = await fetch(`${SUPABASE_URL}/functions/v1/staff-admin`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminA.token}`,
+        'X-Hospital-Code': clinicACode,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'set_name',
+        staff_id: cRow!.id,
+        full_name: 'Cashier Updated Name',
+      }),
+    })
+    expect(setNameRes.status).toBe(200)
+    const setNameBody = (await setNameRes.json()) as {
+      staff: { full_name: string }
+    }
+    expect(setNameBody.staff.full_name).toBe('Cashier Updated Name')
+
+    const oldPasswordBeforeDeactivate = cashierACreds.password
+    const deactivateRes = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminA.token}`,
+          'X-Hospital-Code': clinicACode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'deactivate',
+          staff_id: cRow!.id,
+        }),
+      },
+    )
+    expect(deactivateRes.status).toBe(200)
+
+    // set_active no longer accepts active: true
+    const setActiveTrueRes = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminA.token}`,
+          'X-Hospital-Code': clinicACode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'set_active',
+          staff_id: cRow!.id,
+          active: true,
+        }),
+      },
+    )
+    expect(setActiveTrueRes.status).toBe(400)
+
+    // Failed activate (weak password) leaves staff deactivated
+    const badActivateRes = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminA.token}`,
+          'X-Hospital-Code': clinicACode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'activate',
+          staff_id: cRow!.id,
+          password: 'short',
+        }),
+      },
+    )
+    expect(badActivateRes.status).toBe(400)
+    const { data: stillInactive } = await adminClient
+      .from('staff')
+      .select('active')
+      .eq('id', cRow!.id)
+      .single()
+    expect(stillInactive?.active).toBe(false)
+
+    // Valid activate: sets new OTP, active=true, must_change_password=true, invalidates old password & old login
+    const reactivateOtp = 'Reactivate#2026!'
+    const activateRes = await fetch(
+      `${SUPABASE_URL}/functions/v1/staff-admin`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminA.token}`,
+          'X-Hospital-Code': clinicACode,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          action: 'activate',
+          staff_id: cRow!.id,
+          password: reactivateOtp,
+        }),
+      },
+    )
+    expect(activateRes.status).toBe(200)
+    const actBody = (await activateRes.json()) as {
+      staff: { active: boolean; must_change_password: boolean }
+    }
+    expect(actBody.staff.active).toBe(true)
+    expect(actBody.staff.must_change_password).toBe(true)
+
+    // Old login on another computer is refused
+    const oldSessionPull = await cashierA.client.rpc('pull_changes', {
+      p_hospital_code: clinicACode,
+      p_since_seq: 0,
+      p_limit: 10,
+    })
+    expect(oldSessionPull.error).not.toBeNull()
+
+    // Old password cannot sign in
+    const oldAnon = makeAnonClient()
+    const { error: oldPwErr } = await oldAnon.auth.signInWithPassword({
+      email: cashierACreds.email,
+      password: oldPasswordBeforeDeactivate,
+    })
+    expect(oldPwErr).not.toBeNull()
+
+    // Activity log records both staff.set_name and staff.activate without passwords
+    const { data: step2StaffOps } = await adminA.client
+      .from('ops')
+      .select('type, content')
+      .eq('clinic_id', clinicAId)
+      .in('type', ['staff.set_name', 'staff.activate'])
+    expect(step2StaffOps?.some((o) => o.type === 'staff.set_name')).toBe(true)
+    expect(step2StaffOps?.some((o) => o.type === 'staff.activate')).toBe(true)
+    expect(JSON.stringify(step2StaffOps)).not.toContain(reactivateOtp)
+
+    // Finish reactivating Cashier A password so other checks keep valid creds
+    const reactivatedSession = await signInStaff(
+      cashierACreds.email,
+      reactivateOtp,
+    )
+    const finalCashierPw = 'CashierAfterReactivate#1'
+    await unlockOwnPassword(
+      clinicACode,
+      reactivatedSession.token,
+      reactivateOtp,
+      finalCashierPw,
+    )
+    cashierACreds.password = finalCashierPw
+
+    // 3. update_device: Admin only, unique case-insensitive name, preserves last_seen
+    const cashierB = await signInStaff(cashierACreds.email, finalCashierPw)
+    const { error: nonAdminDevErr } = await cashierB.client.rpc(
+      'update_device',
+      {
+        p_hospital_code: clinicACode,
+        p_device_id: clinicADeviceId,
+        p_label: 'Unauthorized Rename',
+        p_department: 'office',
+      },
+    )
+    expect(nonAdminDevErr).not.toBeNull()
+
+    const oldSeen = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+    await adminClient
+      .from('devices')
+      .update({ last_seen: oldSeen })
+      .eq('id', clinicADeviceId)
+
+    const { data: updatedDev, error: updateDevErr } = await adminA.client.rpc(
+      'update_device',
+      {
+        p_hospital_code: clinicACode,
+        p_device_id: clinicADeviceId,
+        p_label: 'Reception Main',
+        p_department: 'office',
+      },
+    )
+    expect(updateDevErr).toBeNull()
+    expect(updatedDev.label).toBe('Reception Main')
+    expect(updatedDev.department).toBe('office')
+    expect(new Date(updatedDev.last_seen).getTime()).toBe(
+      new Date(oldSeen).getTime(),
+    )
+
+    // Duplicate device label ignoring case is refused
+    const { error: dupDevErr } = await adminA.client.rpc('update_device', {
+      p_hospital_code: clinicACode,
+      p_device_id: clinicADeviceId,
+      p_label: 'restored max allowed',
+      p_department: 'cashier',
+    })
+    expect(dupDevErr).not.toBeNull()
+
+    // 4. pull_changes optional p_device_id updates last_seen only if > 5 min old and bumps no seq
+    const { data: clinicSeqBefore } = await adminA.client
+      .from('clinics')
+      .select('last_seq')
+      .eq('id', clinicAId)
+      .single()
+    const { data: pullWithDev, error: pullDevErr } = await adminA.client.rpc(
+      'pull_changes',
+      {
+        p_hospital_code: clinicACode,
+        p_since_seq: Number(clinicSeqBefore!.last_seq),
+        p_limit: 100,
+        p_device_id: clinicADeviceId,
+      },
+    )
+    expect(pullDevErr).toBeNull()
+    expect(Number(pullWithDev.last_seq)).toBe(Number(clinicSeqBefore!.last_seq))
+
+    const { data: devAfterPull } = await adminA.client
+      .from('devices')
+      .select('last_seen')
+      .eq('id', clinicADeviceId)
+      .single()
+    expect(new Date(devAfterPull!.last_seen).getTime()).toBeGreaterThan(
+      new Date(oldSeen).getTime(),
+    )
+  })
+
+  it('preserves offline batch patient order and rejects barcode already used by another active product with owner detail', async () => {
+    const adminA = await signInStaff(adminACreds.email, adminACreds.password)
+    const cashierA = await signInStaff(
+      cashierACreds.email,
+      cashierACreds.password,
+    )
+    const nowMs = Date.now()
+    const baseIso = new Date(nowMs - 500).toISOString()
+    const midIso = new Date(nowMs - 400).toISOString()
+    const topIso = new Date(nowMs - 300).toISOString()
+
+    const { data: reserved } = await cashierA.client.rpc('reserve_numbers', {
+      p_hospital_code: clinicACode,
+      p_kind: 'patient',
+      p_count: 5,
+    })
+    const startNum = Number(reserved.start)
+
+    const pUnId = randomUUID()
+    const pDeuxId = randomUUID()
+    const pTroisId = randomUUID()
+    const { data: batchAnswers, error: batchErr } = await cashierA.client.rpc(
+      'push_ops',
+      {
+        p_hospital_code: clinicACode,
+        p_sent_at: new Date().toISOString(),
+        p_ops: [
+          {
+            op_id: randomUUID(),
+            type: 'patient.create',
+            device_id: clinicADeviceId,
+            created_at: baseIso,
+            payload: {
+              id: pUnId,
+              patient_number: `P-${String(startNum).padStart(4, '0')}`,
+              full_name: 'Order Check Un',
+              sex: 'female',
+              birth_date: '1990-01-01',
+            },
+          },
+          {
+            op_id: randomUUID(),
+            type: 'patient.create',
+            device_id: clinicADeviceId,
+            created_at: midIso,
+            payload: {
+              id: pDeuxId,
+              patient_number: `P-${String(startNum + 1).padStart(4, '0')}`,
+              full_name: 'Order Check Deux',
+              sex: 'male',
+              birth_date: '1990-01-01',
+            },
+          },
+          {
+            op_id: randomUUID(),
+            type: 'patient.create',
+            device_id: clinicADeviceId,
+            created_at: topIso,
+            payload: {
+              id: pTroisId,
+              patient_number: `P-${String(startNum + 2).padStart(4, '0')}`,
+              full_name: 'Order Check Trois',
+              sex: 'female',
+              birth_date: '1990-01-01',
+            },
+          },
+        ],
+      },
+    )
+    expect(batchErr).toBeNull()
+    expect(batchAnswers).toEqual([
+      expect.objectContaining({ status: 'ok' }),
+      expect.objectContaining({ status: 'ok' }),
+      expect.objectContaining({ status: 'ok' }),
+    ])
+
+    const { data: savedOrderRows } = await adminA.client
+      .from('patients')
+      .select('id, created_at, seq')
+      .in('id', [pUnId, pDeuxId, pTroisId])
+    const orderMap = new Map(
+      (savedOrderRows ?? []).map((r) => [r.id as string, r]),
+    )
+    expect(new Date(orderMap.get(pUnId)!.created_at).getTime()).toBe(
+      new Date(baseIso).getTime(),
+    )
+    expect(new Date(orderMap.get(pDeuxId)!.created_at).getTime()).toBe(
+      new Date(midIso).getTime(),
+    )
+    expect(new Date(orderMap.get(pTroisId)!.created_at).getTime()).toBe(
+      new Date(topIso).getTime(),
+    )
+
+    // With wrong clock (>5 min off), server assigns ascending timestamps inside the batch
+    const cwFirstId = randomUUID()
+    const cwSecondId = randomUUID()
+    const badSentAt = new Date(nowMs - 20 * 60_000).toISOString()
+    const { data: cwAnswers } = await cashierA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: badSentAt,
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: badSentAt,
+          payload: {
+            id: cwFirstId,
+            patient_number: `P-${String(startNum + 3).padStart(4, '0')}`,
+            full_name: 'Clock Wrong First',
+            sex: 'female',
+            birth_date: '1991-01-01',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'patient.create',
+          device_id: clinicADeviceId,
+          created_at: new Date(nowMs - 30 * 60_000).toISOString(),
+          payload: {
+            id: cwSecondId,
+            patient_number: `P-${String(startNum + 4).padStart(4, '0')}`,
+            full_name: 'Clock Wrong Second',
+            sex: 'male',
+            birth_date: '1991-01-01',
+          },
+        },
+      ],
+    })
+    expect(cwAnswers.map((a: { status: string }) => a.status)).toEqual([
+      'ok',
+      'ok',
+    ])
+    const { data: cwRows } = await adminA.client
+      .from('patients')
+      .select('id, created_at')
+      .in('id', [cwFirstId, cwSecondId])
+    const cwMap = new Map((cwRows ?? []).map((r) => [r.id as string, r]))
+    expect(
+      new Date(cwMap.get(cwSecondId)!.created_at).getTime(),
+    ).toBeGreaterThan(new Date(cwMap.get(cwFirstId)!.created_at).getTime())
+
+    // Active product barcode conflict must reject instead of stealing
+    const prodAId = randomUUID()
+    const unitAId = randomUUID()
+    const prodBId = randomUUID()
+    const unitBId = randomUUID()
+    const sharedCode = '6150009998882'
+
+    await adminA.client.rpc('push_ops', {
+      p_hospital_code: clinicACode,
+      p_sent_at: new Date().toISOString(),
+      p_ops: [
+        {
+          op_id: randomUUID(),
+          type: 'product.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: prodAId,
+            name: 'Amoxicillin Owns It',
+            strength: '500 mg',
+            form: 'tablet',
+            category: 'antibiotics',
+            smallest_unit_name: 'tablet',
+            low_stock_level: 0,
+            active: true,
+            units: [
+              {
+                id: unitAId,
+                name: 'tablet',
+                size: 1,
+                selling_price: 200,
+                active: true,
+              },
+            ],
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'product.save',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: prodBId,
+            name: 'Ciprofloxacin Steal Attempt',
+            strength: '500 mg',
+            form: 'tablet',
+            category: 'antibiotics',
+            smallest_unit_name: 'tablet',
+            low_stock_level: 0,
+            active: true,
+            units: [
+              {
+                id: unitBId,
+                name: 'tablet',
+                size: 1,
+                selling_price: 300,
+                active: true,
+              },
+            ],
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'barcode.link',
+          device_id: clinicADeviceId,
+          created_at: new Date().toISOString(),
+          payload: {
+            id: randomUUID(),
+            product_id: prodAId,
+            unit_id: unitAId,
+            code: sharedCode,
+            active: true,
+          },
+        },
+      ],
+    })
+
+    const { data: stealAnswers, error: stealErr } = await adminA.client.rpc(
+      'push_ops',
+      {
+        p_hospital_code: clinicACode,
+        p_sent_at: new Date().toISOString(),
+        p_ops: [
+          {
+            op_id: randomUUID(),
+            type: 'barcode.link',
+            device_id: clinicADeviceId,
+            created_at: new Date().toISOString(),
+            payload: {
+              id: randomUUID(),
+              product_id: prodBId,
+              unit_id: unitBId,
+              code: sharedCode,
+              active: true,
+            },
+          },
+        ],
+      },
+    )
+    expect(stealErr).toBeNull()
+    expect(stealAnswers[0].status).toBe('rejected')
+    expect(stealAnswers[0].reason).toBe('barcode_in_use')
+    expect(stealAnswers[0].detail).toContain('Amoxicillin Owns It')
   })
 })

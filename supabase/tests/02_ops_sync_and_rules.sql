@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(39);
 
 do $$
 declare
@@ -550,6 +550,140 @@ select throws_ok(
   'P0001',
   'invalid_device_restore_params',
   'register_device refuses restored number > 1,000 above counter'
+);
+
+-- 32. Stage 3 Step 2: services.price can be null via service.save
+select is(
+  (public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+    'op_id', '47000000-0000-4000-8000-000000000001',
+    'type', 'service.save',
+    'device_id', '10000000-dddd-4000-8000-000000000001',
+    'created_at', now()::text,
+    'payload', jsonb_build_object(
+      'id', '80000000-0000-4000-8000-000000000001',
+      'name', 'Unpriced Service',
+      'category', 'lab',
+      'price', null,
+      'active', true
+    )
+  )), now())->0->>'status'),
+  'ok',
+  'service.save accepts null price'
+);
+
+reset role;
+select is(
+  (select price from public.services where id = '80000000-0000-4000-8000-000000000001'),
+  null::integer,
+  'services row stores null price'
+);
+
+-- 33-35. Stage 3 Step 2: update_device requires Admin (device.manage), enforces unique label case-insensitively, preserves last_seen
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000001","role":"authenticated"}';
+select throws_ok(
+  $$select public.update_device('clinic-a', '10000000-dddd-4000-8000-000000000001', 'Renamed by Cashier', 'office')$$,
+  '42501',
+  'forbidden',
+  'Non-Admin cannot call update_device'
+);
+
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000005","role":"authenticated"}';
+select lives_ok(
+  $$select public.register_device('clinic-a', 'Desk Two', 'office')$$,
+  'Admin registers second device Desk Two'
+);
+
+select throws_ok(
+  $$select public.update_device('clinic-a', '10000000-dddd-4000-8000-000000000001', 'desk two', 'pharmacy')$$,
+  'P0001',
+  'device_name_in_use',
+  'update_device refuses duplicate computer name ignoring case'
+);
+
+reset role;
+update public.devices
+set last_seen = now() - interval '2 hours'
+where id = '10000000-dddd-4000-8000-000000000001';
+
+set local role authenticated;
+set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000005","role":"authenticated"}';
+do $$
+declare
+  v_before_seen timestamptz;
+  v_after_seen timestamptz;
+  v_res jsonb;
+begin
+  select last_seen into v_before_seen
+  from public.devices where id = '10000000-dddd-4000-8000-000000000001';
+
+  v_res := public.update_device('clinic-a', '10000000-dddd-4000-8000-000000000001', 'Front Desk', 'office');
+  select last_seen into v_after_seen
+  from public.devices where id = '10000000-dddd-4000-8000-000000000001';
+
+  perform set_config('app.test_update_device_ok', (
+    (v_res->>'label') = 'Front Desk'
+    and (v_res->>'department') = 'office'
+    and v_before_seen = v_after_seen
+  )::text, true);
+end $$;
+
+select is(
+  current_setting('app.test_update_device_ok'),
+  'true',
+  'update_device updates label and department without changing last_seen'
+);
+
+-- 36-38. Stage 3 Step 2: pull_changes updates device last_seen only if older than 5 minutes, with no new seq and no signal
+do $$
+declare
+  v_seq_before bigint;
+  v_seq_after bigint;
+  v_msgs_before bigint;
+  v_msgs_after bigint;
+  v_seen_before timestamptz;
+  v_seen_after_old timestamptz;
+  v_seen_after_fresh timestamptz;
+begin
+  select last_seq into v_seq_before from public.clinics where id = '10000000-0000-4000-8000-000000000001';
+  select count(*) into v_msgs_before from realtime.messages;
+  select last_seen into v_seen_before from public.devices where id = '10000000-dddd-4000-8000-000000000001';
+
+  perform public.pull_changes('clinic-a', v_seq_before, 1000, '10000000-dddd-4000-8000-000000000001'::uuid);
+
+  select last_seq into v_seq_after from public.clinics where id = '10000000-0000-4000-8000-000000000001';
+  select count(*) into v_msgs_after from realtime.messages;
+  select last_seen into v_seen_after_old from public.devices where id = '10000000-dddd-4000-8000-000000000001';
+
+  perform public.pull_changes('clinic-a', v_seq_after, 1000, '10000000-dddd-4000-8000-000000000001'::uuid);
+  select last_seen into v_seen_after_fresh from public.devices where id = '10000000-dddd-4000-8000-000000000001';
+
+  perform set_config('app.test_pull_last_seen', (
+    v_seen_after_old > v_seen_before
+    and v_seen_after_fresh = v_seen_after_old
+    and v_seq_after = v_seq_before
+    and v_msgs_after = v_msgs_before
+  )::text, true);
+end $$;
+
+select is(
+  current_setting('app.test_pull_last_seen'),
+  'true',
+  'pull_changes updates last_seen only if older than 5 minutes, with no new seq or signal'
+);
+
+-- 39. admin_set_staff_active refuses active: true
+reset role;
+select throws_ok(
+  $$select public.admin_set_staff_active(
+    '10000000-0000-4000-8000-000000000001',
+    '11111111-1111-4111-8111-000000000005',
+    '11111111-1111-4111-8111-000000000001',
+    true
+  )$$,
+  'P0001',
+  'use_activate_staff',
+  'admin_set_staff_active no longer accepts p_active = true'
 );
 
 reset role;

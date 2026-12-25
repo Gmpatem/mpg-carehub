@@ -2,8 +2,8 @@ import type * as React from 'react'
 import { cn } from 'cn'
 
 export interface WorkPageProps {
-  /** Page title (24 px bold). */
-  title: string
+  /** Page title (24 px bold). Omit when nested inside a frame that renders the page title. */
+  title?: string
   /** Optional subtitle/patient summary beside or under the title. */
   subtitle?: React.ReactNode
   /** Optional top-right secondary actions. */
@@ -37,26 +37,32 @@ export function WorkPage({
         className,
       )}
     >
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h1 className="text-2xl font-bold text-ink">{title}</h1>
-          {subtitle ? (
-            <div className="text-base text-ink-quiet">{subtitle}</div>
-          ) : null}
-        </div>
-        {headerActions ? (
-          <div className="flex flex-wrap items-center gap-2">
-            {headerActions}
+      {title || subtitle || headerActions ? (
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-baseline gap-3">
+            {title ? (
+              <h1 className="text-2xl font-bold text-ink">{title}</h1>
+            ) : null}
+            {subtitle ? (
+              <div className="text-base text-ink-quiet">{subtitle}</div>
+            ) : null}
           </div>
-        ) : null}
-      </header>
+          {headerActions ? (
+            <div className="flex flex-wrap items-center gap-2">
+              {headerActions}
+            </div>
+          ) : null}
+        </header>
+      ) : null}
 
       {notice ? <div className="shrink-0">{notice}</div> : null}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 md:flex-row md:items-stretch">
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto md:flex-row md:items-stretch md:overflow-visible">
+        <div className="flex min-w-0 flex-col gap-4 md:min-h-0 md:flex-1">
           {controls ? <div className="shrink-0">{controls}</div> : null}
-          <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
+          <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
+            {children}
+          </div>
         </div>
         <div className="w-full shrink-0 md:w-panel">{panel}</div>
       </div>

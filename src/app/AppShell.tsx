@@ -1,4 +1,11 @@
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useTranslation } from 'react-i18next'
 import { MenuIcon, XIcon } from 'lucide-react'
 import {
@@ -11,6 +18,7 @@ import {
 import { cn } from 'cn'
 import {
   getEnabledMenuItems,
+  isSubPathAllowedForMenu,
   preloadAllRouteModulesSequentially,
   preloadMenuRoute,
   type ModuleSettings,
@@ -18,7 +26,8 @@ import {
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { Choice } from '@/components/shared/Choice'
 import { ErrorState } from '@/components/shared/ErrorState'
-import { FeedbackViewport } from '@/components/shared/FeedbackHost'
+import { appFeedback, FeedbackViewport } from '@/components/shared/FeedbackHost'
+import { createBarcodeScannerListener } from '@/lib/scanner'
 import { HospitalMark } from '@/components/shared/HospitalMark'
 import { Notice } from '@/components/shared/Notice'
 import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
@@ -43,6 +52,7 @@ import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 import { LockScreen } from '@/features/auth/LockScreen'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { retryableLazy } from '@/lib/lazyWithRetry'
+import { formatTime } from '@/lib/format'
 
 const choosePinHandle = retryableLazy(() =>
   import('@/features/auth/ChoosePinPage').then((m) => ({
@@ -92,6 +102,7 @@ import {
   loadHospitalBrand,
   readCachedHospitalBrand,
   syncFaviconLink,
+  writeCachedHospitalBrand,
 } from '@/sync/brand'
 import {
   initInstallPromptCapture,
@@ -152,6 +163,10 @@ export function AppShell({
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
   const [setupOpen, setSetupOpen] = useState(false)
+  const [savedComputerConfig, setSavedComputerConfig] = useState<{
+    code: string
+    config: ComputerConfig
+  } | null>(null)
   const [restoringRoute, setRestoringRoute] = useState(false)
   const targetRestoreSubPathRef = useRef<string | null>(null)
   const [authSubFlow, setAuthSubFlow] = useState<AuthSubFlow>({
@@ -194,6 +209,15 @@ export function AppShell({
   const [unsentForStaff, setUnsentForStaff] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
+  const routeLeaveGuardRef = useRef<(() => Promise<boolean> | boolean) | null>(
+    null,
+  )
+  const registerRouteLeaveGuard = useCallback(
+    (fn: (() => Promise<boolean> | boolean) | null) => {
+      routeLeaveGuardRef.current = fn
+    },
+    [],
+  )
 
   const lockNow = useCallback(() => {
     setStaffDialogOpen(false)
@@ -212,6 +236,42 @@ export function AppShell({
     lockNowRef.current = lockNow
   }, [lockNow])
 
+  const activeComputer =
+    authOverview?.computer ??
+    (savedComputerConfig?.code === normalizedCode
+      ? savedComputerConfig.config
+      : null)
+
+  const activeStaffIdVal = unlockedStaff?.staff_id
+  const activeStaffNameVal = unlockedStaff?.full_name
+  const activeStaffUsernameVal = unlockedStaff?.username
+  const activeStaffRolesVal = unlockedStaff?.roles
+  const activeDeviceIdVal = activeComputer?.device_id || undefined
+  const outletContext = useMemo(
+    () =>
+      activeStaffIdVal &&
+      activeStaffNameVal !== undefined &&
+      activeStaffUsernameVal !== undefined &&
+      activeStaffRolesVal
+        ? {
+            activeStaffId: activeStaffIdVal,
+            activeStaffName: activeStaffNameVal,
+            activeStaffUsername: activeStaffUsernameVal,
+            activeDeviceId: activeDeviceIdVal,
+            activeStaffRoles: activeStaffRolesVal,
+            registerLeaveGuard: registerRouteLeaveGuard,
+          }
+        : undefined,
+    [
+      activeStaffIdVal,
+      activeStaffNameVal,
+      activeStaffUsernameVal,
+      activeDeviceIdVal,
+      activeStaffRolesVal,
+      registerRouteLeaveGuard,
+    ],
+  )
+
   useEffect(() => {
     onUnlockedRolesChange?.(unlockedStaff?.roles)
   }, [unlockedStaff, onUnlockedRolesChange])
@@ -222,6 +282,15 @@ export function AppShell({
       return
     }
     const resolved = resolveHospitalSettings(clinicRecord)
+    const prevCached = readCachedHospitalBrand(resolved.code)
+    writeCachedHospitalBrand({
+      code: resolved.code,
+      name: resolved.name,
+      shortName: resolved.shortName,
+      colour: resolved.colour,
+      logo: resolved.logo ?? undefined,
+      icon192: prevCached?.icon192,
+    })
     onClinicModulesChange?.({
       modules: resolved.modules,
       isSample: Boolean(clinicRecord.is_sample),
@@ -245,6 +314,34 @@ export function AppShell({
 
   // Keep one SyncEngine for the open hospital address regardless of lock/unlock cycles
   useEffect(() => {
+    if (
+      !validSyntax ||
+      initialUnlockedStaff ||
+      !unlockedStaff ||
+      authOverview?.computer ||
+      !resolvedHospital?.id
+    ) {
+      return
+    }
+    void import('@/sync/devicesAdmin')
+      .then((m) =>
+        m.refreshDevicesFromServer(
+          normalizedCode,
+          resolvedHospital.id,
+          unlockedStaff.staff_id,
+        ),
+      )
+      .catch(() => undefined)
+  }, [
+    validSyntax,
+    initialUnlockedStaff,
+    unlockedStaff,
+    authOverview?.computer,
+    resolvedHospital?.id,
+    normalizedCode,
+  ])
+
+  useEffect(() => {
     if (!validSyntax || initialUnlockedStaff) return
     const engine = getHospitalSyncEngine(normalizedCode, {
       onStaffDeactivated: async (deactivatedIds) => {
@@ -260,6 +357,79 @@ export function AppShell({
       disposeHospitalSyncEngine(normalizedCode)
     }
   }, [normalizedCode, validSyntax, initialUnlockedStaff])
+
+  const scannerControllerRef = useRef<ReturnType<
+    typeof createBarcodeScannerListener
+  > | null>(null)
+  const tScannerRef = useRef(t)
+  useEffect(() => {
+    tScannerRef.current = t
+  }, [t])
+
+  useEffect(() => {
+    const controller = createBarcodeScannerListener({
+      onScan: (ev) => {
+        if (!ev.ok) {
+          appFeedback.showScan({
+            kind: 'warn',
+            title: tScannerRef.current('common:scanner.notProductBarcode'),
+            playSound: true,
+          })
+          return
+        }
+        appFeedback.showScan({
+          kind: 'warn',
+          title: tScannerRef.current('common:scanner.anywhereElse'),
+          playSound: true,
+        })
+      },
+    })
+    scannerControllerRef.current = controller
+    controller.attach(window)
+    return () => {
+      controller.detach()
+      scannerControllerRef.current = null
+    }
+  }, [])
+
+  const isScannerActive = Boolean(
+    unlockedStaff &&
+    authOverview?.computer &&
+    authOverview.initialDownloadDone &&
+    authSubFlow.kind === 'default' &&
+    !setupOpen,
+  )
+  useEffect(() => {
+    scannerControllerRef.current?.setActive(isScannerActive)
+  }, [isScannerActive])
+
+  useEffect(() => {
+    if (
+      !validSyntax ||
+      initialUnlockedStaff ||
+      !unlockedStaff ||
+      authOverview?.computer ||
+      !resolvedHospital?.id
+    ) {
+      return
+    }
+    void import('@/sync/devicesAdmin')
+      .then((m) =>
+        m.refreshDevicesFromServer(
+          normalizedCode,
+          resolvedHospital.id,
+          unlockedStaff.staff_id,
+        ),
+      )
+      .catch(() => undefined)
+  }, [
+    validSyntax,
+    initialUnlockedStaff,
+    unlockedStaff,
+    authOverview?.computer,
+    resolvedHospital?.id,
+    normalizedCode,
+  ])
 
   useEffect(() => {
     if (!validSyntax || initialUnlockedStaff) return
@@ -604,15 +774,14 @@ export function AppShell({
       ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
       : ''
     const hasValidCurrentRoute = Boolean(
-      currentSubPath &&
-      allowedMenu.some((item) => item.path === currentSubPath),
+      currentSubPath && isSubPathAllowedForMenu(currentSubPath, allowedMenu),
     )
 
     let targetPath: string
     if (
       draftPath &&
       !hasValidCurrentRoute &&
-      allowedMenu.some((item) => item.path === draftPath)
+      isSubPathAllowedForMenu(draftPath, allowedMenu)
     ) {
       targetPath = draftPath
     } else if (hasValidCurrentRoute) {
@@ -664,7 +833,7 @@ export function AppShell({
     person: LocalStaffAuthRecord,
     preloadedDraftPath?: string | null,
   ) => {
-    if (!authOverview?.computer) {
+    if (!activeComputer) {
       onUnlockedRolesChange?.(person.roles)
       setSetupOpen(true)
       setUnlockedStaff(person)
@@ -935,7 +1104,7 @@ export function AppShell({
       return renderTopStripWrapper(null)
     }
 
-    if (setupOpen || !authOverview.computer) {
+    if (setupOpen || !activeComputer) {
       return renderTopStripWrapper(
         <Suspense fallback={null}>
           <LazyComputerSetupPage
@@ -964,6 +1133,10 @@ export function AppShell({
               })
             }
             onFinished={(savedConfig) => {
+              setSavedComputerConfig({
+                code: normalizedCode,
+                config: savedConfig,
+              })
               setSetupOpen(false)
               void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
               void navigatePersonToStart(unlockedStaff, savedConfig.department)
@@ -995,9 +1168,8 @@ export function AppShell({
     unlockedStaff.roles,
     Boolean(clinicRecord?.is_sample),
   )
-  const deviceLabel =
-    authOverview?.computer?.label ?? t('shell.computerNameSample')
-  const deviceId = authOverview?.computer?.device_id ?? ''
+  const deviceLabel = activeComputer?.label ?? t('shell.computerNameSample')
+  const deviceId = activeComputer?.device_id ?? ''
   const clinicId = resolvedHospital?.id ?? ''
 
   const isUnlockedAdmin = unlockedStaff.roles.includes('admin')
@@ -1014,10 +1186,7 @@ export function AppShell({
           : 'offline'
 
   const formattedLastSync = syncSnap.lastSyncAt
-    ? new Date(syncSnap.lastSyncAt).toLocaleTimeString(
-        currentLang === 'fr' ? 'fr-FR' : 'en-US',
-        { hour: '2-digit', minute: '2-digit' },
-      )
+    ? formatTime(syncSnap.lastSyncAt, currentLang, clinicRecord?.time_zone)
     : t('shell.connectionNever')
 
   const syncLabel =
@@ -1060,7 +1229,27 @@ export function AppShell({
           <NavLink
             key={mod.id}
             to={to}
-            onClick={() => setMobileMenuOpen(false)}
+            onClick={(event) => {
+              const guard = routeLeaveGuardRef.current
+              if (
+                guard &&
+                event.button === 0 &&
+                !event.metaKey &&
+                !event.ctrlKey &&
+                !event.shiftKey &&
+                !event.altKey
+              ) {
+                event.preventDefault()
+                void Promise.resolve(guard()).then((allowed) => {
+                  if (allowed) {
+                    setMobileMenuOpen(false)
+                    void navigate(to)
+                  }
+                })
+                return
+              }
+              setMobileMenuOpen(false)
+            }}
             className={({ isActive }) =>
               cn(
                 'flex shrink-0 items-center rounded-md outline-none transition-colors duration-100 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
@@ -1293,13 +1482,15 @@ export function AppShell({
                     })
                   }}
                 >
-                  <Outlet context={{ activeStaffId: unlockedStaff.staff_id }} />
+                  <Outlet context={outletContext} />
                 </PanelErrorBoundary>
               )}
             </div>
           </main>
 
-          <FeedbackViewport />
+          <FeedbackViewport
+            soundEnabled={authOverview?.computer?.sound_enabled ?? true}
+          />
         </div>
       </div>
 
@@ -1329,6 +1520,7 @@ export function AppShell({
               onOpenChange={setSyncDialogOpen}
               hospitalCode={normalizedCode}
               clinicId={clinicId}
+              clinicTimeZone={clinicRecord?.time_zone}
               deviceId={deviceId}
               currentStaff={{
                 staffId: unlockedStaff.staff_id,

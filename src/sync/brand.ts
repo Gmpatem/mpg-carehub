@@ -70,7 +70,7 @@ export function readCachedHospitalBrand(code: string): HospitalBrand | null {
   return null
 }
 
-function writeCachedHospitalBrand(brand: HospitalBrand) {
+export function writeCachedHospitalBrand(brand: HospitalBrand) {
   if (typeof window === 'undefined') return
   try {
     window.localStorage.setItem(

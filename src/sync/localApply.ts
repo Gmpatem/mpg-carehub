@@ -12,6 +12,11 @@ import type {
   ServiceRecord,
   SyncedTableName,
 } from '@/db/types'
+import { buildPatientSearchTokens, formatPatientNumber } from '@/rules/patients'
+import {
+  PENDING_BRAND_FILES_KEY,
+  type PendingBrandFilesTask,
+} from '@/sync/brandUpload'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
 
 export interface OpMakerInfo {
@@ -31,17 +36,17 @@ export interface EnqueueOpOptions {
     | 'barcode.link'
     | 'clinic.save'
   clinicId: string
-  deviceId: string
+  deviceId?: string
   maker: OpMakerInfo
+  expectNewRecord?: boolean
   payload: Record<string, unknown>
+  clearDraftScreen?: string
+  clearDraftRow?: { screen: string; rowId: string }
+  pendingBrandFilesTask?: PendingBrandFilesTask
 }
 
 export interface EnqueueOpResult extends LocalOpRecord {
   needsPatientNumberReplenish: boolean
-}
-
-function formatPatientNumber(seqNum: number): string {
-  return `P-${String(seqNum).padStart(4, '0')}`
 }
 
 export async function allocateNextLocalOpSeq(
@@ -91,12 +96,26 @@ export async function enqueueAndApplyOp(
     db.pending_marks,
     db.server_shadows,
     db.device_settings,
+    ...(options.clearDraftScreen || options.clearDraftRow ? [db.drafts] : []),
   ]
+
+  let resolvedDeviceId = options.deviceId ?? 'offline-device'
 
   beginLocalSave()
   try {
     await db.transaction('rw', tables, async () => {
       const affected: AffectedRecordRef[] = []
+
+      const resolveDeviceInTx = async (computerVal?: unknown) => {
+        if (options.deviceId) return
+        const val =
+          computerVal !== undefined
+            ? computerVal
+            : (await db.device_settings.get('computer'))?.value
+        resolvedDeviceId =
+          (val as { device_id?: string } | undefined)?.device_id ??
+          'offline-device'
+      }
 
       const saveShadowIfAbsent = async (
         table: SyncedTableName,
@@ -129,12 +148,26 @@ export async function enqueueAndApplyOp(
             : ''
         let reservedToPut: ReservedNumbersState | null = null
         let seqEntryVal: unknown
+        let lastPatientCreatedAtVal: unknown
         if (!patientNumber) {
-          const [resEntry, seqEntry] = await db.device_settings.bulkGet([
-            'reserved_numbers',
-            'local_op_seq',
-          ])
+          const [resEntry, seqEntry, lastPtEntry, compEntry] =
+            await db.device_settings.bulkGet(
+              options.deviceId
+                ? [
+                    'reserved_numbers',
+                    'local_op_seq',
+                    'last_patient_created_at',
+                  ]
+                : [
+                    'reserved_numbers',
+                    'local_op_seq',
+                    'last_patient_created_at',
+                    'computer',
+                  ],
+            )
+          await resolveDeviceInTx(compEntry?.value)
           seqEntryVal = seqEntry?.value
+          lastPatientCreatedAtVal = lastPtEntry?.value
           const reserved = (resEntry?.value as
             ReservedNumbersState | undefined) ?? {
             patient: [],
@@ -150,9 +183,32 @@ export async function enqueueAndApplyOp(
             needsPatientNumberReplenish = true
           }
         } else {
-          seqEntryVal = (await db.device_settings.get('local_op_seq'))?.value
+          const [seqEntry, lastPtEntry, compEntry] =
+            await db.device_settings.bulkGet(
+              options.deviceId
+                ? ['local_op_seq', 'last_patient_created_at']
+                : ['local_op_seq', 'last_patient_created_at', 'computer'],
+            )
+          await resolveDeviceInTx(compEntry?.value)
+          seqEntryVal = seqEntry?.value
+          lastPatientCreatedAtVal = lastPtEntry?.value
         }
         payload.patient_number = patientNumber
+
+        // Keep local created_at strictly monotonic when multiple patients are saved in the same ms
+        let effectiveCreatedAt = createdAt
+        if (typeof lastPatientCreatedAtVal === 'string') {
+          const prevMs = Date.parse(lastPatientCreatedAtVal)
+          const curMs = Date.parse(createdAt)
+          if (
+            Number.isFinite(prevMs) &&
+            Number.isFinite(curMs) &&
+            curMs <= prevMs &&
+            prevMs - curMs < 60_000
+          ) {
+            effectiveCreatedAt = new Date(prevMs + 1).toISOString()
+          }
+        }
 
         let nextLocalSeq =
           typeof seqEntryVal === 'number' && Number.isFinite(seqEntryVal)
@@ -164,7 +220,10 @@ export async function enqueueAndApplyOp(
         }
         nextLocalSeq += 1
 
-        const existing = providedId ? await db.patients.get(id) : undefined
+        const existing =
+          providedId && !options.expectNewRecord
+            ? await db.patients.get(id)
+            : undefined
         const record: PatientRecord = {
           id,
           clinic_id: options.clinicId,
@@ -191,9 +250,10 @@ export async function enqueueAndApplyOp(
               ? payload.next_of_kin.trim()
               : null,
           created_by: options.maker.staffId,
-          created_at: createdAt,
+          created_at: effectiveCreatedAt,
           seq: existing?.seq ?? 0,
         }
+        record.search_tokens = buildPatientSearchTokens(record)
         affected.push({ table: 'patients', id })
 
         if (!existing) {
@@ -201,8 +261,8 @@ export async function enqueueAndApplyOp(
           createdOp = {
             op_id: opId,
             type: options.type,
-            device_id: options.deviceId,
-            created_at: createdAt,
+            device_id: resolvedDeviceId,
+            created_at: effectiveCreatedAt,
             local_seq: nextLocalSeq,
             payload,
             maker_staff_id: options.maker.staffId,
@@ -217,6 +277,16 @@ export async function enqueueAndApplyOp(
             retry_after_pull: false,
             attempts: 0,
             sent_at: null,
+          }
+          const settingsWrites: Array<{ key: string; value: unknown }> = [
+            { key: 'local_op_seq', value: nextLocalSeq },
+            { key: 'last_patient_created_at', value: effectiveCreatedAt },
+          ]
+          if (reservedToPut) {
+            settingsWrites.push({
+              key: 'reserved_numbers',
+              value: reservedToPut,
+            })
           }
           const writes: Array<Promise<unknown>> = [
             db.patients.put(record),
@@ -235,19 +305,23 @@ export async function enqueueAndApplyOp(
               op_id: opId,
               status: 'waiting',
             }),
-            db.device_settings.bulkPut(
-              reservedToPut
-                ? [
-                    { key: 'local_op_seq', value: nextLocalSeq },
-                    { key: 'reserved_numbers', value: reservedToPut },
-                  ]
-                : [{ key: 'local_op_seq', value: nextLocalSeq }],
-            ),
+            db.device_settings.bulkPut(settingsWrites),
+            ...(options.clearDraftScreen
+              ? [
+                  db.drafts.delete(
+                    `${options.maker.staffId}:${options.clearDraftScreen}`,
+                  ),
+                ]
+              : []),
           ]
           await Promise.all(writes)
           return
         }
 
+        await db.device_settings.put({
+          key: 'last_patient_created_at',
+          value: effectiveCreatedAt,
+        })
         if (reservedToPut) {
           await db.device_settings.put({
             key: 'reserved_numbers',
@@ -315,6 +389,7 @@ export async function enqueueAndApplyOp(
                 : null
               : existing.next_of_kin,
         }
+        updated.search_tokens = buildPatientSearchTokens(updated)
         await db.patients.put(updated)
         affected.push({ table: 'patients', id })
       } else if (options.type === 'service.save') {
@@ -334,7 +409,10 @@ export async function enqueueAndApplyOp(
           clinic_id: options.clinicId,
           name: String(payload.name ?? '').trim(),
           category: String(payload.category ?? 'other'),
-          price: Number(payload.price ?? 0),
+          price:
+            payload.price === null || payload.price === undefined
+              ? null
+              : Number(payload.price),
           active: payload.active === undefined ? true : Boolean(payload.active),
           created_by: existing?.created_by ?? options.maker.staffId,
           created_at: existing?.created_at ?? createdAt,
@@ -508,12 +586,15 @@ export async function enqueueAndApplyOp(
         }
       }
 
-      const nextLocalSeq = await allocateNextLocalOpSeq(db)
+      const [nextLocalSeq] = await Promise.all([
+        allocateNextLocalOpSeq(db),
+        resolveDeviceInTx(undefined),
+      ])
 
       createdOp = {
         op_id: opId,
         type: options.type,
-        device_id: options.deviceId,
+        device_id: resolvedDeviceId,
         created_at: createdAt,
         local_seq: nextLocalSeq,
         payload,
@@ -541,11 +622,47 @@ export async function enqueueAndApplyOp(
           status: 'waiting',
         })
       }
+      if (options.clearDraftScreen) {
+        await db.drafts.delete(
+          `${options.maker.staffId}:${options.clearDraftScreen}`,
+        )
+      }
+      if (options.clearDraftRow) {
+        const draftKey = `${options.maker.staffId}:${options.clearDraftRow.screen}`
+        const existingDraft = await db.drafts.get(draftKey)
+        const rowsObj = existingDraft?.data?.rows as
+          Record<string, unknown> | undefined
+        if (
+          existingDraft &&
+          rowsObj &&
+          options.clearDraftRow.rowId in rowsObj
+        ) {
+          const nextRows = { ...rowsObj }
+          delete nextRows[options.clearDraftRow.rowId]
+          if (Object.keys(nextRows).length === 0) {
+            await db.drafts.delete(draftKey)
+          } else {
+            await db.drafts.put({
+              ...existingDraft,
+              data: { ...existingDraft.data, rows: nextRows },
+              updated_at: createdAt,
+            })
+          }
+        }
+      }
+      if (options.pendingBrandFilesTask) {
+        await db.device_settings.put({
+          key: PENDING_BRAND_FILES_KEY,
+          value: options.pendingBrandFilesTask,
+        })
+      }
     })
   } finally {
     endLocalSave()
   }
 
-  notifyHospitalDbChanged(code)
+  globalThis.setTimeout(() => {
+    notifyHospitalDbChanged(code)
+  }, 0)
   return { ...createdOp, needsPatientNumberReplenish }
 }

@@ -12,6 +12,12 @@ export interface ListPageProps {
   notice?: React.ReactNode
   /** Optional pinned search box and filter controls above the table. */
   controls?: React.ReactNode
+  /** Scroll the body wrapper itself (true) or let child layout manage scrolling (false). */
+  scrollBody?: boolean
+  /** Optional ref to the scrolling body wrapper. */
+  bodyRef?: React.RefObject<HTMLDivElement | null>
+  /** Optional scroll handler on the scrolling body wrapper. */
+  onBodyScroll?: (event: React.UIEvent<HTMLDivElement>) => void
   /** Full-width scrollable table or empty/loading state. */
   children: React.ReactNode
   className?: string
@@ -23,6 +29,9 @@ export function ListPage({
   action,
   notice,
   controls,
+  scrollBody = true,
+  bodyRef,
+  onBodyScroll,
   children,
   className,
 }: ListPageProps) {
@@ -50,7 +59,16 @@ export function ListPage({
         <div className="flex shrink-0 flex-col gap-3">{controls}</div>
       ) : null}
 
-      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto">{children}</div>
+      <div
+        ref={bodyRef}
+        onScroll={onBodyScroll}
+        className={cn(
+          'min-h-0 min-w-0 flex-1',
+          scrollBody ? 'overflow-y-auto' : 'flex flex-col',
+        )}
+      >
+        {children}
+      </div>
     </section>
   )
 }

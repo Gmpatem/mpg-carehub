@@ -42,7 +42,6 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       'StockPage-',
       'ReportsPage-',
       'SettingsPage-',
-      'TrySavingPage-',
       'ComputerSetupPage-',
       'ConnectionDialog-',
     ]) {
@@ -146,7 +145,6 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
           'StockPage-',
           'ReportsPage-',
           'SettingsPage-',
-          'TrySavingPage-',
           'ComputerSetupPage-',
           'ConnectionDialog-',
         ]) {
@@ -208,11 +206,11 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         () => (window as unknown as { __unlockMs?: number }).__unlockMs ?? 9999,
       )
 
-      // C) Screen switch in < 300 ms
+      // C) Screen switch in < 300 ms (Cashier -> Patients)
       await page.evaluate(() => {
         const win = window as unknown as { __screenSwitchMs?: number }
         const link = Array.from(document.querySelectorAll('a')).find(
-          (a) => a.textContent?.trim() === 'Try saving',
+          (a) => a.textContent?.trim() === 'Patients',
         )
         link?.addEventListener(
           'click',
@@ -220,8 +218,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
             const start = ev.timeStamp
             const obs = new MutationObserver(() => {
               if (
-                document.querySelector('h1')?.textContent?.trim() ===
-                'Try saving'
+                document.querySelector('h1')?.textContent?.trim() === 'Patients'
               ) {
                 obs.disconnect()
                 requestAnimationFrame(() => {
@@ -234,9 +231,9 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
           { once: true },
         )
       })
-      await page.getByRole('link', { name: 'Try saving' }).click()
+      await page.getByRole('link', { name: 'Patients' }).click()
       await expect(
-        page.getByRole('heading', { name: 'Try saving' }),
+        page.getByRole('heading', { name: 'Patients' }),
       ).toBeVisible()
       const screenSwitchMs = await page.evaluate(
         () =>
@@ -244,20 +241,28 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
             .__screenSwitchMs ?? 9999,
       )
 
-      // D) Local save shows in < 200 ms on 4x CPU
-      await page.getByLabel('Test patient name').fill('Benchmark Quick Save')
+      // D) Local save shows in < 200 ms on 4x CPU (Patients -> New patient -> Save patient)
+      await page.getByRole('button', { name: /New patient/ }).click()
+      await expect(
+        page.getByRole('heading', { name: 'New patient' }),
+      ).toBeVisible()
+      await page.getByLabel('Full name').fill('Benchmark Quick Save')
+      await page.getByRole('radio', { name: 'Female' }).click()
+      await page.getByLabel('Age', { exact: true }).fill('30')
       await page.evaluate(() => {
         const win = window as unknown as { __saveMs?: number }
-        const btn = Array.from(document.querySelectorAll('button')).find(
-          (b) => b.textContent?.trim() === 'Save a test patient',
+        const btn = Array.from(document.querySelectorAll('button')).find((b) =>
+          b.textContent?.includes('Save patient'),
         )
         btn?.addEventListener(
           'click',
           (ev) => {
             const start = ev.timeStamp
             const obs = new MutationObserver(() => {
-              const tbl = document.querySelector('table')
-              if (tbl?.textContent?.includes('Benchmark Quick Save')) {
+              if (
+                document.querySelector('h1')?.textContent?.trim() ===
+                'Benchmark Quick Save'
+              ) {
                 obs.disconnect()
                 requestAnimationFrame(() => {
                   win.__saveMs = performance.now() - start
@@ -269,17 +274,68 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
           { once: true },
         )
       })
-      await page.getByRole('button', { name: 'Save a test patient' }).click()
-      await expect(page.getByText('Benchmark Quick Save')).toBeVisible()
+      await page.getByRole('button', { name: /Save patient/ }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Benchmark Quick Save' }),
+      ).toBeVisible()
       const saveMs = await page.evaluate(
         () => (window as unknown as { __saveMs?: number }).__saveMs ?? 9999,
       )
 
+      await expect(page.getByText('Waiting', { exact: true })).toHaveCount(0, {
+        timeout: 30_000,
+      })
+
+      await page.getByRole('button', { name: 'Back to Patients' }).click()
       await expect(
-        page
-          .locator('tr', { hasText: 'Benchmark Quick Save' })
-          .getByText('Saved'),
-      ).toBeVisible({ timeout: 30_000 })
+        page.getByRole('heading', { name: 'Patients' }),
+      ).toBeVisible()
+
+      // Search speed on 20k patients (< 100 ms under 4x CPU)
+      const searchBox = page.getByPlaceholder('Number, name or phone')
+      await searchBox.fill('1954')
+      await expect(
+        page.locator('tr', { hasText: 'Sample Patient 19542' }),
+      ).toBeVisible()
+      await page.evaluate(() => {
+        const win = window as unknown as { __searchMs?: number }
+        const input = document.querySelector<HTMLInputElement>(
+          'input[placeholder="Number, name or phone"]',
+        )
+        input?.addEventListener(
+          'keydown',
+          (ev) => {
+            const start = ev.timeStamp
+            const obs = new MutationObserver(() => {
+              const tbl = document.querySelector('table')
+              const rows = tbl?.querySelectorAll('tbody tr')
+              if (
+                rows &&
+                rows.length === 1 &&
+                tbl?.textContent?.includes('Sample Patient 19542')
+              ) {
+                obs.disconnect()
+                requestAnimationFrame(() => {
+                  win.__searchMs = performance.now() - start
+                })
+              }
+            })
+            obs.observe(document.body, { childList: true, subtree: true })
+          },
+          { once: true },
+        )
+      })
+      await searchBox.press('2')
+      await expect(page.locator('table tbody tr')).toHaveCount(1)
+      await expect(
+        page.locator('tr', { hasText: 'Sample Patient 19542' }),
+      ).toBeVisible()
+      const searchMs = await page.evaluate(
+        () => (window as unknown as { __searchMs?: number }).__searchMs ?? 9999,
+      )
+      await searchBox.fill('')
+      await expect(page.getByText('Benchmark Quick Save')).toBeVisible()
+      await page.waitForTimeout(250)
 
       // E) Receiving 1,000 changes never freezes page > 100 ms under 4x CPU
       await page.evaluate(() => {
@@ -328,10 +384,36 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         .update({ last_seq: baseSeq + 1000 })
         .eq('id', hosp.clinicId)
       if (updErr) throw updErr
-      await page.evaluate(() => window.dispatchEvent(new Event('online')))
-      await expect(page.getByText('Incoming 1k #999')).toBeVisible({
-        timeout: 30_000,
+      const arrivedPromise = page.evaluate(() => {
+        return new Promise<void>((resolve, reject) => {
+          const check = () =>
+            Boolean(
+              document
+                .querySelector('table')
+                ?.textContent?.includes('Incoming 1k #999'),
+            )
+          if (check()) {
+            resolve()
+            return
+          }
+          const timer = setTimeout(() => {
+            obs.disconnect()
+            reject(new Error('Timed out waiting for Incoming 1k #999'))
+          }, 30_000)
+          const obs = new MutationObserver(() => {
+            if (check()) {
+              clearTimeout(timer)
+              obs.disconnect()
+              requestAnimationFrame(() => resolve())
+            }
+          })
+          obs.observe(document.body, { childList: true, subtree: true })
+        })
       })
+      await page.evaluate(() => {
+        window.dispatchEvent(new Event('online'))
+      })
+      await arrivedPromise
 
       const maxFrameGapMs = await page.evaluate(() => {
         const win = window as unknown as {
@@ -341,14 +423,16 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         win.__rafRunning = false
         return win.__maxFrameGapMs
       })
+      await expect(page.getByText('Incoming 1k #999')).toBeVisible()
 
       console.log(
-        `[4x CPU FULL 364K] open=${openMs.toFixed(1)}ms (<3000) | unlock=${unlockMs.toFixed(1)}ms (<300) | save=${saveMs.toFixed(1)}ms (<200) | nav=${screenSwitchMs.toFixed(1)}ms (<300) | maxFrame1k=${maxFrameGapMs.toFixed(1)}ms (<100)`,
+        `[4x CPU FULL 364K] open=${openMs.toFixed(1)}ms (<3000) | unlock=${unlockMs.toFixed(1)}ms (<300) | save=${saveMs.toFixed(1)}ms (<200) | search=${searchMs.toFixed(1)}ms (<100) | nav=${screenSwitchMs.toFixed(1)}ms (<300) | maxFrame1k=${maxFrameGapMs.toFixed(1)}ms (<100)`,
       )
 
       expect(openMs).toBeLessThan(3000)
       expect(unlockMs).toBeLessThan(300)
       expect(saveMs).toBeLessThan(200)
+      expect(searchMs).toBeLessThan(100)
       expect(screenSwitchMs).toBeLessThan(300)
       expect(maxFrameGapMs).toBeLessThan(100)
     } finally {

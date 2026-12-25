@@ -98,6 +98,8 @@ export interface PatientRecord {
   created_by: string
   created_at: string
   seq: number
+  /** Client-only accent/case-folded tokens indexed in Dexie for < 100 ms prefix search. */
+  search_tokens?: string[]
 }
 
 export interface VisitRecord {
@@ -122,7 +124,7 @@ export interface ServiceRecord {
   clinic_id: string
   name: string
   category: string
-  price: number
+  price: number | null
   active: boolean
   created_by: string
   created_at: string

@@ -54,6 +54,7 @@ export const NON_OP_ACTIONS = [
   'staff.manage',
   'brand.manage',
   'device.register',
+  'device.manage',
   'numbers.reserve',
 ] as const
 
@@ -117,6 +118,7 @@ export const ROLE_PERMISSIONS: Readonly<
     'staff.manage',
     'brand.manage',
     'device.register',
+    'device.manage',
     'numbers.reserve',
   ],
 }

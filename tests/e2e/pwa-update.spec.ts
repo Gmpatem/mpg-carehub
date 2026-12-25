@@ -7,6 +7,7 @@ import {
   createE2eHospital,
   deleteE2eHospital,
   getE2eSupabaseConfig,
+  registerPatientViaUi,
 } from './helpers/supabaseE2e.js'
 
 const distDir = path.resolve('dist')
@@ -205,10 +206,11 @@ test('broken app entry script offers 10s Update now rescue without clearing loca
       pin: '1357',
     })
 
-    // Save a local offline test patient into Dexie first
-    await page.getByRole('link', { name: 'Try saving' }).click()
-    await page.getByLabel('Test patient name').fill('Local Preserved Patient')
-    await page.getByRole('button', { name: 'Save a test patient' }).click()
+    // Save a local offline patient into Dexie first
+    await registerPatientViaUi(page, {
+      name: 'Local Preserved Patient',
+      returnToList: true,
+    })
     await expect(page.getByText('Local Preserved Patient')).toBeVisible()
 
     // Now break main JS bundle and wait > 10s for rescue script
@@ -226,7 +228,7 @@ test('broken app entry script offers 10s Update now rescue without clearing loca
     await rescueBtn.click()
     await page.getByRole('button', { name: /Grace Ndi/ }).click()
     await page.locator('[data-slot="pin-field"] input').first().fill('1357')
-    await page.getByRole('link', { name: 'Try saving' }).click()
+    await page.getByRole('link', { name: 'Patients' }).click()
     await expect(page.getByText('Local Preserved Patient')).toBeVisible()
   } finally {
     await context.close()

@@ -173,7 +173,9 @@ export function App({ modules, initialUnlockedStaff }: AppProps) {
                 {allMenuItems.map((entry) => (
                   <Route
                     key={entry.id}
-                    path={entry.path}
+                    path={
+                      entry.hasNestedRoutes ? `${entry.path}/*` : entry.path
+                    }
                     element={
                       <HospitalModuleRoute
                         entry={entry}

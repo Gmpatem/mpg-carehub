@@ -38,7 +38,7 @@ describe('Stage 2b Step 11: sanitized app error reporting and panel error bounda
     await recordLocalAppError({
       hospitalCode: CODE,
       deviceNumber: 3,
-      screen: 'try',
+      screen: 'patients',
       errorCode,
       occurredAt: '2026-12-24T12:00:00.000Z',
     })

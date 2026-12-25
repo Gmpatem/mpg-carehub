@@ -80,7 +80,6 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
       'Stock',
       'Reports',
       'Settings',
-      'Try saving',
       'Cashier',
     ]
 

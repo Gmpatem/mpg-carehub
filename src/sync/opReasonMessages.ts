@@ -3,6 +3,7 @@ import type { AppLanguage } from '@/i18n'
 
 interface ReasonContext {
   adminName?: string
+  detail?: string | null
 }
 
 const MESSAGES: Record<
@@ -51,8 +52,14 @@ const MESSAGES: Record<
     fr: () => 'Un autre dossier utilise déjà ce numéro.',
   },
   barcode_in_use: {
-    en: () => 'Another product already uses this barcode.',
-    fr: () => 'Un autre produit utilise déjà ce code-barres.',
+    en: ({ detail }) =>
+      detail && detail !== 'product_barcodes' && detail !== 'barcode.link'
+        ? `${detail} already uses this barcode.`
+        : 'Another product already uses this barcode.',
+    fr: ({ detail }) =>
+      detail && detail !== 'product_barcodes' && detail !== 'barcode.link'
+        ? `${detail} utilise déjà ce code-barres.`
+        : 'Un autre produit utilise déjà ce code-barres.',
   },
   op_id_in_use: {
     en: () =>

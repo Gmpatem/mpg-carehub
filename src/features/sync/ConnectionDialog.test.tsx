@@ -76,7 +76,9 @@ describe('Item 8: ConnectionDialog lists deactivated person unsent ops under Nee
       expect(screen.getByText('Needs attention')).toBeInTheDocument()
     })
     expect(screen.getByText(/Orphan Deactivated Patient/)).toBeInTheDocument()
-    expect(screen.getByText(/Daniel Fon/)).toBeInTheDocument()
+    expect(
+      screen.getByText(/Daniel Fon: This account is deactivated/),
+    ).toBeInTheDocument()
     expect(
       screen.getByRole('button', { name: 'Set aside' }),
     ).toBeInTheDocument()

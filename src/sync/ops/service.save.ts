@@ -12,7 +12,7 @@ export const serviceSavePayloadSchema = z.strictObject({
   id: z.uuid(),
   name: z.string().trim().min(1).max(200),
   category: serviceCategorySchema,
-  price: z.number().int().min(0),
+  price: z.number().int().min(0).nullable(),
   active: z.boolean().default(true),
 })
 

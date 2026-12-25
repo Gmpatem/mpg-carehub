@@ -70,9 +70,11 @@ export const appFeedback = createFeedbackStore()
 
 export function FeedbackViewport({
   store = appFeedback,
+  soundEnabled = true,
   className,
 }: {
   store?: FeedbackStore
+  soundEnabled?: boolean
   className?: string
 }) {
   const item = useSyncExternalStore(store.subscribe, store.getSnapshot)
@@ -107,7 +109,7 @@ export function FeedbackViewport({
             kind={item.kind}
             title={item.title}
             subtitle={item.subtitle}
-            playSound={item.playSound}
+            playSound={soundEnabled ? item.playSound : false}
             onClose={store.clear}
           />
         </div>

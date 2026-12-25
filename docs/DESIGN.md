@@ -1,6 +1,6 @@
 # CareHub design system: Clear desk
 
-Version 1.9. Locked on 24 December 2026.
+Version 1.13. Locked on 24 December 2026.
 
 This file is the only source for how CareHub looks and is worded. `docs/SPEC.md` decides what the app does. If a screen is not described here, build it from the page layouts and components below. Do not invent a new look.
 
@@ -196,6 +196,17 @@ The spec decides the steps and rules ("Setting up a new hospital"). The Admin fi
 
 With one Admin only, a Notice on the Staff page says "Add a second Admin, so the hospital is never locked out."
 
+**Settings, Hospital:** the preview follows each change at once, but the app itself changes only after **Save**. Above Save, one line says "Not saved yet." or "Everything is saved." Leaving the page with changes asks "Save your changes?", with **Do not save** and **Save**.
+
+**Settings, Staff:** columns Name, Username, Roles, Status and an **Edit** button.
+
+- The username fills itself in from the first name, and follows the name until someone types in it. If it is taken, the message offers a free one: "Daniel Ashu already uses this. Try daniel.l." It cannot be changed later, so Edit shows it as plain text.
+- Under the role buttons, one line for each chosen role says what it allows, such as "Cashier: patients, bills and payments."
+- A person who still has to use their one-time password has the label "First login needed".
+- **Reset password** and **Deactivate** are inside Edit. Each changes the content of the same dialog to ask once, then Reset password shows the new one-time password. Edit on a deactivated person offers **Activate again**, which also gives a new one-time password.
+- The last active Admin cannot lose the Admin role or be deactivated: "Helen Mbua is the only Admin. Make another person Admin first."
+- Without internet, a Notice explains why, and the buttons are off.
+
 **Setting a password:** the help text under Password, everywhere a password is set, is "At least 8 characters." If it is shorter, the same words turn into the error message. A Show button sits inside the field. The first Admin and new staff log in with a one-time password, then see "Set your own password", then choose a PIN.
 
 **A new computer:** after someone logs in on a computer the app does not know yet and has chosen a PIN, one centred white box, 560 px wide, asks "What is this computer mainly for?"
@@ -221,9 +232,10 @@ With one Admin only, a Notice on the Staff page says "Add a second Admin, so the
 
 **Services, drugs and stock by hand:** typing, and ticking from the ready drug list, are the only ways to enter them. They are three of the sections in Settings: Services, Drugs, Prices and stock. Without a pharmacy, only Services is there. An Admin finds them in Settings, and a Storekeeper finds Prices and stock under Stock, with the price as plain text.
 
-- **Services:** an `EntryTable` with Name, Category and Price.
-- **Drugs:** a search box, then a list with a tick box, drug, strength and form. Rows are 52 px high and the whole row can be pressed. Two choice buttons filter it: "All" and "Chosen", with the number chosen. Each tick is saved at once. When nothing matches, the last row is **Add "Coartem 20/120"**, which opens a dialog for name, strength and form.
-- **Prices and stock:** an `EntryTable` with one row for each chosen drug: Drug, Price, Pack of, In store, In pharmacy, Expiry, Batch (optional). **Another expiry** adds a row under the same drug, without repeating its price.
+- **Services:** a search box, then an `EntryTable` with Name, Category, Price and a **Stop using** button. Nothing is ever deleted: a stopped service leaves the list and cannot be added to a new bill, while old bills keep it. The confirmation offers Undo. A third filter, "Stopped", appears when there is at least one, and its rows have **Use again**.
+- **Drugs:** a search box, then a list with a tick box, drug, strength and form. Rows are 52 px high and the whole row can be pressed. Two choice buttons filter it: "All" and "Chosen", with the number chosen. Each tick is saved at once. Taking a tick away stops the drug in the same way. If some are still counted in stock, the tick stays and a dialog says how many: "Use them up or remove them from stock first." When nothing matches, the last row is **Add "Coartem 20/120"**, which opens a dialog for name, strength and form.
+- **Prices and stock:** a search box, then an `EntryTable` with one row for each chosen drug: Drug, Price, Pack of, In store, In pharmacy, Expiry, Batch (optional). The price is for one tablet, bottle or piece. **Add expiry**, at the end of the row, adds a row under the same drug, without repeating its price. That row has **Remove**. A count without a date shows "Expiry needed". The drug's name opens its product page, and this is how an Admin gets there.
+- **What is built when:** Stage 3 builds Price and Pack of. The columns for counts and expiry, and the page under Stock for a Storekeeper, come with opening stock in Stage 5.
 - One line above the table says what is left: "18 drugs still need a price. 22 still need a count." It counts down as rows are finished, and at the end says "All drugs have a price and a count." Choice buttons filter the rows: All, Price needed, Count needed. A finished row stays in view until the filter is pressed again, so nothing jumps while typing.
 
 **About, in Settings:** product name, version, and this line in 14 px: "The drug list is based on the electronic WHO Model List of Essential Medicines (World Health Organization, CC BY 3.0 IGO) and was changed for this app. WHO does not endorse this product." The licence name is a link. Never show the WHO logo.
@@ -268,6 +280,7 @@ Computers are shared. Any person can use any computer, and changing person takes
 | **Dialog** | One short task over the current page. | Take payment, Refund, Correct, Cancel item, Return, Add or edit staff, price or product |
 
 - Detail pages (Patient, Product) use the work page layout, with the facts and buttons in the right panel.
+- On a Work page, the right panel stays in place while a long table scrolls, so its main button is always there.
 - The Admin's settings sections and the reports use one row of choice buttons (section 4), not extra menu items. Settings: Hospital, Staff, Services, Drugs, Prices and stock, Computers, About. Reports: Overview, Daily, Debts, Closings, Stock, Activity log, Issues. A date field comes after the row, so the buttons stay in the same place.
 - Login, the hospital code page, setting a password and choosing a PIN use one centred white box, 400 px wide, without the menu. The lock screen and "What is this computer mainly for?" use the same box at 560 px.
 - When a table is longer than the screen, the table area scrolls. The right panel, its buttons and the search box stay visible.
@@ -371,7 +384,7 @@ White box, 16 px inside. From the top: title and status label, lines of facts at
 | Look | English | French |
 |---|---|---|
 | ok | Paid, Active, Complete | Payé, Actif, Complet |
-| warn | Part-paid, Low, Expiring, Price needed, Count needed | Payé en partie, Stock bas, Expire bientôt, Prix à fixer, Quantité à saisir |
+| warn | Part-paid, Low, Expiring, Price needed, Count needed, Expiry needed, First login needed | Payé en partie, Stock bas, Expire bientôt, Prix à fixer, Quantité à saisir, Date à saisir, Première connexion à faire |
 | bad | Unpaid, Emergency, Expired, Out of stock, Not saved | Impayé, Urgence, Périmé, Rupture de stock, Non enregistré |
 | info | Credit, Admitted, Walk-in, Cancelled, Deactivated, COPY, 2 returned | Avoir, Hospitalisé, Vente directe, Annulé, Désactivé, COPIE, 2 retournés |
 
@@ -434,7 +447,7 @@ A large bar that answers every scan. The person is looking at the box in their h
 - Title says the task. Buttons are at the bottom right: the other button first, the main button last.
 - Escape closes it. A click outside does nothing, so typed work is not lost. Focus stays inside and returns to the button that opened it.
 - Never open a dialog from a dialog.
-- Confirm only what cannot be undone or needs a reason: cancel an item, refund, correct, discharge, close the day, deactivate staff.
+- Confirm only what cannot be undone or needs a reason: cancel an item, refund, correct, discharge, close the day, deactivate staff, remove from stock.
 
 ### Empty, loading and error
 
@@ -558,7 +571,7 @@ Typed work always stays. The message says what happened and what to do, and the 
 
 | Key | Does |
 |---|---|
-| F2 | New bill |
+| F2 | New bill, and New patient on the Patients page |
 | F4 | Take payment |
 | Enter | Adds the highlighted item, or presses the main button in a dialog |
 | Escape | Clears the search, closes the dialog, or goes back |
@@ -577,34 +590,98 @@ The working drawing "Cashier flow, working" shows the first three. Build them to
 
 **Emergency.** `F2`, then **Emergency, open bill now**. The bill opens at once, with a name or as "Unknown patient". Items can be added and drugs given straight away. **Add patient details** stays beside the name until it is filled in or matched to an existing record.
 
-**After the emergency.** The pharmacist enters drugs and stock items from the nurse's paper on the Dispense page, with the search box and a "Given at" field. Items already recorded stay in view. The cashier adds procedures and other services on the Bill page.
+**After the emergency.** The pharmacist enters drugs and stock items from the nurse's paper on the Dispense page, with the search box and a "Given at" field. Items already recorded stay in view under "Given out". An emergency stays in the waiting list for the whole day, also when nothing is left to give, so the paper can be entered later. "Drugs to give" then says "All given", or "None yet". The cashier adds procedures and other services on the Bill page.
 
 - If the cashier picks a drug on an emergency bill, a warn Notice says "The pharmacy records drugs for emergencies. Check that this one is not already on the bill." The item can still be added.
 - Take payment and Discharge on an emergency visit show a warn Notice at the top of the dialog or page: "Check that all services are on the bill." It does not block.
 
-**Walk-in sale.** `F2`, then **Walk-in sale**. The Bill page opens with the title "Walk-in sale" and a "Buyer's name (optional)" field above the search box, which finds only drugs and stock items. The panel has Take payment only: no Pay later and no Admit. In the payment dialog the amount is the full total and cannot be changed. **Add patient details** at the top turns it into a normal bill, and Pay later and Admit then appear. If the cashier leaves before payment, it stays unsaved and is offered again on Cashier home.
+**Walk-in sale.** `F2`, then **Walk-in sale**. The Bill page opens with the title "Walk-in sale" and a "Buyer's name (optional)" field above the search box, which finds only drugs and stock items. The panel has Take payment only: no Pay later and no Admit. In the payment dialog the amount is the full total and cannot be changed. **Add patient details** at the top turns it into a normal bill, and Pay later and Admit then appear. If the cashier leaves before payment, it stays unsaved and is offered again on Cashier home and on Close the day: "A sale was not finished", with **Open sale**. An empty sale is dropped without a word.
+
+A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number in the Number column. Later, it is found by typing the receipt number. Its page shows the items and the Payments table, so it can be refunded, corrected or printed again. Nothing can be added to it.
 
 **A drug without a price.** On an ordinary bill, the search result shows "Price needed" and cannot be added. Pressing it says "Amoxicillin 500 mg has no price yet. An Admin can set it: Helen Mbua." For an emergency or an admitted patient it is given out as normal, and care does not wait.
 
 - The bill row shows the label **Price needed** in the Price column and leaves Amount empty. The panel says "Total so far", and a `warn` Notice says "1 price is still needed." Payment, deposit and printing still work, and the paper says "Price to follow" on that row.
 - An Admin sees a **Set price** button in the row. It opens a dialog with one field. The amount and total then change in place on every computer, and the row glows once.
 
-**Pay later.** Under Take payment there is always **Pay later**, except on a walk-in sale. It saves the bill and returns to the list, with the balance shown as Unpaid or Part-paid. Leaving a patient's bill in any other way does the same. Nobody is asked for a reason.
+**Pay later.** Under Take payment there is always **Pay later**, except on a walk-in sale. It saves the bill and returns to the list, with the balance shown as Unpaid or Part-paid. Leaving a patient's bill in any other way does the same. Nobody is asked for a reason. When nothing is owed, the same button says **Done**.
+
+**Older debt.** The line in the panel has a button under it, **Open that bill**. It saves the bill on screen and opens the older one, where Take payment works as usual. One payment never covers two bills. With several older bills, the line shows the oldest one, and the patient's page shows them all.
+
+**Money taken earlier, on paper.** In the payment dialog, **Taken earlier, on paper** opens "Taken on" and "Time" in place, with today's date filled in. **Taken now** closes them. Reports use the time typed there. Close the day counts the payment when it is typed.
+
+**Cancel an item.** Before saving, the cross removes the row at once, with Undo. After saving, it opens "Cancel Full blood count?" with a reason. The row stays, crossed out, with the label Cancelled and "Mercy Abanda: Test not done" under it. A drug the pharmacy already gave out cannot be cancelled here. The dialog says "The pharmacy records the return first. Then you can cancel it."
+
+**Refund.** From the payment's row. The amount is filled in with what the bill has too much, or with what is left of this payment if the bill has no credit. The help line says what will be owed afterwards. More than what is left says "Only 5,000 XAF of this payment is left. Enter that or less." A reason is needed. The slip prints, and the refund becomes its own row under the payments: "Refund of C1-00041: Test cancelled".
+
+**Correct.** For a payment that was typed wrongly. The dialog shows what was written, the right amount and the right way of paying. Typing 0 means no money was taken, or it belongs to another patient. The save button works once something is different. A payment that was partly refunded has no Correct button.
+
+- Refund and Correct also work on a payment from a day that is already closed. An info Notice then says "This payment is in a day that is already closed.", and below it, for Refund: "The refund counts in your closing today." For Correct: "That closing does not change. The correction gets its own line in your next closing."
+
+**Close the day.** Type the cash counted, Enter. The difference appears while typing. A difference never stops the closing.
+
+- Help under the field: "Count the notes and coins in the drawer, without the change you started with."
+- Under the difference: "The cash is right.", or "There is 500 XAF less than expected. You can still close." in `warn-ink`.
+- Before the cash is typed, Counted says "Not typed yet" and the main button is not available. No cash at all is typed as 0.
+- The summary prints, and a dialog says "The day is closed" with the three amounts, then Print again, Lock and **Close**. Close is the main button and leads to Cashier home.
+- It works without internet.
+- A correction of a payment from a closed day has its own line under Expected: "Corrections of earlier closings", with "Not part of the cash expected today" below it. It never changes Expected or Difference. The printed summary has the same line. It is left out when there is none.
+- With no payment and no such correction since the last closing, the page says "Nothing to close".
 
 **Admit.** Choose the room, type the bed, Enter. The right panel says "No payment is needed now. You can take a deposit at any time."
 
-**Dispense.** Open the bill, check the quantities, Enter. The list returns with the row gone and a short confirmation.
+**Dispense.** Open the bill, check the quantities, Enter. The list returns with the row gone and a short confirmation. If something is left to give, the row stays and the confirmation says "1 still to give."
+
+- The Batch column shows which box to take, earliest expiry first. If one batch is not enough, it shows each on its own line with its quantity: "PC1103, 12" and "PC1147, 8". The Expiry column has the matching lines.
+- Expired batches are never offered. The row then says "An expired batch is left out" in `warn-ink`.
+- For an emergency or an admitted patient, "Given at" and the search box "Add a drug" are above the table. New rows say "New" under Left to give, and the main button is **Save and give out**. An empty Time means now.
+- Under the table, "Given out" lists what this visit already got, with **Take back** in each row. Find a bill also finds bills with everything given. The page then says "Everything is given out."
+
+**None in date.** When the pharmacy has no batch in date, as far as the app knows, the Batch column shows the label **None in date** (`bad`). Giving it out is still possible, because care never waits. The "Count is lower" dialog opens with "Metronidazole 250 mg: 0 in date, 15 typed." and "The app knows no box that is in date. Continue only if the one in your hand is in date." The product page then shows a batch called "Not known", without expiry, with its count below zero and "Put right with a count". Nobody types an expiry here. Send out stock works the same way.
+
+**Take back.** The dialog asks for the quantity, the reason, and "Can it be used again?", Yes or No. Nothing is chosen at first. Yes says "It goes back into batch CF3310." No says "It does not go back into stock. It is recorded as damaged." One press of **Take back 2** saves it all. The row then says "2 came back". The cashier sees it on the bill in both cases.
 
 **Send out stock.** One button on the Stock page opens one page, for the pharmacy and for the departments.
 
 - No place is chosen at first, so nothing goes to the wrong place by habit. Products can be added before or after choosing. A hospital without its own pharmacy does not have this page.
 - The main button says what will happen: **Send to pharmacy** when Pharmacy is chosen, **Give to department** for any other place. Before a choice it says **Send out**, is not available, and the line above it says "Choose where it goes."
+- The table shows In store and In pharmacy. Under each product, a line says which box to take: "Take GX1180: 400, then GX1204: 200".
+- The last choice is **Back to main store**. It takes stock from the pharmacy. The title then has "From the pharmacy" beside it, and the main button says **Send back**.
 - With a department chosen, a line under the choice buttons says "For supplies the staff use up. Drugs for a patient come from the pharmacy.", and the right panel has the field "Note (optional)". The line and the field have reserved space, so nothing moves.
 - The right panel shows the place and the number of products. No prices.
 - If the store count is lower than a quantity typed, the "Count is lower" dialog opens first (see below).
 - After saving, the Stock list returns with the new store counts and a short confirmation: "Sent to the pharmacy. 3 products." or "Given to Laboratory. 3 products." Rows glow as in section 5.
 
 **Count is lower.** The same dialog on Dispense and Send out stock. It opens when the main button is pressed and a count is lower than the quantity typed. Title: "The count is lower than what you typed". One line for each such product: "Gloves: 4 in stock, 10 typed." Then "The count may be wrong. Continue only if you have them in your hand." Buttons: Go back, Continue. Go back changes nothing and puts the cursor in the first such quantity.
+
+**Receive stock.** Supplier, invoice and Delivery date once, then the search box, then the rows.
+
+- Enter moves to the next field in the row, and from the last field to the search box. The same product added again is a new row, for a second batch.
+- Delivery date is today at first. It can be earlier, for a delivery written on paper. A later day says "This day has not come yet."
+- "Cost (optional)" is for the unit chosen in that row, and "for one box" stands under it. Show it later exactly as typed: "3,000 XAF for a box of 100". Never show it as a price for one tablet.
+- The same supplier and invoice typed before gives a warn Notice: "This delivery may be saved already. FMS-2214 was received on 20/12/2026. Check before you save it again." It does not block.
+- The empty fields turn red only after Save delivery is pressed. The panel then says "Complete the fields in red first." A wrong or passed expiry shows as soon as the person leaves the field.
+
+**Count stock.** Each batch is one row. The count is typed in single pieces. The same number in boxes stands under it, as "196 × 6 + 4", and under App says too.
+
+- Choice buttons filter the rows: All, Different and Not counted, each with its count.
+- **Add batch**, a text link at the end of a product, is for a box on the shelf that the app does not list. It asks for the batch and expiry, and adds a row with 0 under App says.
+- If another computer changes the number after a row was counted, that row shows no difference and says "2 were given out since you counted. Count it again." It is not saved until it is typed again.
+- The difference shows while typing. Saving says "Count saved. 2 differences."
+
+**First counts.** While a chosen drug still needs its first count, the Stock page shows an info Notice above the table: "22 drugs still need a first count.", with **Enter counts**, which opens Prices and stock. It goes away by itself when none is left. For a wrong count later, use Count stock.
+
+**Leaving before it is saved.** Receive stock, Send out stock and Count stock have **Back to Stock** `Esc`, not Cancel. What was typed is kept on this computer. The Stock page then shows a warn Notice, such as "A delivery was not finished. 2 products. Nothing is lost.", with **Discard** and **Open delivery**. Discard offers Undo.
+
+**Remove from stock.** For stock that is expired, damaged or lost. Each batch on the product page has a **Remove from stock** button. It opens a dialog with the product and batch, then:
+
+- "From": Main store and Pharmacy as choice buttons, each with its count. Main store is chosen first, or Pharmacy if the store has none of this batch. A place with none is still there, because the count may be wrong.
+- "Quantity", in the smallest unit.
+- "Reason": Expired, Damaged, Lost, Other. Nothing is chosen at first, except Expired when the batch has expired.
+- "Note (optional)". With Other the label is "Note", and an empty note says "Write a short reason."
+- Buttons: Cancel and **Remove from stock** (`danger`).
+
+If the count is lower, the same dialog changes to the "Count is lower" text and buttons. Its last line is then "The count may be wrong. Continue only if the quantity you typed is right.", because lost stock is not in anyone's hand. After saving, the batch row and the new movement glow, with a short confirmation.
 
 **Items given earlier.** Adding to an older or discharged visit uses the same Bill page, with a notice "This visit is closed. Items you add will be marked as late." and a "Given at" date and time field above the search box.
 
@@ -614,23 +691,25 @@ After every task the person lands on their own main list, with the search box re
 
 | Screen | Must follow |
 |---|---|
-| Cashier home | List page. Main button New bill `F2`. Columns: Patient, Number, Total, Paid, Balance, Status. |
-| New patient | Work page. Four fields only. At the top right, as `other` buttons: Walk-in sale, then Emergency, open bill now. A possible match appears in the right panel as "Is this the same person?", with "Yes, open this record" as the main button. Without a match, the main button is "Save and open bill". |
+| Cashier home | List page. Main button New bill `F2`. Columns: Patient, Number, Total, Paid, Balance, Status. The search box is "Find a patient or receipt". It opens today's bill if the patient has one, otherwise the patient's page. A receipt number opens its bill. Under the table: **Print blank forms**, with "For writing on paper when the power is out." The Pharmacy list has the same button. |
+| New patient | Work page. Four fields only. At the top right, as `other` buttons: Walk-in sale, then Emergency, open bill now. A possible match appears in the right panel as "Is this the same person?", with "Yes, open this record" as the main button. Without a match, the main button is "Save and open bill". In Stage 3, before bills exist, the main button is **Save patient**, which opens the patient's page, and the two buttons at the top right are left out. |
+| Patients | List page. Main button **New patient** `F2`. Columns: Patient, Number, Sex, Age, Phone, Last visit, Balance. When a search finds nobody, the box offers **Register "Grace Eyong"**, and the typed name goes into the form. Enter opens the patient when only one is left. |
 | Bill | Work page. Title is the patient's name, followed by number, sex, age and phone. Columns: Item, Quantity, Price, Amount, remove. Print bill is at the top right. Panel: Payment, then Take payment `F4`, Pay later and Admit. An unfinished bill found when the app opens is offered in a Notice on Cashier home, with an Open bill button. |
-| Take payment | Dialog. Amount to pay now, Paid with, Cash given, Change to give at 40 px. Main button "Save and print receipt". For mobile money, Cash given becomes "Reference (optional)". |
-| Pharmacy waiting list | List page. Emergency is at the top right, as an `other` button. A paid walk-in sale shows the name "Walk-in" and its receipt number in the Number column. Columns: Patient, Number, Drugs to give, Last change, Payment. |
-| Dispense | Work page. Columns: Drug, Left to give, Batch, Expiry, Give now. Main button "Dispense all". It becomes "Dispense" when a quantity is lowered. After a scan, the drug shows how many are checked. |
-| Stock | List page. Filters: All, Low, Expiring, Expired, Out of stock, each with its count. Buttons: Count stock, Send out stock and the main one, Receive stock. |
-| Product | Work page. Shows batches, movements, pack sizes and barcodes. A movement line for a department shows the date, "Given to Ward", the quantity as a minus, who gave it, and the note if there is one. Each barcode has its pack size and, for an Admin, a **Remove** button. **Add barcode** opens a dialog: "Scan the box, or type the code", then the pack size. A code in use says "This barcode belongs to Paracetamol 500 mg." |
-| Receive stock | Work page. Supplier and invoice, then the search box, then rows with Unit, Quantity, Batch and Expiry. |
-| Send out stock | Work page, one page for both Send to pharmacy and Give to department. Left: "Where to?" as choice buttons (Pharmacy, Ward, Laboratory, Theatre, Emergency, Other), then the search box, then rows with Product, In store, Unit, Quantity and remove. See "Send out stock" in section 7. |
+| Take payment | Dialog. Amount to pay now, Paid with, Cash given, Change to give at 40 px. Main button "Save and print receipt". For mobile money, Cash given becomes "Reference (optional)". Below, as a small `other` button: Taken earlier, on paper. |
+| Pharmacy waiting list | List page. Emergency is at the top right, as an `other` button. A paid walk-in sale shows the name "Walk-in" and its receipt number in the Number column. Columns: Patient, Number, Drugs to give, Last change, Payment. The labels Admitted and Emergency stand before the payment label. |
+| Dispense | Work page. Columns: Drug, Left to give, Batch, Expiry, Give now. Main button "Dispense all". It becomes "Dispense" when a quantity is lowered. After a scan, the drug shows how many are checked. "Given out" is under it. See section 7. |
+| Stock | List page. Filters: All, Low, Expiring, Expired, Out of stock, each with its count. A stopped drug that still has stock stays in the list with the `info` label "Stopped". It can be counted, removed, sent out, or given if it is already on a bill. Low compares the store and the pharmacy together with the product's level. Buttons: Count stock, Send out stock and the main one, Receive stock. |
+| Product | Work page. Shows batches, movements, pack sizes and barcodes. A movement line for a department shows the date, "Given to Ward", the quantity as a minus, who gave it, and the note if there is one. A removal shows "Removed, damaged" in the same way. Each batch has a **Remove from stock** button. Each barcode has its pack size and, for an Admin, a **Remove** button. **Add barcode** opens a dialog: "Scan the box, or type the code", then the pack size. A code in use says "This barcode belongs to Paracetamol 500 mg." Stage 3 builds it with packs, prices and barcodes, and Edit product for an Admin. Batches, movements and the stock buttons follow in Stage 5. |
+| Receive stock | Work page. Supplier, Supplier invoice and Delivery date, then the search box, then rows with Unit, Quantity, Batch, Expiry and Cost (optional). See section 7. |
+| Send out stock | Work page, one page for both Send to pharmacy and Give to department. Left: "Where to?" as choice buttons (Pharmacy, Ward, Laboratory, Theatre, Emergency, Other, Back to main store), then the search box, then rows with Product, In store, In pharmacy, Unit, Quantity and remove. See "Send out stock" in section 7. |
 | Daily report | Report page. Key figures: Billed, Received, Refunds, Received less refunds. |
-| Patient | Work page. Left: Visits, then Payments. Panel: details, Total owed, then New bill `F2` and Edit details. |
-| Bill, payments | Under the items, a Payments table with **Refund** and **Correct** in each row. When the bill is in credit, the panel says "To give back" and Take payment is not available. When the pharmacy took back part of a drug, its row shows the label "2 returned" and a **Take off bill** button. Pressing it adds a line under the item with minus 2, and the first line does not change. |
-| Close the day | Work page. Left: a table of received, refunds and expected for each payment method, then Cash counted and Note (optional). Panel: Expected, Counted, Difference, then Close the day. |
+| Patient | Work page. Left: Visits, then Payments. Panel: details, Total owed, then New bill `F2` and Edit details. While a visit is open, the main button is **Open bill** instead. An admitted patient has the label "Admitted" with the room and bed beside the name. Facts nobody gave say "Not given". In Edit details, a phone number that another patient has is only a remark, never an error, because families share phones. |
+| Bill, payments | Under the items, a Payments table with **Print**, **Refund** and **Correct** in each row. Print gives the same receipt with COPY at the top. When the bill is in credit, the panel says "To give back" and Take payment is not available. When the pharmacy took back part of a drug, its row shows the label "2 returned" and a **Take off bill** button. Pressing it adds a line under the item with minus 2, and the first line does not change. |
+| Close the day | Work page. Left: a table of received, refunds and expected for each payment method, then Cash counted and Note (optional). Panel: Expected, Counted, Difference, then Close the day. See section 7. |
 | Admitted | List page. Columns: Patient, Room and bed, Since, Nights, Total, Paid, Balance. |
 | Discharge | Work page. Warnings first, then every item with the room nights. Panel: the payment, then Discharge and print bill, which asks once. |
-| Count stock | Work page. "Main store" or "Pharmacy" as choice buttons, then rows with App says, Counted and Difference. Products that are not counted stay as they are. |
+| Count stock | Work page. "Main store" or "Pharmacy" as choice buttons, then rows with App says, Counted, Difference and Add batch, one for each batch. Batches that are not counted stay as they are. See section 7. |
+| Stock report | Report page. Key figures: Stock value, Products, Without a known cost, Expired. Tables: Low, expiring or expired; Count differences; Removed this month, with Reason, Products and Value, and a total. |
 | Issues | Report page. "To check" and "Checked" as choice buttons, and a **Checked** button in each row. |
 
 ## 9. Words
@@ -666,6 +745,38 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Dispense now | Délivrer maintenant |
 | Back to Cashier | Retour à la caisse |
 | Pay later | Payer plus tard |
+| Done | Terminer |
+| Open that bill | Ouvrir cette facture |
+| Find a patient or receipt | Chercher un patient ou un reçu |
+| Print blank forms | Imprimer des fiches vierges |
+| For writing on paper when the power is out. | Pour écrire sur papier en cas de coupure de courant. |
+| Taken earlier, on paper; Taken now | Reçu plus tôt, sur papier ; Reçu maintenant |
+| Taken on, Time | Reçu le, Heure |
+| A sale was not finished, Open sale | Une vente n'est pas terminée, Ouvrir la vente |
+| Refund, Correct | Rembourser, Corriger |
+| Amount to give back, Give back with | Montant à rendre, Rendre en |
+| To give back | À rendre |
+| Only 5,000 XAF of this payment is left. Enter that or less. | Il ne reste que 5 000 XAF de ce paiement. Entrez ce montant ou moins. |
+| Right amount, Right way of paying | Bon montant, Bon mode de paiement |
+| Type 0 if no money was taken, or if it belongs to another patient. | Tapez 0 si rien n'a été reçu, ou si l'argent est pour un autre patient. |
+| Save and print slip | Enregistrer et imprimer |
+| Refund of C1-00041, Correction of C1-00040 | Remboursement de C1-00041, Correction de C1-00040 |
+| This payment is in a day that is already closed. | Ce paiement est dans une journée déjà clôturée. |
+| The refund counts in your closing today. | Le remboursement compte dans votre clôture d'aujourd'hui. |
+| That closing does not change. The correction gets its own line in your next closing. | Cette clôture ne change pas. La correction aura sa propre ligne dans votre prochaine clôture. |
+| Corrections of earlier closings | Corrections de clôtures précédentes |
+| Not part of the cash expected today | Ne compte pas dans les espèces attendues aujourd'hui |
+| The pharmacy gave this out | La pharmacie l'a déjà délivré |
+| The pharmacy records the return first. Then you can cancel it. | La pharmacie enregistre d'abord le retour. Ensuite, vous pouvez l'annuler. |
+| Cash counted, Expected, Counted, Difference | Espèces comptées, Attendu, Compté, Écart |
+| Count the notes and coins in the drawer, without the change you started with. | Comptez les billets et les pièces du tiroir, sans la monnaie du début. |
+| Not typed yet | Pas encore saisi |
+| The cash is right. | Le compte est bon. |
+| There is 500 XAF less than expected. You can still close. | Il manque 500 XAF. Vous pouvez quand même clôturer. |
+| There is 2,000 XAF more than expected. You can still close. | Il y a 2 000 XAF de trop. Vous pouvez quand même clôturer. |
+| The day is closed | La journée est clôturée |
+| The summary is printing. Sign it and keep it with the cash. | Le résumé s'imprime. Signez-le et gardez-le avec les espèces. |
+| Nothing to close | Rien à clôturer |
 | Emergency | Urgence |
 | Emergency, open bill now | Urgence, ouvrir la facture |
 | Unknown patient | Patient inconnu |
@@ -698,6 +809,30 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Wrong PIN. 3 tries left. | Code incorrect. Encore 3 essais. |
 | Choose a PIN for this computer | Choisissez un code pour cet ordinateur |
 | Price needed | Prix à fixer |
+| Expiry needed | Date à saisir |
+| First login needed | Première connexion à faire |
+| Stop using, Use again, Stopped (filter) | Ne plus utiliser, Réutiliser, Arrêtés |
+| Stopped (label in the Stock list) | Arrêté |
+| X-ray is no longer on offer. Old bills keep it. | Radiographie n'est plus proposé. Les anciennes factures le gardent. |
+| Paracetamol 500 mg is still in stock | Il reste du Paracétamol 500 mg en stock |
+| Use them up or remove them from stock first. | Utilisez-les ou retirez-les d'abord du stock. |
+| Add expiry | Ajouter une date |
+| Find a service, Find a drug | Chercher un service, Chercher un médicament |
+| New patient, Save patient | Nouveau patient, Enregistrer le patient |
+| Nobody matches "Grace Eyong" | Personne ne correspond à « Grace Eyong » |
+| Register "Grace Eyong" | Enregistrer « Grace Eyong » |
+| Open bill | Ouvrir la facture |
+| Not given, Not set | Non indiqué, Non fixé |
+| Activate again | Réactiver |
+| Give a new password | Donner un nouveau mot de passe |
+| Choose at least one role. | Choisissez au moins un rôle. |
+| Not saved yet., Everything is saved. | Pas encore enregistré., Tout est enregistré. |
+| Save your changes?, Do not save | Enregistrer les modifications ?, Ne pas enregistrer |
+| Cashier: patients, bills and payments. | Caissier : patients, factures et paiements. |
+| Pharmacist: gives out drugs. | Pharmacien : délivre les médicaments. |
+| Storekeeper: receives, sends out and counts stock. | Magasinier : reçoit, envoie et compte le stock. |
+| Viewer: sees the reports. | Observateur : voit les rapports. |
+| Admin: reports and settings. | Administrateur : rapports et paramètres. |
 | Pack of | Boîte de |
 | Another expiry | Autre date d'expiration |
 | Undo | Annuler |
@@ -725,7 +860,15 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | The count is lower than what you typed | Le stock affiché est inférieur à la quantité saisie |
 | Gloves: 4 in stock, 10 typed. | Gants : 4 en stock, 10 saisis. |
 | The count may be wrong. Continue only if you have them in your hand. | Le stock affiché est peut-être faux. Continuez seulement si vous avez les articles en main. |
+| The count may be wrong. Continue only if the quantity you typed is right. | Le stock affiché est peut-être faux. Continuez seulement si la quantité saisie est juste. |
 | Go back | Retour |
+| Remove from stock | Retirer du stock |
+| From, Main store, Pharmacy | Depuis, Magasin principal, Pharmacie |
+| Expired, Damaged, Lost, Other (reasons) | Périmé, Endommagé, Perdu, Autre |
+| Note, Write a short reason. | Remarque, Écrivez un motif court. |
+| Removed from stock: 100 Gloves. | Retiré du stock : 100 Gants. |
+| Removed, damaged (product page) | Retiré, endommagé |
+| Removed this month | Retiré ce mois-ci |
 | Count stock | Compter le stock |
 | Export to Excel | Exporter vers Excel |
 | Save | Enregistrer |
@@ -733,6 +876,35 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Cancel this item | Annuler cet article |
 | 2 returned | 2 retournés |
 | Take off bill | Retirer de la facture |
+| All given, None yet | Tout délivré, Rien encore |
+| Drugs given to Florence Mokube Enanga. 1 still to give. | Médicaments délivrés à Florence Mokube Enanga. Encore 1 à délivrer. |
+| An expired batch is left out | Un lot périmé est écarté |
+| None in date | Aucun lot valide |
+| The app knows no box that is in date. Continue only if the one in your hand is in date. | L'application ne connaît aucune boîte valide. Continuez seulement si celle que vous avez en main n'est pas périmée. |
+| Not known (batch), Put right with a count | Inconnu, À corriger par un comptage |
+| Given out, Take back | Délivré, Reprendre |
+| Everything is given out | Tout est délivré |
+| Quantity coming back | Quantité rendue |
+| Can it be used again?, Yes, No | Est-ce réutilisable ?, Oui, Non |
+| It goes back into batch CF3310. | Retour dans le lot CF3310. |
+| It does not go back into stock. It is recorded as damaged. | Pas de retour en stock. C'est noté comme endommagé. |
+| Save and give out | Enregistrer et délivrer |
+| Back to main store, Send back | Retour au magasin, Renvoyer |
+| Take GX1180: 400, then GX1204: 200 | Prendre GX1180 : 400, puis GX1204 : 200 |
+| Supplier, Supplier invoice, Delivery date | Fournisseur, Facture du fournisseur, Date de livraison |
+| Cost (optional), for one box | Coût (facultatif), pour une boîte |
+| This day has not come yet. | Ce jour n'est pas encore arrivé. |
+| This delivery may be saved already | Cette livraison est peut-être déjà enregistrée |
+| Complete the fields in red first. | Complétez d'abord les champs en rouge. |
+| Save delivery, Save count | Enregistrer la livraison, Enregistrer le comptage |
+| App says, Counted, Difference, Not counted | Selon l'application, Compté, Écart, Non compté |
+| Add batch | Ajouter un lot |
+| 2 were given out since you counted. Count it again. | 2 ont été délivrés depuis votre comptage. Recomptez. |
+| A delivery was not finished, Open delivery | Une livraison n'est pas terminée, Ouvrir la livraison |
+| Discard | Abandonner |
+| Back to Stock | Retour au stock |
+| 22 drugs still need a first count. | 22 médicaments attendent leur premier comptage. |
+| Enter counts | Saisir les comptages |
 | Taken off the bill: 2 Ceftriaxone 1 g. | Retiré de la facture : 2 Ceftriaxone 1 g. |
 | Needs attention | À vérifier |
 | Try again | Réessayer |
@@ -754,7 +926,7 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 
 - Black on white, no grey text and no colour. Thermal printers cannot print them well. The hospital's main colour never appears on paper.
 - **No logo on paper.** The hospital's name, address and phone print as text.
-- **One receipt layout.** Its width is one setting in `print.css`, set for the first hospital's printer, whose model is not known yet. Everything else follows from the width, so nothing is placed by fixed position. Do not build other sizes. The blank paper form is A4.
+- **One receipt layout.** Its width is one setting in `print.css`, set for the first hospital's printer, whose model is not known yet. Everything else follows from the width, so nothing is placed by fixed position. Do not build other sizes. The blank paper form is A4, in English and French together, in this order: date, time and emergency; the patient; 12 rows for services and drugs with the time given; the total; 3 rows for payments; staff name and signature; and a box to tick once it is typed into the app.
 - Receipt text: 12 px, and 16 px bold for the total and balance, dashed lines between parts.
 - Order: hospital name and contacts, document name and number, date and time, patient name and number, items, Total, Paid, Balance, staff name, the hospital's receipt message.
 - Reprints say COPY at the top. Test version papers say TEST DATA.
@@ -822,6 +994,10 @@ If a screen seems to need one of these, stop and ask.
 | 1.7 | 24 December 2026 | What every barcode scan shows, with an optional sound, the scanner test and the barcode list. | Malcom wants USB scanners in the first version |
 | 1.8 | 24 December 2026 | Smaller first version. The setup guide, other paper sizes, stop-paying notices, the logo on papers and Excel import wait until after the first trial. | Agreed by Malcom |
 | 1.9 | 24 December 2026 | Send out stock: one page for Send to pharmacy and the new Give to department, built in Stage 5. The Connection dialog and the label Not saved. Seven more screens in section 8, and one row of sections in Settings and Reports. One "Count is lower" dialog for Dispense and Send out stock. `states.css` added to the token files. The look does not change. | Follows the spec |
+| 1.10 | 24 December 2026 | Remove from stock, a dialog from the product page, and its table in the Stock report, built in Stage 5. The look does not change. | Follows the spec |
+| 1.11 | 25 December 2026 | Settings and Patients completed before Stage 3: stopping a service or drug, activating a person again, the way to the product page, New patient on the Patients page, and what Stage 3 builds of each. The look does not change. | Asked for by Malcom |
+| 1.12 | 25 December 2026 | Cashier completed before Stage 4: older debt, money taken earlier on paper, printing a receipt again, finding a paid walk-in sale, refunds and corrections, closing the day, blank paper forms. A "Stopped" label in the Stock list. The look does not change. | Asked for by Malcom |
+| 1.13 | 25 December 2026 | Pharmacy and Stock completed before Stage 5: which box to take, none in date, Take back, delivery date and cost, back to the main store, counting by batch, unfinished work kept. A correction follows the payment it corrects. The look does not change. | Asked for by Malcom |
 
 ## 13. Changing the UI safely
 

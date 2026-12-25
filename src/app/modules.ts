@@ -1,9 +1,8 @@
-import { createElement, type ComponentType } from 'react'
+import type { ComponentType } from 'react'
 import {
   BarChart3,
   BedDouble,
   Calculator,
-  FlaskConical,
   Package,
   Pill,
   ReceiptText,
@@ -16,6 +15,7 @@ import {
   type ModuleCode,
   type ModuleSettings,
 } from '@/config/hospital'
+import { ensureI18nNamespaces } from '@/i18n'
 import { loadWithRetry, retryableLazy } from '@/lib/lazyWithRetry'
 import type { RoleCode } from '@/rules/permissions'
 
@@ -45,12 +45,6 @@ const ROUTE_HANDLES = {
       default: m.PatientsPage,
     })),
   ),
-  try: retryableLazy(() =>
-    import('@/features/patients/TrySavingPage').then((m) => {
-      const TryRoute = () => createElement(m.TrySavingPage)
-      return { default: TryRoute }
-    }),
-  ),
   pharmacy: retryableLazy(() =>
     import('@/features/pharmacy/PharmacyPage').then((m) => ({
       default: m.PharmacyPage,
@@ -69,11 +63,22 @@ const ROUTE_HANDLES = {
 } as const
 
 export function preloadMenuRoute(subPath: string): Promise<void> {
-  const handle = ROUTE_HANDLES[subPath as keyof typeof ROUTE_HANDLES]
+  const rootPath = subPath.replace(/^\/+|\/+$/g, '').split('/')[0] ?? ''
+  const handle = ROUTE_HANDLES[rootPath as keyof typeof ROUTE_HANDLES]
   if (!handle) return Promise.resolve()
   const pending: Array<Promise<unknown>> = [handle.preload()]
+  if (rootPath === 'patients' || rootPath === 'admitted') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['patients'])))
+  } else if (rootPath === 'settings') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['settings'])))
+  }
+  if (rootPath === 'patients' || rootPath === 'admitted') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['patients'])))
+  } else if (rootPath === 'settings') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['settings'])))
+  }
   // Load shared route wrappers concurrently so an opened area page never chains 2-3 RTTs
-  if (subPath !== 'reports' && subPath !== 'settings') {
+  if (rootPath !== 'reports' && rootPath !== 'settings') {
     pending.push(loadWithRetry(() => import('@/components/shared/ListPage')))
     pending.push(loadWithRetry(() => import('@/components/shared/EmptyState')))
   }
@@ -91,7 +96,6 @@ const PRELOAD_ROUTE_ORDER: ReadonlyArray<keyof typeof ROUTE_HANDLES> = [
   'stock',
   'reports',
   'settings',
-  'try',
 ]
 
 export async function preloadAllRouteModulesSequentially(
@@ -101,6 +105,8 @@ export async function preloadAllRouteModulesSequentially(
   const steps: Array<() => Promise<unknown>> = [
     () => loadWithRetry(() => import('@/components/shared/ListPage'), 2),
     () => loadWithRetry(() => import('@/components/shared/EmptyState'), 2),
+    () => loadWithRetry(() => ensureI18nNamespaces(['patients']), 2),
+    () => loadWithRetry(() => ensureI18nNamespaces(['settings']), 2),
     ...PRELOAD_ROUTE_ORDER.map((k) => () => ROUTE_HANDLES[k].preload()),
     () => loadWithRetry(() => import('@/sync/ops/op.set_aside'), 2),
   ]
@@ -120,7 +126,6 @@ const CloseDayPage = ROUTE_HANDLES['close-day'].Component
 const StockPage = ROUTE_HANDLES.stock.Component
 const AdmittedPage = ROUTE_HANDLES.admitted.Component
 const PatientsPage = ROUTE_HANDLES.patients.Component
-const TrySavingPage = ROUTE_HANDLES.try.Component
 const PharmacyPage = ROUTE_HANDLES.pharmacy.Component
 const ReportsPage = ROUTE_HANDLES.reports.Component
 const SettingsPage = ROUTE_HANDLES.settings.Component
@@ -132,6 +137,7 @@ export interface MenuEntry {
   module: ModuleCode
   allowedRoles: readonly RoleCode[]
   sampleOnly?: boolean
+  hasNestedRoutes?: boolean
   path: string
   labelKey: string
   Icon: LucideIcon
@@ -152,6 +158,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     id: 'patients',
     module: 'patients',
     allowedRoles: ['cashier'],
+    hasNestedRoutes: true,
     path: 'patients',
     labelKey: 'common:menu.patients',
     Icon: Users,
@@ -206,20 +213,11 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     id: 'settings',
     module: 'settings',
     allowedRoles: ['admin'],
+    hasNestedRoutes: true,
     path: 'settings',
     labelKey: 'common:menu.settings',
     Icon: Settings,
     Component: SettingsPage,
-  },
-  {
-    id: 'try',
-    module: 'patients',
-    allowedRoles: [],
-    sampleOnly: true,
-    path: 'try',
-    labelKey: 'common:menu.trySaving',
-    Icon: FlaskConical,
-    Component: TrySavingPage,
   },
 ] as const
 
@@ -236,4 +234,17 @@ export function getEnabledMenuItems(
     if (!roles || roles.length === 0) return true
     return item.allowedRoles.some((allowed) => roles.includes(allowed))
   })
+}
+
+export function isSubPathAllowedForMenu(
+  subPath: string,
+  allowedMenu: readonly MenuEntry[],
+): boolean {
+  const clean = subPath.replace(/^\/+|\/+$/g, '')
+  if (!clean) return false
+  return allowedMenu.some((item) =>
+    item.hasNestedRoutes
+      ? clean === item.path || clean.startsWith(`${item.path}/`)
+      : clean === item.path,
+  )
 }

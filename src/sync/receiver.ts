@@ -3,6 +3,7 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
 import { startSyncLeaderLock } from '@/db/locks'
 import type { ReservedNumbersState, SyncStateMeta } from '@/db/types'
+import { flushPendingBrandFiles } from '@/sync/brandUpload'
 import {
   callStaffRpc,
   deactivateStaffLocally,
@@ -105,6 +106,9 @@ export class SyncEngine {
   private started = false
   private stopped = false
   private syncRequestedAgain = false
+  private lastKnownWaitingCount = 0
+  private saveSyncTimerId: ReturnType<typeof globalThis.setTimeout> | null =
+    null
   private syncChannel: BroadcastChannel | null = null
   private syncChannelListener: ((ev: MessageEvent) => void) | null = null
   private unsubDbChanges: (() => void) | null = null
@@ -181,23 +185,31 @@ export class SyncEngine {
     }
   }
 
+  private extractLeaderSnapshot(
+    source: SyncEngineSnapshot = this.snapshot,
+  ): Partial<SyncEngineSnapshot> {
+    return {
+      online: source.online,
+      phase: source.phase,
+      lastSyncAt: source.lastSyncAt,
+      lastSeq: source.lastSeq,
+      serverLastSeq: source.serverLastSeq,
+      initialDownloadDone: source.initialDownloadDone,
+      currentTable: source.currentTable,
+      channelConnected: source.channelConnected,
+      dataVersionChanged: source.dataVersionChanged,
+      lastError: source.lastError,
+      needsLogin: source.needsLogin,
+    }
+  }
+
   private updateSnapshot(partial: Partial<SyncEngineSnapshot>): void {
     this.updateSnapshotLocal(partial)
     if (this.isLeader && !this.stopped && this.syncChannel) {
       const leaderPartial: Partial<SyncEngineSnapshot> = {}
-      const keys: Array<keyof SyncEngineSnapshot> = [
-        'online',
-        'phase',
-        'lastSyncAt',
-        'lastSeq',
-        'serverLastSeq',
-        'initialDownloadDone',
-        'currentTable',
-        'channelConnected',
-        'dataVersionChanged',
-        'lastError',
-        'needsLogin',
-      ]
+      const keys = Object.keys(
+        this.extractLeaderSnapshot(this.snapshot),
+      ) as Array<keyof SyncEngineSnapshot>
       let hasLeaderField = false
       for (const k of keys) {
         if (k in partial) {
@@ -224,13 +236,29 @@ export class SyncEngine {
     const listener = (ev: MessageEvent) => {
       if (this.stopped) return
       const msg = ev.data as
-        | { type: 'request-sync' }
+        | { type: 'request-sync'; immediate?: boolean }
+        | { type: 'request-snapshot' }
         | { type: 'leader-snapshot'; partial: Partial<SyncEngineSnapshot> }
         | undefined
       if (!msg) return
       if (msg.type === 'request-sync') {
         if (this.isLeader) {
-          void this.triggerSyncNow()
+          if (msg.immediate) {
+            void this.triggerSyncNow()
+          } else {
+            this.requestSaveSync()
+          }
+        }
+      } else if (msg.type === 'request-snapshot') {
+        if (this.isLeader && this.syncChannel) {
+          try {
+            this.syncChannel.postMessage({
+              type: 'leader-snapshot',
+              partial: this.extractLeaderSnapshot(),
+            })
+          } catch {
+            // Ignore closed channel
+          }
         }
       } else if (msg.type === 'leader-snapshot') {
         if (this.started && !this.isLeader && msg.partial) {
@@ -292,6 +320,9 @@ export class SyncEngine {
     const hasWorkingAuth = staffAuth.some((s) => !s.session_expired)
     const computedNeedsLogin = staffAuth.length > 0 && !hasWorkingAuth
 
+    const prevWaitingCount = this.lastKnownWaitingCount
+    this.lastKnownWaitingCount = waitingCount
+
     this.updateSnapshot({
       lastSyncAt: meta?.last_sync_at ?? null,
       lastSeq: meta?.last_seq ?? 0,
@@ -307,6 +338,19 @@ export class SyncEngine {
       sessionExpiredStaffIds,
       ...extra,
     })
+
+    // Stage 3 Step 1.2: when the leader detects a new waiting op in local DB (e.g. from a closed second window),
+    // schedule sending automatically after a brief UI breather.
+    if (
+      this.started &&
+      this.isLeader &&
+      !this.stopped &&
+      waitingCount > prevWaitingCount &&
+      waitingCount > 0 &&
+      !this.syncInFlight
+    ) {
+      this.requestSaveSync()
+    }
   }
 
   setActiveStaffId(staffId: string | null): void {
@@ -371,6 +415,13 @@ export class SyncEngine {
       )
     }
     if (this.stopLeaderLock) return
+    if (!this.isLeader && this.syncChannel) {
+      try {
+        this.syncChannel.postMessage({ type: 'request-snapshot' })
+      } catch {
+        // Ignore closed channel
+      }
+    }
     void this.refreshCountsFromDb()
     this.stopLeaderLock = startSyncLeaderLock(
       this.hospitalCode,
@@ -445,6 +496,10 @@ export class SyncEngine {
     if (this.debounceTimerId !== null) {
       globalThis.clearTimeout(this.debounceTimerId)
       this.debounceTimerId = null
+    }
+    if (this.saveSyncTimerId !== null) {
+      globalThis.clearTimeout(this.saveSyncTimerId)
+      this.saveSyncTimerId = null
     }
     if (this.safetyTimerId !== null) {
       globalThis.clearInterval(this.safetyTimerId)
@@ -521,12 +576,44 @@ export class SyncEngine {
     void subscribeWithToken()
   }
 
+  /**
+   * Called immediately when a form saves a change:
+   * - non-leader asks leader via BroadcastChannel at t=0ms (even if window closes right after)
+   * - leader delays slightly (~220ms) before starting the network cycle so 4x-CPU UI paint completes cleanly.
+   */
+  requestSaveSync(): void {
+    if (this.stopped) return
+    if (this.started && !this.isLeader) {
+      this.ensureSyncChannel()
+      try {
+        this.syncChannel?.postMessage({
+          type: 'request-sync',
+          immediate: false,
+        })
+      } catch {
+        // Ignore closed channel
+      }
+      void this.refreshCountsFromDb()
+      return
+    }
+    if (this.saveSyncTimerId !== null) return
+    this.saveSyncTimerId = globalThis.setTimeout(() => {
+      this.saveSyncTimerId = null
+      if (!this.stopped) {
+        void this.triggerSyncNow()
+      }
+    }, 220)
+  }
+
   async triggerSyncNow(): Promise<boolean> {
     if (this.stopped) return false
     if (this.started && !this.isLeader) {
       this.ensureSyncChannel()
       try {
-        this.syncChannel?.postMessage({ type: 'request-sync' })
+        this.syncChannel?.postMessage({
+          type: 'request-sync',
+          immediate: true,
+        })
       } catch {
         // Ignore closed channel
       }
@@ -540,7 +627,7 @@ export class SyncEngine {
     this.syncRequestedAgain = false
     const runLoop = async (): Promise<boolean> => {
       let ok = await this.runSyncCycle()
-      while (ok && this.syncRequestedAgain && !this.stopped) {
+      while (this.syncRequestedAgain && !this.stopped) {
         this.syncRequestedAgain = false
         ok = await this.runSyncCycle()
       }
@@ -845,6 +932,7 @@ export class SyncEngine {
     })
     if (this.stopped) return false
     await this.maybeReplenishPatientNumbers(winningStaffId)
+    await flushPendingBrandFiles(this.hospitalCode, winningStaffId)
     await flushLocalAppErrors(this.hospitalCode, winningStaffId)
     await pruneOldSentOps(this.hospitalCode)
     return true

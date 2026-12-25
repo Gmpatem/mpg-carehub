@@ -1,12 +1,15 @@
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
 import type {
+  ComputerConfig,
   LocalOpRecord,
+  PatientRecord,
   PendingMarkRecord,
   ServerShadowRecord,
   SyncStateMeta,
   SyncedTableName,
 } from '@/db/types'
+import { buildPatientSearchTokens } from '@/rules/patients'
 import { callStaffRpc } from '@/sync/client'
 
 export const PULL_PAGE_LIMIT = 2000
@@ -45,14 +48,21 @@ export const supabasePullTransport: PullChangesTransport = async ({
   sinceSeq,
   limit,
 }) => {
+  const code = normalizeHospitalCode(hospitalCode)
+  const computerEntry =
+    await getHospitalDb(code).device_settings.get('computer')
+  const deviceId =
+    (computerEntry?.value as ComputerConfig | undefined)?.device_id ?? null
+
   const res = await callStaffRpc<PullChangesResponse>(
     hospitalCode,
     staffId,
     'pull_changes',
     {
-      p_hospital_code: normalizeHospitalCode(hospitalCode),
+      p_hospital_code: code,
       p_since_seq: sinceSeq,
       p_limit: limit,
+      p_device_id: deviceId,
     },
     PULL_TIMEOUT_MS,
   )
@@ -80,12 +90,13 @@ export async function applyPullPage(
   const code = normalizeHospitalCode(hospitalCode)
   const db = getHospitalDb(code)
 
+  const yieldEvery = page.changes.length > 1200 ? 500 : 100
   const byTable = new Map<
     SyncedTableName,
     Map<string, { seq: number; row: Record<string, unknown> }>
   >()
   for (let i = 0; i < page.changes.length; i++) {
-    if (i > 0 && i % 50 === 0) {
+    if (i > 0 && i % yieldEvery === 0) {
       await new Promise((r) => globalThis.setTimeout(r, 0))
     }
     const ch = page.changes[i]
@@ -96,9 +107,18 @@ export async function applyPullPage(
       tableMap = new Map()
       byTable.set(ch.table, tableMap)
     }
+    const row =
+      ch.table === 'patients'
+        ? {
+            ...ch.row,
+            search_tokens: buildPatientSearchTokens(
+              ch.row as unknown as PatientRecord,
+            ),
+          }
+        : ch.row
     const prev = tableMap.get(id)
     if (!prev || ch.seq >= prev.seq) {
-      tableMap.set(id, { seq: ch.seq, row: ch.row })
+      tableMap.set(id, { seq: ch.seq, row })
     }
   }
 
@@ -241,6 +261,37 @@ export async function applyPullPage(
         if (rowsToPut.length > 0) {
           for (let off = 0; off < rowsToPut.length; off += 50) {
             await tbl.bulkPut(rowsToPut.slice(off, off + 50))
+          }
+        }
+      }
+
+      const incomingDevices = byTable.get('devices')
+      if (incomingDevices && incomingDevices.size > 0) {
+        const curCompSetting = await db.device_settings.get('computer')
+        const curComp = curCompSetting?.value as ComputerConfig | undefined
+        if (curComp) {
+          const entry = incomingDevices.get(curComp.device_id)
+          const updatedDevice = entry?.row as
+            | { label?: string; department?: ComputerConfig['department'] }
+            | undefined
+          if (
+            updatedDevice &&
+            ((typeof updatedDevice.label === 'string' &&
+              updatedDevice.label !== curComp.label) ||
+              (updatedDevice.department !== undefined &&
+                updatedDevice.department !== curComp.department))
+          ) {
+            await db.device_settings.put({
+              key: 'computer',
+              value: {
+                ...curComp,
+                label:
+                  typeof updatedDevice.label === 'string'
+                    ? updatedDevice.label
+                    : curComp.label,
+                department: updatedDevice.department ?? curComp.department,
+              },
+            })
           }
         }
       }
