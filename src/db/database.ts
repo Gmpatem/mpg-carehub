@@ -220,6 +220,23 @@ export class CareHubDatabase extends Dexie {
     this.pending_marks.hook('creating', schedulePatientsNotify)
     this.pending_marks.hook('updating', schedulePatientsNotify)
     this.pending_marks.hook('deleting', schedulePatientsNotify)
+
+    const notifiedDraftTxs = new WeakSet<Transaction>()
+    const scheduleDraftsNotify = () => {
+      const tx = Dexie.currentTransaction
+      if (tx) {
+        if (notifiedDraftTxs.has(tx)) return
+        notifiedDraftTxs.add(tx)
+        tx.on('complete', () => {
+          notifyDraftsChanged(normalized)
+        })
+      } else {
+        queueMicrotask(() => notifyDraftsChanged(normalized))
+      }
+    }
+    this.drafts.hook('creating', scheduleDraftsNotify)
+    this.drafts.hook('updating', scheduleDraftsNotify)
+    this.drafts.hook('deleting', scheduleDraftsNotify)
   }
 }
 
@@ -228,6 +245,36 @@ const crossTabChannels = new Map<string, BroadcastChannel>()
 const remoteChangeListeners = new Map<string, Set<() => void>>()
 const deviceMetaListeners = new Map<string, Set<() => void>>()
 const patientsChangeListeners = new Map<string, Set<() => void>>()
+const draftsChangeListeners = new Map<string, Set<() => void>>()
+
+function notifyDraftsChanged(code: string) {
+  const normalized = normalizeHospitalCode(code)
+  const listeners = draftsChangeListeners.get(normalized)
+  if (listeners) {
+    for (const listener of listeners) {
+      listener()
+    }
+  }
+}
+
+export function subscribeDraftsChanges(
+  code: string,
+  listener: () => void,
+): () => void {
+  const normalized = normalizeHospitalCode(code)
+  let set = draftsChangeListeners.get(normalized)
+  if (!set) {
+    set = new Set()
+    draftsChangeListeners.set(normalized, set)
+  }
+  set.add(listener)
+  return () => {
+    set?.delete(listener)
+    if (set && set.size === 0) {
+      draftsChangeListeners.delete(normalized)
+    }
+  }
+}
 
 function notifyPatientsChanged(code: string) {
   const normalized = normalizeHospitalCode(code)

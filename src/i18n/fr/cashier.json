@@ -104,6 +104,8 @@
     "savePrice": "Enregistrer le prix",
     "cannotAddUnpriced": "Prix nécessaire — demandez à un administrateur de fixer le prix dans Réglages.",
     "unsavedBadge": "Non enregistré",
+    "decreaseQty": "Diminuer la quantité",
+    "increaseQty": "Augmenter la quantité",
     "draftSavedNote": "Les éléments non enregistrés restent sur cet ordinateur jusqu'à l'encaissement, l'impression ou la sortie.",
     "undoRemoved": "{{name}} retiré.",
     "undo": "Annuler",

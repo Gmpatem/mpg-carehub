@@ -104,6 +104,8 @@
     "savePrice": "Save price",
     "cannotAddUnpriced": "Price needed — ask an Admin to set a price in Settings before adding to an ordinary bill.",
     "unsavedBadge": "Unsaved",
+    "decreaseQty": "Decrease quantity",
+    "increaseQty": "Increase quantity",
     "draftSavedNote": "Unsaved items are kept on this computer until you take payment, print, or leave.",
     "undoRemoved": "{{name}} removed.",
     "undo": "Undo",

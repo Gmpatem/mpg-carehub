@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 
 export function PrintPortal({
@@ -10,6 +10,13 @@ export function PrintPortal({
   triggerKey: string | number | null
   onAfterPrint?: () => void
 }) {
+  const onAfterPrintRef = useRef(onAfterPrint)
+  const lastPrintedKeyRef = useRef<string | number | null>(null)
+
+  useEffect(() => {
+    onAfterPrintRef.current = onAfterPrint
+  })
+
   const [mountNode] = useState<HTMLDivElement | null>(() => {
     if (typeof document === 'undefined') return null
     const existing =
@@ -22,24 +29,29 @@ export function PrintPortal({
   })
 
   useEffect(() => {
-    if (!triggerKey || typeof window === 'undefined') return
+    if (!triggerKey || typeof window === 'undefined') {
+      lastPrintedKeyRef.current = null
+      return
+    }
+    if (lastPrintedKeyRef.current === triggerKey) return
+    lastPrintedKeyRef.current = triggerKey
 
     const handleAfterPrint = () => {
-      onAfterPrint?.()
+      onAfterPrintRef.current?.()
     }
     window.addEventListener('afterprint', handleAfterPrint)
     const raf = window.requestAnimationFrame(() => {
       try {
         window.print()
       } catch {
-        onAfterPrint?.()
+        onAfterPrintRef.current?.()
       }
     })
     return () => {
       window.cancelAnimationFrame(raf)
       window.removeEventListener('afterprint', handleAfterPrint)
     }
-  }, [triggerKey, onAfterPrint])
+  }, [triggerKey])
 
   if (!mountNode || !triggerKey) return null
   return createPortal(children, mountNode)

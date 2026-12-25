@@ -246,17 +246,21 @@ export function CashierHomeView() {
         header: t('cashier:columns.patient'),
         render: (row) => (
           <div className="flex flex-wrap items-center gap-2">
-            <span>
-              {row.visit.is_walk_in
-                ? row.visit.buyer_name || t('cashier:status.walk_in')
-                : (row.patient?.full_name ?? row.visit.visit_number)}
-            </span>
-            {row.visit.is_emergency ? (
-              <Status tone="bad" label={t('cashier:status.emergency')} />
-            ) : null}
             {row.visit.is_walk_in ? (
-              <Status tone="info" label={t('cashier:status.walk_in')} />
-            ) : null}
+              <>
+                {row.visit.buyer_name ? (
+                  <span>{row.visit.buyer_name}</span>
+                ) : null}
+                <Status tone="info" label={t('cashier:status.walk_in')} />
+              </>
+            ) : (
+              <>
+                <span>{row.patient?.full_name ?? row.visit.visit_number}</span>
+                {row.visit.is_emergency ? (
+                  <Status tone="bad" label={t('cashier:status.emergency')} />
+                ) : null}
+              </>
+            )}
           </div>
         ),
       },

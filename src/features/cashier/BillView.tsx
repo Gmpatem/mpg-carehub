@@ -180,6 +180,8 @@ export function BillView() {
   const [draftItems, setDraftItems] = useState<DraftBillItem[]>([])
   const [buyerName, setBuyerName] = useState('')
   const draftLoadedRef = useRef('')
+  const draftGenRef = useRef(0)
+  const draftWriteQueueRef = useRef<Promise<void>>(Promise.resolve())
   const [searchQuery, setSearchQuery] = useState('')
   const [emergencyDrugWarning, setEmergencyDrugWarning] = useState<
     string | null
@@ -227,17 +229,28 @@ export function BillView() {
   const persistDraft = useCallback(
     (nextItems: DraftBillItem[], nextBuyerName: string) => {
       if (!staffId || !visitId) return
-      if (nextItems.length === 0 && !nextBuyerName.trim()) {
-        void clearPersonDraft(normalizedCode, staffId, draftScreen)
-        return
-      }
-      void savePersonDraft(normalizedCode, staffId, draftScreen, {
-        items: nextItems,
-        buyerName: nextBuyerName,
-      })
+      const gen = ++draftGenRef.current
+      draftWriteQueueRef.current = draftWriteQueueRef.current
+        .then(async () => {
+          if (draftGenRef.current !== gen) return
+          if (nextItems.length === 0 && !nextBuyerName.trim()) {
+            await clearPersonDraft(normalizedCode, staffId, draftScreen)
+            return
+          }
+          await savePersonDraft(normalizedCode, staffId, draftScreen, {
+            items: nextItems,
+            buyerName: nextBuyerName,
+          })
+        })
+        .catch(() => undefined)
     },
     [normalizedCode, staffId, visitId, draftScreen],
   )
+
+  const flushAndCancelPendingDraftWrites = useCallback(async () => {
+    draftGenRef.current += 1
+    await draftWriteQueueRef.current
+  }, [])
 
   const visit = detail?.visit ?? null
   const isWalkIn = Boolean(visit?.is_walk_in)
@@ -436,6 +449,7 @@ export function BillView() {
 
   const saveDraftItemsOnly = useCallback(async () => {
     if (!clinicId || !visit || draftItems.length === 0) return
+    await flushAndCancelPendingDraftWrites()
     const payloadItems = toSerializedDraftItems()
     await addBillItemsOp({
       hospitalCode: normalizedCode,
@@ -451,6 +465,7 @@ export function BillView() {
     clinicId,
     visit,
     draftItems.length,
+    flushAndCancelPendingDraftWrites,
     toSerializedDraftItems,
     normalizedCode,
     staffId,
@@ -601,8 +616,8 @@ export function BillView() {
             <Quantity
               value={row.quantity}
               editable
-              decreaseLabel={t('common:actions.back')}
-              increaseLabel={t('common:actions.save')}
+              decreaseLabel={t('cashier:bill.decreaseQty')}
+              increaseLabel={t('cashier:bill.increaseQty')}
               inputLabel={t('cashier:columns.qty')}
               onChange={(nextQty) => {
                 setDraftItems((prev) => {
@@ -1106,7 +1121,7 @@ export function BillView() {
                       })
                     }}
                   >
-                    {liveBalance > 0
+                    {liveBalance > 0 || missingPriceCount > 0
                       ? t('cashier:bill.payLater')
                       : t('cashier:bill.done')}
                   </Button>
@@ -1150,6 +1165,7 @@ export function BillView() {
           isWalkIn={isWalkIn}
           isEmergency={isEmergency}
           onSavePayment={async ({ amount, method, reference, takenAtIso }) => {
+            await flushAndCancelPendingDraftWrites()
             const payloadItems = toSerializedDraftItems()
             const saved = await saveDraftAndRecordPaymentOp({
               hospitalCode: normalizedCode,

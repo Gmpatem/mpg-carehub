@@ -1,7 +1,7 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
-import { getHospitalDb } from '@/db/database'
+import { getHospitalDb, subscribeDraftsChanges } from '@/db/database'
 import { searchPatients } from '@/db/patients'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import type {
@@ -147,15 +147,19 @@ export function useUnfinishedBillDrafts(
 ): UnfinishedBillDraftInfo[] {
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized) && Boolean(staffId)
+  const [draftTick, setDraftTick] = useState(0)
+
+  useEffect(() => {
+    if (!valid) return
+    return subscribeDraftsChanges(normalized, () => {
+      setDraftTick((t) => t + 1)
+    })
+  }, [normalized, valid])
 
   const result = useLiveQuery(async () => {
     if (!valid || !staffId) return []
     const db = getHospitalDb(normalized)
-    const drafts = await db.drafts
-      .where('staff_id')
-      .equals(staffId)
-      .toArray()
-
+    const drafts = await db.drafts.where('staff_id').equals(staffId).toArray()
     const billDrafts = drafts.filter((d) => d.screen.startsWith('bill:'))
     const infos: UnfinishedBillDraftInfo[] = []
     for (const d of billDrafts) {
@@ -181,7 +185,7 @@ export function useUnfinishedBillDrafts(
     }
     infos.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     return infos
-  }, [normalized, valid, staffId])
+  }, [normalized, valid, staffId, draftTick])
 
   return result ?? []
 }
@@ -210,7 +214,8 @@ export function useCashierSearch(
 } {
   const normalized = normalizeHospitalCode(code)
   const query = rawQuery.trim()
-  const valid = isValidHospitalCode(normalized) && Boolean(clinicId) && query.length > 0
+  const valid =
+    isValidHospitalCode(normalized) && Boolean(clinicId) && query.length > 0
 
   const result = useLiveQuery(async () => {
     if (!valid) return { patients: [], receipts: [] }
@@ -329,10 +334,7 @@ export async function findLatestOpenVisitForPatient(
   patientId: string,
 ): Promise<VisitRecord | null> {
   const db = getHospitalDb(normalizeHospitalCode(code))
-  const visits = await db.visits
-    .where('patient_id')
-    .equals(patientId)
-    .toArray()
+  const visits = await db.visits.where('patient_id').equals(patientId).toArray()
   const open = visits
     .filter((v) => !v.discharged_at)
     .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
@@ -662,7 +664,8 @@ export async function findProductOptionByBarcode(
     .where('code')
     .equals(cleanCode)
     .and(
-      (b: ProductBarcodeRecord) => b.clinic_id === clinicId && b.active === true,
+      (b: ProductBarcodeRecord) =>
+        b.clinic_id === clinicId && b.active === true,
     )
     .first()
   if (!link) return null
