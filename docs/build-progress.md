@@ -33,7 +33,20 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 9. Lock, unlock as `store1` and look at the product page: every step is in the list of movements.
 
 ## Stage 6: Admission (`stage-6-admission`)
-- [ ] Parts 1–8 + verification + PR into `stage-5-pharmacy-stock`
+- [x] Part 1: Room charge rule in `src/rules/admission.ts` + Postgres `_compute_room_charges` + shared fixture `roomChargeCases.json` (11/11 parity passed)
+- [x] Part 2: Migration `20261226000200_stage6_admission.sql` (`visit.admit`, `visit.change_bed`, `visit.discharge`, `visit.undo_discharge`), Zod ops, `src/sync/admissionApply.ts`, `visit.undo_discharge` permission, rejected-op `seq = 0` fix
+- [x] Part 3: Live room-so-far totals with `useHospitalDayTick` (auto-updates at hospital midnight, never stored)
+- [x] Part 4–8: `AdmitView`, `AdmittedPage` (Cashier / Pharmacist / Both roles, room filters + Discharged today), `BillView` (`By item`/`Day by day`, deposit kind, live room line, `Change bed`, `Discharge`, `Undo discharge`)
+- [x] Stage 6 verification (`pnpm check`, `admission.test.ts`, `stage6-admission.test.ts`, `stage6-admission.spec.ts`), screenshots in `docs/review/stage-6/`, push & PR into `stage-5-pharmacy-stock`
+
+### Stage 6 TRY IT
+1. Open Docker Desktop and wait until it is running.
+2. In the project folder, run: `pnpm try`
+3. Open `http://localhost:4173/h/palm-valley/` in Chrome and unlock as `cashier1`.
+4. Make a bill for a patient and press Admit. Choose a room, type a bed, set the date to two days ago, and take a deposit.
+5. Lock, unlock as `pharmacist1`. In Admitted, open the patient, add a drug and give it out.
+6. Lock, unlock as `cashier1`. In Admitted, open the patient and look at By item and Day by day.
+7. Change the bed, then press Discharge and print the final bill.
 
 ## Stage 7: Reports & Larger Test Hospital (`stage-7-reports`)
 - [ ] Parts 1–11 + verification + PR into `stage-6-admission`

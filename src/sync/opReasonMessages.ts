@@ -205,6 +205,41 @@ const MESSAGES: Record<
     fr: () =>
       'Un premier comptage a déjà été enregistré pour ce lot ici. Utilisez Compter le stock pour le corriger.',
   },
+  already_admitted: {
+    en: () => 'This patient is already admitted on this visit.',
+    fr: () => 'Ce patient est déjà hospitalisé sur cette visite.',
+  },
+  not_admitted: {
+    en: () => 'This visit is not an admission.',
+    fr: () => "Cette visite n'est pas une hospitalisation.",
+  },
+  already_discharged: {
+    en: () => 'This patient was already discharged by another computer.',
+    fr: () => 'Ce patient a déjà été sorti par un autre ordinateur.',
+  },
+  not_discharged: {
+    en: () => 'This patient has not been discharged yet.',
+    fr: () => "Ce patient n'est pas encore sorti.",
+  },
+  discharge_time_invalid: {
+    en: () =>
+      'The discharge time cannot be earlier than the current bed or in the future.',
+    fr: () =>
+      "L'heure de sortie ne peut pas être antérieure au lit actuel ni dans le futur.",
+  },
+  patient_already_admitted_elsewhere: {
+    en: () => 'This patient is currently admitted on another visit.',
+    fr: () => 'Ce patient est actuellement hospitalisé sur une autre visite.',
+  },
+  room_not_found: {
+    en: () => 'This room was not found.',
+    fr: () => 'Cette chambre est introuvable.',
+  },
+  room_price_required: {
+    en: () => 'Set a price for this room before admitting a patient.',
+    fr: () =>
+      'Définissez un tarif pour cette chambre avant toute hospitalisation.',
+  },
 }
 
 export function describeOpReason(

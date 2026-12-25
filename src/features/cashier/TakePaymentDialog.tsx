@@ -33,6 +33,7 @@ export interface TakePaymentDialogProps {
   amountDue: number
   isWalkIn: boolean
   isEmergency: boolean
+  isAdmitted?: boolean
   onSavePayment: (input: {
     amount: number
     method: string
@@ -50,6 +51,7 @@ export function TakePaymentDialog({
   amountDue,
   isWalkIn,
   isEmergency,
+  isAdmitted = false,
   onSavePayment,
 }: TakePaymentDialogProps) {
   const { t, i18n } = useTranslation(['cashier', 'common'])
@@ -112,7 +114,7 @@ export function TakePaymentDialog({
       setError(t('cashier:payment.errorWalkInFull'))
       return
     }
-    if (!isWalkIn && validAmount > effectiveDue) {
+    if (!isWalkIn && !isAdmitted && validAmount > effectiveDue) {
       setError(
         t('cashier:payment.errorExceedsBalance', {
           balance: fmt(effectiveDue),

@@ -32,6 +32,14 @@ export const OP_REASONS = [
   'payment_not_owned',
   'nothing_to_close',
   'opening_already_exists',
+  'already_admitted',
+  'not_admitted',
+  'already_discharged',
+  'not_discharged',
+  'discharge_time_invalid',
+  'patient_already_admitted_elsewhere',
+  'room_not_found',
+  'room_price_required',
 ] as const
 
 export type OpReasonCode = (typeof OP_REASONS)[number]

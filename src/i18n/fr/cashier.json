@@ -184,6 +184,20 @@
     "lineDate": "Retourné le {{date}}",
     "cancelReason": "Retourné à la pharmacie"
   },
+  "admission": {
+    "admit": "Hospitaliser",
+    "admitted": "Hospitalisé",
+    "discharged": "Sorti le {{date}}",
+    "changeBed": "Changer de lit",
+    "discharge": "Sortie",
+    "undoDischarge": "Annuler la sortie",
+    "undoTitle": "Annuler la sortie ?",
+    "undoBody": "Le patient est réhospitalisé dans le même lit et les nuits continuent.",
+    "undoReason": "Motif",
+    "viewMode": "Mode d'affichage",
+    "byItem": "Par article",
+    "dayByDay": "Jour par jour"
+  },
   "refund": {
     "title": "Rembourser le paiement {{receipt}}",
     "originalAmountLabel": "Paiement d'origine : {{amount}}",

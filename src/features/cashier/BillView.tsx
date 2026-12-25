@@ -6,6 +6,7 @@ import {
   useOutletContext,
   useParams,
 } from 'react-router'
+import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
@@ -35,6 +36,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { useHospitalDayTick, useVisitBedStays } from '@/db/admission'
 import {
   findProductOptionByBarcode,
   readBillSnapshotForPrint,
@@ -52,6 +54,7 @@ import {
   billStatusTone,
   paymentMethodLabel,
 } from '@/features/cashier/cashierFormat'
+import { ChangeBedDialog } from '@/features/cashier/ChangeBedDialog'
 import { CorrectPaymentDialog } from '@/features/cashier/CorrectPaymentDialog'
 import { PaymentSavedDialog } from '@/features/cashier/PaymentSavedDialog'
 import { RefundPaymentDialog } from '@/features/cashier/RefundPaymentDialog'
@@ -67,9 +70,11 @@ import {
 import { formatMoney } from '@/lib/money'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { computeRoomCharges, type RoomChargeRule } from '@/rules/admission'
 import { computePaymentRefundEligibility } from '@/rules/cashier'
 import { roleAllowsAction } from '@/rules/permissions'
 import { computeLeftToDispense } from '@/rules/stock'
+import { changeBedOp, undoDischargeOp } from '@/sync/admissionApply'
 import {
   addBillItemsOp,
   cancelBillItemOp,
@@ -211,6 +216,14 @@ export function BillView() {
     clinicId,
     visitId,
   )
+  const bedData = useVisitBedStays(normalizedCode, visitId)
+  const dayTick = useHospitalDayTick(timeZone)
+  const openPaymentOnMount = Boolean(
+    (location.state as { openPayment?: boolean } | null)?.openPayment,
+  )
+  useEffect(() => {
+    if (openPaymentOnMount) setTakePayOpen(true)
+  }, [openPaymentOnMount])
   const draftScreen = `bill:${visitId}`
 
   const [draftItems, setDraftItems] = useState<DraftBillItem[]>([])
@@ -239,6 +252,12 @@ export function BillView() {
   const [refundTarget, setRefundTarget] = useState<PaymentRecord | null>(null)
   const [correctTarget, setCorrectTarget] = useState<PaymentRecord | null>(null)
   const [whoIsOpen, setWhoIsOpen] = useState(false)
+  const [changeBedOpen, setChangeBedOpen] = useState(false)
+  const [undoDischargeOpen, setUndoDischargeOpen] = useState(false)
+  const [undoReason, setUndoReason] = useState('')
+  const [admittedViewMode, setAdmittedViewMode] = useState<'item' | 'day'>(
+    'item',
+  )
   const [printJob, setPrintJob] = useState<PrintJobState | null>(null)
   const [givenDate, setGivenDate] = useState('')
   const [givenTime, setGivenTime] = useState('')
@@ -356,6 +375,29 @@ export function BillView() {
   }, [])
 
   const visit = detail?.visit ?? null
+  const isAdmitted = Boolean(visit?.admitted_at && !visit?.discharged_at)
+  const isDischarged = Boolean(visit?.discharged_at)
+  const activeBedStay = (bedData?.stays ?? [])
+    .filter((b) => b.ended_at === null)
+    .sort((a, b) => b.started_at.localeCompare(a.started_at))[0]
+  const roomRule = (visit?.room_charge_rule ??
+    clinic?.room_charge_rule ??
+    'per_night') as RoomChargeRule
+  const liveRoomCharges = useMemo(() => {
+    if (!isAdmitted || !visit?.admitted_at || !bedData) return null
+    return computeRoomCharges({
+      admittedAt: visit.admitted_at,
+      leavingAt: new Date().toISOString(),
+      rule: roomRule,
+      timeZone,
+      bedStays: bedData.stays.map((s) => ({
+        ...s,
+        room_name: bedData.roomNames.get(s.room_service_id) ?? '',
+      })),
+    })
+    // dayTick triggers automatic refresh at hospital midnight
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmitted, visit?.admitted_at, bedData, roomRule, timeZone, dayTick])
   const pendingPatientInfo = usePendingBillPatientInfo(
     normalizedCode,
     clinicId,
@@ -642,8 +684,9 @@ export function BillView() {
   }, [draftItems])
 
   const savedTotal = detail?.totals?.total ?? 0
+  const roomSoFarTotal = liveRoomCharges?.totalAmount ?? 0
   const paidTotal = detail?.totals?.paid ?? 0
-  const liveTotal = savedTotal + draftTotal
+  const liveTotal = savedTotal + draftTotal + roomSoFarTotal
   const liveBalance = liveTotal - paidTotal
   const liveStatus =
     liveBalance < 0
@@ -769,8 +812,43 @@ export function BillView() {
       isPending: false,
       isRejected: false,
     }))
-    return [...savedRows, ...unsavedRows]
-  }, [detail, draftItems])
+    const visibleSavedRows =
+      isAdmitted || isDischarged
+        ? admittedViewMode === 'item'
+          ? savedRows.filter((r) => !r.cancelledAt)
+          : savedRows
+        : savedRows
+    const roomRows: BillTableRow[] = (liveRoomCharges?.lines ?? []).map(
+      (line) => ({
+        id: `room-live-${line.bed_stay_id}`,
+        isDraft: false,
+        kind: 'room',
+        name: [line.room_name, line.bed_label].filter(Boolean).join(', '),
+        unitName: line.unit_name,
+        unitSize: 1,
+        quantity: line.quantity,
+        unitPrice: line.unit_price,
+        amount: line.amount,
+        givenAt: null,
+        cancelledAt: null,
+        cancelReason: null,
+        takesBackItemId: null,
+        hasReturnLine: false,
+        netDispensedSmallest: 0,
+        returnedNotTakenOffUnits: 0,
+        isPending: false,
+        isRejected: false,
+      }),
+    )
+    return [...visibleSavedRows, ...unsavedRows, ...roomRows]
+  }, [
+    detail,
+    draftItems,
+    isAdmitted,
+    isDischarged,
+    admittedViewMode,
+    liveRoomCharges,
+  ])
 
   const existingDrugNames = useMemo(() => {
     const names = new Set<string>()
@@ -1254,18 +1332,63 @@ export function BillView() {
             {isWalkIn ? (
               <Status tone="info" label={t('cashier:status.walk_in')} />
             ) : null}
+            {isAdmitted && activeBedStay ? (
+              <Status
+                tone="info"
+                label={[
+                  t('cashier:admission.admitted'),
+                  bedData?.roomNames.get(activeBedStay.room_service_id) ?? '',
+                  activeBedStay.bed_label,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
+              />
+            ) : null}
+            {isDischarged && visit?.discharged_at ? (
+              <Status
+                tone="info"
+                label={t('cashier:admission.discharged', {
+                  date: formatDate(visit.discharged_at, lang, timeZone),
+                })}
+              />
+            ) : null}
           </div>
         }
         headerActions={
-          canAttachPatient ? (
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => setWhoIsOpen(true)}
-            >
-              {t('cashier:bill.addPatientDetails')}
-            </Button>
-          ) : undefined
+          <div className="flex flex-wrap items-center gap-2">
+            {!isWalkIn &&
+            !isAdmitted &&
+            !isDischarged &&
+            (visit || draftItems.length > 0) ? (
+              <Button
+                type="button"
+                variant="other"
+                disabled={submitting}
+                onClick={() => {
+                  void runLocked(async () => {
+                    await saveDraftItemsOnly()
+                    navigate(
+                      hospitalPath(
+                        normalizedCode,
+                        `cashier/bill/${visitId}/admit`,
+                      ),
+                    )
+                  })
+                }}
+              >
+                {t('cashier:admission.admit')}
+              </Button>
+            ) : null}
+            {canAttachPatient ? (
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setWhoIsOpen(true)}
+              >
+                {t('cashier:bill.addPatientDetails')}
+              </Button>
+            ) : null}
+          </div>
         }
         notice={
           noticesList.length > 0 ? (
@@ -1409,6 +1532,36 @@ export function BillView() {
                     {t('cashier:bill.printBill')}
                   </Button>
                 ) : null}
+                {isAdmitted && activeBedStay ? (
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button
+                      type="button"
+                      variant="other"
+                      disabled={submitting}
+                      onClick={() => setChangeBedOpen(true)}
+                    >
+                      {t('cashier:admission.changeBed')}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="other"
+                      disabled={submitting}
+                      onClick={() => {
+                        void runLocked(async () => {
+                          await saveDraftItemsOnly()
+                          navigate(
+                            hospitalPath(
+                              normalizedCode,
+                              `cashier/bill/${visitId}/discharge`,
+                            ),
+                          )
+                        })
+                      }}
+                    >
+                      {t('cashier:admission.discharge')}
+                    </Button>
+                  </div>
+                ) : null}
                 {!isWalkIn ? (
                   <Button
                     type="button"
@@ -1437,6 +1590,32 @@ export function BillView() {
       >
         <div className="flex flex-col gap-4">
           <SectionCard>
+            {isAdmitted || isDischarged ? (
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <Choice
+                  ariaLabel={t('cashier:admission.viewMode')}
+                  value={admittedViewMode}
+                  onChange={(v) => setAdmittedViewMode(v as 'item' | 'day')}
+                  options={[
+                    { value: 'item', label: t('cashier:admission.byItem') },
+                    { value: 'day', label: t('cashier:admission.dayByDay') },
+                  ]}
+                />
+                {isDischarged ? (
+                  <Button
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() => {
+                      setUndoReason('')
+                      setUndoDischargeOpen(true)
+                    }}
+                  >
+                    {t('cashier:admission.undoDischarge')}
+                  </Button>
+                ) : null}
+              </div>
+            ) : null}
             <DataTable
               columns={itemColumns}
               rows={tableRows}
@@ -1464,6 +1643,7 @@ export function BillView() {
           amountDue={liveBalance}
           isWalkIn={isWalkIn}
           isEmergency={isEmergency}
+          isAdmitted={isAdmitted}
           onSavePayment={async ({ amount, method, reference, takenAtIso }) => {
             await flushAndCancelPendingDraftWrites()
             const payloadItems = toSerializedDraftItems()
@@ -1475,7 +1655,7 @@ export function BillView() {
               visitId,
               draftItems: payloadItems,
               payment: {
-                kind: 'payment',
+                kind: isAdmitted ? 'deposit' : 'payment',
                 method,
                 amount,
                 reference,
@@ -1944,6 +2124,97 @@ export function BillView() {
               })()
             : null}
       </PrintPortal>
+
+      {changeBedOpen &&
+      isAdmitted &&
+      activeBedStay &&
+      visit?.admitted_at &&
+      bedData ? (
+        <ChangeBedDialog
+          open={changeBedOpen}
+          onOpenChange={setChangeBedOpen}
+          hospitalCode={normalizedCode}
+          clinicId={clinicId}
+          visitId={visitId}
+          admittedAt={visit.admitted_at}
+          rule={roomRule}
+          timeZone={timeZone}
+          currency={currency}
+          allStays={bedData.stays}
+          roomNames={bedData.roomNames}
+          currentStay={activeBedStay}
+          submitting={submitting}
+          onConfirm={({ roomServiceId, bedLabel, changedAt }) => {
+            void runLocked(async () => {
+              await changeBedOp({
+                hospitalCode: normalizedCode,
+                clinicId,
+                staffId,
+                deviceId: outletCtx?.activeDeviceId,
+                visitId,
+                roomServiceId,
+                bedLabel,
+                changedAt,
+              })
+              setChangeBedOpen(false)
+            })
+          }}
+        />
+      ) : null}
+
+      <Dialog open={undoDischargeOpen} onOpenChange={setUndoDischargeOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('cashier:admission.undoTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('cashier:admission.undoBody')}
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!undoReason.trim()) return
+              const reason = undoReason.trim()
+              void runLocked(async () => {
+                await undoDischargeOp({
+                  hospitalCode: normalizedCode,
+                  clinicId,
+                  staffId,
+                  deviceId: outletCtx?.activeDeviceId,
+                  visitId,
+                  reason,
+                })
+                setUndoDischargeOpen(false)
+              })
+            }}
+          >
+            <Field
+              label={t('cashier:admission.undoReason')}
+              value={undoReason}
+              onChange={setUndoReason}
+              maxLength={240}
+              autoFocus
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setUndoDischargeOpen(false)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button
+                type="submit"
+                variant="main"
+                disabled={submitting || !undoReason.trim()}
+              >
+                {t('cashier:admission.undoDischarge')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }
