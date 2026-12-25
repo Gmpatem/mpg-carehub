@@ -23,10 +23,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { findProductLabelByBarcode } from '@/db/catalog'
 import { getHospitalDb } from '@/db/database'
 import { setThisComputerSoundEnabled, useHospitalDevices } from '@/db/devices'
 import { useHospitalRecord } from '@/db/hospital'
 import type { ComputerConfig, DeviceRecord } from '@/db/types'
+import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   defaultDevicesServerFetcher,
@@ -174,6 +176,59 @@ export default function ComputersSection({
   const { submitting: savingEdit, runLocked } = useSubmitLock()
 
   const [testScannerOpen, setTestScannerOpen] = useState(false)
+  const [testResult, setTestResult] = useState<
+    | { kind: 'works'; code: string; productName: string | null }
+    | { kind: 'wrong_chars' }
+    | { kind: 'no_enter'; code: string }
+    | { kind: 'too_slow' }
+    | null
+  >(null)
+
+  useEffect(() => {
+    if (!testScannerOpen) {
+      return
+    }
+    let cancelled = false
+    const unregister = registerScannerClaim({
+      onScan: (ev) => {
+        if (!ev.ok) {
+          if (ev.reason === 'wrong_chars') {
+            setTestResult({ kind: 'wrong_chars' })
+          }
+          return
+        }
+        if (ev.reason === 'no_enter') {
+          setTestResult({ kind: 'no_enter', code: ev.code })
+          return
+        }
+        setTestResult({
+          kind: 'works',
+          code: ev.code,
+          productName: null,
+        })
+        void findProductLabelByBarcode(normalizedCode, ev.code).then(
+          (productName) => {
+            if (!cancelled && productName) {
+              setTestResult({
+                kind: 'works',
+                code: ev.code,
+                productName,
+              })
+            }
+          },
+        )
+      },
+      onDiagnostic: (kind) => {
+        if (kind === 'too_slow') {
+          setTestResult({ kind: 'too_slow' })
+        }
+      },
+    })
+    return () => {
+      cancelled = true
+      unregister()
+    }
+  }, [testScannerOpen, normalizedCode])
 
   const openChangeDialog = useCallback((device: DeviceRecord) => {
     setEditingDevice(device)
@@ -328,7 +383,10 @@ export default function ComputersSection({
           <Button
             type="button"
             variant="other"
-            onClick={() => setTestScannerOpen(true)}
+            onClick={() => {
+              setTestResult(null)
+              setTestScannerOpen(true)
+            }}
           >
             {t('settings:computers.testScanner')}
           </Button>
@@ -396,7 +454,13 @@ export default function ComputersSection({
         </DialogContent>
       </Dialog>
 
-      <Dialog open={testScannerOpen} onOpenChange={setTestScannerOpen}>
+      <Dialog
+        open={testScannerOpen}
+        onOpenChange={(open) => {
+          setTestScannerOpen(open)
+          if (!open) setTestResult(null)
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>
@@ -407,6 +471,36 @@ export default function ComputersSection({
             <BodyText weight="semibold">
               {t('settings:computers.testScannerPrompt')}
             </BodyText>
+            {testResult?.kind === 'works' ? (
+              <Notice
+                tone="ok"
+                title={t('settings:computers.testGoodTitle')}
+                body={
+                  testResult.productName
+                    ? t('settings:computers.testGoodProduct', {
+                        code: testResult.code,
+                        name: testResult.productName,
+                      })
+                    : testResult.code
+                }
+              />
+            ) : null}
+            {testResult?.kind === 'wrong_chars' ? (
+              <Notice
+                tone="bad"
+                title={t('settings:computers.testWrongChars')}
+              />
+            ) : null}
+            {testResult?.kind === 'no_enter' ? (
+              <Notice
+                tone="warn"
+                title={t('settings:computers.testNoEnter')}
+                body={testResult.code}
+              />
+            ) : null}
+            {testResult?.kind === 'too_slow' ? (
+              <Notice tone="warn" title={t('settings:computers.testTooSlow')} />
+            ) : null}
             <div className="flex flex-col gap-2">
               <BodyText weight="semibold">
                 {t('settings:computers.testHelpHeading')}

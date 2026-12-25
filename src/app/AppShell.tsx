@@ -19,7 +19,8 @@ import {
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { Choice } from '@/components/shared/Choice'
 import { ErrorState } from '@/components/shared/ErrorState'
-import { FeedbackViewport } from '@/components/shared/FeedbackHost'
+import { appFeedback, FeedbackViewport } from '@/components/shared/FeedbackHost'
+import { createBarcodeScannerListener } from '@/lib/scanner'
 import { HospitalMark } from '@/components/shared/HospitalMark'
 import { Notice } from '@/components/shared/Notice'
 import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
@@ -280,6 +281,51 @@ export function AppShell({
       disposeHospitalSyncEngine(normalizedCode)
     }
   }, [normalizedCode, validSyntax, initialUnlockedStaff])
+
+  const scannerControllerRef = useRef<ReturnType<
+    typeof createBarcodeScannerListener
+  > | null>(null)
+  const tScannerRef = useRef(t)
+  useEffect(() => {
+    tScannerRef.current = t
+  }, [t])
+
+  useEffect(() => {
+    const controller = createBarcodeScannerListener({
+      onScan: (ev) => {
+        if (!ev.ok) {
+          appFeedback.showScan({
+            kind: 'warn',
+            title: tScannerRef.current('common:scanner.notProductBarcode'),
+            playSound: true,
+          })
+          return
+        }
+        appFeedback.showScan({
+          kind: 'warn',
+          title: tScannerRef.current('common:scanner.anywhereElse'),
+          playSound: true,
+        })
+      },
+    })
+    scannerControllerRef.current = controller
+    controller.attach(window)
+    return () => {
+      controller.detach()
+      scannerControllerRef.current = null
+    }
+  }, [])
+
+  const isScannerActive = Boolean(
+    unlockedStaff &&
+    authOverview?.computer &&
+    authOverview.initialDownloadDone &&
+    authSubFlow.kind === 'default' &&
+    !setupOpen,
+  )
+  useEffect(() => {
+    scannerControllerRef.current?.setActive(isScannerActive)
+  }, [isScannerActive])
 
   useEffect(() => {
     if (!validSyntax || initialUnlockedStaff) return

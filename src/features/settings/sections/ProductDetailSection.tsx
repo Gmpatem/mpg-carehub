@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
 import { Choice, type ChoiceOption } from '@/components/shared/Choice'
@@ -33,10 +33,12 @@ import {
   saveBarcodeLinkOp,
   saveProductOp,
 } from '@/features/settings/catalogHelpers'
+import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   formatFormDisplay,
   formatUnitDisplay,
+  normalizeBarcodeForStorage,
   smallestUnitForForm,
   validateBarcodeInput,
 } from '@/rules/drugs'
@@ -64,6 +66,25 @@ export default function ProductDetailSection() {
   const [selectedUnitId, setSelectedUnitId] = useState('')
   const [barcodeError, setBarcodeError] = useState<string | undefined>()
   const barcodeInputRef = useRef<HTMLInputElement>(null)
+  const lastScannedBarcodeRef = useRef<string | null>(null)
+
+  useEffect(() => {
+    if (!addBarcodeOpen) {
+      lastScannedBarcodeRef.current = null
+      return
+    }
+    return registerScannerClaim({
+      onScan: (ev) => {
+        if (!ev.ok) {
+          setBarcodeError(t('settings:product.barcodeInvalidFormat'))
+          return
+        }
+        lastScannedBarcodeRef.current = ev.code
+        setBarcodeValue(ev.code)
+        setBarcodeError(undefined)
+      },
+    })
+  }, [addBarcodeOpen, t])
 
   const [editOpen, setEditOpen] = useState(false)
   const [editName, setEditName] = useState('')
@@ -149,7 +170,11 @@ export default function ProductDetailSection() {
     if (!clinic || !detail?.product) return
     const clean = barcodeValue.trim()
     const validation = validateBarcodeInput(clean)
-    if (!validation.ok) {
+    const allowScannedBadCheckDigit =
+      !validation.ok &&
+      validation.error === 'bad_check_digit' &&
+      lastScannedBarcodeRef.current === clean
+    if (!validation.ok && !allowScannedBadCheckDigit) {
       setBarcodeError(
         validation.error === 'bad_check_digit'
           ? t('settings:product.barcodeCheckDigits')
@@ -158,9 +183,10 @@ export default function ProductDetailSection() {
       barcodeInputRef.current?.focus()
       return
     }
+    const storedCode = normalizeBarcodeForStorage(clean)
 
     const owner = findBarcodeOwnerProduct(
-      clean,
+      storedCode,
       detail.allBarcodes,
       detail.allProducts,
     )
@@ -187,7 +213,7 @@ export default function ProductDetailSection() {
           id: crypto.randomUUID(),
           product_id: detail.product!.id,
           unit_id: targetUnit.id,
-          code: clean,
+          code: storedCode,
           active: true,
         },
       })

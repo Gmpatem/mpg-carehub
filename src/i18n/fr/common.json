@@ -119,5 +119,9 @@
     "purple": "Violet",
     "plum": "Prune",
     "slate": "Gris ardoise"
+  },
+  "scanner": {
+    "anywhereElse": "Le scan fonctionne sur Facture, Délivrance et Stock.",
+    "notProductBarcode": "Ceci n'est pas un code-barres de produit."
   }
 }

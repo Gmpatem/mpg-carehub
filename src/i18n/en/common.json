@@ -119,5 +119,9 @@
     "purple": "Purple",
     "plum": "Plum",
     "slate": "Slate"
+  },
+  "scanner": {
+    "anywhereElse": "Scanning works on Bill, Dispense and Stock pages.",
+    "notProductBarcode": "This is not a product barcode."
   }
 }

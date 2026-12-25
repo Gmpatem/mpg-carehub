@@ -1,3 +1,7 @@
+import { hasValidGs1CheckDigit, normalizeBarcodeForStorage } from '@/lib/gs1'
+
+export { hasValidGs1CheckDigit, normalizeBarcodeForStorage }
+
 export const DRUG_FORM_CODES = [
   'tablet',
   'capsule',
@@ -109,17 +113,6 @@ export function hasActiveUnitPrice(
   units: readonly ProductUnitPriceCheck[],
 ): boolean {
   return units.some((u) => u.active && u.selling_price !== null)
-}
-
-export function hasValidGs1CheckDigit(digits: string): boolean {
-  if (!/^(?:\d{8}|\d{12}|\d{13}|\d{14})$/.test(digits)) return false
-  let sum = 0
-  for (let i = digits.length - 2, pos = 1; i >= 0; i -= 1, pos += 1) {
-    const d = Number(digits[i])
-    sum += pos % 2 === 1 ? d * 3 : d
-  }
-  const expected = (10 - (sum % 10)) % 10
-  return expected === Number(digits[digits.length - 1])
 }
 
 export type BarcodeValidationResult =

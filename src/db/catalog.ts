@@ -147,3 +147,21 @@ export function useProductDetail(
     }
   }, [normalized, valid, productId, remoteTick])
 }
+
+export async function findProductLabelByBarcode(
+  code: string,
+  barcode: string,
+): Promise<string | null> {
+  const normalized = normalizeHospitalCode(code)
+  if (!isValidHospitalCode(normalized) || !barcode) return null
+  const db = getHospitalDb(normalized)
+  const match = await db.product_barcodes
+    .where('code')
+    .equals(barcode)
+    .filter((b) => b.active)
+    .first()
+  if (!match) return null
+  const prod = await db.products.get(match.product_id)
+  if (!prod) return null
+  return `${prod.name}${prod.strength ? ` ${prod.strength}` : ''}`
+}
