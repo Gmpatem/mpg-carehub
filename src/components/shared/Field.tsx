@@ -28,6 +28,8 @@ export interface FieldProps {
   /** Labels for the password Show/Hide button inside the field. */
   showPasswordLabel?: string
   hidePasswordLabel?: string
+  /** Optional placeholder inside input or textarea. */
+  placeholder?: string
   /** Optional max character count. */
   maxLength?: number
   /** Optional rows for textarea fields. */
@@ -62,6 +64,7 @@ export function Field({
   autoComplete,
   showPasswordLabel,
   hidePasswordLabel,
+  placeholder,
   maxLength,
   rows,
   className,
@@ -90,6 +93,7 @@ export function Field({
         <Textarea
           id={fieldId}
           value={value}
+          placeholder={placeholder}
           disabled={disabled}
           autoFocus={autoFocus}
           maxLength={maxLength}
@@ -116,6 +120,7 @@ export function Field({
             }
             inputMode={type === 'number-formatted' ? 'numeric' : undefined}
             value={displayValue}
+            placeholder={placeholder}
             disabled={disabled}
             autoFocus={autoFocus}
             autoComplete={autoComplete}

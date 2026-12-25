@@ -1,7 +1,656 @@
+import { useCallback, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { Choice, type ChoiceOption } from '@/components/shared/Choice'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
+import { appFeedback } from '@/components/shared/FeedbackHost'
+import { Field } from '@/components/shared/Field'
+import { FieldGroup } from '@/components/shared/FieldGroup'
+import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Money } from '@/components/shared/Money'
+import { SectionCard } from '@/components/shared/SectionCard'
+import { SidePanel } from '@/components/shared/SidePanel'
+import { Status } from '@/components/shared/Status'
+import { HelpText } from '@/components/shared/Text'
+import { WorkPage } from '@/components/shared/WorkPage'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { useProductDetail } from '@/db/catalog'
+import { useHospitalRecord } from '@/db/hospital'
+import type { ProductBarcodeRecord, ProductUnitRecord } from '@/db/types'
+import {
+  findBarcodeOwnerProduct,
+  findPrimaryUnits,
+  groupProductBarcodes,
+  saveBarcodeLinkOp,
+  saveProductOp,
+} from '@/features/settings/catalogHelpers'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import {
+  formatFormDisplay,
+  formatUnitDisplay,
+  smallestUnitForForm,
+  validateBarcodeInput,
+} from '@/rules/drugs'
+import type { ProductSavePayload } from '@/sync/ops/product.save'
+
+interface PackRow {
+  id: string
+  unit: ProductUnitRecord
+  packLabel: string
+  barcodes: readonly ProductBarcodeRecord[]
+}
 
 export default function ProductDetailSection() {
-  const { t } = useTranslation('settings')
-  return <EmptyState title={t('tabs.prices')} body={t('sectionPlaceholder')} />
+  const { code = '', productId = '' } = useParams()
+  const normalizedCode = normalizeHospitalCode(code)
+  const { t, i18n } = useTranslation(['settings', 'common'])
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const clinic = useHospitalRecord(normalizedCode)
+  const detail = useProductDetail(normalizedCode, productId)
+  const { submitting, runLocked } = useSubmitLock()
+
+  const [addBarcodeOpen, setAddBarcodeOpen] = useState(false)
+  const [barcodeValue, setBarcodeValue] = useState('')
+  const [selectedUnitId, setSelectedUnitId] = useState('')
+  const [barcodeError, setBarcodeError] = useState<string | undefined>()
+  const barcodeInputRef = useRef<HTMLInputElement>(null)
+
+  const [editOpen, setEditOpen] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editStrength, setEditStrength] = useState('')
+  const [editLowBelow, setEditLowBelow] = useState('0')
+  const [editPriceOne, setEditPriceOne] = useState('')
+  const [editPackOf, setEditPackOf] = useState('')
+  const [editPackPrice, setEditPackPrice] = useState('')
+  const [editErrors, setEditErrors] = useState<{
+    name?: string
+    lowBelow?: string
+    priceOne?: string
+    packOf?: string
+    packPrice?: string
+  }>({})
+
+  const translateForm = useCallback(
+    (codeVal: string) =>
+      t(`settings:forms.${codeVal}`, { defaultValue: '' }) || undefined,
+    [t],
+  )
+  const translateUnit = useCallback(
+    (codeVal: string) =>
+      t(`settings:units.${codeVal}`, { defaultValue: '' }) || undefined,
+    [t],
+  )
+
+  const activeUnits = useMemo(
+    () => (detail?.units ?? []).filter((u) => u.active),
+    [detail?.units],
+  )
+
+  const barcodesByUnit = useMemo(
+    () => groupProductBarcodes(detail?.barcodes ?? []),
+    [detail?.barcodes],
+  )
+
+  const unitLabel = useCallback(
+    (unit: ProductUnitRecord) => {
+      if (unit.size === 1) {
+        const smallest = formatUnitDisplay(
+          detail?.product?.smallest_unit_name || unit.name,
+          translateUnit,
+        )
+        return t('settings:product.oneUnit', { unit: smallest })
+      }
+      return t('settings:product.packOf', { size: unit.size })
+    },
+    [detail?.product?.smallest_unit_name, t, translateUnit],
+  )
+
+  const openAddBarcode = () => {
+    const defaultUnit =
+      activeUnits.find((u) => u.size > 1) ?? activeUnits[0] ?? null
+    setBarcodeValue('')
+    setBarcodeError(undefined)
+    setSelectedUnitId(defaultUnit?.id ?? '')
+    setAddBarcodeOpen(true)
+  }
+
+  const openEditProduct = () => {
+    if (!detail?.product) return
+    const { smallestUnit, packUnit } = findPrimaryUnits(detail.units)
+    setEditName(detail.product.name)
+    setEditStrength(detail.product.strength ?? '')
+    setEditLowBelow(String(detail.product.low_stock_level ?? 0))
+    setEditPriceOne(
+      smallestUnit && smallestUnit.active && smallestUnit.selling_price !== null
+        ? String(smallestUnit.selling_price)
+        : '',
+    )
+    setEditPackOf(packUnit && packUnit.active ? String(packUnit.size) : '')
+    setEditPackPrice(
+      packUnit && packUnit.active && packUnit.selling_price !== null
+        ? String(packUnit.selling_price)
+        : '',
+    )
+    setEditErrors({})
+    setEditOpen(true)
+  }
+
+  const handleSaveBarcode = () => {
+    if (!clinic || !detail?.product) return
+    const clean = barcodeValue.trim()
+    const validation = validateBarcodeInput(clean)
+    if (!validation.ok) {
+      setBarcodeError(
+        validation.error === 'bad_check_digit'
+          ? t('settings:product.barcodeCheckDigits')
+          : t('settings:product.barcodeInvalidFormat'),
+      )
+      barcodeInputRef.current?.focus()
+      return
+    }
+
+    const owner = findBarcodeOwnerProduct(
+      clean,
+      detail.allBarcodes,
+      detail.allProducts,
+    )
+    if (owner) {
+      setBarcodeError(
+        t('settings:product.barcodeBelongsTo', {
+          name: `${owner.product.name}${owner.product.strength ? ` ${owner.product.strength}` : ''}`,
+        }),
+      )
+      barcodeInputRef.current?.focus()
+      return
+    }
+
+    const targetUnit =
+      activeUnits.find((u) => u.id === selectedUnitId) ?? activeUnits[0]
+    if (!targetUnit) return
+
+    void runLocked(async () => {
+      await saveBarcodeLinkOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: outletCtx?.activeStaffId,
+        payload: {
+          id: crypto.randomUUID(),
+          product_id: detail.product!.id,
+          unit_id: targetUnit.id,
+          code: clean,
+          active: true,
+        },
+      })
+      appFeedback.showToast({
+        message: t('settings:product.barcodeAddedToast'),
+      })
+      setAddBarcodeOpen(false)
+    })
+  }
+
+  const handleRemoveBarcode = useCallback(
+    (bc: ProductBarcodeRecord) => {
+      if (!clinic) return
+      void saveBarcodeLinkOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: outletCtx?.activeStaffId,
+        payload: {
+          id: bc.id,
+          product_id: bc.product_id,
+          unit_id: bc.unit_id,
+          code: bc.code,
+          active: false,
+        },
+      }).then(() => {
+        appFeedback.showToast({
+          message: t('settings:product.barcodeRemovedToast'),
+        })
+      })
+    },
+    [clinic, normalizedCode, outletCtx?.activeStaffId, t],
+  )
+
+  const handleSaveEdit = () => {
+    if (!clinic || !detail?.product) return
+    const trimmedName = editName.trim()
+    if (!trimmedName) {
+      setEditErrors({ name: t('settings:drugs.nameRequired') })
+      return
+    }
+
+    const cleanLow = editLowBelow.replace(/\s+/g, '').replace(/,/g, '').trim()
+    if (cleanLow !== '' && !/^\d+$/.test(cleanLow)) {
+      setEditErrors({ lowBelow: t('settings:prices.invalidNumberError') })
+      return
+    }
+    const cleanPriceOne = editPriceOne
+      .replace(/\s+/g, '')
+      .replace(/,/g, '')
+      .trim()
+    if (cleanPriceOne !== '' && !/^\d+$/.test(cleanPriceOne)) {
+      setEditErrors({ priceOne: t('settings:prices.invalidNumberError') })
+      return
+    }
+    const cleanPackOf = editPackOf.replace(/\s+/g, '').replace(/,/g, '').trim()
+    if (
+      cleanPackOf !== '' &&
+      (!/^\d+$/.test(cleanPackOf) || Number(cleanPackOf) < 1)
+    ) {
+      setEditErrors({ packOf: t('settings:prices.invalidPackSizeError') })
+      return
+    }
+    const cleanPackPrice = editPackPrice
+      .replace(/\s+/g, '')
+      .replace(/,/g, '')
+      .trim()
+    if (cleanPackPrice !== '' && !/^\d+$/.test(cleanPackPrice)) {
+      setEditErrors({ packPrice: t('settings:prices.invalidNumberError') })
+      return
+    }
+
+    const lowStock = cleanLow === '' ? 0 : Number(cleanLow)
+    const priceOne = cleanPriceOne === '' ? null : Number(cleanPriceOne)
+    const packSize =
+      cleanPackOf === '' || Number(cleanPackOf) === 1
+        ? null
+        : Number(cleanPackOf)
+    const packPrice = cleanPackPrice === '' ? null : Number(cleanPackPrice)
+
+    const { smallestUnit, packUnit } = findPrimaryUnits(detail.units)
+    const unitsPayload: ProductSavePayload['units'] = []
+
+    if (smallestUnit) {
+      unitsPayload.push({
+        id: smallestUnit.id,
+        name: smallestUnit.name,
+        size: 1,
+        selling_price: priceOne,
+        active: smallestUnit.active || priceOne !== null || packSize === null,
+      })
+    } else if (priceOne !== null || packSize === null) {
+      unitsPayload.push({
+        id: crypto.randomUUID(),
+        name:
+          detail.product.smallest_unit_name ||
+          smallestUnitForForm(detail.product.form ?? 'piece'),
+        size: 1,
+        selling_price: priceOne,
+        active: true,
+      })
+    }
+
+    if (packUnit) {
+      unitsPayload.push({
+        id: packUnit.id,
+        name: packUnit.name,
+        size: packSize ?? packUnit.size,
+        selling_price: packSize !== null ? packPrice : packUnit.selling_price,
+        active: packSize !== null,
+      })
+    } else if (packSize !== null) {
+      unitsPayload.push({
+        id: crypto.randomUUID(),
+        name: 'pack',
+        size: packSize,
+        selling_price: packPrice,
+        active: true,
+      })
+    }
+
+    for (const extra of detail.units) {
+      if (extra.id !== smallestUnit?.id && extra.id !== packUnit?.id) {
+        unitsPayload.push({
+          id: extra.id,
+          name: extra.name,
+          size: extra.size,
+          selling_price: extra.selling_price,
+          active: extra.active,
+        })
+      }
+    }
+
+    setEditErrors({})
+    void runLocked(async () => {
+      await saveProductOp({
+        hospitalCode: normalizedCode,
+        clinicId: clinic.id,
+        staffId: outletCtx?.activeStaffId,
+        payload: {
+          id: detail.product!.id,
+          name: trimmedName,
+          strength: editStrength.trim() || null,
+          form: detail.product!.form,
+          category: detail.product!.category,
+          smallest_unit_name: detail.product!.smallest_unit_name,
+          low_stock_level: lowStock,
+          active: detail.product!.active,
+          units: unitsPayload,
+        },
+      })
+      appFeedback.showToast({ message: t('settings:product.savedToast') })
+      setEditOpen(false)
+    })
+  }
+
+  const packRows: PackRow[] = useMemo(
+    () =>
+      activeUnits.map((u) => ({
+        id: u.id,
+        unit: u,
+        packLabel: unitLabel(u),
+        barcodes: barcodesByUnit.get(u.id) ?? [],
+      })),
+    [activeUnits, barcodesByUnit, unitLabel],
+  )
+
+  const columns: DataTableColumn<PackRow>[] = useMemo(
+    () => [
+      {
+        key: 'pack',
+        header: t('settings:product.colPack'),
+        render: (row) => row.packLabel,
+      },
+      {
+        key: 'price',
+        header: t('settings:product.colPrice'),
+        align: 'right',
+        render: (row) =>
+          row.unit.selling_price === null ? (
+            <Status
+              tone="warn"
+              label={t('settings:services.statusPriceNeeded')}
+            />
+          ) : (
+            <Money
+              amount={row.unit.selling_price}
+              currency={clinic?.currency ?? 'XAF'}
+              locale={i18n.language}
+            />
+          ),
+      },
+      {
+        key: 'barcode',
+        header: t('settings:product.colBarcode'),
+        render: (row) =>
+          row.barcodes.length === 0 ? (
+            t('settings:product.noBarcode')
+          ) : (
+            <div className="flex flex-col gap-1">
+              {row.barcodes.map((bc) => (
+                <div
+                  key={bc.id}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span>{bc.code}</span>
+                  <Button
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() => handleRemoveBarcode(bc)}
+                  >
+                    {t('settings:product.removeBarcode')}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          ),
+      },
+    ],
+    [clinic?.currency, handleRemoveBarcode, i18n.language, t],
+  )
+
+  if (!clinic || !detail) {
+    return <LoadingRows rows={4} />
+  }
+
+  if (!detail.product) {
+    return (
+      <WorkPage
+        title={t('settings:product.notFoundTitle')}
+        panel={
+          <SidePanel
+            title={t('settings:product.actionsTitle')}
+            actions={
+              <Button
+                type="button"
+                variant="main"
+                size="lg"
+                onClick={() =>
+                  void navigate(hospitalPath(normalizedCode, 'settings/prices'))
+                }
+              >
+                {t('settings:product.backToPrices')}
+              </Button>
+            }
+          />
+        }
+      >
+        <EmptyState
+          title={t('settings:product.notFoundTitle')}
+          body={t('settings:product.notFoundBody')}
+        />
+      </WorkPage>
+    )
+  }
+
+  const subtitle = [
+    detail.product.strength ?? '',
+    formatFormDisplay(detail.product.form, translateForm),
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  const unitChoiceOptions: ChoiceOption<string>[] = activeUnits.map((u) => ({
+    value: u.id,
+    label: unitLabel(u),
+  }))
+
+  return (
+    <>
+      <WorkPage
+        title={detail.product.name}
+        subtitle={subtitle || undefined}
+        panel={
+          <SidePanel
+            title={t('settings:product.actionsTitle')}
+            actions={
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="button"
+                  variant="main"
+                  size="lg"
+                  disabled={activeUnits.length === 0}
+                  onClick={openAddBarcode}
+                >
+                  {t('settings:product.addBarcode')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="other"
+                  size="lg"
+                  onClick={openEditProduct}
+                >
+                  {t('settings:product.editProduct')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="other"
+                  size="lg"
+                  onClick={() =>
+                    void navigate(
+                      hospitalPath(normalizedCode, 'settings/prices'),
+                    )
+                  }
+                >
+                  {t('settings:product.backToPrices')}
+                </Button>
+              </div>
+            }
+          />
+        }
+      >
+        <SectionCard title={t('settings:product.packsAndBarcodes')}>
+          <DataTable columns={columns} rows={packRows} />
+        </SectionCard>
+      </WorkPage>
+
+      <Dialog open={addBarcodeOpen} onOpenChange={setAddBarcodeOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('settings:product.addBarcode')}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleSaveBarcode()
+            }}
+          >
+            <HelpText>{t('settings:product.addBarcodeHelp')}</HelpText>
+            <Field
+              label={t('settings:product.barcodeLabel')}
+              inputRef={barcodeInputRef}
+              autoFocus
+              maxLength={48}
+              value={barcodeValue}
+              error={barcodeError}
+              onChange={(val) => {
+                setBarcodeValue(val)
+                setBarcodeError(undefined)
+              }}
+            />
+            {unitChoiceOptions.length > 0 ? (
+              <FieldGroup label={t('settings:product.packLabel')}>
+                <Choice<string>
+                  ariaLabel={t('settings:product.packLabel')}
+                  options={unitChoiceOptions}
+                  value={selectedUnitId || unitChoiceOptions[0].value}
+                  onChange={setSelectedUnitId}
+                />
+              </FieldGroup>
+            ) : null}
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setAddBarcodeOpen(false)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button type="submit" variant="main" loading={submitting}>
+                {t('settings:product.addBarcode')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={editOpen} onOpenChange={setEditOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('settings:product.editProduct')}</DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              handleSaveEdit()
+            }}
+          >
+            <Field
+              label={t('settings:drugs.nameLabel')}
+              maxLength={200}
+              value={editName}
+              error={editErrors.name}
+              onChange={(val) => {
+                setEditName(val)
+                setEditErrors((prev) => ({ ...prev, name: undefined }))
+              }}
+            />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field
+                label={t('settings:drugs.strengthLabel')}
+                maxLength={80}
+                value={editStrength}
+                onChange={setEditStrength}
+              />
+              <Field
+                label={t('settings:product.lowBelowLabel')}
+                type="number-formatted"
+                locale={i18n.language}
+                value={editLowBelow}
+                error={editErrors.lowBelow}
+                onChange={(val) => {
+                  setEditLowBelow(val)
+                  setEditErrors((prev) => ({ ...prev, lowBelow: undefined }))
+                }}
+              />
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+              <Field
+                label={t('settings:product.priceForOneLabel')}
+                type="number-formatted"
+                locale={i18n.language}
+                value={editPriceOne}
+                error={editErrors.priceOne}
+                onChange={(val) => {
+                  setEditPriceOne(val)
+                  setEditErrors((prev) => ({ ...prev, priceOne: undefined }))
+                }}
+              />
+              <Field
+                label={t('settings:product.packOfLabel')}
+                type="number-formatted"
+                locale={i18n.language}
+                value={editPackOf}
+                error={editErrors.packOf}
+                onChange={(val) => {
+                  setEditPackOf(val)
+                  setEditErrors((prev) => ({ ...prev, packOf: undefined }))
+                }}
+              />
+              <Field
+                label={t('settings:product.priceForPackLabel')}
+                type="number-formatted"
+                locale={i18n.language}
+                value={editPackPrice}
+                error={editErrors.packPrice}
+                onChange={(val) => {
+                  setEditPackPrice(val)
+                  setEditErrors((prev) => ({ ...prev, packPrice: undefined }))
+                }}
+              />
+            </div>
+
+            <HelpText>{t('settings:product.packPriceHelp')}</HelpText>
+
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setEditOpen(false)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button type="submit" variant="main" loading={submitting}>
+                {t('common:actions.save')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </>
+  )
 }

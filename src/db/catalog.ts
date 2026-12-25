@@ -1,0 +1,149 @@
+import { useEffect, useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
+import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
+import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
+import type {
+  PendingMarkRecord,
+  ProductBarcodeRecord,
+  ProductRecord,
+  ProductUnitRecord,
+  ServiceRecord,
+  StockLevelRecord,
+} from '@/db/types'
+
+export interface ServicesDataSnapshot {
+  services: readonly ServiceRecord[]
+  pendingIds: ReadonlySet<string>
+}
+
+export function useHospitalServices(
+  code: string,
+): ServicesDataSnapshot | undefined {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  const [remoteTick, setRemoteTick] = useState(0)
+
+  useEffect(() => {
+    if (!valid) return
+    return subscribeHospitalDbChanges(normalized, () => {
+      setRemoteTick((prev) => prev + 1)
+    })
+  }, [normalized, valid])
+
+  return useLiveQuery(async () => {
+    if (!valid) return { services: [], pendingIds: new Set<string>() }
+    const db = getHospitalDb(normalized)
+    const [services, marks] = await Promise.all([
+      db.services.toArray(),
+      db.pending_marks.where('table').equals('services').toArray(),
+    ])
+    services.sort((a, b) => a.created_at.localeCompare(b.created_at))
+    const pendingIds = new Set<string>()
+    for (const m of marks) {
+      if (m.status === 'waiting') pendingIds.add(m.record_id)
+    }
+    return { services, pendingIds }
+  }, [normalized, valid, remoteTick])
+}
+
+export interface CatalogDataSnapshot {
+  products: readonly ProductRecord[]
+  units: readonly ProductUnitRecord[]
+  barcodes: readonly ProductBarcodeRecord[]
+  stockLevels: readonly StockLevelRecord[]
+  pendingProductIds: ReadonlySet<string>
+}
+
+export function useHospitalCatalog(
+  code: string,
+): CatalogDataSnapshot | undefined {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  const [remoteTick, setRemoteTick] = useState(0)
+
+  useEffect(() => {
+    if (!valid) return
+    return subscribeHospitalDbChanges(normalized, () => {
+      setRemoteTick((prev) => prev + 1)
+    })
+  }, [normalized, valid])
+
+  return useLiveQuery(async () => {
+    if (!valid) {
+      return {
+        products: [],
+        units: [],
+        barcodes: [],
+        stockLevels: [],
+        pendingProductIds: new Set<string>(),
+      }
+    }
+    const db = getHospitalDb(normalized)
+    const [products, units, barcodes, stockLevels, marks] = await Promise.all([
+      db.products.toArray(),
+      db.product_units.toArray(),
+      db.product_barcodes.toArray(),
+      db.stock_levels.toArray(),
+      db.pending_marks.where('table').equals('products').toArray(),
+    ])
+    products.sort((a, b) => a.name.localeCompare(b.name))
+    const pendingProductIds = new Set<string>()
+    for (const m of marks as PendingMarkRecord[]) {
+      if (m.status === 'waiting') pendingProductIds.add(m.record_id)
+    }
+    return { products, units, barcodes, stockLevels, pendingProductIds }
+  }, [normalized, valid, remoteTick])
+}
+
+export interface ProductDetailSnapshot {
+  product: ProductRecord | null
+  units: readonly ProductUnitRecord[]
+  barcodes: readonly ProductBarcodeRecord[]
+  allBarcodes: readonly ProductBarcodeRecord[]
+  allProducts: readonly ProductRecord[]
+}
+
+export function useProductDetail(
+  code: string,
+  productId: string,
+): ProductDetailSnapshot | undefined {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(productId)
+  const [remoteTick, setRemoteTick] = useState(0)
+
+  useEffect(() => {
+    if (!valid) return
+    return subscribeHospitalDbChanges(normalized, () => {
+      setRemoteTick((prev) => prev + 1)
+    })
+  }, [normalized, valid])
+
+  return useLiveQuery(async () => {
+    if (!valid) {
+      return {
+        product: null,
+        units: [],
+        barcodes: [],
+        allBarcodes: [],
+        allProducts: [],
+      }
+    }
+    const db = getHospitalDb(normalized)
+    const [product, units, barcodes, allBarcodes, allProducts] =
+      await Promise.all([
+        db.products.get(productId),
+        db.product_units.where('product_id').equals(productId).toArray(),
+        db.product_barcodes.where('product_id').equals(productId).toArray(),
+        db.product_barcodes.toArray(),
+        db.products.toArray(),
+      ])
+    units.sort((a, b) => a.size - b.size)
+    return {
+      product: product ?? null,
+      units,
+      barcodes,
+      allBarcodes,
+      allProducts,
+    }
+  }, [normalized, valid, productId, remoteTick])
+}
