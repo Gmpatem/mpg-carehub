@@ -10,7 +10,7 @@ import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel } from '@/components/shared/SidePanel'
-import { BodyText, HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import {
@@ -56,8 +56,7 @@ export function ProductStockView() {
   const [removeTarget, setRemoveTarget] = useState<ProductBatchRow | null>(null)
   const [removeLoc, setRemoveLoc] = useState<StockLocation>('store')
   const [removeQtyStr, setRemoveQtyStr] = useState('')
-  const [removeReason, setRemoveReason] =
-    useState<StockRemovalReason | ''>('')
+  const [removeReason, setRemoveReason] = useState<StockRemovalReason | ''>('')
   const [removeNote, setRemoveNote] = useState('')
   const [removeError, setRemoveError] = useState('')
   const [countLowerOpen, setCountLowerOpen] = useState(false)
@@ -85,10 +84,7 @@ export function ProductStockView() {
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
   const detail = useProductStockDetail(normalizedCode, productId, movLimit)
 
-  const totalStore = (detail?.batches ?? []).reduce(
-    (s, b) => s + b.storeQty,
-    0,
-  )
+  const totalStore = (detail?.batches ?? []).reduce((s, b) => s + b.storeQty, 0)
   const totalPharmacy = (detail?.batches ?? []).reduce(
     (s, b) => s + b.pharmacyQty,
     0,
@@ -103,15 +99,20 @@ export function ProductStockView() {
         header: t('inventory:product.batch'),
         render: (row) => (
           <div className="flex flex-col gap-0.5">
-            <span className="font-semibold text-ink">
+            <BodyText weight="semibold">
               {row.batch.is_not_known
                 ? t('inventory:product.notKnown')
                 : row.batch.batch_number || '—'}
-            </span>
+            </BodyText>
             {row.batch.unit_cost !== null && row.batch.cost_unit_name ? (
               <HelpText>
                 {t('inventory:product.costPerUnit', {
-                  amount: formatMoney(row.batch.unit_cost, currency, lang, true),
+                  amount: formatMoney(
+                    row.batch.unit_cost,
+                    currency,
+                    lang,
+                    true,
+                  ),
                   unit: row.batch.cost_unit_name,
                 })}
               </HelpText>
@@ -123,11 +124,11 @@ export function ProductStockView() {
         key: 'expiry',
         header: t('inventory:product.expiry'),
         render: (row) => (
-          <span className="tabular-nums text-ink-soft">
+          <BodyText tone="quiet" numeric>
             {row.batch.expiry_date
               ? formatExpiryMonthYear(row.batch.expiry_date)
               : '—'}
-          </span>
+          </BodyText>
         ),
       },
       {
@@ -135,9 +136,7 @@ export function ProductStockView() {
         header: t('inventory:product.store'),
         align: 'right',
         render: (row) => (
-          <span className="tabular-nums text-ink">
-            {formatInteger(row.storeQty, lang)}
-          </span>
+          <BodyText numeric>{formatInteger(row.storeQty, lang)}</BodyText>
         ),
       },
       {
@@ -145,9 +144,7 @@ export function ProductStockView() {
         header: t('inventory:product.pharmacy'),
         align: 'right',
         render: (row) => (
-          <span className="tabular-nums text-ink">
-            {formatInteger(row.pharmacyQty, lang)}
-          </span>
+          <BodyText numeric>{formatInteger(row.pharmacyQty, lang)}</BodyText>
         ),
       },
       {
@@ -217,7 +214,10 @@ export function ProductStockView() {
           what = t(`inventory:product.moveKinds.${m.kind}`)
         }
         const costInfo =
-          m.kind === 'delivery' && m.unit_cost !== null && m.unit_cost !== undefined && m.cost_unit_name
+          m.kind === 'delivery' &&
+          m.unit_cost !== null &&
+          m.unit_cost !== undefined &&
+          m.cost_unit_name
             ? t('inventory:product.costPerUnit', {
                 amount: formatMoney(m.unit_cost, currency, lang, true),
                 unit: m.cost_unit_name,
@@ -246,9 +246,9 @@ export function ProductStockView() {
         key: 'date',
         header: 'Date',
         render: (r) => (
-          <span className="tabular-nums text-ink-soft">
+          <BodyText tone="quiet" numeric>
             {formatDate(r.createdAt, lang, timeZone)}
-          </span>
+          </BodyText>
         ),
       },
       {
@@ -256,7 +256,7 @@ export function ProductStockView() {
         header: 'What',
         render: (r) => (
           <div className="flex flex-col gap-0.5">
-            <span className="text-ink">{r.what}</span>
+            <BodyText>{r.what}</BodyText>
             {r.note ? <HelpText>{r.note}</HelpText> : null}
           </div>
         ),
@@ -266,11 +266,11 @@ export function ProductStockView() {
         header: t('inventory:product.store'),
         align: 'right',
         render: (r) => (
-          <span className="tabular-nums text-ink">
+          <BodyText numeric>
             {r.storeDelta === null
               ? ''
               : `${r.storeDelta > 0 ? '+' : ''}${formatInteger(r.storeDelta, lang)}`}
-          </span>
+          </BodyText>
         ),
       },
       {
@@ -278,18 +278,18 @@ export function ProductStockView() {
         header: t('inventory:product.pharmacy'),
         align: 'right',
         render: (r) => (
-          <span className="tabular-nums text-ink">
+          <BodyText numeric>
             {r.pharmacyDelta === null
               ? ''
               : `${r.pharmacyDelta > 0 ? '+' : ''}${formatInteger(r.pharmacyDelta, lang)}`}
-          </span>
+          </BodyText>
         ),
       },
       {
         key: 'who',
         header: 'Who',
         hideOnCompact: true,
-        render: (r) => <span className="text-ink-soft">{r.who}</span>,
+        render: (r) => <BodyText tone="quiet">{r.who}</BodyText>,
       },
     ],
     [t, lang, timeZone],
@@ -458,7 +458,7 @@ export function ProductStockView() {
           </DialogHeader>
           {removeTarget ? (
             <form className="flex flex-col gap-4" onSubmit={handleRemoveSubmit}>
-              <BodyText className="font-semibold">
+              <BodyText weight="semibold">
                 {product.name} ·{' '}
                 {removeTarget.batch.batch_number ||
                   t('inventory:product.notKnown')}
@@ -529,7 +529,9 @@ export function ProductStockView() {
               />
 
               {removeError ? (
-                <BodyText className="text-bad">{removeError}</BodyText>
+                <ToneText tone="bad" size="base">
+                  {removeError}
+                </ToneText>
               ) : null}
 
               <DialogFooter>

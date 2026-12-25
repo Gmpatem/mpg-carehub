@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Choice } from '@/components/shared/Choice'
 import { Quantity } from '@/components/shared/Quantity'
-import { BodyText, HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { Field } from '@/components/shared/Field'
 import { Button } from '@/components/ui/button'
 import {
@@ -85,7 +85,7 @@ export function TakeBackDialog({
         <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
           <div className="flex items-center justify-between gap-4">
             <HelpText>{t('pharmacy:returnDialog.givenOut')}</HelpText>
-            <BodyText className="font-semibold tabular-nums">
+            <BodyText weight="semibold" numeric>
               {givenOutQty} {unitLabel}
             </BodyText>
           </div>
@@ -134,7 +134,9 @@ export function TakeBackDialog({
           </div>
 
           {error ? (
-            <BodyText className="text-bad">{error}</BodyText>
+            <ToneText tone="bad" size="base">
+              {error}
+            </ToneText>
           ) : null}
 
           <DialogFooter>

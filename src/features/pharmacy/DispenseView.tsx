@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
-import { XIcon } from 'lucide-react'
 import { CountIsLowerDialog } from '@/components/shared/CountIsLowerDialog'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
+import { RemoveRowButton } from '@/components/shared/InlineControls'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
 import { Notice } from '@/components/shared/Notice'
@@ -15,7 +15,7 @@ import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel, type SidePanelFact } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
-import { BodyText, HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import {
   UnknownBarcodeDialog,
   type UnknownBarcodeProductChoice,
@@ -141,13 +141,17 @@ export function DispenseView() {
   const staffUsername =
     outletCtx?.activeStaffUsername || fallbackStaff?.username || 'staff'
 
-  const detail = useDispenseDetail(normalizedCode, visitId)
+  const [addedDrugs, setAddedDrugs] = useState<AddedDrugDraft[]>([])
+  const addedProductIds = useMemo(
+    () => addedDrugs.map((d) => d.productId),
+    [addedDrugs],
+  )
+  const detail = useDispenseDetail(normalizedCode, visitId, addedProductIds)
   const draftScreen = `dispense:${visitId}`
 
   const [giveOverrides, setGiveOverrides] = useState<Record<string, number>>({})
   const [checkedCounts, setCheckedCounts] = useState<Record<string, number>>({})
   const [anyScanUsed, setAnyScanUsed] = useState(false)
-  const [addedDrugs, setAddedDrugs] = useState<AddedDrugDraft[]>([])
   const [drugQuery, setDrugQuery] = useState('')
   const [givenDate, setGivenDate] = useState('')
   const [givenTime, setGivenTime] = useState('')
@@ -160,7 +164,11 @@ export function DispenseView() {
 
   const draftLoadedRef = useRef('')
   useEffect(() => {
-    if (!staffId || !visitId || draftLoadedRef.current === `${staffId}:${visitId}`)
+    if (
+      !staffId ||
+      !visitId ||
+      draftLoadedRef.current === `${staffId}:${visitId}`
+    )
       return
     draftLoadedRef.current = `${staffId}:${visitId}`
     void readPersonDraft(normalizedCode, staffId, draftScreen).then((draft) => {
@@ -262,7 +270,10 @@ export function DispenseView() {
       if (dItem.leftSmallest <= 0 || !dItem.item.product_id) continue
       const giveNow =
         giveOverrides[dItem.item.id] !== undefined
-          ? Math.max(0, Math.min(dItem.leftSmallest, giveOverrides[dItem.item.id]))
+          ? Math.max(
+              0,
+              Math.min(dItem.leftSmallest, giveOverrides[dItem.item.id]),
+            )
           : dItem.leftSmallest
       const candidates =
         detail.batchesByProduct.get(dItem.item.product_id) ?? []
@@ -288,7 +299,7 @@ export function DispenseView() {
           : ''
       const expSoon = Boolean(
         firstAlloc?.expiry_date &&
-          isExpirySoon(firstAlloc.expiry_date, todayIso, expiryWarningDays),
+        isExpirySoon(firstAlloc.expiry_date, todayIso, expiryWarningDays),
       )
 
       out.push({
@@ -351,7 +362,7 @@ export function DispenseView() {
         skippedExpired: sel.skippedExpired,
         expiresSoon: Boolean(
           firstAlloc?.expiry_date &&
-            isExpirySoon(firstAlloc.expiry_date, todayIso, expiryWarningDays),
+          isExpirySoon(firstAlloc.expiry_date, todayIso, expiryWarningDays),
         ),
         shortfall: sel.shortfall,
         availableInDate: sel.availableInDate,
@@ -539,7 +550,9 @@ export function DispenseView() {
 
       const patientName = detail.patient?.is_unknown_patient
         ? t('pharmacy:unknownPatient')
-        : detail.patient?.full_name || detail.visit.buyer_name || detail.visit.visit_number
+        : detail.patient?.full_name ||
+          detail.visit.buyer_name ||
+          detail.visit.visit_number
 
       appFeedback.showToast({
         message:
@@ -597,7 +610,13 @@ export function DispenseView() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !countLowerOpen && !notScannedOpen && !returnTarget && !unknownBarcode) {
+      if (
+        e.key === 'Escape' &&
+        !countLowerOpen &&
+        !notScannedOpen &&
+        !returnTarget &&
+        !unknownBarcode
+      ) {
         navigate(hospitalPath(normalizedCode, 'pharmacy'))
       }
     }
@@ -620,7 +639,7 @@ export function DispenseView() {
         render: (row) => (
           <div className="flex flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="font-semibold text-ink">{row.name}</span>
+              <BodyText weight="semibold">{row.name}</BodyText>
               {row.isNew ? (
                 <Status tone="info" label={t('pharmacy:dispense.newBadge')} />
               ) : null}
@@ -637,13 +656,13 @@ export function DispenseView() {
               ) : null}
             </div>
             {row.skippedExpired ? (
-              <HelpText className="text-warn">
+              <ToneText tone="warn">
                 {t('pharmacy:dispense.expiredLeftOut')}
-              </HelpText>
+              </ToneText>
             ) : row.expiresSoon ? (
-              <HelpText className="text-warn">
+              <ToneText tone="warn">
                 {t('pharmacy:dispense.expiresSoon')}
-              </HelpText>
+              </ToneText>
             ) : null}
           </div>
         ),
@@ -656,14 +675,14 @@ export function DispenseView() {
           row.isNew ? (
             <HelpText>{t('pharmacy:dispense.newBadge')}</HelpText>
           ) : (
-            <span className="tabular-nums text-ink">
+            <BodyText numeric>
               {formatDispenseQuantityLabel(
                 row.leftSmallest,
                 row.unitName,
                 row.unitSize,
                 row.smallestUnitName,
               )}
-            </span>
+            </BodyText>
           ),
       },
       {
@@ -673,7 +692,9 @@ export function DispenseView() {
           row.noneInDate ? (
             <Status tone="bad" label={t('pharmacy:dispense.noneInDate')} />
           ) : (
-            <span className="tabular-nums text-ink-soft">{row.batchText}</span>
+            <BodyText tone="quiet" numeric>
+              {row.batchText}
+            </BodyText>
           ),
       },
       {
@@ -681,7 +702,9 @@ export function DispenseView() {
         header: t('pharmacy:dispense.columns.expiry'),
         hideOnCompact: true,
         render: (row) => (
-          <span className="tabular-nums text-ink-soft">{row.expiryText}</span>
+          <BodyText tone="quiet" numeric>
+            {row.expiryText}
+          </BodyText>
         ),
       },
       {
@@ -691,7 +714,14 @@ export function DispenseView() {
         render: (row) => (
           <div className="flex items-center justify-end gap-2">
             <Quantity
-              value={row.isNew ? Math.max(1, Math.round(row.giveNow / Math.max(1, row.unitSize))) : row.giveNow}
+              value={
+                row.isNew
+                  ? Math.max(
+                      1,
+                      Math.round(row.giveNow / Math.max(1, row.unitSize)),
+                    )
+                  : row.giveNow
+              }
               min={row.isNew ? 1 : 0}
               decreaseLabel="−"
               increaseLabel="+"
@@ -714,11 +744,8 @@ export function DispenseView() {
               }}
             />
             {row.isNew ? (
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label={t('common:actions.cancel')}
+              <RemoveRowButton
+                ariaLabel={t('common:actions.cancel')}
                 onClick={() => {
                   setAddedDrugs((prev) => {
                     const updated = prev.filter((d) => d.itemId !== row.id)
@@ -726,9 +753,7 @@ export function DispenseView() {
                     return updated
                   })
                 }}
-              >
-                <XIcon />
-              </Button>
+              />
             ) : null}
           </div>
         ),
@@ -757,8 +782,7 @@ export function DispenseView() {
         {
           name: it.item.unit_name,
           size: it.item.unit_size,
-          smallestName:
-            it.product?.smallest_unit_name ?? it.item.unit_name,
+          smallestName: it.product?.smallest_unit_name ?? it.item.unit_name,
         },
       ]),
     )
@@ -785,7 +809,9 @@ export function DispenseView() {
         const u = itemUnitById.get(d.bill_item_id)
         const movs = detail.movsByDispense.get(d.id) ?? []
         const firstBatchId = movs.find((m) => m.kind === 'dispense')?.batch_id
-        const batchRec = firstBatchId ? detail.batchById.get(firstBatchId) : null
+        const batchRec = firstBatchId
+          ? detail.batchById.get(firstBatchId)
+          : null
         return {
           id: d.id,
           dispense: d,
@@ -817,7 +843,7 @@ export function DispenseView() {
         header: t('pharmacy:dispense.columns.drug'),
         render: (row) => (
           <div className="flex flex-col gap-0.5">
-            <span className="font-semibold text-ink">{row.drugName}</span>
+            <BodyText weight="semibold">{row.drugName}</BodyText>
             {row.returnedForItem > 0 ? (
               <HelpText>
                 {t('pharmacy:dispense.cameBack', {
@@ -832,25 +858,23 @@ export function DispenseView() {
         key: 'qty',
         header: t('pharmacy:returnDialog.givenOut'),
         align: 'right',
-        render: (row) => (
-          <span className="tabular-nums text-ink">{row.qtyLabel}</span>
-        ),
+        render: (row) => <BodyText numeric>{row.qtyLabel}</BodyText>,
       },
       {
         key: 'givenAt',
         header: t('pharmacy:dispense.givenAtDate'),
         hideOnCompact: true,
         render: (row) => (
-          <span className="tabular-nums text-ink-soft">
+          <BodyText tone="quiet" numeric>
             {formatDateTime(row.dispense.given_at, lang, timeZone)}
-          </span>
+          </BodyText>
         ),
       },
       {
         key: 'by',
         header: t('pharmacy:byColumn'),
         hideOnCompact: true,
-        render: (row) => <span className="text-ink-soft">{row.byName}</span>,
+        render: (row) => <BodyText tone="quiet">{row.byName}</BodyText>,
       },
       {
         key: 'actions',
@@ -979,7 +1003,7 @@ export function DispenseView() {
         : t('pharmacy:dispense.dispenseAll')
 
   const returnTargetInfo = returnTarget
-    ? givenOutRows.find((r) => r.id === returnTarget.id) ?? null
+    ? (givenOutRows.find((r) => r.id === returnTarget.id) ?? null)
     : null
 
   return (
@@ -1023,7 +1047,7 @@ export function DispenseView() {
         }
         controls={
           canAddDrugs ? (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-[140px_110px_1fr]">
+            <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
               <Field
                 label={t('pharmacy:dispense.givenAtDate')}
                 type="date"
@@ -1043,9 +1067,7 @@ export function DispenseView() {
                 onChange={setDrugQuery}
                 results={drugSearchResults}
                 onSelect={(res) => {
-                  const found = drugCatalog.find(
-                    (c) => c.product.id === res.id,
-                  )
+                  const found = drugCatalog.find((c) => c.product.id === res.id)
                   if (found) addNewDrugOption(found)
                 }}
                 emptyText={t('pharmacy:emptyTitle')}
@@ -1115,7 +1137,9 @@ export function DispenseView() {
               <DataTable
                 columns={columns}
                 rows={rows}
-                empty={<BodyText>{t('pharmacy:dispense.everythingGiven')}</BodyText>}
+                empty={
+                  <BodyText>{t('pharmacy:dispense.everythingGiven')}</BodyText>
+                }
               />
             </SectionCard>
           ) : (

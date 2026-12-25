@@ -1,14 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
-import { XIcon } from 'lucide-react'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
+import {
+  InlineSelect,
+  InlineTextInput,
+  RemoveRowButton,
+} from '@/components/shared/InlineControls'
 import { Notice } from '@/components/shared/Notice'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel } from '@/components/shared/SidePanel'
-import { BodyText, HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import {
   UnknownBarcodeDialog,
   type UnknownBarcodeProductChoice,
@@ -99,7 +104,8 @@ export function ReceiveStockView() {
 
   const [supplier, setSupplier] = useState('')
   const [invoice, setInvoice] = useState('')
-  const [docDate, setDocDate] = useState(todayIso)
+  const [docDateOverride, setDocDateOverride] = useState<string | null>(null)
+  const docDate = docDateOverride ?? todayIso
   const [lines, setLines] = useState<ReceiveLineDraft[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [dupDate, setDupDate] = useState<string | null>(null)
@@ -117,7 +123,7 @@ export function ReceiveStockView() {
       if (!d) return
       if (typeof d.data.supplier === 'string') setSupplier(d.data.supplier)
       if (typeof d.data.invoice === 'string') setInvoice(d.data.invoice)
-      if (typeof d.data.docDate === 'string') setDocDate(d.data.docDate)
+      if (typeof d.data.docDate === 'string') setDocDateOverride(d.data.docDate)
       if (Array.isArray(d.data.lines)) {
         setLines(d.data.lines as ReceiveLineDraft[])
       }
@@ -152,9 +158,11 @@ export function ReceiveStockView() {
       return
     }
     let cancelled = false
-    void findDuplicateDelivery(normalizedCode, supplier, invoice).then((hit) => {
-      if (!cancelled) setDupDate(hit?.doc_date ?? null)
-    })
+    void findDuplicateDelivery(normalizedCode, supplier, invoice).then(
+      (hit) => {
+        if (!cancelled) setDupDate(hit?.doc_date ?? null)
+      },
+    )
     return () => {
       cancelled = true
     }
@@ -407,7 +415,7 @@ export function ReceiveStockView() {
                     : undefined
                 }
                 onChange={(val) => {
-                  setDocDate(val)
+                  setDocDateOverride(val)
                   persistDraft(supplier, invoice, val, lines)
                 }}
               />
@@ -439,7 +447,9 @@ export function ReceiveStockView() {
             actions={
               <div className="flex flex-col gap-2">
                 {formError ? (
-                  <BodyText className="text-bad">{formError}</BodyText>
+                  <ToneText tone="bad" size="base">
+                    {formError}
+                  </ToneText>
                 ) : null}
                 <Button
                   type="button"
@@ -471,151 +481,150 @@ export function ReceiveStockView() {
           {lines.length === 0 ? (
             <HelpText>{t('inventory:receive.addProductPlaceholder')}</HelpText>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-line text-left text-ink-quiet">
-                    <th className="p-2">
-                      {t('inventory:receive.columns.product')}
-                    </th>
-                    <th className="p-2">
-                      {t('inventory:receive.columns.unit')}
-                    </th>
-                    <th className="p-2">
-                      {t('inventory:receive.columns.quantity')}
-                    </th>
-                    <th className="p-2">
-                      {t('inventory:receive.columns.batch')}
-                    </th>
-                    <th className="p-2">
-                      {t('inventory:receive.columns.expiry')}
-                    </th>
-                    <th className="p-2">
-                      {t('inventory:receive.columns.cost')}
-                    </th>
-                    <th className="p-2" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((line) => {
-                    const v = lineValidation(line)
-                    const unit =
-                      line.units.find((u) => u.id === line.unitId) ??
-                      line.units[0]
-                    return (
-                      <tr
-                        key={line.lineId}
-                        className="border-b border-line align-top"
-                      >
-                        <td className="p-2 font-semibold text-ink">
-                          {line.name}
-                        </td>
-                        <td className="p-2">
-                          <select
-                            aria-label={`${line.name} ${t('inventory:receive.columns.unit')}`}
-                            value={line.unitId}
-                            onChange={(e) =>
-                              updateLine(line.lineId, {
-                                unitId: e.target.value,
-                              })
-                            }
-                            className="h-control-sm rounded-md border border-control bg-surface px-2 text-ink"
-                          >
-                            {line.units.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.size > 1 ? `${u.name} (${u.size})` : u.name}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="text"
+            <DataTable
+              rows={lines.map((l) => ({ ...l, id: l.lineId }))}
+              columns={
+                [
+                  {
+                    key: 'product',
+                    header: t('inventory:receive.columns.product'),
+                    render: (line) => (
+                      <BodyText weight="semibold">{line.name}</BodyText>
+                    ),
+                  },
+                  {
+                    key: 'unit',
+                    header: t('inventory:receive.columns.unit'),
+                    render: (line) => (
+                      <InlineSelect
+                        ariaLabel={`${line.name} ${t('inventory:receive.columns.unit')}`}
+                        value={line.unitId}
+                        options={line.units.map((u) => ({
+                          value: u.id,
+                          label: u.size > 1 ? `${u.name} (${u.size})` : u.name,
+                        }))}
+                        onChange={(val) =>
+                          updateLine(line.lineId, { unitId: val })
+                        }
+                      />
+                    ),
+                  },
+                  {
+                    key: 'qty',
+                    header: t('inventory:receive.columns.quantity'),
+                    render: (line) => {
+                      const v = lineValidation(line)
+                      return (
+                        <div className="flex flex-col gap-0.5">
+                          <InlineTextInput
                             inputMode="numeric"
-                            aria-label={`${line.name} ${t('inventory:receive.columns.quantity')}`}
+                            align="right"
+                            ariaLabel={`${line.name} ${t('inventory:receive.columns.quantity')}`}
                             value={line.qtyStr}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               updateLine(line.lineId, {
-                                qtyStr: e.target.value.replace(/\D+/g, ''),
+                                qtyStr: val.replace(/\D+/g, ''),
                               })
                             }
-                            className="h-control-sm w-20 rounded-md border border-control bg-surface px-2 text-right tabular-nums text-ink"
                           />
                           {showErrors && v.qtyError ? (
-                            <div className="text-xs text-bad">{v.qtyError}</div>
+                            <ToneText tone="bad">{v.qtyError}</ToneText>
                           ) : null}
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="text"
-                            aria-label={`${line.name} ${t('inventory:receive.columns.batch')}`}
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'batch',
+                    header: t('inventory:receive.columns.batch'),
+                    render: (line) => {
+                      const v = lineValidation(line)
+                      return (
+                        <div className="flex flex-col gap-0.5">
+                          <InlineTextInput
+                            width="md"
+                            ariaLabel={`${line.name} ${t('inventory:receive.columns.batch')}`}
                             value={line.batchNumber}
-                            onChange={(e) =>
-                              updateLine(line.lineId, {
-                                batchNumber: e.target.value,
-                              })
+                            onChange={(val) =>
+                              updateLine(line.lineId, { batchNumber: val })
                             }
-                            className="h-control-sm w-24 rounded-md border border-control bg-surface px-2 text-ink"
                           />
                           {showErrors && v.batchError ? (
-                            <div className="text-xs text-bad">
-                              {v.batchError}
-                            </div>
+                            <ToneText tone="bad">{v.batchError}</ToneText>
                           ) : null}
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="text"
-                            placeholder="MM/YYYY"
-                            aria-label={`${line.name} ${t('inventory:receive.columns.expiry')}`}
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'expiry',
+                    header: t('inventory:receive.columns.expiry'),
+                    render: (line) => {
+                      const v = lineValidation(line)
+                      return (
+                        <div className="flex flex-col gap-0.5">
+                          <InlineTextInput
+                            width="md"
+                            placeholder={t('inventory:expiryPlaceholder')}
+                            ariaLabel={`${line.name} ${t('inventory:receive.columns.expiry')}`}
                             value={line.expiryStr}
-                            onChange={(e) =>
-                              updateLine(line.lineId, {
-                                expiryStr: e.target.value,
-                              })
+                            onChange={(val) =>
+                              updateLine(line.lineId, { expiryStr: val })
                             }
-                            className="h-control-sm w-24 rounded-md border border-control bg-surface px-2 tabular-nums text-ink"
                           />
                           {showErrors && v.expError ? (
-                            <div className="text-xs text-bad">{v.expError}</div>
+                            <ToneText tone="bad">{v.expError}</ToneText>
                           ) : null}
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="text"
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'cost',
+                    header: t('inventory:receive.columns.cost'),
+                    render: (line) => {
+                      const unit =
+                        line.units.find((u) => u.id === line.unitId) ??
+                        line.units[0]
+                      return (
+                        <div className="flex flex-col gap-0.5">
+                          <InlineTextInput
+                            width="md"
                             inputMode="numeric"
-                            aria-label={`${line.name} ${t('inventory:receive.columns.cost')}`}
+                            align="right"
+                            ariaLabel={`${line.name} ${t('inventory:receive.columns.cost')}`}
                             value={line.costStr}
-                            onChange={(e) =>
+                            onChange={(val) =>
                               updateLine(line.lineId, {
-                                costStr: e.target.value.replace(/\D+/g, ''),
+                                costStr: val.replace(/\D+/g, ''),
                               })
                             }
-                            className="h-control-sm w-24 rounded-md border border-control bg-surface px-2 text-right tabular-nums text-ink"
                           />
                           <HelpText>
                             {t('inventory:receive.forOneUnit', {
                               unit: unit?.name ?? '',
                             })}
                           </HelpText>
-                        </td>
-                        <td className="p-2">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={t('common:actions.cancel')}
-                            onClick={() => removeLine(line.lineId)}
-                          >
-                            <XIcon />
-                          </Button>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'remove',
+                    header: '',
+                    align: 'right',
+                    render: (line) => (
+                      <RemoveRowButton
+                        ariaLabel={t('common:actions.cancel')}
+                        onClick={() => removeLine(line.lineId)}
+                      />
+                    ),
+                  },
+                ] satisfies readonly DataTableColumn<
+                  ReceiveLineDraft & { id: string }
+                >[]
+              }
+            />
           )}
         </SectionCard>
       </WorkPage>

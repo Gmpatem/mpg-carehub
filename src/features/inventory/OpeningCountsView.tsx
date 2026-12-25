@@ -1,25 +1,23 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
-import { useLiveQuery } from 'dexie-react-hooks'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { InlineTextInput } from '@/components/shared/InlineControls'
 import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
 import { SearchBox } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { Status } from '@/components/shared/Status'
-import { HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
+import { useOpeningCountsData } from '@/db/stock'
 import { todayIsoDateInTimeZone } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import {
-  computeBatchId,
-  formatExpiryMonthYear,
-  parseExpiryMonthYear,
-} from '@/rules/stock'
+import { computeBatchId, parseExpiryMonthYear } from '@/rules/stock'
 import { recordStockOpeningOp } from '@/sync/stockApply'
 
 interface RowInputState {
@@ -65,76 +63,14 @@ export function OpeningCountsView() {
   const [inputs, setInputs] = useState<Record<string, RowInputState>>({})
   const { submitting, runLocked } = useSubmitLock()
 
-  const data = useLiveQuery(async () => {
-    if (!normalizedCode) return null
-    const db = getHospitalDb(normalizedCode)
-    const [products, units, batches, docs, movs] = await Promise.all([
-      db.products.toArray(),
-      db.product_units.toArray(),
-      db.batches.toArray(),
-      db.stock_documents.toArray(),
-      db.stock_movements.toArray(),
-    ])
-    const openingDocIds = new Set(
-      docs.filter((d) => d.kind === 'opening').map((d) => d.id),
-    )
-    const openedByProduct = new Map<
-      string,
-      { batch: string; expiry: string; store: number; pharmacy: number }[]
-    >()
-    const batchById = new Map(batches.map((b) => [b.id, b]))
-    const byProdBatch = new Map<
-      string,
-      { productId: string; batch: string; expiry: string; store: number; pharmacy: number }
-    >()
-    for (const m of movs) {
-      if (m.kind !== 'opening' || !m.document_id || !openingDocIds.has(m.document_id)) {
-        continue
-      }
-      const b = batchById.get(m.batch_id)
-      const key = `${m.product_id}:${m.batch_id}`
-      const cur = byProdBatch.get(key) ?? {
-        productId: m.product_id,
-        batch: b?.batch_number ?? '',
-        expiry: b?.expiry_date ? formatExpiryMonthYear(b.expiry_date) : '',
-        store: 0,
-        pharmacy: 0,
-      }
-      if (m.location === 'store') cur.store += m.quantity
-      else cur.pharmacy += m.quantity
-      byProdBatch.set(key, cur)
-    }
-    for (const entry of byProdBatch.values()) {
-      const list = openedByProduct.get(entry.productId) ?? []
-      list.push(entry)
-      openedByProduct.set(entry.productId, list)
-    }
-
-    const smallestPriceByProd = new Map<string, number | null>()
-    for (const u of units) {
-      if (u.active && u.size === 1) {
-        smallestPriceByProd.set(u.product_id, u.selling_price)
-      }
-    }
-
-    return products
-      .filter((p) => p.active)
-      .sort((a, b) => a.name.localeCompare(b.name))
-      .map((product) => ({
-        product,
-        price: smallestPriceByProd.get(product.id) ?? null,
-        opened: openedByProduct.get(product.id) ?? [],
-      }))
-  }, [normalizedCode])
+  const data = useOpeningCountsData(normalizedCode)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!data) return []
     if (!q) return data
     return data.filter((r) =>
-      `${r.product.name} ${r.product.strength ?? ''}`
-        .toLowerCase()
-        .includes(q),
+      `${r.product.name} ${r.product.strength ?? ''}`.toLowerCase().includes(q),
     )
   }, [data, query])
 
@@ -231,6 +167,140 @@ export function OpeningCountsView() {
     })
   }
 
+  const tableRows = filtered.map((row) => ({ ...row, id: row.product.id }))
+
+  const columns: DataTableColumn<(typeof tableRows)[number]>[] = [
+    {
+      key: 'drug',
+      header: t('inventory:prices.columns.drug'),
+      render: (row) => {
+        const st = inputs[row.product.id]
+        return (
+          <div className="flex flex-col gap-0.5">
+            <BodyText weight="semibold">{row.product.name}</BodyText>
+            {row.product.strength ? (
+              <HelpText>{row.product.strength}</HelpText>
+            ) : null}
+            {st?.error ? <ToneText tone="bad">{st.error}</ToneText> : null}
+          </div>
+        )
+      },
+    },
+    {
+      key: 'price',
+      header: t('inventory:prices.columns.price'),
+      align: 'right',
+      render: (row) =>
+        row.price === null ? (
+          <HelpText>—</HelpText>
+        ) : (
+          <Money amount={row.price} currency={currency} locale={lang} />
+        ),
+    },
+    {
+      key: 'store',
+      header: t('inventory:prices.columns.inStore'),
+      align: 'right',
+      render: (row) => {
+        const saved = row.opened[0]
+        if (saved) return <BodyText numeric>{saved.store}</BodyText>
+        const st = inputs[row.product.id]
+        return (
+          <InlineTextInput
+            inputMode="numeric"
+            align="right"
+            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.inStore')}`}
+            value={st?.store ?? ''}
+            onChange={(v) =>
+              updateRow(row.product.id, { store: v.replace(/\D+/g, '') })
+            }
+          />
+        )
+      },
+    },
+    {
+      key: 'pharmacy',
+      header: t('inventory:prices.columns.inPharmacy'),
+      align: 'right',
+      render: (row) => {
+        const saved = row.opened[0]
+        if (saved) return <BodyText numeric>{saved.pharmacy}</BodyText>
+        const st = inputs[row.product.id]
+        return (
+          <InlineTextInput
+            inputMode="numeric"
+            align="right"
+            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.inPharmacy')}`}
+            value={st?.pharmacy ?? ''}
+            onChange={(v) =>
+              updateRow(row.product.id, { pharmacy: v.replace(/\D+/g, '') })
+            }
+          />
+        )
+      },
+    },
+    {
+      key: 'expiry',
+      header: t('inventory:prices.columns.expiry'),
+      render: (row) => {
+        const saved = row.opened[0]
+        if (saved) {
+          return (
+            <BodyText tone="quiet" numeric>
+              {saved.expiry}
+            </BodyText>
+          )
+        }
+        const st = inputs[row.product.id]
+        return (
+          <InlineTextInput
+            width="md"
+            placeholder={t('inventory:expiryPlaceholder')}
+            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.expiry')}`}
+            value={st?.expiry ?? ''}
+            onChange={(v) => updateRow(row.product.id, { expiry: v })}
+          />
+        )
+      },
+    },
+    {
+      key: 'batch',
+      header: t('inventory:prices.columns.batch'),
+      render: (row) => {
+        const saved = row.opened[0]
+        if (saved) return <BodyText tone="quiet">{saved.batch || '—'}</BodyText>
+        const st = inputs[row.product.id]
+        return (
+          <InlineTextInput
+            width="md"
+            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.batch')}`}
+            value={st?.batch ?? ''}
+            onChange={(v) => updateRow(row.product.id, { batch: v })}
+          />
+        )
+      },
+    },
+    {
+      key: 'action',
+      header: '',
+      align: 'right',
+      render: (row) =>
+        row.opened[0] ? (
+          <Status tone="ok" label={t('inventory:prices.saved')} />
+        ) : (
+          <Button
+            type="button"
+            variant="other"
+            size="sm"
+            disabled={submitting}
+            onClick={() => saveRow(row.product.id)}
+          >
+            {t('inventory:prices.saveRow')}
+          </Button>
+        ),
+    },
+  ]
+
   return (
     <ListPage
       title={t('inventory:prices.title')}
@@ -258,162 +328,7 @@ export function OpeningCountsView() {
       }
     >
       <SectionCard>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr className="border-b border-line text-left text-ink-quiet">
-                <th className="p-2">{t('inventory:prices.columns.drug')}</th>
-                <th className="p-2 text-right">
-                  {t('inventory:prices.columns.price')}
-                </th>
-                <th className="p-2 text-right">
-                  {t('inventory:prices.columns.inStore')}
-                </th>
-                <th className="p-2 text-right">
-                  {t('inventory:prices.columns.inPharmacy')}
-                </th>
-                <th className="p-2">
-                  {t('inventory:prices.columns.expiry')}
-                </th>
-                <th className="p-2">
-                  {t('inventory:prices.columns.batch')}
-                </th>
-                <th className="p-2" />
-              </tr>
-            </thead>
-            <tbody>
-              {filtered.map((row) => {
-                const st = inputs[row.product.id] ?? {
-                  store: '',
-                  pharmacy: '',
-                  expiry: '',
-                  batch: '',
-                }
-                const savedFirst = row.opened[0]
-                return (
-                  <tr
-                    key={row.product.id}
-                    className="border-b border-line align-middle"
-                  >
-                    <td className="p-2">
-                      <div className="font-semibold text-ink">
-                        {row.product.name}
-                      </div>
-                      {row.product.strength ? (
-                        <HelpText>{row.product.strength}</HelpText>
-                      ) : null}
-                      {st.error ? (
-                        <div className="text-xs text-bad">{st.error}</div>
-                      ) : null}
-                    </td>
-                    <td className="p-2 text-right tabular-nums">
-                      {row.price === null ? (
-                        <HelpText>—</HelpText>
-                      ) : (
-                        <Money
-                          amount={row.price}
-                          currency={currency}
-                          locale={lang}
-                        />
-                      )}
-                    </td>
-                    {savedFirst ? (
-                      <>
-                        <td className="p-2 text-right tabular-nums text-ink">
-                          {savedFirst.store}
-                        </td>
-                        <td className="p-2 text-right tabular-nums text-ink">
-                          {savedFirst.pharmacy}
-                        </td>
-                        <td className="p-2 tabular-nums text-ink-soft">
-                          {savedFirst.expiry}
-                        </td>
-                        <td className="p-2 tabular-nums text-ink-soft">
-                          {savedFirst.batch || '—'}
-                        </td>
-                        <td className="p-2 text-right">
-                          <Status
-                            tone="ok"
-                            label={t('inventory:prices.saved')}
-                          />
-                        </td>
-                      </>
-                    ) : (
-                      <>
-                        <td className="p-2 text-right">
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            aria-label={`${row.product.name} ${t('inventory:prices.columns.inStore')}`}
-                            value={st.store}
-                            onChange={(e) =>
-                              updateRow(row.product.id, {
-                                store: e.target.value.replace(/\D+/g, ''),
-                              })
-                            }
-                            className="h-control-sm w-20 rounded-md border border-control bg-surface px-2 text-right tabular-nums text-ink"
-                          />
-                        </td>
-                        <td className="p-2 text-right">
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            aria-label={`${row.product.name} ${t('inventory:prices.columns.inPharmacy')}`}
-                            value={st.pharmacy}
-                            onChange={(e) =>
-                              updateRow(row.product.id, {
-                                pharmacy: e.target.value.replace(/\D+/g, ''),
-                              })
-                            }
-                            className="h-control-sm w-20 rounded-md border border-control bg-surface px-2 text-right tabular-nums text-ink"
-                          />
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="text"
-                            placeholder="MM/YYYY"
-                            aria-label={`${row.product.name} ${t('inventory:prices.columns.expiry')}`}
-                            value={st.expiry}
-                            onChange={(e) =>
-                              updateRow(row.product.id, {
-                                expiry: e.target.value,
-                              })
-                            }
-                            className="h-control-sm w-24 rounded-md border border-control bg-surface px-2 tabular-nums text-ink"
-                          />
-                        </td>
-                        <td className="p-2">
-                          <input
-                            type="text"
-                            aria-label={`${row.product.name} ${t('inventory:prices.columns.batch')}`}
-                            value={st.batch}
-                            onChange={(e) =>
-                              updateRow(row.product.id, {
-                                batch: e.target.value,
-                              })
-                            }
-                            className="h-control-sm w-24 rounded-md border border-control bg-surface px-2 text-ink"
-                          />
-                        </td>
-                        <td className="p-2 text-right">
-                          <Button
-                            type="button"
-                            variant="other"
-                            size="sm"
-                            disabled={submitting}
-                            onClick={() => saveRow(row.product.id)}
-                          >
-                            {t('inventory:prices.saveRow')}
-                          </Button>
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+        <DataTable columns={columns} rows={tableRows} />
       </SectionCard>
     </ListPage>
   )

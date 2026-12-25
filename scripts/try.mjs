@@ -12,6 +12,10 @@ import {
   publishBrandFilesAsAdmin,
   requireScriptConfig,
 } from './lib/supabase-script.mjs'
+import {
+  SAMPLE_STAFF_SPECS,
+  seedFilledSampleHospital,
+} from './lib/seed-sample-hospital.mjs'
 
 const PREVIEW_PORT = 4173
 const HOSPITAL_CODE = 'palm-valley'
@@ -315,13 +319,10 @@ async function ensureSampleHospital(config, recreateNew) {
   })
   if (clinicErr) throw clinicErr
 
-  const staffSpecs = [
-    { username: 'admin', full_name: 'Helen Mbua', roles: ['admin'] },
-    { username: 'cashier1', full_name: 'Grace Ndi', roles: ['cashier'] },
-    { username: 'cashier2', full_name: 'Daniel Fon', roles: ['cashier'] },
-  ]
+  const staffSpecs = SAMPLE_STAFF_SPECS
 
   const credentials = []
+  const credentialsByUsername = {}
   let adminEmail = ''
   let adminPassword = ''
 
@@ -355,6 +356,7 @@ async function ensureSampleHospital(config, recreateNew) {
       roles: spec.roles.join(', '),
       password,
     })
+    credentialsByUsername[spec.username] = password
     if (spec.username === 'admin') {
       adminEmail = email
       adminPassword = password
@@ -381,6 +383,15 @@ async function ensureSampleHospital(config, recreateNew) {
     adminAccessToken: signInData.session.access_token,
     hospitalCode: HOSPITAL_CODE,
     icons,
+  })
+
+  await seedFilledSampleHospital({
+    adminClient,
+    createPublishableClient: () => createScriptPublishableClient(config),
+    config,
+    hospitalCode: HOSPITAL_CODE,
+    clinicId,
+    credentialsByUsername,
   })
 
   return { created: true, credentials }

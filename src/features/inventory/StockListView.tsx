@@ -11,7 +11,7 @@ import { Notice } from '@/components/shared/Notice'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { Status } from '@/components/shared/Status'
-import { HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
@@ -103,7 +103,13 @@ export function StockListView() {
   }, [normalizedCode, staffId])
 
   const counts = useMemo(() => {
-    const c = { all: rows.length, low: 0, expiring: 0, expired: 0, out_of_stock: 0 }
+    const c = {
+      all: rows.length,
+      low: 0,
+      expiring: 0,
+      expired: 0,
+      out_of_stock: 0,
+    }
     for (const r of rows) {
       if (r.warnings.includes('low')) c.low += 1
       if (r.warnings.includes('expiring')) c.expiring += 1
@@ -142,11 +148,11 @@ export function StockListView() {
         header: t('inventory:columns.product'),
         render: (row) => (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-ink">
+            <BodyText weight="semibold">
               {[row.product.name, row.product.strength]
                 .filter(Boolean)
                 .join(' ')}
-            </span>
+            </BodyText>
             {!row.product.active ? (
               <Status tone="info" label={t('inventory:warnings.stopped')} />
             ) : null}
@@ -158,9 +164,7 @@ export function StockListView() {
         header: t('inventory:columns.store'),
         align: 'right',
         render: (row) => (
-          <span className="tabular-nums text-ink">
-            {formatInteger(row.storeQty, lang)}
-          </span>
+          <BodyText numeric>{formatInteger(row.storeQty, lang)}</BodyText>
         ),
       },
       {
@@ -168,9 +172,7 @@ export function StockListView() {
         header: t('inventory:columns.pharmacy'),
         align: 'right',
         render: (row) => (
-          <span className="tabular-nums text-ink">
-            {formatInteger(row.pharmacyQty, lang)}
-          </span>
+          <BodyText numeric>{formatInteger(row.pharmacyQty, lang)}</BodyText>
         ),
       },
       {
@@ -178,9 +180,9 @@ export function StockListView() {
         header: t('inventory:columns.nearestExpiry'),
         hideOnCompact: true,
         render: (row) => (
-          <span className="tabular-nums text-ink-soft">
+          <BodyText tone="quiet" numeric>
             {row.nearestExpiry ? formatExpiryMonthYear(row.nearestExpiry) : '—'}
-          </span>
+          </BodyText>
         ),
       },
       {

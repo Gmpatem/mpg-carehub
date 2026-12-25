@@ -168,7 +168,7 @@ const MESSAGES: Record<
     en: () =>
       'This line cannot be cancelled because part of it was already taken off the bill.',
     fr: () =>
-      "Cette ligne ne peut pas être annulée car une partie a déjà été retirée de la facture.",
+      'Cette ligne ne peut pas être annulée car une partie a déjà été retirée de la facture.',
   },
   return_exceeds_left: {
     en: () => 'You cannot take off more than what is left on this bill line.',

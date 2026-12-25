@@ -1,17 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
-import { XIcon } from 'lucide-react'
 import { Choice } from '@/components/shared/Choice'
 import { CountIsLowerDialog } from '@/components/shared/CountIsLowerDialog'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
+import {
+  InlineSelect,
+  RemoveRowButton,
+} from '@/components/shared/InlineControls'
 import { Quantity } from '@/components/shared/Quantity'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
-import { HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
@@ -428,9 +432,7 @@ export function SendOutStockView() {
             facts={[
               {
                 label: t('inventory:sendOut.to'),
-                value: target
-                  ? t(`inventory:sendOut.places.${target}`)
-                  : '—',
+                value: target ? t(`inventory:sendOut.places.${target}`) : '—',
               },
               {
                 label: t('inventory:sendOut.products'),
@@ -480,54 +482,32 @@ export function SendOutStockView() {
           {lines.length === 0 ? (
             <HelpText>{t('inventory:sendOut.addProductPlaceholder')}</HelpText>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-line text-left text-ink-quiet">
-                    <th className="p-2">
-                      {t('inventory:sendOut.columns.product')}
-                    </th>
-                    <th className="p-2 text-right">
-                      {t('inventory:sendOut.columns.inStore')}
-                    </th>
-                    <th className="p-2 text-right">
-                      {t('inventory:sendOut.columns.inPharmacy')}
-                    </th>
-                    <th className="p-2">
-                      {t('inventory:sendOut.columns.unit')}
-                    </th>
-                    <th className="p-2 text-right">
-                      {t('inventory:sendOut.columns.quantity')}
-                    </th>
-                    <th className="p-2" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {lines.map((line) => {
-                    const prev = previewByLine.get(line.lineId)
-                    const parts = (prev?.allocations ?? [])
-                      .map((a) =>
-                        a.is_not_known
-                          ? t('inventory:product.notKnown')
-                          : [
-                              a.batch_number || '—',
-                              a.expiry_date
-                                ? formatExpiryMonthYear(a.expiry_date)
-                                : '',
-                            ]
-                              .filter(Boolean)
-                              .join(', '),
-                      )
-                      .join(' · ')
-                    return (
-                      <tr
-                        key={line.lineId}
-                        className="border-b border-line align-middle"
-                      >
-                        <td className="p-2">
-                          <div className="font-semibold text-ink">
-                            {line.name}
-                          </div>
+            <DataTable
+              rows={lines.map((l) => ({ ...l, id: l.lineId }))}
+              columns={
+                [
+                  {
+                    key: 'product',
+                    header: t('inventory:sendOut.columns.product'),
+                    render: (line) => {
+                      const prev = previewByLine.get(line.lineId)
+                      const parts = (prev?.allocations ?? [])
+                        .map((a) =>
+                          a.is_not_known
+                            ? t('inventory:product.notKnown')
+                            : [
+                                a.batch_number || '—',
+                                a.expiry_date
+                                  ? formatExpiryMonthYear(a.expiry_date)
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join(', '),
+                        )
+                        .join(' · ')
+                      return (
+                        <div className="flex flex-col gap-0.5">
+                          <BodyText weight="semibold">{line.name}</BodyText>
                           {prev?.noneInDate ? (
                             <Status
                               tone="bad"
@@ -538,76 +518,98 @@ export function SendOutStockView() {
                               {t('inventory:sendOut.takeLine', { parts })}
                             </HelpText>
                           ) : null}
-                        </td>
-                        <td className="p-2 text-right tabular-nums">
-                          {formatInteger(line.storeQty, lang)}
-                        </td>
-                        <td className="p-2 text-right tabular-nums">
-                          {formatInteger(line.pharmacyQty, lang)}
-                        </td>
-                        <td className="p-2">
-                          <select
-                            aria-label={`${line.name} ${t('inventory:sendOut.columns.unit')}`}
-                            value={line.unitId}
-                            onChange={(e) => {
-                              const next = lines.map((x) =>
-                                x.lineId === line.lineId
-                                  ? { ...x, unitId: e.target.value }
-                                  : x,
-                              )
-                              setLines(next)
-                              persistDraft(target, note, next)
-                            }}
-                            className="h-control-sm rounded-md border border-control bg-surface px-2 text-ink"
-                          >
-                            {line.units.map((u) => (
-                              <option key={u.id} value={u.id}>
-                                {u.size > 1 ? `${u.name} (${u.size})` : u.name}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="p-2 text-right">
-                          <Quantity
-                            value={line.quantity}
-                            min={1}
-                            decreaseLabel="−"
-                            increaseLabel="+"
-                            inputLabel={t('inventory:sendOut.columns.quantity')}
-                            onChange={(nextQty) => {
-                              const next = lines.map((x) =>
-                                x.lineId === line.lineId
-                                  ? { ...x, quantity: nextQty }
-                                  : x,
-                              )
-                              setLines(next)
-                              persistDraft(target, note, next)
-                            }}
-                          />
-                        </td>
-                        <td className="p-2">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-sm"
-                            aria-label={t('common:actions.cancel')}
-                            onClick={() => {
-                              const next = lines.filter(
-                                (x) => x.lineId !== line.lineId,
-                              )
-                              setLines(next)
-                              persistDraft(target, note, next)
-                            }}
-                          >
-                            <XIcon />
-                          </Button>
-                        </td>
-                      </tr>
-                    )
-                  })}
-                </tbody>
-              </table>
-            </div>
+                        </div>
+                      )
+                    },
+                  },
+                  {
+                    key: 'store',
+                    header: t('inventory:sendOut.columns.inStore'),
+                    align: 'right',
+                    render: (line) => (
+                      <BodyText numeric>
+                        {formatInteger(line.storeQty, lang)}
+                      </BodyText>
+                    ),
+                  },
+                  {
+                    key: 'pharmacy',
+                    header: t('inventory:sendOut.columns.inPharmacy'),
+                    align: 'right',
+                    render: (line) => (
+                      <BodyText numeric>
+                        {formatInteger(line.pharmacyQty, lang)}
+                      </BodyText>
+                    ),
+                  },
+                  {
+                    key: 'unit',
+                    header: t('inventory:sendOut.columns.unit'),
+                    render: (line) => (
+                      <InlineSelect
+                        ariaLabel={`${line.name} ${t('inventory:sendOut.columns.unit')}`}
+                        value={line.unitId}
+                        options={line.units.map((u) => ({
+                          value: u.id,
+                          label: u.size > 1 ? `${u.name} (${u.size})` : u.name,
+                        }))}
+                        onChange={(val) => {
+                          const next = lines.map((x) =>
+                            x.lineId === line.lineId
+                              ? { ...x, unitId: val }
+                              : x,
+                          )
+                          setLines(next)
+                          persistDraft(target, note, next)
+                        }}
+                      />
+                    ),
+                  },
+                  {
+                    key: 'qty',
+                    header: t('inventory:sendOut.columns.quantity'),
+                    align: 'right',
+                    render: (line) => (
+                      <Quantity
+                        value={line.quantity}
+                        min={1}
+                        decreaseLabel="−"
+                        increaseLabel="+"
+                        inputLabel={t('inventory:sendOut.columns.quantity')}
+                        onChange={(nextQty) => {
+                          const next = lines.map((x) =>
+                            x.lineId === line.lineId
+                              ? { ...x, quantity: nextQty }
+                              : x,
+                          )
+                          setLines(next)
+                          persistDraft(target, note, next)
+                        }}
+                      />
+                    ),
+                  },
+                  {
+                    key: 'remove',
+                    header: '',
+                    align: 'right',
+                    render: (line) => (
+                      <RemoveRowButton
+                        ariaLabel={t('common:actions.cancel')}
+                        onClick={() => {
+                          const next = lines.filter(
+                            (x) => x.lineId !== line.lineId,
+                          )
+                          setLines(next)
+                          persistDraft(target, note, next)
+                        }}
+                      />
+                    ),
+                  },
+                ] satisfies readonly DataTableColumn<
+                  SendOutLineDraft & { id: string }
+                >[]
+              }
+            />
           )}
         </SectionCard>
       </WorkPage>

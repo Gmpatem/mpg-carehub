@@ -1,8 +1,5 @@
 import { normalizeHospitalCode } from '@/config/hospital'
-import {
-  getHospitalDb,
-  notifyHospitalDbChanged,
-} from '@/db/database'
+import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
 import type {
   AffectedRecordRef,
   BatchRecord,
@@ -356,7 +353,8 @@ export async function recordStockTransferOp(
     input.deviceId,
   )
   const createdAt = input.createdAt ?? new Date().toISOString()
-  const fromLoc = input.payload.direction === 'to_pharmacy' ? 'store' : 'pharmacy'
+  const fromLoc =
+    input.payload.direction === 'to_pharmacy' ? 'store' : 'pharmacy'
   const toLoc = input.payload.direction === 'to_pharmacy' ? 'pharmacy' : 'store'
 
   beginLocalSave()
@@ -1169,7 +1167,12 @@ export async function recordDispenseReturnOp(
               created_at: createdAt,
               seq: 0,
             }
-            await saveShadowIfAbsent(db, 'stock_movements', remMov.id, undefined)
+            await saveShadowIfAbsent(
+              db,
+              'stock_movements',
+              remMov.id,
+              undefined,
+            )
             await db.stock_movements.put(remMov)
             affected.push({ table: 'stock_movements', id: remMov.id })
           }
@@ -1242,8 +1245,7 @@ export async function recordBillTakeOffReturnOp(
           quantity: -qty,
           unit_price: orig.unit_price,
           amount: negAmount,
-          given_at:
-            input.payload.given_at ?? orig.given_at ?? orig.created_at,
+          given_at: input.payload.given_at ?? orig.given_at ?? orig.created_at,
           takes_back_item_id: orig.id,
           cancelled_at: null,
           cancelled_by: null,
@@ -1319,8 +1321,7 @@ export async function openEmergencyVisitOp(
       async () => {
         const resEntry = await db.device_settings.get('reserved_numbers')
         const reserved = (resEntry?.value as
-          | ReservedNumbersState
-          | undefined) ?? { patient: [], visit: [] }
+          ReservedNumbersState | undefined) ?? { patient: [], visit: [] }
         const nextVisitNum = reserved.visit.shift()
         if (nextVisitNum === undefined) {
           throw new Error('no_reserved_visit_numbers')

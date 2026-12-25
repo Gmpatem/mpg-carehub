@@ -2,14 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
 import { Choice } from '@/components/shared/Choice'
+import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
+import { InlineTextInput } from '@/components/shared/InlineControls'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Notice } from '@/components/shared/Notice'
 import { SearchBox } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel } from '@/components/shared/SidePanel'
-import { BodyText, HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import {
@@ -147,8 +149,7 @@ export function CountStockView() {
     [normalizedCode, staffId],
   )
 
-  const isOnline =
-    typeof navigator !== 'undefined' ? navigator.onLine : true
+  const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true
   const hasPendingOps = (syncSnap.waitingCount ?? 0) > 0
   const canSaveOnline = isOnline && !hasPendingOps
 
@@ -199,7 +200,8 @@ export function CountStockView() {
         .length
     const totalCount = (data?.length ?? 0) + extras.length
     return {
-      counted: countedIds.length + extras.filter((e) => e.countedStr !== '').length,
+      counted:
+        countedIds.length + extras.filter((e) => e.countedStr !== '').length,
       different: diffCount,
       notCounted: Math.max(0, totalCount - countedIds.length - extras.length),
     }
@@ -431,164 +433,176 @@ export function CountStockView() {
         }
       >
         <SectionCard>
-          <div className="overflow-x-auto">
-            <table className="w-full border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-line text-left text-ink-quiet">
-                  <th className="p-2">
-                    {t('inventory:count.columns.product')}
-                  </th>
-                  <th className="p-2 text-right">
-                    {t('inventory:count.columns.appSays')}
-                  </th>
-                  <th className="p-2 text-right">
-                    {t('inventory:count.columns.counted')}
-                  </th>
-                  <th className="p-2 text-right">
-                    {t('inventory:count.columns.difference')}
-                  </th>
-                  <th className="p-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr
-                    key={r.batch.id}
-                    className="border-b border-line align-middle"
-                  >
-                    <td className="p-2">
-                      <div className="font-semibold text-ink">
-                        {[r.product.name, r.product.strength]
-                          .filter(Boolean)
-                          .join(' ')}
-                      </div>
-                      <HelpText>
-                        {r.batch.is_not_known
-                          ? t('inventory:product.notKnown')
-                          : [
-                              r.batch.batch_number,
-                              r.batch.expiry_date
-                                ? formatExpiryMonthYear(r.batch.expiry_date)
-                                : '',
-                            ]
-                              .filter(Boolean)
-                              .join(', ')}
-                      </HelpText>
+          <DataTable
+            rows={[
+              ...rows.map((r) => ({
+                id: r.batch.id,
+                isExtra: false as const,
+                productId: r.product.id,
+                productName: [r.product.name, r.product.strength]
+                  .filter(Boolean)
+                  .join(' '),
+                shortName: r.product.name,
+                subtitle: r.batch.is_not_known
+                  ? t('inventory:product.notKnown')
+                  : [
+                      r.batch.batch_number,
+                      r.batch.expiry_date
+                        ? formatExpiryMonthYear(r.batch.expiry_date)
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(', '),
+                changedMeanwhile: r.changedMeanwhile,
+                appQty: r.appQty,
+                packSize: r.packSize,
+                countedStr: r.countedStr,
+                diff: r.diff,
+              })),
+              ...extras.map((ex) => {
+                const counted =
+                  ex.countedStr === ''
+                    ? null
+                    : Math.trunc(Number(ex.countedStr))
+                return {
+                  id: ex.batchId,
+                  isExtra: true as const,
+                  productId: ex.productId,
+                  productName: ex.productName,
+                  shortName: ex.productName,
+                  subtitle: `${ex.batchNumber}, ${formatExpiryMonthYear(ex.expiryDate)}`,
+                  changedMeanwhile: 0,
+                  appQty: 0,
+                  packSize: 1,
+                  countedStr: ex.countedStr,
+                  diff: counted !== null && counted > 0 ? counted : null,
+                }
+              }),
+            ]}
+            columns={
+              [
+                {
+                  key: 'product',
+                  header: t('inventory:count.columns.product'),
+                  render: (r) => (
+                    <div className="flex flex-col gap-0.5">
+                      <BodyText weight="semibold">{r.productName}</BodyText>
+                      <HelpText>{r.subtitle}</HelpText>
                       {r.changedMeanwhile !== 0 ? (
-                        <div className="text-xs text-warn">
+                        <ToneText tone="warn">
                           {t('inventory:count.changedMeanwhile', {
                             diff: `${r.changedMeanwhile > 0 ? '+' : ''}${r.changedMeanwhile}`,
                           })}
-                        </div>
+                        </ToneText>
                       ) : null}
-                    </td>
-                    <td className="p-2 text-right tabular-nums">
-                      <div>{formatInteger(r.appQty, lang)}</div>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'appSays',
+                  header: t('inventory:count.columns.appSays'),
+                  align: 'right',
+                  render: (r) => (
+                    <div className="flex flex-col items-end">
+                      <BodyText numeric>
+                        {formatInteger(r.appQty, lang)}
+                      </BodyText>
                       {r.packSize > 1 ? (
                         <HelpText>
                           {formatSmallestAsPacks(r.appQty, r.packSize)}
                         </HelpText>
                       ) : null}
-                    </td>
-                    <td className="p-2 text-right">
-                      <input
-                        type="text"
-                        inputMode="numeric"
-                        aria-label={`${r.product.name} ${r.batch.batch_number ?? ''} ${t('inventory:count.columns.counted')}`}
-                        value={r.countedStr}
-                        onChange={(e) => {
-                          const digits = e.target.value.replace(/\D+/g, '')
+                    </div>
+                  ),
+                },
+                {
+                  key: 'counted',
+                  header: t('inventory:count.columns.counted'),
+                  align: 'right',
+                  render: (r) => (
+                    <InlineTextInput
+                      width="md"
+                      inputMode="numeric"
+                      align="right"
+                      ariaLabel={`${r.shortName} ${t('inventory:count.columns.counted')}`}
+                      value={r.countedStr}
+                      onChange={(val) => {
+                        const digits = val.replace(/\D+/g, '')
+                        if (r.isExtra) {
+                          const nextEx = extras.map((x) =>
+                            x.batchId === r.id
+                              ? { ...x, countedStr: digits }
+                              : x,
+                          )
+                          setExtras(nextEx)
+                          persistDraft(location, note, counts, nextEx)
+                        } else {
                           const next = { ...counts }
-                          if (digits === '') delete next[r.batch.id]
+                          if (digits === '') delete next[r.id]
                           else {
-                            next[r.batch.id] = {
+                            next[r.id] = {
                               countedStr: digits,
                               expectedAtType: r.appQty,
                             }
                           }
                           setCounts(next)
                           persistDraft(location, note, next, extras)
-                        }}
-                        className="h-control-sm w-24 rounded-md border border-control bg-surface px-2 text-right tabular-nums text-ink"
-                      />
-                    </td>
-                    <td className="p-2 text-right tabular-nums">
-                      {r.diff === null ? (
-                        ''
-                      ) : r.diff === 0 ? (
-                        <span className="text-ok">0</span>
-                      ) : (
-                        <span className={r.diff < 0 ? 'text-bad' : 'text-warn'}>
-                          {r.diff > 0 ? `+${r.diff}` : r.diff}
-                        </span>
-                      )}
-                    </td>
-                    <td className="p-2 text-right">
+                        }
+                      }}
+                    />
+                  ),
+                },
+                {
+                  key: 'difference',
+                  header: t('inventory:count.columns.difference'),
+                  align: 'right',
+                  render: (r) =>
+                    r.diff === null ? null : r.diff === 0 ? (
+                      <ToneText tone="ok" numeric>
+                        0
+                      </ToneText>
+                    ) : (
+                      <ToneText tone={r.diff < 0 ? 'bad' : 'warn'} numeric>
+                        {r.diff > 0 ? `+${r.diff}` : r.diff}
+                      </ToneText>
+                    ),
+                },
+                {
+                  key: 'add',
+                  header: '',
+                  align: 'right',
+                  render: (r) =>
+                    r.isExtra ? null : (
                       <Button
                         type="button"
                         variant="ghost"
                         size="sm"
                         onClick={() =>
                           setAddBatchFor({
-                            productId: r.product.id,
-                            productName: r.product.name,
+                            productId: r.productId,
+                            productName: r.shortName,
                           })
                         }
                       >
                         {t('inventory:count.addBatch')}
                       </Button>
-                    </td>
-                  </tr>
-                ))}
-                {extras.map((ex) => {
-                  const counted =
-                    ex.countedStr === ''
-                      ? null
-                      : Math.trunc(Number(ex.countedStr))
-                  return (
-                    <tr
-                      key={ex.batchId}
-                      className="border-b border-line align-middle"
-                    >
-                      <td className="p-2">
-                        <div className="font-semibold text-ink">
-                          {ex.productName}
-                        </div>
-                        <HelpText>
-                          {ex.batchNumber},{' '}
-                          {formatExpiryMonthYear(ex.expiryDate)}
-                        </HelpText>
-                      </td>
-                      <td className="p-2 text-right tabular-nums">0</td>
-                      <td className="p-2 text-right">
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          aria-label={`${ex.productName} ${ex.batchNumber}`}
-                          value={ex.countedStr}
-                          onChange={(e) => {
-                            const digits = e.target.value.replace(/\D+/g, '')
-                            const nextEx = extras.map((x) =>
-                              x.batchId === ex.batchId
-                                ? { ...x, countedStr: digits }
-                                : x,
-                            )
-                            setExtras(nextEx)
-                            persistDraft(location, note, counts, nextEx)
-                          }}
-                          className="h-control-sm w-24 rounded-md border border-control bg-surface px-2 text-right tabular-nums text-ink"
-                        />
-                      </td>
-                      <td className="p-2 text-right tabular-nums text-warn">
-                        {counted !== null && counted > 0 ? `+${counted}` : ''}
-                      </td>
-                      <td className="p-2" />
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
-          </div>
+                    ),
+                },
+              ] satisfies readonly DataTableColumn<{
+                id: string
+                isExtra: boolean
+                productId: string
+                productName: string
+                shortName: string
+                subtitle: string
+                changedMeanwhile: number
+                appQty: number
+                packSize: number
+                countedStr: string
+                diff: number | null
+              }>[]
+            }
+          />
         </SectionCard>
       </WorkPage>
 
@@ -618,12 +632,14 @@ export function CountStockView() {
             />
             <Field
               label={t('inventory:count.expiry')}
-              placeholder="MM/YYYY"
+              placeholder={t('inventory:expiryPlaceholder')}
               value={newBatchExp}
               onChange={setNewBatchExp}
             />
             {newBatchErr ? (
-              <BodyText className="text-bad">{newBatchErr}</BodyText>
+              <ToneText tone="bad" size="base">
+                {newBatchErr}
+              </ToneText>
             ) : null}
             <DialogFooter>
               <Button

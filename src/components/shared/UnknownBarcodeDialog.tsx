@@ -89,7 +89,9 @@ export function UnknownBarcodeDialog({
         >
           <div className="flex items-center justify-between gap-4">
             <HelpText>{barcodeLabel}</HelpText>
-            <BodyText className="font-semibold tabular-nums">{barcode}</BodyText>
+            <BodyText className="font-semibold tabular-nums">
+              {barcode}
+            </BodyText>
           </div>
 
           <SearchBox

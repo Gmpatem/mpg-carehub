@@ -2,18 +2,10 @@ import { uuidV5 } from '@/lib/uuidV5'
 
 export type StockLocation = 'store' | 'pharmacy'
 export type StockDepartment =
-  | 'ward'
-  | 'laboratory'
-  | 'theatre'
-  | 'emergency'
-  | 'other'
+  'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other'
 export type StockRemovalReason = 'expired' | 'damaged' | 'lost' | 'other'
 export type StockWarningCode =
-  | 'stopped'
-  | 'expired'
-  | 'out_of_stock'
-  | 'expiring'
-  | 'low'
+  'stopped' | 'expired' | 'out_of_stock' | 'expiring' | 'low'
 
 export function normalizeBatchNumber(
   batchNumber: string | null | undefined,
@@ -35,7 +27,10 @@ export function computeBatchId(
   isNotKnown = false,
 ): string {
   if (isNotKnown) {
-    return uuidV5(BATCH_UUID_NAMESPACE, `batch:${clinicId}:${productId}:not-known`)
+    return uuidV5(
+      BATCH_UUID_NAMESPACE,
+      `batch:${clinicId}:${productId}:not-known`,
+    )
   }
   const num = normalizeBatchNumber(batchNumber) ?? ''
   const exp = (expiryDate ?? '').trim()
@@ -352,7 +347,11 @@ export function computeProductStockWarnings(input: {
   if (hasExpired) all.push('expired')
   if (totalQty <= 0) all.push('out_of_stock')
   if (hasExpiring) all.push('expiring')
-  if (totalQty > 0 && input.lowStockLevel > 0 && totalQty <= input.lowStockLevel) {
+  if (
+    totalQty > 0 &&
+    input.lowStockLevel > 0 &&
+    totalQty <= input.lowStockLevel
+  ) {
     all.push('low')
   }
 

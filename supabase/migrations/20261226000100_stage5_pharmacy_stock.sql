@@ -1930,7 +1930,7 @@ begin
     raise exception 'batch_too_large' using errcode = '22023';
   end if;
 
-  select * into v_ctx from public._verify_caller_hospital(p_hospital_code);
+  select * into v_ctx from public._require_active_clinic_staff(p_hospital_code);
 
   for v_op in select value from jsonb_array_elements(p_ops)
   loop
@@ -2013,7 +2013,7 @@ begin
       where c.id = v_ctx.clinic_id
       for update;
 
-      if not public._staff_has_action(v_ctx.staff_id, v_type) then
+      if not public._staff_can(v_ctx.staff_id, v_type) then
         raise exception 'forbidden_role';
       end if;
 

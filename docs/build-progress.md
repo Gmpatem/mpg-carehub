@@ -17,8 +17,20 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - [x] Part 7: Receive stock
 - [x] Part 8: Send out stock
 - [x] Part 9: Count stock & drafts notice
-- [ ] Part 10: Filled test hospital (`pnpm try --new`)
-- [ ] Stage 5 verification (`pnpm check`, `pnpm test:db:quick`, `stage5-*.spec.ts`), screenshots, push & PR into `stage-4-cashier`
+- [x] Part 10: Filled test hospital (`pnpm try --new`)
+- [x] Stage 5 verification (`pnpm check`, `stage5-stock.test.ts`, `stage5-pharmacy-stock.spec.ts`), screenshots, push & PR into `stage-4-cashier`
+
+### Stage 5 TRY IT
+1. Open Docker Desktop and wait until it is running.
+2. In the project folder, run: `pnpm try --new`
+   This makes a new, filled test hospital. What you typed in the old one is gone.
+3. Open `http://localhost:4173/h/palm-valley/` in Chrome and log in as `store1` with the password from the terminal.
+4. Stock, Receive stock: add two drugs with batch and expiry, and save the delivery.
+5. Send out stock: send some of both to the pharmacy.
+6. Lock, unlock as `cashier1`, make a bill with both drugs and take the payment.
+7. Lock, unlock as `pharmacist1`, open the bill and press Dispense all.
+8. Open the same bill with the search box and take one drug back.
+9. Lock, unlock as `store1` and look at the product page: every step is in the list of movements.
 
 ## Stage 6: Admission (`stage-6-admission`)
 - [ ] Parts 1–8 + verification + PR into `stage-5-pharmacy-stock`

@@ -25,10 +25,7 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
 import { searchPatients } from '@/db/patients'
-import {
-  usePharmacyWaitingList,
-  type PharmacyWaitingRow,
-} from '@/db/stock'
+import { usePharmacyWaitingList, type PharmacyWaitingRow } from '@/db/stock'
 import type { PatientRecord } from '@/db/types'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import { formatTime } from '@/lib/format'
@@ -40,7 +37,11 @@ interface PharmacyOutletContext {
   activeDeviceId?: string
 }
 
-function paymentStatusInfo(tot: { total: number; paid: number; balance: number }): {
+function paymentStatusInfo(tot: {
+  total: number
+  paid: number
+  balance: number
+}): {
   tone: 'ok' | 'warn' | 'bad' | 'info'
   key: 'paid' | 'part_paid' | 'unpaid' | 'credit'
 } {
@@ -86,7 +87,9 @@ export function PharmacyWaitingView() {
   const [printBlankKey, setPrintBlankKey] = useState<number | null>(null)
   const [emergencyOpen, setEmergencyOpen] = useState(false)
   const [emergencyQuery, setEmergencyQuery] = useState('')
-  const [emergencyPatients, setEmergencyPatients] = useState<PatientRecord[]>([])
+  const [emergencyPatients, setEmergencyPatients] = useState<PatientRecord[]>(
+    [],
+  )
   const [unknownSex, setUnknownSex] = useState<'unknown' | 'female' | 'male'>(
     'unknown',
   )
@@ -104,11 +107,9 @@ export function PharmacyWaitingView() {
       return
     }
     let cancelled = false
-    void searchPatients(normalizedCode, emergencyQuery, 8).then(
-      (res) => {
-        if (!cancelled) setEmergencyPatients(res)
-      },
-    )
+    void searchPatients(normalizedCode, emergencyQuery, 8).then((res) => {
+      if (!cancelled) setEmergencyPatients(res)
+    })
     return () => {
       cancelled = true
     }
@@ -143,13 +144,13 @@ export function PharmacyWaitingView() {
         header: t('pharmacy:columns.patient'),
         render: (row) => (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-semibold text-ink">
+            <BodyText weight="semibold">
               {row.visit.is_walk_in
                 ? row.visit.buyer_name || t('pharmacy:walkIn')
                 : row.patient?.is_unknown_patient
                   ? t('pharmacy:unknownPatient')
                   : row.patient?.full_name || row.visit.visit_number}
-            </span>
+            </BodyText>
             {row.visit.is_walk_in ? (
               <Status tone="info" label={t('pharmacy:walkIn')} />
             ) : null}
@@ -167,11 +168,11 @@ export function PharmacyWaitingView() {
         header: t('pharmacy:columns.number'),
         hideOnCompact: true,
         render: (row) => (
-          <span className="tabular-nums text-ink-soft">
+          <BodyText tone="quiet" numeric>
             {row.receipt_number ||
               row.patient?.patient_number ||
               row.visit.visit_number}
-          </span>
+          </BodyText>
         ),
       },
       {
@@ -180,9 +181,9 @@ export function PharmacyWaitingView() {
         align: 'center',
         render: (row) =>
           row.drugs_to_give > 0 ? (
-            <span className="font-semibold tabular-nums text-ink">
+            <BodyText weight="semibold" numeric>
               {row.drugs_to_give}
-            </span>
+            </BodyText>
           ) : (
             <HelpText>{t('pharmacy:allGiven')}</HelpText>
           ),
@@ -193,9 +194,9 @@ export function PharmacyWaitingView() {
         align: 'right',
         hideOnCompact: true,
         render: (row) => (
-          <span className="tabular-nums text-ink-soft">
+          <BodyText tone="quiet" numeric>
             {formatTime(row.totals.last_activity_at, lang, timeZone)}
-          </span>
+          </BodyText>
         ),
       },
       {
@@ -204,7 +205,9 @@ export function PharmacyWaitingView() {
         align: 'right',
         render: (row) => {
           const st = paymentStatusInfo(row.totals)
-          return <Status tone={st.tone} label={t(`pharmacy:status.${st.key}`)} />
+          return (
+            <Status tone={st.tone} label={t(`pharmacy:status.${st.key}`)} />
+          )
         },
       },
     ],
@@ -229,9 +232,7 @@ export function PharmacyWaitingView() {
         .filter(Boolean)
         .join(' · '),
       trailing:
-        r.drugs_to_give > 0
-          ? String(r.drugs_to_give)
-          : t('pharmacy:allGiven'),
+        r.drugs_to_give > 0 ? String(r.drugs_to_give) : t('pharmacy:allGiven'),
     }))
   }, [query, rows, t])
 
@@ -365,9 +366,7 @@ export function PharmacyWaitingView() {
             </div>
 
             {emergencyQuery.trim() && emergencyPatients.length === 0 ? (
-              <BodyText className="text-ink-soft">
-                {t('pharmacy:emptyTitle')}
-              </BodyText>
+              <BodyText tone="quiet">{t('pharmacy:emptyTitle')}</BodyText>
             ) : null}
           </div>
           <DialogFooter>

@@ -227,6 +227,7 @@
     "goBack": "Go back",
     "continue": "Continue"
   },
+  "expiryPlaceholder": "MM/YYYY",
   "unknownBarcode": {
     "title": "Which product is this?",
     "barcodeLabel": "Barcode",

@@ -189,7 +189,10 @@ export function backfillVisitTotalsIfPending(
               )
             } else {
               const prev = agg.products.get(item.id) ?? 0
-              agg.products.set(item.id, prev + Math.max(0, item.quantity) * size)
+              agg.products.set(
+                item.id,
+                prev + Math.max(0, item.quantity) * size,
+              )
             }
           }
         }
