@@ -1027,7 +1027,9 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page
         .getByRole('button', { name: /1 change needs attention/ })
         .click()
-      await expect(page.getByText('Grace Ndi')).toBeVisible()
+      await expect(
+        page.getByText(/Grace Ndi: This account is deactivated/),
+      ).toBeVisible()
       await expect(page.getByText(/Grace Unsent Patient/)).toBeVisible()
 
       // Item 11: Reason > 240 chars shows message and keeps change

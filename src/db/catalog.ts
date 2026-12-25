@@ -14,6 +14,7 @@ import type {
 export interface ServicesDataSnapshot {
   services: readonly ServiceRecord[]
   pendingIds: ReadonlySet<string>
+  rejectedIds: ReadonlySet<string>
 }
 
 export function useHospitalServices(
@@ -31,7 +32,13 @@ export function useHospitalServices(
   }, [normalized, valid])
 
   return useLiveQuery(async () => {
-    if (!valid) return { services: [], pendingIds: new Set<string>() }
+    if (!valid) {
+      return {
+        services: [],
+        pendingIds: new Set<string>(),
+        rejectedIds: new Set<string>(),
+      }
+    }
     const db = getHospitalDb(normalized)
     const [services, marks] = await Promise.all([
       db.services.toArray(),
@@ -39,10 +46,12 @@ export function useHospitalServices(
     ])
     services.sort((a, b) => a.created_at.localeCompare(b.created_at))
     const pendingIds = new Set<string>()
+    const rejectedIds = new Set<string>()
     for (const m of marks) {
       if (m.status === 'waiting') pendingIds.add(m.record_id)
+      else if (m.status === 'rejected') rejectedIds.add(m.record_id)
     }
-    return { services, pendingIds }
+    return { services, pendingIds, rejectedIds }
   }, [normalized, valid, remoteTick])
 }
 
@@ -52,6 +61,7 @@ export interface CatalogDataSnapshot {
   barcodes: readonly ProductBarcodeRecord[]
   stockLevels: readonly StockLevelRecord[]
   pendingProductIds: ReadonlySet<string>
+  rejectedProductIds: ReadonlySet<string>
 }
 
 export function useHospitalCatalog(
@@ -76,6 +86,7 @@ export function useHospitalCatalog(
         barcodes: [],
         stockLevels: [],
         pendingProductIds: new Set<string>(),
+        rejectedProductIds: new Set<string>(),
       }
     }
     const db = getHospitalDb(normalized)
@@ -88,10 +99,19 @@ export function useHospitalCatalog(
     ])
     products.sort((a, b) => a.name.localeCompare(b.name))
     const pendingProductIds = new Set<string>()
+    const rejectedProductIds = new Set<string>()
     for (const m of marks as PendingMarkRecord[]) {
       if (m.status === 'waiting') pendingProductIds.add(m.record_id)
+      else if (m.status === 'rejected') rejectedProductIds.add(m.record_id)
     }
-    return { products, units, barcodes, stockLevels, pendingProductIds }
+    return {
+      products,
+      units,
+      barcodes,
+      stockLevels,
+      pendingProductIds,
+      rejectedProductIds,
+    }
   }, [normalized, valid, remoteTick])
 }
 

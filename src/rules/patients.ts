@@ -26,8 +26,22 @@ export function buildPatientSearchTokens(patient: {
 }): string[] {
   const tokens = new Set<string>()
   const normName = normalizePatientSearchText(patient.full_name)
+  const nameWords: string[] = []
   for (const part of normName.split(/[\s\-',./]+/)) {
-    if (part) tokens.add(part)
+    if (part) {
+      tokens.add(part)
+      nameWords.push(part)
+    }
+  }
+  // Ordered word-pair keys (prefixed with \u0001 so single-word prefix queries never hit them)
+  // make common 2-word searches like "Daniel E" or "Ekema M" resolve in one narrow index lookup.
+  const pairCap = Math.min(nameWords.length, 5)
+  for (let i = 0; i < pairCap; i += 1) {
+    for (let j = 0; j < pairCap; j += 1) {
+      if (i !== j) {
+        tokens.add(`\u0001${nameWords[i]} ${nameWords[j]}`)
+      }
+    }
   }
   if (patient.is_unknown_patient) {
     tokens.add('unknown')

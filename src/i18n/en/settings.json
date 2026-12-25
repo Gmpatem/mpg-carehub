@@ -180,6 +180,7 @@
     "reusedToast": "{{name}} is back on offer.",
     "nameRequiredError": "Enter a service name.",
     "invalidPriceError": "Enter a number, such as 2000.",
+    "priceTooLargeError": "Enter 99,999,999 or less.",
     "emptyStoppedTitle": "No stopped services",
     "emptyStoppedBody": "Services you stop using appear here.",
     "categories": {

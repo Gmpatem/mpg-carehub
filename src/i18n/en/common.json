@@ -49,6 +49,7 @@
     "deactivatedMakerBody": "This account is deactivated and this change cannot be sent.",
     "needsAttentionMakerHint": "After an Admin has fixed the cause, press Try again.",
     "needsAttentionAdminHint": "Fix the cause first, if you can: Settings, Staff. Then {{name}} can press Try again.",
+    "needsAttentionBarcodeHint": "Remove the barcode from the other product first, or press Set aside.",
     "setAsideButton": "Set aside",
     "setAsideTitle": "Set this change aside?",
     "setAsideBody": "It will not be saved, and leaves this computer. The activity log keeps it with your reason.",

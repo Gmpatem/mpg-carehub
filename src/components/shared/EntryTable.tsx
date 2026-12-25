@@ -46,7 +46,7 @@ export interface EntryTableColumn<T extends { id: string }> {
 }
 
 export interface EntryTableRowState {
-  status: 'saved' | 'pending' | 'new' | 'warn'
+  status: 'saved' | 'pending' | 'new' | 'warn' | 'rejected'
   statusLabel?: string
 }
 
@@ -61,6 +61,8 @@ export interface EntryTableProps<T extends { id: string }> {
   renderRowAction?: (row: T) => React.ReactNode
   /** Optional button to reveal rows beyond the initial 100-row window. */
   showMoreLabel?: string
+  /** Keep the final row visible even when rows exceed the initial window. */
+  pinLastRow?: boolean
   /** Optional extra status cell decorator (used in tests/gallery without live-app overhead). */
   renderStatusExtra?: (row: T) => React.ReactNode
   className?: string
@@ -206,6 +208,8 @@ function EntryRowInner<T extends { id: string }>({
             <CheckIcon className="size-4 animate-tick" />
             <span>{state.statusLabel}</span>
           </span>
+        ) : state.status === 'rejected' && state.statusLabel ? (
+          <Status tone="bad" label={state.statusLabel} />
         ) : state.status === 'warn' && state.statusLabel ? (
           <Status tone="warn" label={state.statusLabel} />
         ) : state.status === 'pending' && state.statusLabel ? (
@@ -234,6 +238,7 @@ export function EntryTable<T extends { id: string }>({
   actionHeader,
   renderRowAction,
   showMoreLabel,
+  pinLastRow = false,
   renderStatusExtra,
   className,
 }: EntryTableProps<T>) {
@@ -242,11 +247,18 @@ export function EntryTable<T extends { id: string }>({
     new Map(),
   )
   const pendingFocusRef = useRef<{ rowId: string; colKey: string } | null>(null)
-  const visibleRows = rows.slice(0, windowLimit)
+  const hiddenCount =
+    pinLastRow && rows.length > windowLimit
+      ? Math.max(0, rows.length - 1 - windowLimit)
+      : Math.max(0, rows.length - windowLimit)
+  const visibleRows =
+    pinLastRow && rows.length > windowLimit
+      ? [...rows.slice(0, windowLimit), rows[rows.length - 1]]
+      : rows.slice(0, windowLimit)
 
-  const navStateRef = useRef({ visibleRows, columns })
+  const navStateRef = useRef({ rows, visibleRows, columns, windowLimit })
   useEffect(() => {
-    navStateRef.current = { visibleRows, columns }
+    navStateRef.current = { rows, visibleRows, columns, windowLimit }
   })
 
   useLayoutEffect(() => {
@@ -274,7 +286,12 @@ export function EntryTable<T extends { id: string }>({
       colIndex: number,
       isSelect: boolean,
     ) => {
-      const { visibleRows: curRows, columns: curCols } = navStateRef.current
+      const {
+        rows: allRows,
+        visibleRows: curRows,
+        columns: curCols,
+        windowLimit: curLimit,
+      } = navStateRef.current
       const focusableCols = curCols
         .map((c, idx) => (c.kind === 'display-link' ? -1 : idx))
         .filter((idx) => idx !== -1)
@@ -304,6 +321,7 @@ export function EntryTable<T extends { id: string }>({
         const firstCol = curCols[focusableCols[0] ?? 0]
         if (!currentRow || !firstCol) return
 
+        const fullIdx = allRows.findIndex((r) => r.id === currentRow.id)
         const commitFn = curCols.find((c) => c.onCommitRow)?.onCommitRow
         const result = commitFn
           ? commitFn(currentRow.id, { advance: true })
@@ -313,11 +331,29 @@ export function EntryTable<T extends { id: string }>({
         }
 
         if (typeof result === 'string' && result.length > 0) {
+          if (allRows.length >= curLimit) {
+            setWindowLimit((prev) => Math.max(prev + 100, allRows.length + 2))
+          }
           const direct = cellRefs.current.get(`${result}:${firstCol.key}`)
           if (direct) {
             direct.focus()
           } else {
             pendingFocusRef.current = { rowId: result, colKey: firstCol.key }
+          }
+          return
+        }
+
+        if (fullIdx !== -1 && fullIdx + 1 < allRows.length) {
+          const nextRow = allRows[fullIdx + 1]
+          const visibleIdx = curRows.findIndex((r) => r.id === nextRow.id)
+          if (visibleIdx !== -1) {
+            focusCell(visibleIdx, focusableCols[0] ?? 0)
+          } else {
+            setWindowLimit((prev) => Math.max(prev + 100, fullIdx + 2))
+            pendingFocusRef.current = {
+              rowId: nextRow.id,
+              colKey: firstCol.key,
+            }
           }
           return
         }
@@ -381,7 +417,7 @@ export function EntryTable<T extends { id: string }>({
           ))}
         </TableBody>
       </Table>
-      {rows.length > visibleRows.length && showMoreLabel ? (
+      {hiddenCount > 0 && showMoreLabel ? (
         <div className="flex justify-center border-t border-line-soft p-3">
           <Button
             type="button"

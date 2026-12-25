@@ -1,5 +1,5 @@
 import { normalizeHospitalCode } from '@/config/hospital'
-import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
+import { getHospitalDb, notifyDeviceMetaChanged } from '@/db/database'
 import type {
   ComputerConfig,
   DeviceRecord,
@@ -270,6 +270,6 @@ async function finishDeviceRegistration(
     })
   })
 
-  notifyHospitalDbChanged(code)
+  notifyDeviceMetaChanged(code)
   return config
 }

@@ -107,7 +107,6 @@ export function PatientDetailView() {
 
   useEffect(() => {
     if (!normalizedCode || !effectiveStaffId || !patientId) return
-    if (optimisticPatient && optimisticPatient.id === patientId) return
     const key = `${effectiveStaffId}:${patientId}`
     if (draftCheckedForRef.current === key) return
     draftCheckedForRef.current = key
@@ -135,7 +134,8 @@ export function PatientDetailView() {
       {
         key: 'date',
         header: t('patients:colDate'),
-        render: (row) => formatDate(row.visit.opened_at, i18n.language),
+        render: (row) =>
+          formatDate(row.visit.opened_at, i18n.language, clinic?.time_zone),
       },
       {
         key: 'bill',

@@ -93,16 +93,14 @@ export function PatientListView() {
     [t, timeZone],
   )
 
-  const formatSex = useCallback(
-    (sex: PatientListRow['patient']['sex'], isUnknown: boolean) => {
-      if (isUnknown || sex === 'unknown') return ''
-      return sex === 'female' ? t('patients:sexFemale') : t('patients:sexMale')
-    },
-    [t],
-  )
+  const columns: DataTableColumn<PatientListRow>[] = useMemo(() => {
+    const unknownLabel = t('patients:unknownPatient')
+    const waitingLabel = t('patients:statusWaiting')
+    const notSavedLabel = t('patients:statusNotSaved')
+    const femaleLabel = t('patients:sexFemale')
+    const maleLabel = t('patients:sexMale')
 
-  const columns: DataTableColumn<PatientListRow>[] = useMemo(
-    () => [
+    return [
       {
         key: 'name',
         header: t('patients:colPatient'),
@@ -110,13 +108,13 @@ export function PatientListView() {
           <div className="flex flex-wrap items-center gap-2">
             <span>
               {row.patient.is_unknown_patient
-                ? t('patients:unknownPatient')
+                ? unknownLabel
                 : row.patient.full_name}
             </span>
             {row.isPending ? (
-              <Status tone="warn" label={t('patients:statusWaiting')} />
+              <Status tone="warn" label={waitingLabel} />
             ) : row.isRejected ? (
-              <Status tone="bad" label={t('patients:statusNotSaved')} />
+              <Status tone="bad" label={notSavedLabel} />
             ) : null}
           </div>
         ),
@@ -129,8 +127,12 @@ export function PatientListView() {
       {
         key: 'sex',
         header: t('patients:colSex'),
-        render: (row) =>
-          formatSex(row.patient.sex, row.patient.is_unknown_patient),
+        render: (row) => {
+          if (row.patient.is_unknown_patient || row.patient.sex === 'unknown') {
+            return ''
+          }
+          return row.patient.sex === 'female' ? femaleLabel : maleLabel
+        },
       },
       {
         key: 'age',
@@ -163,9 +165,8 @@ export function PatientListView() {
             />
           ),
       },
-    ],
-    [t, formatSex, formatAge, i18n.language, timeZone, currency],
-  )
+    ]
+  }, [t, formatAge, i18n.language, timeZone, currency])
 
   const cleanQuery = query.trim()
 

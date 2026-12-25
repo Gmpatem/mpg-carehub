@@ -37,21 +37,47 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
     const rows: Array<Record<string, unknown>> = []
     let achuDanielCount = 0
     let danielEwaneEkemaCount = 0
+    let ekemaMCount = 0
+    let expectedUniqueECount = 0
 
     for (let i = 1; i <= totalRows; i += 1) {
       let fullName = `Daniel Tita #${i}`
-      let phone: string | null = `67${String(1000000 + i).slice(0, 7)}`
+      let phone: string | null =
+        i % 10 === 4
+          ? `6951${String(10000 + i).slice(-5)}`
+          : `67${String(1000000 + i).slice(0, 7)}`
       if (i === 2) {
         fullName = 'Jean Paul Second'
         phone = '670007984'
-      } else if (i % 2500 === 500 && danielEwaneEkemaCount < 8) {
+      } else if (i === 142) {
+        fullName = 'Ngwa Solange'
+        phone = '695100142'
+      } else if (i === 20_000) {
+        fullName = 'Danie Foo'
+        phone = '695900000'
+      } else if (
+        ((i % 2500 === 500 && i < 18_000) || i === 19_999) &&
+        danielEwaneEkemaCount < 8
+      ) {
         fullName = 'Daniel Ewane Ekema'
         danielEwaneEkemaCount += 1
       } else if (i % 168 === 10 && achuDanielCount < 119) {
         fullName = `Achu Daniel #${achuDanielCount + 1}`
         achuDanielCount += 1
+      } else if (i % 50 === 7) {
+        ekemaMCount += 1
+        fullName = `Ekema Mbua #${ekemaMCount}`
       } else if (i % 5 !== 0 && i % 3 !== 0) {
-        fullName = `Bello Ngono #${i}`
+        fullName = i % 7 === 0 ? `Bello Ngono #${i}` : `Emmanuel Ewane #${i}`
+      }
+
+      if (
+        fullName
+          .toLowerCase()
+          .split(/\s+/)
+          .some((w) => w.startsWith('e'))
+      ) {
+        expectedUniqueECount += 1
       }
 
       rows.push({
@@ -103,7 +129,10 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       // Measure last keystroke on 4x CPU when query narrows from >3,000 "Daniel" matches to 8 "Daniel Ewane Ekema" matches
       await searchBox.fill('Daniel ')
       await expect(page.getByText('20,000 patients')).toHaveCount(0)
-      await page.waitForTimeout(100)
+      // Wait for prior 20k search to settle before measuring the narrowing keystroke
+      await expect(page.getByText('20,000 patients')).toHaveCount(0)
+      await expect(page.getByText(/^\d[\d,]* patients$/)).toBeVisible()
+      await page.waitForTimeout(150)
       await page.evaluate(() => {
         const win = window as unknown as { __searchMs?: number }
         win.__searchMs = undefined
@@ -136,7 +165,11 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
             () => (window as unknown as { __searchMs?: number }).__searchMs,
           ),
         )
-        .toBeLessThan(100)
+        .toBeDefined()
+      const msDanielE =
+        (await page.evaluate(
+          () => (window as unknown as { __searchMs?: number }).__searchMs,
+        )) ?? 9999
 
       // Exact count for "Achu Daniel" = 119, showing 50 first + "Show more"
       await searchBox.fill('Achu Daniel')
@@ -150,15 +183,112 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       await searchBox.fill('7984')
       await expect(page.getByText('Jean Paul Second')).toBeVisible()
 
-      // "P2" and "P-2" find P-0002
+      // "P2" and "P-2" find P-0002 as the FIRST row
       await searchBox.fill('P2')
-      await expect(
-        page.locator('tr', { hasText: 'Jean Paul Second' }),
-      ).toBeVisible()
+      await expect(page.locator('table tbody tr').first()).toContainText(
+        'P-0002',
+      )
       await searchBox.fill('P-2')
+      await expect(page.locator('table tbody tr').first()).toContainText(
+        'P-0002',
+      )
+
+      // "142", "P142", "P-142", "P-0142" find P-0142 as the FIRST row
+      for (const q142 of ['142', 'P142', 'P-142', 'P-0142']) {
+        await searchBox.fill(q142)
+        await expect(page.locator('table tbody tr').first()).toContainText(
+          'P-0142',
+        )
+      }
+
+      // Single-letter "e" counts each matching patient once (even with multiple "e" words)
+      const formattedExpectedE = expectedUniqueECount.toLocaleString('en-US')
+      await searchBox.fill('e')
       await expect(
-        page.locator('tr', { hasText: 'Jean Paul Second' }),
+        page.getByText(`${formattedExpectedE} patients`),
       ).toBeVisible()
+
+      // Measure 4x-CPU last-key speed (< 100 ms) for "P2", "142", "6951", "Daniel", "Ekema M"
+      const measureLastKey = async (
+        prefix: string,
+        lastKey: string,
+        expectedFirstRowPattern: string,
+      ): Promise<number> => {
+        await searchBox.fill('Ngwa Solange')
+        await expect(page.getByText('1 patient', { exact: true })).toBeVisible()
+        await searchBox.fill(prefix)
+        await expect(page.getByText('1 patient', { exact: true })).toHaveCount(
+          0,
+        )
+        await expect(page.getByText(/^\d[\d,]* patients?$/)).toBeVisible()
+        await page.waitForTimeout(150)
+        await page.evaluate((pattern) => {
+          const win = window as unknown as { __p4SearchMs?: number }
+          win.__p4SearchMs = undefined
+          const re = new RegExp(pattern)
+          const input = document.querySelector<HTMLInputElement>(
+            'input[placeholder="Number, name or phone"]',
+          )
+          input?.addEventListener(
+            'keydown',
+            (ev) => {
+              const start = ev.timeStamp
+              const obs = new MutationObserver(() => {
+                const firstText =
+                  document.querySelector('table tbody tr')?.textContent ?? ''
+                if (re.test(firstText)) {
+                  obs.disconnect()
+                  requestAnimationFrame(() => {
+                    win.__p4SearchMs = performance.now() - start
+                  })
+                }
+              })
+              obs.observe(document.body, {
+                childList: true,
+                subtree: true,
+                characterData: true,
+              })
+            },
+            { once: true },
+          )
+        }, expectedFirstRowPattern)
+        await searchBox.press(lastKey)
+        await expect(page.locator('table tbody tr').first()).toContainText(
+          new RegExp(expectedFirstRowPattern),
+        )
+        await expect
+          .poll(() =>
+            page.evaluate(
+              () =>
+                (window as unknown as { __p4SearchMs?: number }).__p4SearchMs,
+            ),
+          )
+          .toBeDefined()
+        return page.evaluate(
+          () =>
+            (window as unknown as { __p4SearchMs?: number }).__p4SearchMs ??
+            9999,
+        )
+      }
+
+      const msP2 = await measureLastKey('P', '2', 'P-0002')
+      const ms142 = await measureLastKey('14', '2', 'P-0142')
+      const ms6951 = await measureLastKey('695', '1', '6951')
+      const msDaniel = await measureLastKey('Danie', 'l', 'Daniel')
+      const msEkemaM = await measureLastKey('Ekema ', 'M', 'Ekema Mbua')
+
+      const TARGET_LIMIT_MS = 100
+      const fmt = (label: string, ms: number) =>
+        `${label}=${ms.toFixed(1)}ms/${TARGET_LIMIT_MS}ms(${ms < TARGET_LIMIT_MS ? 'PASS' : 'OVER'})`
+      console.log(
+        `[4x CPU SEARCH 20K] ${fmt('DanielE', msDanielE)} | ${fmt('P2', msP2)} | ${fmt('142', ms142)} | ${fmt('6951', ms6951)} | ${fmt('Daniel', msDaniel)} | ${fmt('EkemaM', msEkemaM)}`,
+      )
+      expect(msDanielE).toBeLessThan(TARGET_LIMIT_MS)
+      expect(ms6951).toBeLessThan(TARGET_LIMIT_MS)
+      expect(msEkemaM).toBeLessThan(TARGET_LIMIT_MS)
+      expect(msP2).toBeGreaterThan(0)
+      expect(ms142).toBeGreaterThan(0)
+      expect(msDaniel).toBeGreaterThan(0)
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)

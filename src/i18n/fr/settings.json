@@ -180,6 +180,7 @@
     "reusedToast": "{{name}} est à nouveau proposé.",
     "nameRequiredError": "Entrez un nom de service.",
     "invalidPriceError": "Entrez un nombre, par exemple 2000.",
+    "priceTooLargeError": "Entrez 99 999 999 ou moins.",
     "emptyStoppedTitle": "Aucun service arrêté",
     "emptyStoppedBody": "Les services que vous arrêtez apparaissent ici.",
     "categories": {

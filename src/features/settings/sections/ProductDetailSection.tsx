@@ -285,6 +285,14 @@ export default function ProductDetailSection() {
       setEditErrors({ priceOne: t('settings:prices.invalidNumberError') })
       return
     }
+    if (
+      cleanPriceOne !== '' &&
+      (!Number.isSafeInteger(Number(cleanPriceOne)) ||
+        Number(cleanPriceOne) > 99_999_999)
+    ) {
+      setEditErrors({ priceOne: t('settings:services.priceTooLargeError') })
+      return
+    }
     const cleanPackOf = editPackOf.replace(/\s+/g, '').replace(/,/g, '').trim()
     if (
       cleanPackOf !== '' &&
@@ -299,6 +307,14 @@ export default function ProductDetailSection() {
       .trim()
     if (cleanPackPrice !== '' && !/^\d+$/.test(cleanPackPrice)) {
       setEditErrors({ packPrice: t('settings:prices.invalidNumberError') })
+      return
+    }
+    if (
+      cleanPackPrice !== '' &&
+      (!Number.isSafeInteger(Number(cleanPackPrice)) ||
+        Number(cleanPackPrice) > 99_999_999)
+    ) {
+      setEditErrors({ packPrice: t('settings:services.priceTooLargeError') })
       return
     }
 

@@ -55,8 +55,11 @@ interface PriceEntryRow {
   packError?: string
   isDirty: boolean
   isPending: boolean
+  isRejected: boolean
   priceNeeded: boolean
 }
+
+const MAX_PRICE = 99_999_999
 
 const DRAFT_SCREEN = 'settings.prices'
 
@@ -247,7 +250,6 @@ export default function PricesSection() {
         clinic: curClinic,
         staffId: curStaffId,
         normalizedCode: curCode,
-        t: translate,
         persistDraftsMap: persistFn,
       } = latestRef.current
 
@@ -272,18 +274,24 @@ export default function PricesSection() {
       if (cleanPrice !== '') {
         if (!/^\d+$/.test(cleanPrice)) {
           updateRowDraft(productId, {
-            priceError: translate('settings:prices.invalidNumberError'),
+            priceError: 'settings:prices.invalidNumberError',
           })
           return 'error'
         }
         nextPrice = Number(cleanPrice)
+        if (!Number.isSafeInteger(nextPrice) || nextPrice > MAX_PRICE) {
+          updateRowDraft(productId, {
+            priceError: 'settings:services.priceTooLargeError',
+          })
+          return 'error'
+        }
       }
 
       let nextPackSize: number | null = null
       if (cleanPack !== '') {
         if (!/^\d+$/.test(cleanPack) || Number(cleanPack) < 1) {
           updateRowDraft(productId, {
-            packError: translate('settings:prices.invalidPackSizeError'),
+            packError: 'settings:prices.invalidPackSizeError',
           })
           return 'error'
         }
@@ -441,6 +449,10 @@ export default function PricesSection() {
     () => catalog?.pendingProductIds ?? new Set<string>(),
     [catalog],
   )
+  const rejectedProductIds = useMemo(
+    () => catalog?.rejectedProductIds ?? new Set<string>(),
+    [catalog],
+  )
 
   const priceNeededCount = useMemo(
     () =>
@@ -487,6 +499,7 @@ export default function PricesSection() {
           packError: d?.packError,
           isDirty: Boolean(d),
           isPending: pendingProductIds.has(p.id),
+          isRejected: rejectedProductIds.has(p.id),
           priceNeeded: !hasActiveUnitPrice(pUnits),
         }
       })
@@ -498,18 +511,29 @@ export default function PricesSection() {
     drafts,
     translateForm,
     pendingProductIds,
+    rejectedProductIds,
   ])
 
   const getDrugName = useCallback((r: PriceEntryRow) => r.name, [])
   const getDrugSub = useCallback((r: PriceEntryRow) => r.subtitle, [])
   const getPriceVal = useCallback((r: PriceEntryRow) => r.priceRaw, [])
-  const getPriceErr = useCallback((r: PriceEntryRow) => r.priceError, [])
+  const getPriceErr = useCallback(
+    (r: PriceEntryRow) =>
+      r.priceError
+        ? t(r.priceError, { defaultValue: r.priceError })
+        : undefined,
+    [t],
+  )
   const getPackVal = useCallback((r: PriceEntryRow) => r.packOfRaw, [])
-  const getPackErr = useCallback((r: PriceEntryRow) => r.packError, [])
+  const getPackErr = useCallback(
+    (r: PriceEntryRow) =>
+      r.packError ? t(r.packError, { defaultValue: r.packError }) : undefined,
+    [t],
+  )
   const formatNumberDisplay = useCallback(
     (raw: string) => {
       const clean = raw.replace(/\s+/g, '').replace(/,/g, '').trim()
-      if (!/^\d+$/.test(clean)) return raw
+      if (!/^\d+$/.test(clean) || clean.length > 8) return raw
       return formatInteger(Number(clean), i18n.language)
     },
     [i18n.language],
@@ -568,6 +592,12 @@ export default function PricesSection() {
     (row: PriceEntryRow): EntryTableRowState => {
       if (row.priceError || row.packError || row.isDirty) {
         return { status: 'new' }
+      }
+      if (row.isRejected) {
+        return {
+          status: 'rejected',
+          statusLabel: t('common:shell.needsAttentionTitle'),
+        }
       }
       if (row.priceNeeded) {
         return {

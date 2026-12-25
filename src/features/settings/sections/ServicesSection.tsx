@@ -49,8 +49,11 @@ interface ServiceEntryRow {
   isPersisted: boolean
   isDirty: boolean
   isPending: boolean
+  isRejected: boolean
   hasNullSavedPrice: boolean
 }
+
+const MAX_PRICE = 99_999_999
 
 const DRAFT_SCREEN = 'settings.services'
 
@@ -173,6 +176,10 @@ export default function ServicesSection() {
     () => snapshot?.pendingIds ?? new Set<string>(),
     [snapshot],
   )
+  const rejectedIds = useMemo(
+    () => snapshot?.rejectedIds ?? new Set<string>(),
+    [snapshot],
+  )
 
   const servicesById = useMemo(() => {
     const map = new Map<string, ServiceRecord>()
@@ -286,7 +293,6 @@ export default function ServicesSection() {
         staffId: curStaffId,
         normalizedCode: curCode,
         blankRowId: curBlankId,
-        t: translate,
         persistDraftsMap: persistFn,
       } = latestRef.current
 
@@ -310,7 +316,7 @@ export default function ServicesSection() {
 
       if (!name) {
         updateRowDraft(rowId, {
-          nameError: translate('settings:services.nameRequiredError'),
+          nameError: 'settings:services.nameRequiredError',
         })
         return 'error'
       }
@@ -319,11 +325,17 @@ export default function ServicesSection() {
       if (rawPrice !== '') {
         if (!/^\d+$/.test(rawPrice)) {
           updateRowDraft(rowId, {
-            priceError: translate('settings:services.invalidPriceError'),
+            priceError: 'settings:services.invalidPriceError',
           })
           return 'error'
         }
         parsedPrice = Number(rawPrice)
+        if (!Number.isSafeInteger(parsedPrice) || parsedPrice > MAX_PRICE) {
+          updateRowDraft(rowId, {
+            priceError: 'settings:services.priceTooLargeError',
+          })
+          return 'error'
+        }
       }
 
       if (
@@ -467,18 +479,28 @@ export default function ServicesSection() {
   )
 
   const getNameValue = useCallback((r: ServiceEntryRow) => r.name, [])
-  const getNameError = useCallback((r: ServiceEntryRow) => r.nameError, [])
+  const getNameError = useCallback(
+    (r: ServiceEntryRow) =>
+      r.nameError ? t(r.nameError, { defaultValue: r.nameError }) : undefined,
+    [t],
+  )
   const getCatValue = useCallback((r: ServiceEntryRow) => r.category, [])
   const getPriceValue = useCallback((r: ServiceEntryRow) => r.priceRaw, [])
   const formatPriceDisplay = useCallback(
     (raw: string) => {
       const clean = raw.replace(/\s+/g, '').replace(/,/g, '').trim()
-      if (!/^\d+$/.test(clean)) return raw
+      if (!/^\d+$/.test(clean) || clean.length > 8) return raw
       return formatInteger(Number(clean), i18n.language)
     },
     [i18n.language],
   )
-  const getPriceError = useCallback((r: ServiceEntryRow) => r.priceError, [])
+  const getPriceError = useCallback(
+    (r: ServiceEntryRow) =>
+      r.priceError
+        ? t(r.priceError, { defaultValue: r.priceError })
+        : undefined,
+    [t],
+  )
 
   const columns: EntryTableColumn<ServiceEntryRow>[] = useMemo(
     () => [
@@ -532,6 +554,12 @@ export default function ServicesSection() {
       if (row.isNew) return { status: 'new' }
       if (row.nameError || row.priceError || row.isDirty) {
         return { status: 'new' }
+      }
+      if (row.isRejected) {
+        return {
+          status: 'rejected',
+          statusLabel: t('common:shell.needsAttentionTitle'),
+        }
       }
       if (row.hasNullSavedPrice) {
         return {
@@ -615,6 +643,7 @@ export default function ServicesSection() {
           isPersisted: true,
           isDirty: Boolean(d),
           isPending: pending,
+          isRejected: rejectedIds.has(s.id),
           hasNullSavedPrice: s.price === null,
         }
       })
@@ -635,6 +664,7 @@ export default function ServicesSection() {
           isPersisted: false,
           isDirty: false,
           isPending: true,
+          isRejected: rejectedIds.has(dId),
           hasNullSavedPrice: false,
         })
       }
@@ -652,6 +682,7 @@ export default function ServicesSection() {
         isPersisted: false,
         isDirty: Boolean(blank),
         isPending: false,
+        isRejected: false,
         hasNullSavedPrice: false,
       })
     }
@@ -664,6 +695,7 @@ export default function ServicesSection() {
     activeServices,
     drafts,
     pendingIds,
+    rejectedIds,
     blankRowId,
   ])
 
@@ -736,6 +768,7 @@ export default function ServicesSection() {
             statusHeader={t('settings:services.colStatus')}
             renderRowAction={renderRowAction}
             showMoreLabel={t('common:actions.showMore')}
+            pinLastRow={filter === 'all' && !search.trim()}
           />
         )}
       </div>

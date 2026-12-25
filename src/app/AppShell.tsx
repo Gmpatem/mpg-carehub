@@ -163,6 +163,10 @@ export function AppShell({
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
   const [setupOpen, setSetupOpen] = useState(false)
+  const [savedComputerConfig, setSavedComputerConfig] = useState<{
+    code: string
+    config: ComputerConfig
+  } | null>(null)
   const [restoringRoute, setRestoringRoute] = useState(false)
   const targetRestoreSubPathRef = useRef<string | null>(null)
   const [authSubFlow, setAuthSubFlow] = useState<AuthSubFlow>({
@@ -232,11 +236,17 @@ export function AppShell({
     lockNowRef.current = lockNow
   }, [lockNow])
 
+  const activeComputer =
+    authOverview?.computer ??
+    (savedComputerConfig?.code === normalizedCode
+      ? savedComputerConfig.config
+      : null)
+
   const activeStaffIdVal = unlockedStaff?.staff_id
   const activeStaffNameVal = unlockedStaff?.full_name
   const activeStaffUsernameVal = unlockedStaff?.username
   const activeStaffRolesVal = unlockedStaff?.roles
-  const activeDeviceIdVal = authOverview?.computer?.device_id || undefined
+  const activeDeviceIdVal = activeComputer?.device_id || undefined
   const outletContext = useMemo(
     () =>
       activeStaffIdVal &&
@@ -823,7 +833,7 @@ export function AppShell({
     person: LocalStaffAuthRecord,
     preloadedDraftPath?: string | null,
   ) => {
-    if (!authOverview?.computer) {
+    if (!activeComputer) {
       onUnlockedRolesChange?.(person.roles)
       setSetupOpen(true)
       setUnlockedStaff(person)
@@ -1094,7 +1104,7 @@ export function AppShell({
       return renderTopStripWrapper(null)
     }
 
-    if (setupOpen || !authOverview.computer) {
+    if (setupOpen || !activeComputer) {
       return renderTopStripWrapper(
         <Suspense fallback={null}>
           <LazyComputerSetupPage
@@ -1123,6 +1133,10 @@ export function AppShell({
               })
             }
             onFinished={(savedConfig) => {
+              setSavedComputerConfig({
+                code: normalizedCode,
+                config: savedConfig,
+              })
               setSetupOpen(false)
               void getHospitalSyncEngine(normalizedCode).triggerSyncNow()
               void navigatePersonToStart(unlockedStaff, savedConfig.department)
@@ -1154,9 +1168,8 @@ export function AppShell({
     unlockedStaff.roles,
     Boolean(clinicRecord?.is_sample),
   )
-  const deviceLabel =
-    authOverview?.computer?.label ?? t('shell.computerNameSample')
-  const deviceId = authOverview?.computer?.device_id ?? ''
+  const deviceLabel = activeComputer?.label ?? t('shell.computerNameSample')
+  const deviceId = activeComputer?.device_id ?? ''
   const clinicId = resolvedHospital?.id ?? ''
 
   const isUnlockedAdmin = unlockedStaff.roles.includes('admin')
@@ -1507,6 +1520,7 @@ export function AppShell({
               onOpenChange={setSyncDialogOpen}
               hospitalCode={normalizedCode}
               clinicId={clinicId}
+              clinicTimeZone={clinicRecord?.time_zone}
               deviceId={deviceId}
               currentStaff={{
                 staffId: unlockedStaff.staff_id,

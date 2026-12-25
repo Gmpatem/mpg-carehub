@@ -83,9 +83,16 @@ export function EditPatientDialog({
   }>({})
   const fullNameRef = useRef<HTMLInputElement>(null)
   const prevPatientRef = useRef<PatientRecord>(patient)
+  const latestPatientRef = useRef<PatientRecord>(patient)
   const dirtyRef = useRef<DirtyFields>({})
   const draftScreen = `patients_detail:${patient.id}`
   const draftTimerRef = useRef<number | null>(null)
+  const pendingDraftPayloadRef = useRef<Record<string, unknown> | null>(null)
+  const suppressFlushRef = useRef(false)
+
+  useEffect(() => {
+    latestPatientRef.current = patient
+  }, [patient])
 
   useEffect(() => {
     dirtyRef.current = dirtyFields
@@ -145,44 +152,109 @@ export function EditPatientDialog({
 
   useEffect(() => {
     if (!open || !staffId) return
+    suppressFlushRef.current = false
     let cancelled = false
     void readPersonDraft(hospitalCode, staffId, draftScreen).then((draft) => {
       if (cancelled || !draft) return
+      const curPatient = latestPatientRef.current
+      const d = draft.data
+      const hasExplicitDirty = Boolean(
+        d.dirty && typeof d.dirty === 'object' && !Array.isArray(d.dirty),
+      )
+      const explicitDirty = hasExplicitDirty ? (d.dirty as DirtyFields) : {}
       const restoredDirty: DirtyFields = {}
-      if (typeof draft.data.fullName === 'string') {
-        setFullName(draft.data.fullName)
-        restoredDirty.fullName = true
+
+      if (hasExplicitDirty) {
+        if (explicitDirty.fullName && typeof d.fullName === 'string') {
+          setFullName(d.fullName)
+          restoredDirty.fullName = true
+        }
+        if (explicitDirty.phone && typeof d.phone === 'string') {
+          setPhone(d.phone)
+          restoredDirty.phone = true
+        }
+        if (explicitDirty.sex && (d.sex === 'female' || d.sex === 'male')) {
+          setSex(d.sex)
+          restoredDirty.sex = true
+        }
+        if (explicitDirty.age) {
+          if (typeof d.age === 'string') setAge(d.age)
+          if (d.ageUnit === 'years' || d.ageUnit === 'months') {
+            setAgeUnit(d.ageUnit)
+          }
+          setAgeDirty(true)
+          restoredDirty.age = true
+        }
+        if (explicitDirty.address && typeof d.address === 'string') {
+          setAddress(d.address)
+          restoredDirty.address = true
+        }
+        if (explicitDirty.nextOfKin && typeof d.nextOfKin === 'string') {
+          setNextOfKin(d.nextOfKin)
+          restoredDirty.nextOfKin = true
+        }
+      } else {
+        // Legacy draft without explicit dirty map: only mark fields differing from the saved record
+        const savedFullName = curPatient.is_unknown_patient
+          ? ''
+          : curPatient.full_name
+        if (typeof d.fullName === 'string' && d.fullName !== savedFullName) {
+          setFullName(d.fullName)
+          restoredDirty.fullName = true
+        }
+        if (
+          typeof d.phone === 'string' &&
+          d.phone !== (curPatient.phone ?? '')
+        ) {
+          setPhone(d.phone)
+          restoredDirty.phone = true
+        }
+        const savedSex =
+          curPatient.sex === 'female' || curPatient.sex === 'male'
+            ? curPatient.sex
+            : ''
+        if ((d.sex === 'female' || d.sex === 'male') && d.sex !== savedSex) {
+          setSex(d.sex)
+          restoredDirty.sex = true
+        }
+        const curAge = ageFromBirthDate(
+          curPatient.birth_date,
+          new Date(),
+          clinicTimeZone,
+        )
+        const savedAgeStr = curAge ? String(curAge.value) : ''
+        const savedAgeUnit = curAge?.unit ?? 'years'
+        const draftAgeStr = typeof d.age === 'string' ? d.age : savedAgeStr
+        const draftAgeUnit =
+          d.ageUnit === 'years' || d.ageUnit === 'months'
+            ? d.ageUnit
+            : savedAgeUnit
+        if (
+          d.ageDirty === true ||
+          draftAgeStr !== savedAgeStr ||
+          draftAgeUnit !== savedAgeUnit
+        ) {
+          setAge(draftAgeStr)
+          setAgeUnit(draftAgeUnit)
+          setAgeDirty(true)
+          restoredDirty.age = true
+        }
+        if (
+          typeof d.address === 'string' &&
+          d.address !== (curPatient.address ?? '')
+        ) {
+          setAddress(d.address)
+          restoredDirty.address = true
+        }
+        if (
+          typeof d.nextOfKin === 'string' &&
+          d.nextOfKin !== (curPatient.next_of_kin ?? '')
+        ) {
+          setNextOfKin(d.nextOfKin)
+          restoredDirty.nextOfKin = true
+        }
       }
-      if (typeof draft.data.phone === 'string') {
-        setPhone(draft.data.phone)
-        restoredDirty.phone = true
-      }
-      if (draft.data.sex === 'female' || draft.data.sex === 'male') {
-        setSex(draft.data.sex)
-        restoredDirty.sex = true
-      }
-      if (typeof draft.data.age === 'string') {
-        setAge(draft.data.age)
-        restoredDirty.age = true
-      }
-      if (draft.data.ageUnit === 'years' || draft.data.ageUnit === 'months') {
-        setAgeUnit(draft.data.ageUnit)
-      }
-      if (typeof draft.data.ageDirty === 'boolean') {
-        setAgeDirty(draft.data.ageDirty)
-        if (draft.data.ageDirty) restoredDirty.age = true
-      }
-      if (typeof draft.data.address === 'string') {
-        setAddress(draft.data.address)
-        restoredDirty.address = true
-      }
-      if (typeof draft.data.nextOfKin === 'string') {
-        setNextOfKin(draft.data.nextOfKin)
-        restoredDirty.nextOfKin = true
-      }
-      if (draft.data.dirty && typeof draft.data.dirty === 'object') {
-        Object.assign(restoredDirty, draft.data.dirty as DirtyFields)
-      }
+
       setDirtyFields(restoredDirty)
       dirtyRef.current = restoredDirty
       window.requestAnimationFrame(() => {
@@ -192,7 +264,7 @@ export function EditPatientDialog({
     return () => {
       cancelled = true
     }
-  }, [open, hospitalCode, staffId, draftScreen])
+  }, [open, hospitalCode, staffId, draftScreen, clinicTimeZone])
 
   const scheduleDraft = useCallback(
     (next: {
@@ -207,27 +279,52 @@ export function EditPatientDialog({
       dirty: DirtyFields
     }) => {
       if (!staffId) return
+      const payload: Record<string, unknown> = {
+        open: true,
+        dirty: next.dirty,
+      }
+      if (next.dirty.fullName) payload.fullName = next.fullName
+      if (next.dirty.phone) payload.phone = next.phone
+      if (next.dirty.sex) payload.sex = next.sex
+      if (next.dirty.age || next.ageDirty) {
+        payload.age = next.age
+        payload.ageUnit = next.ageUnit
+        payload.ageDirty = next.ageDirty
+      }
+      if (next.dirty.address) payload.address = next.address
+      if (next.dirty.nextOfKin) payload.nextOfKin = next.nextOfKin
+
+      pendingDraftPayloadRef.current = payload
       if (draftTimerRef.current !== null) {
         window.clearTimeout(draftTimerRef.current)
       }
       draftTimerRef.current = window.setTimeout(() => {
         draftTimerRef.current = null
-        void savePersonDraft(hospitalCode, staffId, draftScreen, {
-          open: true,
-          ...next,
-        })
-      }, 100)
+        pendingDraftPayloadRef.current = null
+        void savePersonDraft(hospitalCode, staffId, draftScreen, payload)
+      }, 40)
     },
     [hospitalCode, staffId, draftScreen],
   )
 
   useEffect(() => {
-    return () => {
+    const flushPending = () => {
+      if (suppressFlushRef.current || !staffId) return
+      const pending = pendingDraftPayloadRef.current
+      if (!pending) return
       if (draftTimerRef.current !== null) {
         window.clearTimeout(draftTimerRef.current)
+        draftTimerRef.current = null
       }
+      pendingDraftPayloadRef.current = null
+      void savePersonDraft(hospitalCode, staffId, draftScreen, pending)
     }
-  }, [])
+    window.addEventListener('pagehide', flushPending)
+    return () => {
+      window.removeEventListener('pagehide', flushPending)
+      flushPending()
+    }
+  }, [hospitalCode, staffId, draftScreen])
 
   useEffect(() => {
     if (!open) return
@@ -320,6 +417,8 @@ export function EditPatientDialog({
           payload.birth_date_is_estimated = latest.birth_date_is_estimated
         }
 
+        suppressFlushRef.current = true
+        pendingDraftPayloadRef.current = null
         if (draftTimerRef.current !== null) {
           window.clearTimeout(draftTimerRef.current)
           draftTimerRef.current = null
@@ -334,13 +433,27 @@ export function EditPatientDialog({
         onOpenChange(false)
         onSaved()
       } catch {
+        suppressFlushRef.current = false
         setErrors({ server: t('patients:saveFailed') })
       }
     })
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) {
+          suppressFlushRef.current = true
+          pendingDraftPayloadRef.current = null
+          if (draftTimerRef.current !== null) {
+            window.clearTimeout(draftTimerRef.current)
+            draftTimerRef.current = null
+          }
+        }
+        onOpenChange(nextOpen)
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('patients:editDetails')}</DialogTitle>

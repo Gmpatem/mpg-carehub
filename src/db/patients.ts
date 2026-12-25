@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
-import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
+import {
+  getHospitalDb,
+  subscribeHospitalDbChanges,
+  subscribePatientsChanges,
+} from '@/db/database'
 import type {
   BedStayRecord,
   BillItemRecord,
@@ -52,6 +56,171 @@ function intersectPrimaryKeySets(lists: readonly string[][]): string[] {
     }
   }
   return result
+}
+
+function extractExactNumberCandidates(cleanQuery: string): string[] {
+  const m = /^(?:p-?)?(\d+)$/i.exec(cleanQuery.trim())
+  if (!m) return []
+  const rawDigits = m[1]
+  const trimmed = rawDigits.replace(/^0+/, '') || '0'
+  const seqNum = Number(trimmed)
+  const candidates = new Set<string>([
+    cleanQuery.trim().toUpperCase(),
+    `P-${rawDigits}`,
+    `P-${trimmed}`,
+  ])
+  if (Number.isSafeInteger(seqNum) && seqNum >= 1) {
+    candidates.add(formatPatientNumber(seqNum))
+  }
+  return Array.from(candidates)
+}
+
+function buildSearchMatchComparator(
+  exactIds: Set<string>,
+  queryLower: string,
+): (a: PatientRecord, b: PatientRecord) => number {
+  return (a, b) => {
+    const rank = (p: PatientRecord) => {
+      if (exactIds.has(p.id)) return 0
+      if (p.patient_number.toLowerCase().includes(queryLower)) return 1
+      return 2
+    }
+    const ra = rank(a)
+    const rb = rank(b)
+    if (ra !== rb) return ra - rb
+    return comparePatientOrderNewestFirst(a, b)
+  }
+}
+
+async function resolveMatchedSetResult(
+  db: ReturnType<typeof getHospitalDb>,
+  matchedSet: Set<string>,
+  exactRows: readonly PatientRecord[],
+  exactIds: Set<string>,
+  tokens: readonly string[],
+  phoneDigits: string,
+  hasLetters: boolean,
+  limit: number,
+  verifyThreshold: number,
+  compareSearchMatches: (a: PatientRecord, b: PatientRecord) => number,
+  recentKeysPromise?: Promise<string[]>,
+): Promise<{
+  patients: PatientRecord[]
+  totalCount: number
+  hasMore: boolean
+}> {
+  if (matchedSet.size === 0) {
+    return { patients: [], totalCount: 0, hasMore: false }
+  }
+  if (matchedSet.size <= verifyThreshold) {
+    const rows = (await db.patients.bulkGet(Array.from(matchedSet))).filter(
+      (row): row is PatientRecord => Boolean(row),
+    )
+    const verified = rows.filter(
+      (p) =>
+        exactIds.has(p.id) ||
+        matchesAllTokens(p, tokens, phoneDigits, hasLetters),
+    )
+    verified.sort(compareSearchMatches)
+    return {
+      patients: verified.slice(0, limit),
+      totalCount: verified.length,
+      hasMore: verified.length > limit,
+    }
+  }
+  const patients = await pickNewestMatchingRows(
+    db,
+    matchedSet,
+    exactRows,
+    limit,
+    compareSearchMatches,
+    recentKeysPromise,
+  )
+  return {
+    patients,
+    totalCount: matchedSet.size,
+    hasMore: matchedSet.size > limit,
+  }
+}
+
+async function pickNewestMatchingRows(
+  db: ReturnType<typeof getHospitalDb>,
+  matchedSet: Set<string>,
+  exactRows: readonly PatientRecord[],
+  limit: number,
+  compareSearchMatches: (a: PatientRecord, b: PatientRecord) => number,
+  recentKeysPromise?: Promise<string[]>,
+): Promise<PatientRecord[]> {
+  const exactIds = new Set(exactRows.map((r) => r.id))
+  const remainingNeed = Math.max(0, limit - exactRows.length)
+  if (remainingNeed === 0) {
+    return exactRows.slice(0, limit)
+  }
+
+  const pickedIds: string[] = []
+  const recentKeys = await (recentKeysPromise ??
+    db.patients.orderBy('created_at').reverse().limit(500).primaryKeys())
+  for (const id of recentKeys) {
+    if (matchedSet.has(id) && !exactIds.has(id)) {
+      pickedIds.push(id)
+      if (pickedIds.length >= remainingNeed) break
+    }
+  }
+
+  if (
+    pickedIds.length < remainingNeed &&
+    pickedIds.length >= Math.ceil(remainingNeed / 6)
+  ) {
+    pickedIds.length = 0
+    const top3000 = await db.patients
+      .orderBy('created_at')
+      .reverse()
+      .limit(3000)
+      .primaryKeys()
+    for (const id of top3000) {
+      if (matchedSet.has(id) && !exactIds.has(id)) {
+        pickedIds.push(id)
+        if (pickedIds.length >= remainingNeed) break
+      }
+    }
+  }
+
+  if (pickedIds.length < remainingNeed) {
+    if (matchedSet.size <= 300) {
+      const candidateIds = Array.from(matchedSet).filter(
+        (id) => !exactIds.has(id),
+      )
+      const allMatchedRows = (await db.patients.bulkGet(candidateIds)).filter(
+        (row): row is PatientRecord => Boolean(row),
+      )
+      const combined = [...exactRows, ...allMatchedRows]
+      combined.sort(compareSearchMatches)
+      return combined.slice(0, limit)
+    }
+
+    pickedIds.length = 0
+    const allAscIds = await db.patients.orderBy('created_at').primaryKeys()
+    for (
+      let i = allAscIds.length - 1;
+      i >= 0 && pickedIds.length < remainingNeed;
+      i -= 1
+    ) {
+      const id = allAscIds[i]
+      if (matchedSet.has(id) && !exactIds.has(id)) {
+        pickedIds.push(id)
+      }
+    }
+  }
+
+  const tailRows =
+    pickedIds.length > 0
+      ? (await db.patients.bulkGet(pickedIds)).filter(
+          (row): row is PatientRecord => Boolean(row),
+        )
+      : []
+  const combined = [...exactRows, ...tailRows]
+  combined.sort(compareSearchMatches)
+  return combined.slice(0, limit)
 }
 
 function matchesAllTokens(
@@ -131,294 +300,292 @@ export function usePatientsPageList(
   useEffect(() => {
     if (!valid) return
     void reindexPatientSearchTokensIfPending(normalized)
-    return subscribeHospitalDbChanges(normalized, () => {
-      setRemoteTick((prev) => prev + 1)
-    })
+    const bump = () => setRemoteTick((prev) => prev + 1)
+    const unsubRemote = subscribeHospitalDbChanges(normalized, bump)
+    const unsubLocal = subscribePatientsChanges(normalized, bump)
+    return () => {
+      unsubRemote()
+      unsubLocal()
+    }
   }, [normalized, valid])
 
-  const baseSnapshot = useLiveQuery(async () => {
+  const [baseSnapshot, setBaseSnapshot] = useState<
+    | {
+        patients: PatientRecord[]
+        markById: Map<string, 'waiting' | 'rejected'>
+        hasMore: boolean
+        totalCount: number
+      }
+    | undefined
+  >(undefined)
+
+  useEffect(() => {
     if (!valid) {
-      return {
-        patients: [] as PatientRecord[],
-        markById: new Map<string, 'waiting' | 'rejected'>(),
+      setBaseSnapshot({
+        patients: [],
+        markById: new Map(),
         hasMore: false,
         totalCount: 0,
-      }
+      })
+      return
     }
-    const db = getHospitalDb(normalized)
-    const cleanQuery = query.trim()
+    let cancelled = false
+    const run = async () => {
+      const db = getHospitalDb(normalized)
+      const cleanQuery = query.trim()
 
-    let patients: PatientRecord[] = []
-    let hasMore = false
-    let totalCount: number | null = null
+      let patients: PatientRecord[] = []
+      let hasMore = false
+      let totalCount: number | null = null
 
-    if (!cleanQuery) {
-      const [cnt, fetched] = await Promise.all([
-        db.patients.count(),
-        db.patients
-          .orderBy('created_at')
-          .reverse()
-          .limit(limit + 1)
-          .toArray(),
-      ])
-      lastTotalCountRef.current = cnt
-      totalCount = cnt
-      hasMore = fetched.length > limit
-      patients = hasMore ? fetched.slice(0, limit) : fetched
-      patients.sort(comparePatientOrderNewestFirst)
-    } else {
-      const { tokens, phoneDigits } = tokenizePatientSearchQuery(cleanQuery)
-      const hasLetters = /[a-z]/i.test(normalizePatientSearchText(cleanQuery))
-      const prefixes =
-        !hasLetters && phoneDigits.length >= 4
-          ? [phoneDigits]
-          : Array.from(new Set(tokens))
+      const pendingMarksPromise = db.pending_marks
+        .where('table')
+        .equals('patients')
+        .limit(150)
+        .toArray()
 
-      const compareSearchMatches = (a: PatientRecord, b: PatientRecord) => {
-        const numMatchA = a.patient_number
-          .toLowerCase()
-          .includes(cleanQuery.toLowerCase())
-          ? 0
-          : 1
-        const numMatchB = b.patient_number
-          .toLowerCase()
-          .includes(cleanQuery.toLowerCase())
-          ? 0
-          : 1
-        if (numMatchA !== numMatchB) return numMatchA - numMatchB
-        return comparePatientOrderNewestFirst(a, b)
-      }
-
-      if (prefixes.length === 0) {
-        patients = []
-        totalCount = 0
-        hasMore = false
+      if (!cleanQuery) {
+        const [cnt, fetched] = await Promise.all([
+          db.patients.count(),
+          db.patients
+            .orderBy('created_at')
+            .reverse()
+            .limit(limit + 1)
+            .toArray(),
+        ])
+        lastTotalCountRef.current = cnt
+        totalCount = cnt
+        hasMore = fetched.length > limit
+        patients = hasMore ? fetched.slice(0, limit) : fetched
+        patients.sort(comparePatientOrderNewestFirst)
       } else {
-        const limitedPerToken = await Promise.all(
-          prefixes.map((tok) =>
+        const { tokens, phoneDigits } = tokenizePatientSearchQuery(cleanQuery)
+        const hasLetters = /[a-z]/i.test(normalizePatientSearchText(cleanQuery))
+        const prefixes =
+          !hasLetters && phoneDigits.length >= 4
+            ? [phoneDigits]
+            : Array.from(new Set(tokens))
+        const exactCandidates = extractExactNumberCandidates(cleanQuery)
+        const exactRowsPromise =
+          exactCandidates.length > 0
+            ? db.patients
+                .where('patient_number')
+                .anyOf(exactCandidates)
+                .toArray()
+            : Promise.resolve([] as PatientRecord[])
+        const queryLower = cleanQuery.toLowerCase()
+
+        if (prefixes.length === 0) {
+          const exactRows = await exactRowsPromise
+          const exactIds = new Set(exactRows.map((r) => r.id))
+          const compareSearchMatches = buildSearchMatchComparator(
+            exactIds,
+            queryLower,
+          )
+          patients = [...exactRows].sort(compareSearchMatches).slice(0, limit)
+          totalCount = exactRows.length
+          hasMore = exactRows.length > limit
+        } else if (prefixes.length === 1) {
+          const [exactRows, keys, recentKeys] = await Promise.all([
+            exactRowsPromise,
             db.patients
               .where('search_tokens')
-              .startsWith(tok)
-              .limit(300)
-              .primaryKeys(),
-          ),
-        )
-
-        if (limitedPerToken.some((list) => list.length === 0)) {
-          patients = []
-          totalCount = 0
-          hasMore = false
-        } else {
-          let smallestIdx = -1
-          let smallestLen = 300
-          for (let i = 0; i < limitedPerToken.length; i += 1) {
-            if (limitedPerToken[i].length < smallestLen) {
-              smallestLen = limitedPerToken[i].length
-              smallestIdx = i
-            }
-          }
-
-          if (smallestIdx !== -1) {
-            const candidateIds = Array.from(
-              new Set(limitedPerToken[smallestIdx]),
-            )
-            const rows = (await db.patients.bulkGet(candidateIds)).filter(
-              (row): row is PatientRecord => Boolean(row),
-            )
-            const verified = rows.filter((p) =>
-              matchesAllTokens(p, tokens, phoneDigits, hasLetters),
-            )
-            verified.sort(compareSearchMatches)
-            totalCount = verified.length
-            hasMore = verified.length > limit
-            patients = verified.slice(0, limit)
-          } else if (prefixes.length === 1) {
-            const tokCount = await db.patients
-              .where('search_tokens')
               .startsWith(prefixes[0])
-              .count()
-            if (tokCount <= 2000) {
-              const keys = await db.patients
+              .primaryKeys(),
+            db.patients
+              .orderBy('created_at')
+              .reverse()
+              .limit(500)
+              .primaryKeys(),
+          ])
+          const exactIds = new Set(exactRows.map((r) => r.id))
+          const compareSearchMatches = buildSearchMatchComparator(
+            exactIds,
+            queryLower,
+          )
+          const matchedSet = new Set(keys)
+          for (const row of exactRows) {
+            matchedSet.add(row.id)
+          }
+          const resolved = await resolveMatchedSetResult(
+            db,
+            matchedSet,
+            exactRows,
+            exactIds,
+            tokens,
+            phoneDigits,
+            hasLetters,
+            limit,
+            matchedSet.size <= 160 ? matchedSet.size : limit,
+            compareSearchMatches,
+            Promise.resolve(recentKeys),
+          )
+          patients = resolved.patients
+          totalCount = resolved.totalCount
+          hasMore = resolved.hasMore
+        } else {
+          const pairKey =
+            prefixes.length === 2 &&
+            hasLetters &&
+            !/\d/.test(prefixes[0]) &&
+            !/\d/.test(prefixes[1])
+              ? `\u0001${prefixes[0]} ${prefixes[1]}`
+              : null
+
+          const pairKeysPromise = pairKey
+            ? db.patients
                 .where('search_tokens')
-                .startsWith(prefixes[0])
+                .startsWith(pairKey)
                 .primaryKeys()
-              const uniqueIds = Array.from(new Set(keys))
-              totalCount = uniqueIds.length
-              hasMore = uniqueIds.length > limit
-              if (uniqueIds.length <= 500) {
-                const rows = (await db.patients.bulkGet(uniqueIds)).filter(
-                  (row): row is PatientRecord => Boolean(row),
-                )
-                const verified = rows.filter((p) =>
-                  matchesAllTokens(p, tokens, phoneDigits, hasLetters),
-                )
-                verified.sort(compareSearchMatches)
-                totalCount = verified.length
-                hasMore = verified.length > limit
-                patients = verified.slice(0, limit)
-              } else {
-                const matchedSet = new Set(uniqueIds)
-                const topRows: PatientRecord[] = []
-                const targetCount = limit + 32
-                await db.patients
-                  .orderBy('created_at')
-                  .reverse()
-                  .until(() => topRows.length >= targetCount)
-                  .each((row) => {
-                    if (matchedSet.has(row.id)) {
-                      topRows.push(row)
-                    }
-                  })
-                topRows.sort(compareSearchMatches)
-                patients = topRows.slice(0, limit)
-              }
-            } else {
-              totalCount = tokCount
-              hasMore = tokCount > limit
-              const topRows: PatientRecord[] = []
-              const targetCount = limit + 32
-              await db.patients
-                .orderBy('created_at')
-                .reverse()
-                .until(() => topRows.length >= targetCount)
-                .each((row) => {
-                  if (matchesAllTokens(row, tokens, phoneDigits, hasLetters)) {
-                    topRows.push(row)
-                  }
-                })
-              topRows.sort(compareSearchMatches)
-              patients = topRows.slice(0, limit)
-            }
+            : Promise.resolve(null as string[] | null)
+
+          const [exactRows, pairKeys] = await Promise.all([
+            exactRowsPromise,
+            pairKeysPromise,
+          ])
+          const exactIds = new Set(exactRows.map((r) => r.id))
+          const compareSearchMatches = buildSearchMatchComparator(
+            exactIds,
+            queryLower,
+          )
+
+          if (pairKeys && pairKeys.length > 0) {
+            const matchedSet = new Set(pairKeys)
+            for (const row of exactRows) matchedSet.add(row.id)
+            const resolved = await resolveMatchedSetResult(
+              db,
+              matchedSet,
+              exactRows,
+              exactIds,
+              tokens,
+              phoneDigits,
+              hasLetters,
+              limit,
+              limit,
+              compareSearchMatches,
+            )
+            patients = resolved.patients
+            totalCount = resolved.totalCount
+            hasMore = resolved.hasMore
           } else {
-            const perTokenIds = await Promise.all(
+            const multiLimit = 600
+            const limitedPerToken = await Promise.all(
               prefixes.map((tok) =>
                 db.patients
                   .where('search_tokens')
                   .startsWith(tok)
+                  .limit(multiLimit)
                   .primaryKeys(),
               ),
             )
-            const matchedIds = intersectPrimaryKeySets(perTokenIds)
-            totalCount = matchedIds.length
-            hasMore = matchedIds.length > limit
 
-            if (matchedIds.length === 0) {
-              patients = []
-            } else if (matchedIds.length <= 500) {
-              const rows = (await db.patients.bulkGet(matchedIds)).filter(
-                (row): row is PatientRecord => Boolean(row),
-              )
-              const verified = rows.filter((p) =>
-                matchesAllTokens(p, tokens, phoneDigits, hasLetters),
-              )
-              verified.sort(compareSearchMatches)
-              totalCount = verified.length
-              hasMore = verified.length > limit
-              patients = verified.slice(0, limit)
-            } else if (prefixes.length === 1) {
-              const tokCount = await db.patients
-                .where('search_tokens')
-                .startsWith(prefixes[0])
-                .count()
-              if (tokCount <= 2000) {
-                const keys = await db.patients
-                  .where('search_tokens')
-                  .startsWith(prefixes[0])
-                  .primaryKeys()
-                const uniqueIds = Array.from(new Set(keys))
-                totalCount = uniqueIds.length
-                hasMore = uniqueIds.length > limit
-                if (uniqueIds.length <= 500) {
-                  const rows = (await db.patients.bulkGet(uniqueIds)).filter(
-                    (row): row is PatientRecord => Boolean(row),
-                  )
-                  const verified = rows.filter((p) =>
-                    matchesAllTokens(p, tokens, phoneDigits, hasLetters),
-                  )
-                  verified.sort(compareSearchMatches)
-                  totalCount = verified.length
-                  hasMore = verified.length > limit
-                  patients = verified.slice(0, limit)
-                } else {
-                  const matchedSet = new Set(uniqueIds)
-                  const topRows: PatientRecord[] = []
-                  const targetCount = limit + 32
-                  await db.patients
-                    .orderBy('created_at')
-                    .reverse()
-                    .until(() => topRows.length >= targetCount)
-                    .each((row) => {
-                      if (matchedSet.has(row.id)) {
-                        topRows.push(row)
-                      }
-                    })
-                  topRows.sort(compareSearchMatches)
-                  patients = topRows.slice(0, limit)
-                }
-              } else {
-                totalCount = tokCount
-                hasMore = tokCount > limit
-                const topRows: PatientRecord[] = []
-                const targetCount = limit + 32
-                await db.patients
-                  .orderBy('created_at')
-                  .reverse()
-                  .until(() => topRows.length >= targetCount)
-                  .each((row) => {
-                    if (
-                      matchesAllTokens(row, tokens, phoneDigits, hasLetters)
-                    ) {
-                      topRows.push(row)
-                    }
-                  })
-                topRows.sort(compareSearchMatches)
-                patients = topRows.slice(0, limit)
-              }
+            if (limitedPerToken.some((list) => list.length === 0)) {
+              patients = [...exactRows]
+                .sort(compareSearchMatches)
+                .slice(0, limit)
+              totalCount = exactRows.length
+              hasMore = exactRows.length > limit
             } else {
-              const matchedSet = new Set(matchedIds)
-              const topRows: PatientRecord[] = []
-              const targetCount = limit + 32
-              await db.patients
-                .orderBy('created_at')
-                .reverse()
-                .until(() => topRows.length >= targetCount)
-                .each((row) => {
-                  if (matchedSet.has(row.id)) {
-                    topRows.push(row)
-                  }
-                })
-              topRows.sort(compareSearchMatches)
-              patients = topRows.slice(0, limit)
+              let smallestIdx = -1
+              let smallestLen = multiLimit
+              for (let i = 0; i < limitedPerToken.length; i += 1) {
+                if (limitedPerToken[i].length < smallestLen) {
+                  smallestLen = limitedPerToken[i].length
+                  smallestIdx = i
+                }
+              }
+
+              if (smallestIdx !== -1) {
+                const candidateSet = new Set(limitedPerToken[smallestIdx])
+                for (const row of exactRows) candidateSet.add(row.id)
+                const resolved = await resolveMatchedSetResult(
+                  db,
+                  candidateSet,
+                  exactRows,
+                  exactIds,
+                  tokens,
+                  phoneDigits,
+                  hasLetters,
+                  limit,
+                  candidateSet.size + 1,
+                  compareSearchMatches,
+                )
+                patients = resolved.patients
+                totalCount = resolved.totalCount
+                hasMore = resolved.hasMore
+              } else {
+                const perTokenIds = await Promise.all(
+                  prefixes.map((tok) =>
+                    db.patients
+                      .where('search_tokens')
+                      .startsWith(tok)
+                      .primaryKeys(),
+                  ),
+                )
+                const matchedSet = new Set(intersectPrimaryKeySets(perTokenIds))
+                for (const row of exactRows) matchedSet.add(row.id)
+                const resolved = await resolveMatchedSetResult(
+                  db,
+                  matchedSet,
+                  exactRows,
+                  exactIds,
+                  tokens,
+                  phoneDigits,
+                  hasLetters,
+                  limit,
+                  500,
+                  compareSearchMatches,
+                )
+                patients = resolved.patients
+                totalCount = resolved.totalCount
+                hasMore = resolved.hasMore
+              }
             }
           }
         }
       }
-    }
 
-    if (patients.length === 0) {
-      return {
-        patients: [] as PatientRecord[],
-        markById: new Map<string, 'waiting' | 'rejected'>(),
-        hasMore,
-        totalCount: totalCount ?? lastTotalCountRef.current,
+      if (patients.length === 0) {
+        if (!cancelled) {
+          setBaseSnapshot({
+            patients: [] as PatientRecord[],
+            markById: new Map<string, 'waiting' | 'rejected'>(),
+            hasMore,
+            totalCount: totalCount ?? lastTotalCountRef.current,
+          })
+        }
+        return
+      }
+
+      const patientIds = patients.map((p) => p.id)
+      const preloadedMarks = await pendingMarksPromise
+      const marks =
+        preloadedMarks.length < 150
+          ? preloadedMarks
+          : await db.pending_marks.bulkGet(
+              patientIds.map((id) => `patients:${id}`),
+            )
+      const markById = new Map<string, 'waiting' | 'rejected'>()
+      const patientIdSet = new Set(patientIds)
+      for (const m of marks) {
+        if (m && patientIdSet.has(m.record_id)) {
+          markById.set(m.record_id, m.status)
+        }
+      }
+
+      if (!cancelled) {
+        setBaseSnapshot({
+          patients,
+          markById,
+          hasMore,
+          totalCount:
+            totalCount ?? Math.max(lastTotalCountRef.current, patients.length),
+        })
       }
     }
-
-    const patientIds = patients.map((p) => p.id)
-    const marks = await db.pending_marks.bulkGet(
-      patientIds.map((id) => `patients:${id}`),
-    )
-    const markById = new Map<string, 'waiting' | 'rejected'>()
-    for (const m of marks) {
-      if (m) markById.set(m.record_id, m.status)
-    }
-
-    return {
-      patients,
-      markById,
-      hasMore,
-      totalCount:
-        totalCount ?? Math.max(lastTotalCountRef.current, patients.length),
+    void run()
+    return () => {
+      cancelled = true
     }
   }, [normalized, valid, query, limit, remoteTick])
 
@@ -434,7 +601,7 @@ export function usePatientsPageList(
     }
     const timer = globalThis.setTimeout(() => {
       setSettledIdsKey(patientIdsKey)
-    }, 60)
+    }, 450)
     return () => {
       globalThis.clearTimeout(timer)
     }

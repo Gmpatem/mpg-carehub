@@ -49,6 +49,7 @@
     "deactivatedMakerBody": "Ce compte est désactivé et cette modification ne peut pas être envoyée.",
     "needsAttentionMakerHint": "Quand un administrateur a corrigé la cause, appuyez sur Réessayer.",
     "needsAttentionAdminHint": "Corrigez d'abord la cause si possible : Paramètres, Personnel. Ensuite {{name}} peut appuyer sur Réessayer.",
+    "needsAttentionBarcodeHint": "Retirez d'abord le code-barres de l'autre produit ou appuyez sur Écarter.",
     "setAsideButton": "Écarter",
     "setAsideTitle": "Écarter cette modification ?",
     "setAsideBody": "Elle ne sera pas enregistrée et sera retirée de cet ordinateur. Le journal d'activité la garde avec votre motif.",

@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
-import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
+import {
+  getHospitalDb,
+  subscribeDeviceMetaChanges,
+  subscribeHospitalDbChanges,
+} from '@/db/database'
 import type {
   ComputerConfig,
   DeviceRecord,
@@ -48,9 +52,13 @@ export function useAuthOverview(
 
   useEffect(() => {
     if (!valid) return
-    return subscribeHospitalDbChanges(normalized, () => {
-      setTick((prev) => prev + 1)
-    })
+    const bump = () => setTick((prev) => prev + 1)
+    const unsubRemote = subscribeHospitalDbChanges(normalized, bump)
+    const unsubLocalMeta = subscribeDeviceMetaChanges(normalized, bump)
+    return () => {
+      unsubRemote()
+      unsubLocalMeta()
+    }
   }, [normalized, valid])
 
   const reactiveCore = useLiveQuery(async () => {
