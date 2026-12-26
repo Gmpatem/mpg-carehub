@@ -261,6 +261,8 @@ export function AppShell({
   )
 
   const lockNow = useCallback(() => {
+    appFeedback.clear()
+    setBellOpen(false)
     setStaffDialogOpen(false)
     setMobileMenuOpen(false)
     setSyncDialogOpen(false)
