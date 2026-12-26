@@ -650,7 +650,13 @@ export function ProductStockView() {
                           new Set(movementRows.map((r) => r.kind)),
                         ).map((k) => ({
                           value: k,
-                          label: k,
+                          label: t(`inventory:product.moveKinds.${k}`, {
+                            department: '',
+                            reason: '',
+                            defaultValue: k,
+                          })
+                            .replace(/\s*\(\s*\)\s*$/, '')
+                            .trim(),
                         })),
                       ]}
                     />
