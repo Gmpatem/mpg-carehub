@@ -19,6 +19,7 @@ export function PaymentSavedDialog({
   payment,
   currency,
   onPrintAgain,
+  onTakeRest,
   onDispenseNow,
   onNewBill,
   onBackToCashier,
@@ -28,6 +29,7 @@ export function PaymentSavedDialog({
   payment: PaymentRecord | null
   currency: string
   onPrintAgain: () => void
+  onTakeRest?: () => void
   onDispenseNow?: () => void
   onNewBill: () => void
   onBackToCashier: () => void
@@ -82,6 +84,11 @@ export function PaymentSavedDialog({
           <Button type="button" variant="other" onClick={onPrintAgain}>
             {t('cashier:payment.printAgain')}
           </Button>
+          {onTakeRest ? (
+            <Button type="button" variant="other" onClick={onTakeRest}>
+              {t('cashier:bill.mobileMoney.takeTheRest')}
+            </Button>
+          ) : null}
           <Button type="button" variant="other" onClick={onBackToCashier}>
             {t('cashier:payment.backToCashier')}
           </Button>

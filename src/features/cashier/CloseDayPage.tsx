@@ -1,3 +1,4 @@
+import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
@@ -156,6 +157,18 @@ function CloseDayPageContent() {
   const cashHandoverEnabled = clinic?.cash_handover_enabled !== false
   const unfinishedDrafts = useUnfinishedBillDrafts(normalizedCode, staffId)
   const syncSnap = useSyncSnapshot(normalizedCode)
+  const waitingRequestsCount = useLiveQuery(
+    async () => {
+      if (!normalizedCode || !clinicId || !staffId) return 0
+      return getHospitalDb(normalizedCode)
+        .payment_requests.where('clinic_id')
+        .equals(clinicId)
+        .filter((r) => r.asked_by === staffId && r.state === 'waiting')
+        .count()
+    },
+    [normalizedCode, clinicId, staffId],
+    0,
+  )
 
   const [countedStr, setCountedStr] = useState('')
   const [note, setNote] = useState('')
@@ -318,6 +331,17 @@ function CloseDayPageContent() {
   }
 
   const notices: React.ReactNode[] = []
+  if (isCashier && waitingRequestsCount > 0) {
+    notices.push(
+      <Notice
+        key="waiting-mobile-money"
+        tone="info"
+        title={t('cashier:bill.mobileMoney.stillWaitingCloseDay', {
+          count: waitingRequestsCount,
+        })}
+      />,
+    )
+  }
   if (unfinishedDrafts.length > 0) {
     notices.push(
       <Notice

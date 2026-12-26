@@ -23,6 +23,7 @@ import {
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { computeChangeDue } from '@/rules/cashier'
+import type { PaymentRequestRecord } from '@/db/types'
 
 export interface TakePaymentDialogProps {
   open: boolean
@@ -30,6 +31,11 @@ export interface TakePaymentDialogProps {
   currency: string
   timeZone?: string | null
   clinicMethods: readonly string[]
+  requestMethods?: readonly string[]
+  isOnline?: boolean
+  isSample?: boolean
+  patientPhone?: string | null
+  waitingRequest?: PaymentRequestRecord | null
   amountDue: number
   isWalkIn: boolean
   isEmergency: boolean
@@ -40,6 +46,13 @@ export interface TakePaymentDialogProps {
     reference: string | null
     takenAtIso: string
   }) => Promise<void>
+  onSendMobileRequest?: (input: {
+    method: string
+    amount: number
+    phone: string
+    confirmReplace: boolean
+  }) => Promise<{ ok: boolean; error?: string }>
+  onOpenWaitingRequest?: () => void
 }
 
 export function TakePaymentDialog({
@@ -48,11 +61,18 @@ export function TakePaymentDialog({
   currency,
   timeZone,
   clinicMethods,
+  requestMethods = [],
+  isOnline = true,
+  isSample = false,
+  patientPhone,
+  waitingRequest,
   amountDue,
   isWalkIn,
   isEmergency,
   isAdmitted = false,
   onSavePayment,
+  onSendMobileRequest,
+  onOpenWaitingRequest,
 }: TakePaymentDialogProps) {
   const { t, i18n } = useTranslation(['cashier', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
@@ -60,6 +80,8 @@ export function TakePaymentDialog({
   const initialBalanceRef = useRef(initialDue)
   const [amountStr, setAmountStr] = useState(String(initialDue))
   const [method, setMethod] = useState(clinicMethods[0] ?? 'cash')
+  const [phoneStr, setPhoneStr] = useState(patientPhone ?? '')
+  const [manualMode, setManualMode] = useState(false)
   const [cashGivenStr, setCashGivenStr] = useState('')
   const [reference, setReference] = useState('')
   const [takenEarlier, setTakenEarlier] = useState(false)
@@ -106,6 +128,24 @@ export function TakePaymentDialog({
     [clinicMethods, t],
   )
 
+  const isRequestMethod =
+    Boolean(onSendMobileRequest) &&
+    requestMethods.includes(method) &&
+    !manualMode
+  const waitingAgeMs = waitingRequest
+    ? Date.now() - Date.parse(waitingRequest.asked_at)
+    : 0
+  const waitingUnder10m = Boolean(
+    waitingRequest &&
+    waitingRequest.state === 'waiting' &&
+    waitingAgeMs < 10 * 60 * 1000,
+  )
+  const waitingOver10m = Boolean(
+    waitingRequest &&
+    waitingRequest.state === 'waiting' &&
+    waitingAgeMs >= 10 * 60 * 1000,
+  )
+
   const handleSubmit = (event: React.FormEvent) => {
     event.preventDefault()
     if (!clinicMethods.includes(method)) {
@@ -126,6 +166,26 @@ export function TakePaymentDialog({
           balance: fmt(effectiveDue),
         }),
       )
+      return
+    }
+    if (isRequestMethod && isOnline && onSendMobileRequest) {
+      if (waitingUnder10m) return
+      if (!phoneStr.trim()) {
+        setError(t('cashier:bill.mobileMoney.phoneLabel'))
+        return
+      }
+      setError(undefined)
+      void runLocked(async () => {
+        const res = await onSendMobileRequest({
+          method,
+          amount: validAmount,
+          phone: phoneStr.trim(),
+          confirmReplace: waitingOver10m,
+        })
+        if (!res.ok) {
+          setError(res.error ?? 'request_failed')
+        }
+      })
       return
     }
     if (method === 'cash' && hasCashGiven && parsedCashGiven < validAmount) {
@@ -239,7 +299,84 @@ export function TakePaymentDialog({
             />
           </FieldGroup>
 
-          {method === 'cash' ? (
+          {waitingRequest &&
+          waitingRequest.state === 'waiting' &&
+          method === 'cash' ? (
+            <Notice
+              tone="warn"
+              title={t('cashier:bill.mobileMoney.cashWhileWaiting', {
+                amount: fmt(waitingRequest.amount),
+              })}
+            />
+          ) : null}
+
+          {isRequestMethod ? (
+            !isOnline ? (
+              <div className="flex flex-col gap-2">
+                <Notice
+                  tone="warn"
+                  title={t('cashier:bill.mobileMoney.noInternet')}
+                />
+                <Field
+                  label={t('cashier:payment.referenceLabel')}
+                  placeholder={t('cashier:payment.referencePlaceholder')}
+                  maxLength={120}
+                  value={reference}
+                  onChange={setReference}
+                />
+              </div>
+            ) : waitingUnder10m && waitingRequest ? (
+              <Notice
+                tone="info"
+                title={t('cashier:bill.mobileMoney.alreadyWaiting10m', {
+                  amount: fmt(waitingRequest.amount),
+                })}
+                action={
+                  onOpenWaitingRequest ? (
+                    <Button
+                      type="button"
+                      variant="other"
+                      size="sm"
+                      onClick={onOpenWaitingRequest}
+                    >
+                      {t('cashier:bill.mobileMoney.openRequest')}
+                    </Button>
+                  ) : undefined
+                }
+              />
+            ) : (
+              <div className="flex flex-col gap-2">
+                {isSample ? (
+                  <Notice
+                    tone="warn"
+                    title={t('cashier:bill.mobileMoney.testNotice')}
+                  />
+                ) : null}
+                {waitingOver10m ? (
+                  <Notice
+                    tone="warn"
+                    title={t('cashier:bill.mobileMoney.confirmReplace')}
+                  />
+                ) : null}
+                <Field
+                  label={t('cashier:bill.mobileMoney.phoneLabel')}
+                  type="tel"
+                  value={phoneStr}
+                  onChange={setPhoneStr}
+                />
+                <div>
+                  <Button
+                    type="button"
+                    variant="link"
+                    size="sm"
+                    onClick={() => setManualMode(true)}
+                  >
+                    {t('cashier:bill.mobileMoney.typeByHand')}
+                  </Button>
+                </div>
+              </div>
+            )
+          ) : method === 'cash' ? (
             <div className="flex flex-col gap-2">
               <Field
                 label={t('cashier:payment.cashGivenLabel')}
@@ -318,9 +455,12 @@ export function TakePaymentDialog({
               type="submit"
               variant="main"
               loading={submitting}
+              disabled={isRequestMethod && isOnline && waitingUnder10m}
               loadingLabel={t('cashier:payment.saving')}
             >
-              {t('cashier:payment.saveAndPrint')}
+              {isRequestMethod && isOnline
+                ? t('cashier:bill.mobileMoney.sendRequest')
+                : t('cashier:payment.saveAndPrint')}
             </Button>
           </DialogFooter>
         </form>
