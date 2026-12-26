@@ -69,7 +69,7 @@ function RowInner<T extends { id: string }>({
         highlighted && 'animate-glow',
         onRowOpen && 'cursor-pointer hover:bg-page',
         mobileCards &&
-          'max-sm:flex max-sm:flex-col max-sm:gap-1.5 max-sm:rounded-md max-sm:border max-sm:border-line max-sm:bg-surface max-sm:p-3',
+          'max-sm:flex max-sm:h-auto max-sm:min-h-fit max-sm:flex-col max-sm:gap-1.5 max-sm:rounded-md max-sm:border max-sm:border-line max-sm:bg-surface max-sm:p-3',
       )}
     >
       {columns.map((col, index) => {

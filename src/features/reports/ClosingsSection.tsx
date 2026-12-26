@@ -1108,15 +1108,33 @@ export function ClosingsSection({
                         key: 'given',
                         header: t('reports:toReceive.pharmacyShiftGiven'),
                         align: 'right',
-                        render: (r) =>
-                          `${r.givenOut}${r.unitName ? ` ${r.unitName}` : ''}`,
+                        render: (r) => {
+                          const unit = r.unitName
+                            ? t(
+                                `reports:toReceive.units.${r.unitName.toLowerCase()}`,
+                                {
+                                  defaultValue: r.unitName,
+                                },
+                              )
+                            : ''
+                          return `${r.givenOut}${unit ? ` ${unit}` : ''}`
+                        },
                       },
                       {
                         key: 'returned',
                         header: t('reports:toReceive.pharmacyShiftReturned'),
                         align: 'right',
-                        render: (r) =>
-                          `${r.takenBack}${r.unitName ? ` ${r.unitName}` : ''}`,
+                        render: (r) => {
+                          const unit = r.unitName
+                            ? t(
+                                `reports:toReceive.units.${r.unitName.toLowerCase()}`,
+                                {
+                                  defaultValue: r.unitName,
+                                },
+                              )
+                            : ''
+                          return `${r.takenBack}${unit ? ` ${unit}` : ''}`
+                        },
                       },
                     ]}
                     rows={pharmShiftDetail.products}

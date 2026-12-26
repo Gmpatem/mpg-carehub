@@ -285,7 +285,7 @@ begin
   exception when others then v_err := sqlerrm; end;
   if v_err not like '%too_early%' then raise exception 'expected too_early before 3 days, got %', v_err; end if;
 
-  update public.price_lists set entered_at = now() - interval '3 days 1 minute' where id = v_pl;
+  update public.price_lists set server_entered_at = now() - interval '3 days 1 minute', entered_at = now() - interval '3 days 1 minute' where id = v_pl;
   perform public.op_price_list_let_count(v_clinic, v_acc_s, 4, jsonb_build_object('id', v_pl), now());
 
   select status into v_status from public.price_lists where id = v_pl;

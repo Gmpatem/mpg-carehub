@@ -79,6 +79,7 @@ export interface ApplyPullOutcome {
   dataVersionChanged: boolean
   previousDataVersion: number | null
   clockWrong: boolean
+  unknownTableSeen: boolean
   deactivatedStaffIds: string[]
 }
 
@@ -95,6 +96,8 @@ export async function applyPullPage(
   const code = normalizeHospitalCode(hospitalCode)
   const db = getHospitalDb(code)
 
+  const knownTables = new Set(db.tables.map((t) => t.name))
+  let unknownTableSeen = false
   const yieldEvery = page.changes.length > 1200 ? 500 : 100
   const byTable = new Map<
     SyncedTableName,
@@ -105,6 +108,10 @@ export async function applyPullPage(
       await new Promise((r) => globalThis.setTimeout(r, 0))
     }
     const ch = page.changes[i]
+    if (!knownTables.has(ch.table)) {
+      unknownTableSeen = true
+      continue
+    }
     const id = String(ch.row.id ?? '')
     if (!id) continue
     let tableMap = byTable.get(ch.table)
@@ -349,20 +356,26 @@ export async function applyPullPage(
           : (prevMeta.current_table ?? null)
 
       const nextMeta: SyncStateMeta = {
-        last_seq: page.next_seq,
+        // Keep last_seq behind any unknown table so updating the app later downloads it.
+        last_seq: unknownTableSeen ? prevMeta.last_seq : page.next_seq,
         data_version: options.preserveDataVersion
           ? prevMeta.data_version
           : page.data_version,
         last_sync_at: nowIso,
         initial_download_done: Boolean(
           prevMeta.initial_download_done ||
-          (!page.has_more && !options.deferInitialDownloadDone),
+          (!page.has_more &&
+            !unknownTableSeen &&
+            !options.deferInitialDownloadDone),
         ),
         total_estimated_rows: Math.max(
           page.last_seq,
           prevMeta.total_estimated_rows,
         ),
-        downloaded_rows: Math.min(page.next_seq, page.last_seq),
+        downloaded_rows: Math.min(
+          unknownTableSeen ? prevMeta.last_seq : page.next_seq,
+          page.last_seq,
+        ),
         current_table: lastTable,
       }
 
@@ -389,6 +402,7 @@ export async function applyPullPage(
     dataVersionChanged,
     previousDataVersion,
     clockWrong,
+    unknownTableSeen,
     deactivatedStaffIds,
   }
 }

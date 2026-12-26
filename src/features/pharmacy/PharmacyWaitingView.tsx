@@ -169,8 +169,18 @@ export function PharmacyWaitingView() {
     }
   }, [rows])
 
+  const [isPhoneWidth, setIsPhoneWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  )
+  useEffect(() => {
+    const onResize = () => setIsPhoneWidth(window.innerWidth < 768)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const openVisitId =
-    activeTab === 'patients' ? routeVisitId || firstWaitingId : ''
+    activeTab === 'patients'
+      ? routeVisitId || (isPhoneWidth ? '' : firstWaitingId)
+      : ''
 
   useEffect(() => {
     setHeader({

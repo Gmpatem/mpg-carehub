@@ -150,7 +150,23 @@
     "pharmacyShiftWaiting": "Encore en attente",
     "pharmacyShiftColProduct": "Produit",
     "pharmacyShiftNoDispenses": "Aucun médicament délivré ni repris pendant ce service.",
-    "pharmacyShiftNoWaiting": "Aucun médicament en attente pour l'instant."
+    "pharmacyShiftNoWaiting": "Aucun médicament en attente pour l'instant.",
+    "units": {
+      "tablet": "comprimé",
+      "capsule": "gélule",
+      "vial": "flacon",
+      "bottle": "flacon",
+      "sachet": "sachet",
+      "ampoule": "ampoule",
+      "tube": "tube",
+      "syringe": "seringue",
+      "drop": "goutte",
+      "box": "boîte",
+      "pack": "paquet",
+      "strip": "plaquette",
+      "piece": "unité",
+      "night": "nuit"
+    }
   },
   "overview": {
     "title": "Aperçu",

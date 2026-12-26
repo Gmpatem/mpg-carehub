@@ -24,8 +24,9 @@ import { usePriceListsPanelData } from '@/db/officeDecisions'
 import type { PriceListItem, PriceListRecord } from '@/db/types'
 import { formatDateTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
-import { verifyPin } from '@/lib/pinCrypto'
+import { formatCountdownMmSs } from '@/rules/pinLockout'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { attemptPinUnlock } from '@/sync/auth'
 import {
   confirmPriceListOp,
   enterPriceListOp,
@@ -176,6 +177,17 @@ export function PriceListsPanel({
     })
   }
 
+  const formatPriceListNote = (rawNote: string | null) => {
+    if (!rawNote) return t('settings:priceLists.heading')
+    if (rawNote === 'Queued from product edit')
+      return t('settings:priceLists.noteFromProductEdit')
+    if (rawNote === 'Queued from service edit')
+      return t('settings:priceLists.noteFromServiceEdit')
+    if (rawNote === 'Cash handover setting change')
+      return t('settings:priceLists.noteCashReceiverChange')
+    return rawNote
+  }
+
   const handleConfirmPin = () => {
     if (!pinTarget) return
     const candidate = data.localAuth.find((a) => a.staff_id === pinStaffId)
@@ -188,12 +200,32 @@ export function PriceListsPanel({
       return
     }
     void runLocked(async () => {
-      const ok = await verifyPin(
+      const outcome = await attemptPinUnlock(
+        hospitalCode,
+        candidate.staff_id,
         pinCode,
-        candidate.pin_salt,
-        candidate.pin_hash,
       )
-      if (!ok) {
+      if (outcome.status === 'locked_out') {
+        const remainingMs = Math.max(
+          0,
+          Date.parse(outcome.lockoutUntil) - Date.now(),
+        )
+        setPinError(
+          t('settings:priceLists.pinLockedOut', {
+            time: formatCountdownMmSs(remainingMs),
+          }),
+        )
+        setPinCode('')
+        return
+      }
+      if (outcome.status === 'wrong_pin') {
+        setPinError(
+          t('settings:priceLists.pinWrongTries', { count: outcome.triesLeft }),
+        )
+        setPinCode('')
+        return
+      }
+      if (outcome.status !== 'ok') {
         setPinError(t('settings:priceLists.pinWrong'))
         setPinCode('')
         return
@@ -239,7 +271,8 @@ export function PriceListsPanel({
             <div className="flex flex-col gap-3">
               {data.lists.slice(0, 12).map((pl) => {
                 const isOwner = pl.entered_by === activeStaffId
-                const ageMs = Date.now() - Date.parse(pl.entered_at)
+                const enteredTimeIso = pl.server_entered_at ?? pl.entered_at
+                const ageMs = Date.now() - Date.parse(enteredTimeIso)
                 const canLetCount =
                   isOwner && pl.status === 'waiting' && ageMs >= THREE_DAYS_MS
                 return (
@@ -249,7 +282,7 @@ export function PriceListsPanel({
                         <BodyText weight="semibold">
                           {pl.kind === 'cash_receiver'
                             ? t('settings:priceLists.cashReceiverTitle')
-                            : pl.note || t('settings:priceLists.heading')}
+                            : formatPriceListNote(pl.note)}
                         </BodyText>
                         <HelpText>
                           {t('settings:priceLists.enteredBy', {

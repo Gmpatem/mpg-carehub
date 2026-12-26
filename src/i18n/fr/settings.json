@@ -359,6 +359,12 @@
     "savedWaiting": "Enregistré. En attente d'une deuxième confirmation.",
     "savedApplied": "Les nouveaux prix s'appliquent maintenant.",
     "savedRefused": "Liste de prix refusée.",
+    "waitingSecondYes": "Attend un second accord",
+    "noteFromProductEdit": "Prix modifié depuis le tableau des prix",
+    "noteFromServiceEdit": "Prix modifié depuis les services",
+    "noteCashReceiverChange": "Modification de la réception des espèces",
+    "pinLockedOut": "Trop de PIN incorrects. Attendez {{time}} puis réessayez.",
+    "pinWrongTries": "PIN incorrect. {{count}} essais restants.",
     "savedTakenBack": "Liste de prix retirée.",
     "empty": "Aucune liste de prix pour l'instant."
   },
@@ -383,6 +389,7 @@
     "undoneToast": "Connexion désactivée. Le travail déjà fait reste enregistré.",
     "cannotChangeOwnRoles": "Vous ne pouvez pas changer vos propres rôles.",
     "cannotResetOffice": "Seul le Directeur peut réinitialiser ce mot de passe.",
+    "directorOnlyReactivate": "Seul le Directeur peut réactiver une personne annulée.",
     "empty": "Aucune demande de personnel en attente."
   }
 }

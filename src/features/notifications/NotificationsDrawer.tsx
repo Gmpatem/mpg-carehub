@@ -17,6 +17,7 @@ import {
   NOTIFICATION_KINDS,
   type NotificationKind,
 } from '@/rules/notifications'
+import { describeOpReason } from '@/sync/opReasonMessages'
 
 function iconNameForKind(kind: NotificationKind): NotificationIconName {
   switch (kind) {
@@ -108,7 +109,10 @@ export function NotificationsDrawer({
       icon: <NotificationIcon name={iconNameForKind(ev.kind)} />,
       iconTone: ev.tone ?? spec.tone,
       title: ev.title,
-      detail: ev.detail,
+      detail:
+        ev.kind === 'own_op_refused' && ev.detail
+          ? describeOpReason(ev.detail, lang) || ev.detail
+          : ev.detail,
       time: formatTime(ev.at, lang, timeZone),
       unread: ev.unread,
       done: ev.done,

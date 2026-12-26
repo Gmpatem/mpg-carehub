@@ -158,10 +158,16 @@ function ReportsPageContent() {
   const meta = useReportsStaffAndSyncMeta(normalizedCode, clinicId)
 
   const [heading, setHeading] = useState(t('reports:title'))
+  const basePath = hospitalPath(normalizedCode, 'reports')
+  const subPath = location.pathname.startsWith(basePath)
+    ? location.pathname.slice(basePath.length).replace(/^\/+|\/+$/g, '')
+    : ''
+  const firstSegment = subPath.split('/')[0] ?? ''
+  const isHomeRouteCheck = firstSegment === '' || firstSegment === 'overview'
   useEffect(() => {
-    if (!hasAppHeader) return
+    if (!hasAppHeader || isHomeRouteCheck) return
     setHeader({ title: heading })
-  }, [hasAppHeader, heading, setHeader])
+  }, [hasAppHeader, heading, isHomeRouteCheck, setHeader])
   const [exportSpec, setExportSpec] = useState<ReportsExportSpec | null>(null)
   const [exporting, setExporting] = useState(false)
   const [browserOnline, setBrowserOnline] = useState(() =>
@@ -182,6 +188,10 @@ function ReportsPageContent() {
   const isOnline = outletCtx?.isOnline ?? browserOnline
   const activeRoles = outletCtx?.activeStaffRoles ?? []
   const isAdmin = Boolean(activeRoles.includes('admin'))
+  const canSetMissingPrice =
+    isAdmin ||
+    Boolean(activeRoles.includes('accountant')) ||
+    Boolean(activeRoles.includes('treasurer'))
   const isReceiver = canReceiveCashForClinic(
     activeRoles,
     clinic?.cash_handover_receiver ?? 'both',
@@ -189,12 +199,6 @@ function ReportsPageContent() {
   const activeStaffId = outletCtx?.activeStaffId ?? ''
 
   const contextValue = useMemo(() => ({ setHeading, setExportSpec }), [])
-
-  const basePath = hospitalPath(normalizedCode, 'reports')
-  const subPath = location.pathname.startsWith(basePath)
-    ? location.pathname.slice(basePath.length).replace(/^\/+|\/+$/g, '')
-    : ''
-  const firstSegment = subPath.split('/')[0] ?? ''
 
   const activeTab: ReportsTab =
     firstSegment === 'to-receive' ||
@@ -431,7 +435,7 @@ function ReportsPageContent() {
                 hospitalCode={normalizedCode}
                 clinic={clinic}
                 activeStaffId={activeStaffId}
-                isAdmin={isAdmin}
+                isAdmin={canSetMissingPrice}
               />
             }
           />

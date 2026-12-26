@@ -374,6 +374,7 @@ export default function StaffSection({
             action: 'set_roles',
             staff_id: editTarget.id,
             roles: [...editRoles],
+            ...(!isDirectorActor ? { approve_away: true } : {}),
           },
           callStaffAdmin,
         )
@@ -383,6 +384,10 @@ export default function StaffSection({
               kind: 'edit',
               staffId: editTarget.id,
               subView: 'last_admin',
+            })
+          } else if (resRoles.kind === 'simple_roles_only') {
+            setEditErrors({
+              server: t('settings:staffRequests.simpleRolesOnly'),
             })
           } else {
             setEditErrors({ server: t('settings:staff.requestFailed') })
@@ -433,6 +438,7 @@ export default function StaffSection({
         {
           action: 'deactivate',
           staff_id: editTarget.id,
+          ...(!isDirectorActor ? { approve_away: true } : {}),
         },
         callStaffAdmin,
       )
@@ -464,11 +470,17 @@ export default function StaffSection({
           action: 'activate',
           staff_id: editTarget.id,
           password: otp,
+          ...(!isDirectorActor ? { approve_away: true } : {}),
         },
         callStaffAdmin,
       )
       if (!res.ok) {
-        setEditErrors({ server: t('settings:staff.requestFailed') })
+        setEditErrors({
+          server:
+            res.kind === 'director_only_reactivate'
+              ? t('settings:staffRequests.directorOnlyReactivate')
+              : t('settings:staff.requestFailed'),
+        })
         return
       }
       setDialog({
@@ -598,6 +610,11 @@ export default function StaffSection({
               callStaffAdmin,
             )
             if (res.ok) {
+              // Mark request used locally immediately so "Ready to start" hides it before pull
+              void getHospitalDb(normalizedCode).staff_requests.update(req.id, {
+                status: 'used',
+                target_staff_id: res.staff.id,
+              })
               // One-time password is shown ONLY in this dialog (never toast/bell)
               setDialog({
                 kind: 'otp',
@@ -847,7 +864,11 @@ export default function StaffSection({
                     })}
                   </DialogTitle>
                 </DialogHeader>
-                <BodyText>{t('settings:staff.deactivatedBody')}</BodyText>
+                <BodyText>
+                  {!isDirectorActor && editTarget.undone_by_director
+                    ? t('settings:staffRequests.directorOnlyReactivate')
+                    : t('settings:staff.deactivatedBody')}
+                </BodyText>
                 {editErrors.server ? (
                   <Notice tone="bad" title={editErrors.server} />
                 ) : null}
@@ -859,14 +880,18 @@ export default function StaffSection({
                   >
                     {t('common:actions.cancel')}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="main"
-                    loading={submitting}
-                    onClick={handleActivateAgain}
-                  >
-                    {t('settings:staff.activateAgain')}
-                  </Button>
+                  {isDirectorActor || !editTarget.undone_by_director ? (
+                    <Button
+                      type="button"
+                      variant="main"
+                      loading={submitting}
+                      onClick={handleActivateAgain}
+                    >
+                      {isDirectorActor
+                        ? t('settings:staff.activateAgain')
+                        : t('settings:staffRequests.approveAway')}
+                    </Button>
+                  ) : null}
                 </DialogFooter>
               </>
             ) : dialog.subView === 'reset_confirm' ? (

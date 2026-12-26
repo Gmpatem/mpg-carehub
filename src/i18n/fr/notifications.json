@@ -52,7 +52,18 @@
     "staff_approved_away": "{{name}} a été ajouté(e) en votre absence",
     "staff_request_answered_yes": "{{name}} peut commencer",
     "staff_request_answered_no": "Demande pour {{name}} refusée",
+    "password_reset_self": "Votre mot de passe a été changé par {{name}}",
+    "password_reset_director": "Le mot de passe de {{target}} a été changé par {{name}}",
     "own_op_refused": "Une modification n'a pas été enregistrée"
+  },
+  "issues": {
+    "overpaid": "Facture trop payée",
+    "stock_below_zero": "Stock passé sous zéro",
+    "clock_wrong": "Heure de l'ordinateur incorrecte",
+    "payment_changed_twice": "Paiement modifié deux fois",
+    "cash_confirmed_twice": "Espèces confirmées deux fois",
+    "transfer_confirmed_twice": "Transfert confirmé deux fois",
+    "mobile_money_and_cash": "Facture payée par téléphone et espèces"
   },
   "details": {
     "receivedBy": "Reçu par {{name}}, {{time}}",

@@ -47,5 +47,8 @@
   "staffApproved": "Person approved",
   "staffRefused": "Request refused",
   "staffKept": "Person kept",
-  "staffUndone": "Approval undone"
+  "staffUndone": "Approval undone",
+  "noteFromProductEdit": "Price changed from Prices table",
+  "noteFromServiceEdit": "Price changed from Services table",
+  "noteCashReceiverChange": "Cash handover setting change"
 }

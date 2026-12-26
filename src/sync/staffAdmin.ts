@@ -25,6 +25,8 @@ export type StaffAdminRequestBody =
       action: 'set_roles'
       staff_id: string
       roles: string[]
+      approve_away?: boolean
+      request_id?: string
     }
   | {
       action: 'reset_password'
@@ -35,11 +37,15 @@ export type StaffAdminRequestBody =
   | {
       action: 'deactivate'
       staff_id: string
+      approve_away?: boolean
+      request_id?: string
     }
   | {
       action: 'activate'
       staff_id: string
       password: string
+      approve_away?: boolean
+      request_id?: string
     }
 
 export type StaffAdminResult =
@@ -53,6 +59,10 @@ export type StaffAdminResult =
         | 'simple_roles_only'
         | 'cannot_change_own_roles'
         | 'cannot_reset_office_password'
+        | 'director_only_reactivate'
+        | 'request_mismatch'
+        | 'request_wrong_owner'
+        | 'request_already_answered'
         | 'auth_ended'
         | 'offline_or_network'
         | 'error'
@@ -151,6 +161,18 @@ export const defaultStaffAdminCaller: StaffAdminCaller = async ({
   }
   if (errCode === 'cannot_reset_office_password') {
     return { ok: false, kind: 'cannot_reset_office_password' }
+  }
+  if (errCode === 'director_only_reactivate') {
+    return { ok: false, kind: 'director_only_reactivate' }
+  }
+  if (errCode === 'request_mismatch') {
+    return { ok: false, kind: 'request_mismatch' }
+  }
+  if (errCode === 'request_wrong_owner') {
+    return { ok: false, kind: 'request_wrong_owner' }
+  }
+  if (errCode === 'request_already_answered') {
+    return { ok: false, kind: 'request_already_answered' }
   }
   if (
     res.status === 401 ||

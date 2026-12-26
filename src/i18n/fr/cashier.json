@@ -27,6 +27,7 @@
     "paidWith": "Payé avec",
     "takePaymentHelp": "Ouvrez la facture pour ajouter des éléments, ou encaissez maintenant.",
     "paidHelp": "Cette facture est payée. Ouvrez-la pour rembourser, corriger ou réimprimer.",
+    "priceMissingHelp": "Prix manquant sur un article. Fixez le prix avant d'encaisser la totalité.",
     "selectPrompt": "Choisissez une facture dans la liste ou cherchez un patient."
   },
   "columns": {

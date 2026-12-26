@@ -359,6 +359,12 @@
     "savedWaiting": "Saved. Waiting for a second person to confirm.",
     "savedApplied": "New prices count now.",
     "savedRefused": "Price list refused.",
+    "waitingSecondYes": "Waits for a second yes",
+    "noteFromProductEdit": "Price changed from Prices table",
+    "noteFromServiceEdit": "Price changed from Services table",
+    "noteCashReceiverChange": "Cash handover setting change",
+    "pinLockedOut": "Too many wrong PINs. Wait {{time}} and try again.",
+    "pinWrongTries": "Wrong PIN. {{count}} tries left.",
     "savedTakenBack": "Price list taken back.",
     "empty": "No price lists yet."
   },
@@ -383,6 +389,7 @@
     "undoneToast": "Login switched off. Work already done stays.",
     "cannotChangeOwnRoles": "You cannot change your own roles.",
     "cannotResetOffice": "Only the Director can reset this password.",
+    "directorOnlyReactivate": "Only the Director can switch on a person they undid.",
     "empty": "No pending staff requests."
   }
 }

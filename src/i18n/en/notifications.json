@@ -52,7 +52,18 @@
     "staff_approved_away": "{{name}} was added while you were away",
     "staff_request_answered_yes": "{{name}} can start",
     "staff_request_answered_no": "Request for {{name}} refused",
+    "password_reset_self": "Your password was changed by {{name}}",
+    "password_reset_director": "Password of {{target}} was changed by {{name}}",
     "own_op_refused": "A change was not saved"
+  },
+  "issues": {
+    "overpaid": "Bill paid too much",
+    "stock_below_zero": "Stock went below zero",
+    "clock_wrong": "Computer clock is wrong",
+    "payment_changed_twice": "Payment changed twice",
+    "cash_confirmed_twice": "Cash confirmed twice",
+    "transfer_confirmed_twice": "Transfer confirmed twice",
+    "mobile_money_and_cash": "Bill paid by phone and cash"
   },
   "details": {
     "receivedBy": "Received by {{name}}, {{time}}",

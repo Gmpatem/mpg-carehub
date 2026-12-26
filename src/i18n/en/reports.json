@@ -150,7 +150,23 @@
     "pharmacyShiftWaiting": "Still waiting",
     "pharmacyShiftColProduct": "Product",
     "pharmacyShiftNoDispenses": "No drugs given out or taken back during this shift.",
-    "pharmacyShiftNoWaiting": "No drugs are waiting right now."
+    "pharmacyShiftNoWaiting": "No drugs are waiting right now.",
+    "units": {
+      "tablet": "tablet",
+      "capsule": "capsule",
+      "vial": "vial",
+      "bottle": "bottle",
+      "sachet": "sachet",
+      "ampoule": "ampoule",
+      "tube": "tube",
+      "syringe": "syringe",
+      "drop": "drop",
+      "box": "box",
+      "pack": "pack",
+      "strip": "strip",
+      "piece": "piece",
+      "night": "night"
+    }
   },
   "overview": {
     "title": "Overview",

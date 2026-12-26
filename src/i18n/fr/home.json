@@ -47,5 +47,8 @@
   "staffApproved": "Personne approuvée",
   "staffRefused": "Demande refusée",
   "staffKept": "Personne maintenue",
-  "staffUndone": "Approbation annulée"
+  "staffUndone": "Approbation annulée",
+  "noteFromProductEdit": "Prix modifié depuis le tableau des prix",
+  "noteFromServiceEdit": "Prix modifié depuis les services",
+  "noteCashReceiverChange": "Modification de la réception des espèces"
 }

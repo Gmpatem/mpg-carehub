@@ -351,10 +351,18 @@ function OfficeHomeContent({
   const yesCards: React.ReactNode[] = []
   if (pendingDecisions && !isViewer) {
     for (const pl of pendingDecisions.priceLists) {
+      const cardTitle =
+        pl.note === 'Queued from product edit'
+          ? t('home:noteFromProductEdit')
+          : pl.note === 'Queued from service edit'
+            ? t('home:noteFromServiceEdit')
+            : pl.note === 'Cash handover setting change'
+              ? t('home:noteCashReceiverChange')
+              : pl.note || t('home:waitingForYes')
       yesCards.push(
         <YesCard
           key={`pl:${pl.id}`}
-          title={pl.note || t('home:waitingForYes')}
+          title={cardTitle}
           meta={`${pendingDecisions.staffById.get(pl.entered_by) ?? '—'}, ${formatDateTime(pl.entered_at, lang, clinic.time_zone)}`}
           priceChanges={pl.items
             .filter((it) => it.target_type !== 'cash_receiver')

@@ -1,6 +1,7 @@
 import {
   Suspense,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -103,7 +104,7 @@ function SettingsPageContent() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const { t } = useTranslation(['settings', 'common'])
-  const { hasAppHeader } = useAppHeader()
+  const { hasAppHeader, setHeader } = useAppHeader()
   const location = useLocation()
   const navigate = useNavigate()
   const clinic = useHospitalRecord(normalizedCode)
@@ -263,6 +264,11 @@ function SettingsPageContent() {
       ? t('common:menu.servicesAndDrugs')
       : t(`settings:tabs.${activeTab}`)
     : t('settings:title')
+
+  useEffect(() => {
+    if (!hasAppHeader || isProductDetail) return
+    setHeader({ title: headerTitle })
+  }, [hasAppHeader, isProductDetail, headerTitle, setHeader])
 
   return (
     <SettingsSectionProvider value={contextValue}>

@@ -32,6 +32,8 @@ type StaffAdminBody =
       action: 'set_roles'
       staff_id: string
       roles: string[]
+      approve_away?: boolean
+      request_id?: string
     }
   | {
       action: 'reset_password'
@@ -43,11 +45,15 @@ type StaffAdminBody =
       action: 'set_active' | 'deactivate'
       staff_id: string
       active?: boolean
+      approve_away?: boolean
+      request_id?: string
     }
   | {
       action: 'activate'
       staff_id: string
       password: string
+      approve_away?: boolean
+      request_id?: string
     }
   | {
       action: 'set_name'
@@ -275,17 +281,28 @@ Deno.serve(async (req) => {
       if (body.request_id) {
         const { data: reqRow } = await adminClient
           .from('staff_requests')
-          .select('id, clinic_id, status')
+          .select('id, clinic_id, status, action, asked_by, username, full_name, roles')
           .eq('id', body.request_id)
           .maybeSingle()
+        const reqRoles = Array.isArray(reqRow?.roles)
+          ? [...new Set(reqRow.roles.map((r: string) => r.trim().toLowerCase()))].sort()
+          : []
+        const wantRoles = [...new Set(roleCheck.roles.map((r) => r.trim().toLowerCase()))].sort()
         if (
           !reqRow ||
           reqRow.clinic_id !== clinic.id ||
-          reqRow.status !== 'approved'
+          reqRow.status !== 'approved' ||
+          reqRow.action !== 'add' ||
+          reqRow.asked_by !== actor.id ||
+          reqRow.username.trim().toLowerCase() !== username ||
+          reqRow.full_name.trim() !== fullName ||
+          reqRoles.length !== wantRoles.length ||
+          reqRoles.some((r, i) => r !== wantRoles[i])
         ) {
           return jsonResponse(400, {
-            error: 'request_already_answered',
-            message: 'Request is not approved or does not belong to this hospital.',
+            error: 'request_mismatch',
+            message:
+              'Request is not an unused approval for this person, name, username and roles.',
           })
         }
       }
@@ -311,7 +328,7 @@ Deno.serve(async (req) => {
     }
 
     const { data: createdStaff, error: rpcErr } = await adminClient.rpc(
-      'admin_create_staff',
+      'admin_create_staff_with_request',
       {
         p_clinic_id: clinic.id,
         p_actor_staff_id: actor.id,
@@ -320,43 +337,23 @@ Deno.serve(async (req) => {
         p_username: username,
         p_roles: roleCheck.roles,
         p_must_change_password: body.must_change_password ?? true,
+        p_approve_away: Boolean(!isDirectorActor && body.approve_away && !body.request_id),
+        p_request_id: !isDirectorActor && body.request_id ? body.request_id : null,
       },
     )
 
     if (rpcErr) {
       await adminClient.auth.admin.deleteUser(createdAuth.user.id)
+      const code = rpcErr.message.includes('request_wrong_owner')
+        ? 'request_wrong_owner'
+        : rpcErr.message.includes('request_mismatch')
+          ? 'request_mismatch'
+          : rpcErr.message.includes('request_already_answered')
+            ? 'request_already_answered'
+            : 'staff_create_failed'
       return jsonResponse(400, {
-        error: 'staff_create_failed',
+        error: code,
         message: rpcErr.message,
-      })
-    }
-
-    // Record approved_away request so Director sees Keep / Undo until answered
-    if (!isDirectorActor && body.approve_away && createdStaff?.id) {
-      const { data: seqRow } = await adminClient
-        .from('clinics')
-        .select('last_seq')
-        .eq('id', clinic.id)
-        .single()
-      const nextSeq = Number(seqRow?.last_seq ?? 0) + 1
-      await adminClient
-        .from('clinics')
-        .update({ last_seq: nextSeq })
-        .eq('id', clinic.id)
-      await adminClient.from('staff_requests').insert({
-        id: crypto.randomUUID(),
-        clinic_id: clinic.id,
-        action: 'add',
-        target_staff_id: createdStaff.id,
-        full_name: fullName,
-        username,
-        roles: roleCheck.roles,
-        status: 'approved_away',
-        asked_by: actor.id,
-        asked_at: new Date().toISOString(),
-        created_by: actor.id,
-        created_at: new Date().toISOString(),
-        seq: nextSeq,
       })
     }
 
@@ -382,7 +379,7 @@ Deno.serve(async (req) => {
 
     const { data: target, error: targetErr } = await adminClient
       .from('staff')
-      .select('id, clinic_id, user_id, roles, active')
+      .select('id, clinic_id, user_id, roles, active, undone_by_director')
       .eq('id', targetId)
       .maybeSingle()
 
@@ -424,6 +421,13 @@ Deno.serve(async (req) => {
               'Only Cashier, Pharmacist, Storekeeper and Viewer can be given this way.',
           })
         }
+        if (!body.approve_away && !body.request_id) {
+          return jsonResponse(403, {
+            error: 'forbidden',
+            message:
+              'Use approve_away or a Director-approved request to change roles.',
+          })
+        }
       }
 
       // Nobody changes their own roles, except a Director who is the ONLY active office person
@@ -447,12 +451,14 @@ Deno.serve(async (req) => {
       }
 
       const { data: updated, error: rpcErr } = await adminClient.rpc(
-        'admin_set_staff_roles',
+        'admin_set_staff_roles_with_request',
         {
           p_clinic_id: clinic.id,
           p_actor_staff_id: actor.id,
           p_staff_id: target.id,
           p_roles: roleCheck.roles,
+          p_approve_away: Boolean(!isDirectorActor && body.approve_away && !body.request_id),
+          p_request_id: !isDirectorActor && body.request_id ? body.request_id : null,
         },
       )
       if (rpcErr) {
@@ -480,12 +486,13 @@ Deno.serve(async (req) => {
         })
       }
       const { data: updated, error: rpcErr } = await adminClient.rpc(
-        'admin_mark_staff_password_reset',
+        'admin_mark_staff_password_reset_with_request',
         {
           p_clinic_id: clinic.id,
           p_actor_staff_id: actor.id,
           p_staff_id: target.id,
           p_must_change_password: body.must_change_password ?? true,
+          p_is_director: isDirectorActor,
         },
       )
       if (rpcErr) {
@@ -525,6 +532,19 @@ Deno.serve(async (req) => {
     }
 
     if (body.action === 'activate') {
+      if (!isDirectorActor && target.undone_by_director) {
+        return jsonResponse(403, {
+          error: 'director_only_reactivate',
+          message: 'Only the Director can switch on a person they undid.',
+        })
+      }
+      if (!isDirectorActor && !body.approve_away && !body.request_id) {
+        return jsonResponse(403, {
+          error: 'forbidden',
+          message:
+            'Use approve_away or a Director-approved request to reactivate staff.',
+        })
+      }
       const pwError = validatePassword(body.password)
       if (pwError) {
         return jsonResponse(400, { error: 'weak_password', message: pwError })
@@ -540,12 +560,15 @@ Deno.serve(async (req) => {
         })
       }
       const { data: updated, error: rpcErr } = await adminClient.rpc(
-        'admin_activate_staff',
+        'admin_activate_staff_with_request',
         {
           p_clinic_id: clinic.id,
           p_actor_staff_id: actor.id,
           p_staff_id: target.id,
           p_must_change_password: true,
+          p_is_director: isDirectorActor,
+          p_approve_away: Boolean(!isDirectorActor && body.approve_away && !body.request_id),
+          p_request_id: !isDirectorActor && body.request_id ? body.request_id : null,
         },
       )
       if (rpcErr) {
@@ -553,8 +576,11 @@ Deno.serve(async (req) => {
         await adminClient.auth.admin.updateUserById(target.user_id, {
           password: crypto.randomUUID() + crypto.randomUUID(),
         })
-        return jsonResponse(400, {
-          error: 'activate_failed',
+        const status = rpcErr.message.includes('director_only_reactivate') ? 403 : 400
+        return jsonResponse(status, {
+          error: rpcErr.message.includes('director_only_reactivate')
+            ? 'director_only_reactivate'
+            : 'activate_failed',
           message: rpcErr.message,
         })
       }
@@ -568,13 +594,23 @@ Deno.serve(async (req) => {
       })
     }
 
+    if (!isDirectorActor && !body.approve_away && !body.request_id) {
+      return jsonResponse(403, {
+        error: 'forbidden',
+        message:
+          'Use approve_away or a Director-approved request to switch off staff.',
+      })
+    }
+
     const { data: updated, error: rpcErr } = await adminClient.rpc(
-      'admin_set_staff_active',
+      'admin_set_staff_active_with_request',
       {
         p_clinic_id: clinic.id,
         p_actor_staff_id: actor.id,
         p_staff_id: target.id,
         p_active: false,
+        p_approve_away: Boolean(!isDirectorActor && body.approve_away && !body.request_id),
+        p_request_id: !isDirectorActor && body.request_id ? body.request_id : null,
       },
     )
     if (rpcErr) {

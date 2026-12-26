@@ -5,6 +5,7 @@ import { getHospitalDb } from '@/db/database'
 import type { ClinicRecord } from '@/db/types'
 import {
   datePartsInTimeZone,
+  formatDate,
   formatTime,
   todayIsoDateInTimeZone,
 } from '@/lib/format'
@@ -176,14 +177,23 @@ export function useNotifications(
         .equals(clinicId)
         .filter((i) => i.created_at >= sinceIso)
         .toArray(),
-      db.bill_items
-        .where('[clinic_id+created_at]')
-        .between([clinicId, sinceIso], [clinicId, maxIso], true, true)
-        .toArray(),
-      db.payments
-        .where('[clinic_id+taken_at]')
-        .between([clinicId, sinceIso], [clinicId, maxIso], true, true)
-        .toArray(),
+      isStorePhone ||
+      !(
+        roles.includes('admin') ||
+        roles.includes('accountant') ||
+        roles.includes('treasurer')
+      )
+        ? Promise.resolve([])
+        : db.bill_items
+            .where('[clinic_id+created_at]')
+            .between([clinicId, sinceIso], [clinicId, maxIso], true, true)
+            .toArray(),
+      isStorePhone || !roles.includes('pharmacist')
+        ? Promise.resolve([])
+        : db.payments
+            .where('[clinic_id+taken_at]')
+            .between([clinicId, sinceIso], [clinicId, maxIso], true, true)
+            .toArray(),
       isStorePhone
         ? Promise.resolve([])
         : db.price_lists
@@ -306,7 +316,6 @@ export function useNotifications(
     // 3. Cash closings & handovers
     for (const c of closings) {
       const handover = handoverByClosingId.get(c.id)
-      const expectedCash = c.expected_by_method?.cash ?? 0
       const waitMs = nowMs - Date.parse(c.closed_at)
       const directorFallback =
         !handover &&
@@ -322,7 +331,7 @@ export function useNotifications(
           actorId: c.cashier_id,
           title: t('kinds.cash_shift_closed', {
             name: getName(c.cashier_id),
-            amount: formatMoney(expectedCash, currency, lang, true),
+            amount: formatMoney(c.counted_cash, currency, lang, true),
           }),
           detail: handover
             ? t('details.receivedBy', {
@@ -461,6 +470,9 @@ export function useNotifications(
 
     // 8. Issues to check (Director)
     for (const issue of issues) {
+      const issueLabel = t(`issues.${issue.kind}`, {
+        defaultValue: t('kinds.issue_to_check'),
+      })
       events.push({
         id: `issue:${issue.id}`,
         kind: 'issue_to_check',
@@ -472,13 +484,13 @@ export function useNotifications(
               name: getName(issue.resolved_by),
               time: formatTime(issue.resolved_at, lang, timeZone),
             })
-          : issue.kind,
+          : issueLabel,
         route: 'reports/issues',
         done: Boolean(issue.resolved_at),
       })
     }
 
-    // 9. Own refused ops on this computer
+    // 9. Own refused ops on this computer (reason translated lazily in NotificationsDrawer)
     for (const op of localRefusedOps) {
       events.push({
         id: `op_refused:${op.op_id}`,
@@ -487,7 +499,7 @@ export function useNotifications(
         actorId: op.maker_staff_id,
         targetStaffId: staffId,
         title: t('kinds.own_op_refused'),
-        detail: op.detail ?? op.reason ?? op.type,
+        detail: op.reason ?? op.detail ?? '',
         route: '',
         done: false,
       })
@@ -573,6 +585,38 @@ export function useNotifications(
           route: 'settings/staff',
           done: false,
         })
+      } else if (sr.action === 'reset_password' && sr.status === 'done') {
+        if (sr.target_staff_id === staffId) {
+          events.push({
+            id: `sr_pw_self:${sr.id}`,
+            kind: 'staff_request_answered',
+            at: sr.asked_at,
+            actorId: sr.asked_by,
+            targetStaffId: staffId,
+            title: t('kinds.password_reset_self', {
+              name: getName(sr.asked_by),
+            }),
+            detail: formatTime(sr.asked_at, lang, timeZone),
+            route: '',
+            done: true,
+            tone: 'warn',
+          })
+        } else if (roles.includes('admin')) {
+          events.push({
+            id: `sr_pw_dir:${sr.id}`,
+            kind: 'staff_request_waiting',
+            at: sr.asked_at,
+            actorId: sr.asked_by,
+            title: t('kinds.password_reset_director', {
+              target: sr.full_name,
+              name: getName(sr.asked_by),
+            }),
+            detail: formatTime(sr.asked_at, lang, timeZone),
+            route: 'settings/staff',
+            done: true,
+            tone: 'warn',
+          })
+        }
       } else if (
         sr.status === 'approved' ||
         sr.status === 'refused' ||
@@ -618,7 +662,9 @@ export function useNotifications(
         kind: 'day_report_ready',
         at: new Date(`${todayKey}T00:01:00.000Z`).toISOString(),
         actorId: null,
-        title: t('kinds.day_report_ready', { day: yKey }),
+        title: t('kinds.day_report_ready', {
+          day: formatDate(yDate.toISOString(), lang, timeZone),
+        }),
         detail: staleDevice
           ? t('details.dayIncomplete', {
               device: staleDevice.label,

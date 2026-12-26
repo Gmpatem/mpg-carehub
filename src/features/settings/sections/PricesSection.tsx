@@ -22,6 +22,7 @@ import { useHospitalCatalog } from '@/db/catalog'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
+import { usePriceListsPanelData } from '@/db/officeDecisions'
 import type { ProductRecord, ProductUnitRecord } from '@/db/types'
 import {
   findPrimaryUnits,
@@ -62,6 +63,7 @@ interface PriceEntryRow {
   isDirty: boolean
   isPending: boolean
   isRejected: boolean
+  isWaitingSecondYes: boolean
   priceNeeded: boolean
 }
 
@@ -81,7 +83,31 @@ export default function PricesSection() {
   const { setHeaderAction } = useSettingsSectionContext()
   const clinic = useHospitalRecord(normalizedCode)
   const catalog = useHospitalCatalog(normalizedCode)
+  const priceListsData = usePriceListsPanelData(
+    normalizedCode,
+    clinic?.id ?? '',
+    outletCtx?.activeStaffId ?? '',
+  )
   const syncSnap = useSyncSnapshot(normalizedCode)
+
+  // Map product_unit id -> newest waiting new_price so rows show the queued change
+  const waitingPriceByUnitId = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const pl of priceListsData?.lists ?? []) {
+      if (pl.status !== 'waiting' || pl.kind !== 'prices') continue
+      for (const item of pl.items) {
+        if (
+          item.target_type === 'product_unit' &&
+          item.target_id &&
+          item.new_price != null &&
+          !map.has(item.target_id)
+        ) {
+          map.set(item.target_id, item.new_price)
+        }
+      }
+    }
+    return map
+  }, [priceListsData?.lists])
 
   const [fallbackStaffId, setFallbackStaffId] = useState('')
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
@@ -492,17 +518,24 @@ export default function PricesSection() {
         const formLabel = formatFormDisplay(p.form, translateForm).toLowerCase()
         const subtitle = [p.strength ?? '', formLabel].filter(Boolean).join(' ')
 
+        const waitingNewPrice = smallestUnit
+          ? waitingPriceByUnitId.get(smallestUnit.id)
+          : undefined
+        const isWaitingSecondYes = waitingNewPrice !== undefined
+
         return {
           id: p.id,
           name: p.name,
           subtitle,
           priceRaw:
             d?.priceRaw ??
-            (smallestUnit &&
-            smallestUnit.active &&
-            smallestUnit.selling_price !== null
-              ? String(smallestUnit.selling_price)
-              : ''),
+            (isWaitingSecondYes
+              ? String(waitingNewPrice)
+              : smallestUnit &&
+                  smallestUnit.active &&
+                  smallestUnit.selling_price !== null
+                ? String(smallestUnit.selling_price)
+                : ''),
           packOfRaw:
             d?.packOfRaw ??
             (packUnit && packUnit.active ? String(packUnit.size) : ''),
@@ -511,7 +544,8 @@ export default function PricesSection() {
           isDirty: Boolean(d),
           isPending: pendingProductIds.has(p.id),
           isRejected: rejectedProductIds.has(p.id),
-          priceNeeded: !hasActiveUnitPrice(pUnits),
+          isWaitingSecondYes,
+          priceNeeded: !hasActiveUnitPrice(pUnits) && !isWaitingSecondYes,
         }
       })
   }, [
@@ -523,6 +557,7 @@ export default function PricesSection() {
     translateForm,
     pendingProductIds,
     rejectedProductIds,
+    waitingPriceByUnitId,
   ])
 
   const getDrugName = useCallback((r: PriceEntryRow) => r.name, [])
@@ -608,6 +643,12 @@ export default function PricesSection() {
         return {
           status: 'rejected',
           statusLabel: t('common:shell.needsAttentionTitle'),
+        }
+      }
+      if (row.isWaitingSecondYes) {
+        return {
+          status: 'pending',
+          statusLabel: t('settings:priceLists.waitingSecondYes'),
         }
       }
       if (row.priceNeeded) {

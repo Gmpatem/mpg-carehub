@@ -93,6 +93,14 @@ export function CashierHomeView() {
 
   const [activeTab, setActiveTab] = useState<'to_pay' | 'paid'>('to_pay')
   const [selectedVisitId, setSelectedVisitId] = useState<string>('')
+  const [isPhoneWidth, setIsPhoneWidth] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  )
+  useEffect(() => {
+    const onResize = () => setIsPhoneWidth(window.innerWidth < 768)
+    window.addEventListener('resize', onResize)
+    return () => window.removeEventListener('resize', onResize)
+  }, [])
   const [preferredMethod, setPreferredMethod] = useState<string>('cash')
   const [query, setQuery] = useState('')
   const [printBlankKey, setPrintBlankKey] = useState<number | null>(null)
@@ -177,7 +185,11 @@ export function CashierHomeView() {
     const unpaid: CashierTodayBillRow[] = []
     const paid: CashierTodayBillRow[] = []
     for (const r of todayRows) {
-      if (r.totals.balance > 0 || r.has_waiting_payment_request) {
+      if (
+        r.totals.balance > 0 ||
+        r.totals.missing_prices > 0 ||
+        r.has_waiting_payment_request
+      ) {
         unpaid.push(r)
       } else {
         paid.push(r)
@@ -195,8 +207,10 @@ export function CashierHomeView() {
     ) {
       return selectedVisitId
     }
+    // On phone width, open the list first instead of auto-opening the first bill
+    if (isPhoneWidth) return ''
     return activeRows[0]?.visit_id ?? ''
-  }, [query, selectedVisitId, activeRows])
+  }, [query, selectedVisitId, activeRows, isPhoneWidth])
 
   const { data: openBillRaw } = useBillDetail(
     normalizedCode,
@@ -311,14 +325,16 @@ export function CashierHomeView() {
       : number
     const statusLabel = row.visit.is_emergency
       ? t('cashier:status.emergency')
-      : row.has_waiting_payment_request
-        ? t('cashier:bill.mobileMoney.waitingChip')
-        : row.totals.balance > 0
-          ? formatMoney(row.totals.balance, currency, lang, false)
-          : t('cashier:status.paid')
+      : row.totals.missing_prices > 0
+        ? t('cashier:status.price_needed')
+        : row.has_waiting_payment_request
+          ? t('cashier:mobileMoney.waitingBadge')
+          : row.totals.balance > 0
+            ? formatMoney(row.totals.balance, currency, lang, false)
+            : t('cashier:status.paid')
     const statusTone: 'ok' | 'warn' | 'bad' | 'info' = row.visit.is_emergency
       ? 'bad'
-      : row.has_waiting_payment_request
+      : row.totals.missing_prices > 0 || row.has_waiting_payment_request
         ? 'warn'
         : row.totals.balance > 0
           ? 'warn'
@@ -525,10 +541,15 @@ export function CashierHomeView() {
   )
 
   const openBillStatus = openBill
-    ? {
-        tone: billStatusTone(openBill.totals.status),
-        key: openBill.totals.status,
-      }
+    ? openBill.totals.missing_prices > 0
+      ? {
+          tone: 'warn' as const,
+          key: 'price_needed',
+        }
+      : {
+          tone: billStatusTone(openBill.totals.status),
+          key: openBill.totals.status,
+        }
     : null
 
   return (
@@ -545,9 +566,11 @@ export function CashierHomeView() {
           query.trim().length === 0 && effectiveVisitId && openBill ? (
             <ActionBar
               help={
-                openBill.totals.balance > 0
-                  ? t('cashier:queue.takePaymentHelp')
-                  : t('cashier:queue.paidHelp')
+                openBill.totals.missing_prices > 0
+                  ? t('cashier:queue.priceMissingHelp')
+                  : openBill.totals.balance > 0
+                    ? t('cashier:queue.takePaymentHelp')
+                    : t('cashier:queue.paidHelp')
               }
               actions={
                 <>
@@ -704,7 +727,7 @@ export function CashierHomeView() {
                     ) : (
                       <Status
                         tone="warn"
-                        label={t('cashier:bill.priceNeeded')}
+                        label={t('cashier:status.price_needed')}
                       />
                     ),
                 },

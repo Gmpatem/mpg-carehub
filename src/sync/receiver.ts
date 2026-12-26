@@ -71,6 +71,7 @@ export interface SyncEngineSnapshot {
   sessionExpiredStaffIds: string[]
   channelConnected: boolean
   dataVersionChanged: boolean
+  updateNeeded: boolean
   lastError: string | null
 }
 
@@ -150,6 +151,7 @@ export class SyncEngine {
       sessionExpiredStaffIds: [],
       channelConnected: false,
       dataVersionChanged: false,
+      updateNeeded: false,
       lastError: null,
     }
 
@@ -199,6 +201,7 @@ export class SyncEngine {
       currentTable: source.currentTable,
       channelConnected: source.channelConnected,
       dataVersionChanged: source.dataVersionChanged,
+      updateNeeded: source.updateNeeded,
       lastError: source.lastError,
       needsLogin: source.needsLogin,
     }
@@ -759,6 +762,16 @@ export class SyncEngine {
 
       if (applied.deactivatedStaffIds.length > 0 && this.onStaffDeactivated) {
         await this.onStaffDeactivated(applied.deactivatedStaffIds)
+      }
+
+      if (applied.unknownTableSeen) {
+        await this.refreshCountsFromDb({
+          online: true,
+          needsLogin: false,
+          updateNeeded: true,
+          phase: 'idle',
+        })
+        return 'ok'
       }
 
       if (res.data.has_more || !skipFinalRefresh) {

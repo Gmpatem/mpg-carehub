@@ -78,6 +78,7 @@ export interface StaffRecord {
   roles: string[]
   active: boolean
   must_change_password: boolean
+  undone_by_director?: boolean
   created_by: string | null
   created_at: string
   seq: number
@@ -668,6 +669,7 @@ export interface PriceListRecord {
   note: string | null
   entered_by: string
   entered_at: string
+  server_entered_at?: string
   decided_by: string | null
   decided_at: string | null
   decision_reason: string | null
@@ -677,12 +679,19 @@ export interface PriceListRecord {
 }
 
 export type StaffRequestStatus =
-  'waiting' | 'approved_away' | 'approved' | 'refused' | 'kept' | 'undone'
+  | 'waiting'
+  | 'approved_away'
+  | 'approved'
+  | 'refused'
+  | 'kept'
+  | 'undone'
+  | 'used'
+  | 'done'
 
 export interface StaffRequestRecord {
   id: string
   clinic_id: string
-  action: 'add' | 'set_roles' | 'deactivate' | 'activate'
+  action: 'add' | 'set_roles' | 'deactivate' | 'activate' | 'reset_password'
   target_staff_id: string | null
   full_name: string
   username: string

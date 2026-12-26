@@ -27,6 +27,7 @@
     "paidWith": "Paid with",
     "takePaymentHelp": "Open the bill to add items, or take payment now.",
     "paidHelp": "This bill is paid. Open it to refund, correct or print again.",
+    "priceMissingHelp": "Price missing on an item. Set the price before taking full payment.",
     "selectPrompt": "Choose a bill from the list or search for a patient."
   },
   "columns": {

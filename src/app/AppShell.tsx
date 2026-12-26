@@ -299,6 +299,7 @@ export function AppShell({
   const [retryCount, setRetryCount] = useState(0)
   const prevUnreadRef = useRef<number | null>(null)
   const wasOfflineRef = useRef(false)
+  const offlineSinceMsRef = useRef<number | null>(null)
 
   const currentLangTop: AppLanguage = i18n.language.startsWith('fr')
     ? 'fr'
@@ -318,10 +319,14 @@ export function AppShell({
       i18n.store?.off('added', onAdded)
     }
   }, [i18n, notificationsNsVersion])
+  const notificationsReady = Boolean(
+    unlockedStaff &&
+    (authOverview?.initialDownloadDone || syncSnap.initialDownloadDone),
+  )
   const notificationsState = useNotifications(
     normalizedCode,
     clinicRecord,
-    unlockedStaff
+    notificationsReady && unlockedStaff
       ? { staffId: unlockedStaff.staff_id, roles: unlockedStaff.roles }
       : null,
     authOverview?.computer?.device_kind === 'store_phone',
@@ -339,10 +344,13 @@ export function AppShell({
       setOfflineSinceIso(null)
     } else {
       setOfflineSinceIso((prev) => prev ?? new Date().toISOString())
+      if (offlineSinceMsRef.current === null) {
+        offlineSinceMsRef.current = Date.now()
+      }
     }
   }, [effectiveOnlineTop])
 
-  // Show one summary toast when returning online with new notifications (never one per event).
+  // Show one summary toast when returning online AFTER the first sync completes (never before).
   useEffect(() => {
     const count = notificationsState.unreadCount
     if (!effectiveOnlineTop) {
@@ -350,25 +358,41 @@ export function AppShell({
       if (prevUnreadRef.current === null) prevUnreadRef.current = count
       return
     }
-    if (
-      wasOfflineRef.current &&
-      prevUnreadRef.current !== null &&
-      count > prevUnreadRef.current
-    ) {
-      const added = count - prevUnreadRef.current
-      appFeedback.showToast({
-        tone: 'info',
-        message: t('shell.newNotificationsToast', { count: added }),
-        actionLabel: t('shell.openNotifications'),
-        onAction: () => {
-          setBellLoaded(true)
-          setBellOpen(true)
-        },
-      })
+    if (wasOfflineRef.current) {
+      const offlineAt = offlineSinceMsRef.current ?? 0
+      const syncMs = syncSnap.lastSyncAt ? Date.parse(syncSnap.lastSyncAt) : 0
+      const firstSyncAfterReconnectDone =
+        syncSnap.phase === 'idle' &&
+        Number.isFinite(syncMs) &&
+        syncMs >= offlineAt
+      if (!firstSyncAfterReconnectDone) {
+        return
+      }
+      if (prevUnreadRef.current !== null && count > prevUnreadRef.current) {
+        const added = count - prevUnreadRef.current
+        appFeedback.showToast({
+          tone: 'info',
+          message: t('shell.newNotificationsToast', { count: added }),
+          actionLabel: t('shell.openNotifications'),
+          onAction: () => {
+            setBellLoaded(true)
+            setBellOpen(true)
+          },
+        })
+      }
+      wasOfflineRef.current = false
+      offlineSinceMsRef.current = null
+      prevUnreadRef.current = count
+      return
     }
-    wasOfflineRef.current = false
     prevUnreadRef.current = count
-  }, [effectiveOnlineTop, notificationsState.unreadCount, t])
+  }, [
+    effectiveOnlineTop,
+    notificationsState.unreadCount,
+    syncSnap.phase,
+    syncSnap.lastSyncAt,
+    t,
+  ])
 
   const routeLeaveGuardRef = useRef<(() => Promise<boolean> | boolean) | null>(
     null,
@@ -1597,14 +1621,31 @@ export function AppShell({
             title={headerOverride?.title ?? fallbackHeaderTitle}
             detail={headerOverride?.detail}
             testDataLabel={testDataLabel}
-            offlineLabel={offlineLabel}
+            offlineLabel={
+              syncSnap.needsLogin ? t('shell.loginNeededHeader') : offlineLabel
+            }
             onOpenMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
             openMobileMenuLabel={
               mobileMenuOpen ? t('menu.closeMenu') : t('menu.openMenu')
             }
             actions={
               <>
-                {updateReady ? (
+                {syncSnap.needsLogin ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    size="sm"
+                    onClick={() => {
+                      setAuthSubFlow({
+                        kind: 'login',
+                        prefillUsername: unlockedStaff.username,
+                      })
+                    }}
+                  >
+                    {t('shell.logInAgain')}
+                  </Button>
+                ) : null}
+                {updateReady || syncSnap.updateNeeded ? (
                   <Button
                     type="button"
                     variant="other"
@@ -1642,6 +1683,28 @@ export function AppShell({
                     : 'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6'
                 }
               >
+                {syncSnap.needsLogin ? (
+                  <Notice
+                    tone="warn"
+                    title={t('shell.loginNeededHeader')}
+                    body={t('shell.loginNeededBannerBody')}
+                    action={
+                      <Button
+                        type="button"
+                        variant="main"
+                        size="sm"
+                        onClick={() => {
+                          setAuthSubFlow({
+                            kind: 'login',
+                            prefillUsername: unlockedStaff.username,
+                          })
+                        }}
+                      >
+                        {t('shell.logInAgain')}
+                      </Button>
+                    }
+                  />
+                ) : null}
                 {syncSnap.staleOver4HoursCount > 0 ? (
                   <Notice
                     tone="warn"
