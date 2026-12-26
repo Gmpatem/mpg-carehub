@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, type CareHubDatabase } from '@/db/database'
+import { searchPatients } from '@/db/patients'
 import type {
   BatchRecord,
   BillItemRecord,
@@ -355,26 +356,166 @@ export function usePharmacyWaitingList(
     const db = getHospitalDb(normalized)
     const nowMs = Date.now()
     const cutoff24hIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString()
+    const cutoff7dIso = new Date(nowMs - 7 * 24 * 60 * 60 * 1000).toISOString()
 
-    // Read recent visit_totals by index with limit (never load all tables)
-    const recentTotals = await db.visit_totals
-      .where('[clinic_id+last_activity_at]')
-      .between([clinicId, ''], [clinicId, '\uffff'], true, true)
-      .reverse()
-      .limit(200)
-      .toArray()
+    let candidateTotals: VisitTotalsRecord[] = []
+    let visitById = new Map<string, VisitRecord>()
 
-    const visitIds = recentTotals.map((t) => t.visit_id)
+    if (query) {
+      const upperQ = rawQuery.trim().toUpperCase()
+      const looksLikeCode = /^[RVP]-?\d/i.test(rawQuery.trim())
+      const [patientRows, matchingPayments, matchingVisits, walkInVisits] =
+        await Promise.all([
+          searchPatients(normalized, rawQuery.trim(), 30),
+          db.payments
+            .where('receipt_number')
+            .between(upperQ, `${upperQ}\uffff`, true, true)
+            .limit(30)
+            .toArray(),
+          db.visits
+            .where('visit_number')
+            .between(upperQ, `${upperQ}\uffff`, true, true)
+            .limit(30)
+            .toArray(),
+          looksLikeCode
+            ? Promise.resolve([] as VisitRecord[])
+            : db.visits
+                .where('clinic_id')
+                .equals(clinicId)
+                .filter(
+                  (v) =>
+                    v.is_walk_in &&
+                    (v.buyer_name ?? '').toLowerCase().includes(query),
+                )
+                .limit(30)
+                .toArray(),
+        ])
+
+      const ptIds = patientRows.map((p) => p.id)
+      const ptVisits =
+        ptIds.length > 0
+          ? await db.visits.where('patient_id').anyOf(ptIds).toArray()
+          : []
+
+      const visitIdSet = new Set<string>()
+      for (const v of ptVisits) {
+        if (v.clinic_id === clinicId) {
+          visitIdSet.add(v.id)
+          visitById.set(v.id, v)
+        }
+      }
+      for (const v of matchingVisits) {
+        if (v.clinic_id === clinicId) {
+          visitIdSet.add(v.id)
+          visitById.set(v.id, v)
+        }
+      }
+      for (const v of walkInVisits) {
+        if (v.clinic_id === clinicId) {
+          visitIdSet.add(v.id)
+          visitById.set(v.id, v)
+        }
+      }
+      const missingFromPayments: string[] = []
+      for (const p of matchingPayments) {
+        if (p.clinic_id !== clinicId) continue
+        if (!visitIdSet.has(p.visit_id)) {
+          visitIdSet.add(p.visit_id)
+          missingFromPayments.push(p.visit_id)
+        }
+      }
+      if (missingFromPayments.length > 0) {
+        const extra = await db.visits.bulkGet(missingFromPayments)
+        for (const v of extra) {
+          if (v && v.clinic_id === clinicId) visitById.set(v.id, v)
+        }
+      }
+
+      const allIds = Array.from(visitById.keys())
+      if (allIds.length === 0) return []
+      const totalsRaw = await db.visit_totals.bulkGet(allIds)
+      for (let i = 0; i < allIds.length; i++) {
+        const v = visitById.get(allIds[i])!
+        const tot = totalsRaw[i]
+        if (tot) {
+          candidateTotals.push(tot)
+        } else {
+          candidateTotals.push({
+            visit_id: v.id,
+            clinic_id: v.clinic_id,
+            patient_id: v.patient_id,
+            total: 0,
+            paid: 0,
+            balance: 0,
+            status: 'paid',
+            missing_prices: 0,
+            drugs_to_give: 0,
+            last_activity_at: v.opened_at,
+          })
+        }
+      }
+      candidateTotals.sort((a, b) =>
+        b.last_activity_at.localeCompare(a.last_activity_at),
+      )
+    } else {
+      // Read waiting bills strictly by drugs_to_give index + recent 24h emergencies
+      const [waitingTotals, recentEmergencies] = await Promise.all([
+        db.visit_totals
+          .where('drugs_to_give')
+          .above(0)
+          .and((t) => t.clinic_id === clinicId)
+          .toArray(),
+        db.visits
+          .where('opened_at')
+          .aboveOrEqual(cutoff24hIso)
+          .and((v) => v.clinic_id === clinicId && v.is_emergency)
+          .toArray(),
+      ])
+
+      const mergedByVisitId = new Map<string, VisitTotalsRecord>()
+      for (const t of waitingTotals) {
+        mergedByVisitId.set(t.visit_id, t)
+      }
+      const missingEmIds = recentEmergencies
+        .map((v) => v.id)
+        .filter((id) => !mergedByVisitId.has(id))
+      if (missingEmIds.length > 0) {
+        const emTotals = await db.visit_totals.bulkGet(missingEmIds)
+        for (let i = 0; i < missingEmIds.length; i++) {
+          const v = recentEmergencies.find((x) => x.id === missingEmIds[i])!
+          mergedByVisitId.set(
+            v.id,
+            emTotals[i] ?? {
+              visit_id: v.id,
+              clinic_id: v.clinic_id,
+              patient_id: v.patient_id,
+              total: 0,
+              paid: 0,
+              balance: 0,
+              status: 'paid',
+              missing_prices: 0,
+              drugs_to_give: 0,
+              last_activity_at: v.opened_at,
+            },
+          )
+        }
+      }
+
+      const ids = Array.from(mergedByVisitId.keys())
+      if (ids.length === 0) return []
+      const visitsRaw = await db.visits.bulkGet(ids)
+      for (const v of visitsRaw) {
+        if (v) visitById.set(v.id, v)
+      }
+      candidateTotals = Array.from(mergedByVisitId.values()).sort((a, b) =>
+        b.last_activity_at.localeCompare(a.last_activity_at),
+      )
+    }
+
+    const visitIds = candidateTotals.map((t) => t.visit_id)
     if (visitIds.length === 0) return []
 
-    const [visitsRaw, payments] = await Promise.all([
-      db.visits.bulkGet(visitIds),
-      db.payments.where('visit_id').anyOf(visitIds).toArray(),
-    ])
-    const visitById = new Map<string, VisitRecord>()
-    for (const v of visitsRaw) {
-      if (v) visitById.set(v.id, v)
-    }
+    const payments = await db.payments.where('visit_id').anyOf(visitIds).toArray()
 
     const patientIds = Array.from(
       new Set(
@@ -391,11 +532,7 @@ export function usePharmacyWaitingList(
     }
 
     const firstReceiptByVisit = new Map<string, string>()
-    const allReceiptsByVisit = new Map<string, string[]>()
     for (const p of payments) {
-      const list = allReceiptsByVisit.get(p.visit_id) ?? []
-      list.push(p.receipt_number.toLowerCase())
-      allReceiptsByVisit.set(p.visit_id, list)
       if (
         (p.kind === 'payment' || p.kind === 'deposit') &&
         !firstReceiptByVisit.has(p.visit_id)
@@ -405,31 +542,25 @@ export function usePharmacyWaitingList(
     }
 
     const rows: PharmacyWaitingRow[] = []
-    for (const tot of recentTotals) {
+    for (const tot of candidateTotals) {
       const visit = visitById.get(tot.visit_id)
       if (!visit) continue
       const drugsToGive = tot.drugs_to_give ?? 0
       const patient = visit.patient_id
         ? (patientById.get(visit.patient_id) ?? null)
         : null
-      const receipts = allReceiptsByVisit.get(visit.id) ?? []
 
-      if (query) {
-        const hay = [
-          patient?.full_name ?? '',
-          patient?.patient_number ?? '',
-          visit.visit_number,
-          visit.buyer_name ?? '',
-          ...receipts,
-        ]
-          .join(' ')
-          .toLowerCase()
-        if (!hay.includes(query)) continue
-      } else {
+      if (!query) {
         if (!isWalkInVisibleInLists(visit, tot.paid, new Date(nowMs))) continue
         const isRecentEmergency =
           visit.is_emergency && visit.opened_at >= cutoff24hIso
-        if (drugsToGive <= 0 && !isRecentEmergency) continue
+        const isAdmittedActive = Boolean(
+          visit.admitted_at && !visit.discharged_at,
+        )
+        const withinSevenDays = tot.last_activity_at >= cutoff7dIso
+        if (!isRecentEmergency && !(drugsToGive > 0 && (withinSevenDays || isAdmittedActive))) {
+          continue
+        }
       }
 
       rows.push({
@@ -443,7 +574,7 @@ export function usePharmacyWaitingList(
     }
 
     return rows
-  }, [normalized, valid, clinicId, query])
+  }, [normalized, valid, clinicId, query, rawQuery])
 
   return { rows: data ?? [], loading: data === undefined }
 }

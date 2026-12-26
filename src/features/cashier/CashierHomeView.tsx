@@ -200,12 +200,23 @@ export function CashierHomeView() {
       const name = r.visit.is_walk_in
         ? r.visit.buyer_name || t('cashier:status.walk_in')
         : r.patient?.full_name || r.visit.visit_number
-      out.push({
-        id: `rec:${r.visit.id}:${r.payment.id}`,
-        name: `${r.payment.receipt_number} — ${name}`,
-        meta: `${paymentMethodLabel(t, r.payment.method)} · ${formatDate(r.payment.taken_at, lang, timeZone)}`,
-        trailing: formatMoney(r.payment.amount, currency, lang),
-      })
+      if (r.payment) {
+        out.push({
+          id: `rec:${r.visit.id}:${r.payment.id}`,
+          name: `${r.payment.receipt_number} — ${name}`,
+          meta: `${paymentMethodLabel(t, r.payment.method)} · ${formatDate(r.payment.taken_at, lang, timeZone)}`,
+          trailing: formatMoney(r.payment.amount, currency, lang),
+        })
+      } else {
+        out.push({
+          id: `rec:${r.visit.id}:${r.visit.id}`,
+          name: `${r.visit.visit_number} — ${name}`,
+          meta: formatDate(r.visit.opened_at, lang, timeZone),
+          trailing: r.totals
+            ? formatMoney(r.totals.balance, currency, lang)
+            : undefined,
+        })
+      }
     }
     for (const hit of searchData.patients.slice(0, 4)) {
       out.push({
@@ -368,7 +379,8 @@ export function CashierHomeView() {
       {
         key: 'receipt',
         header: t('cashier:columns.receipt'),
-        render: (row) => row.payment.receipt_number,
+        render: (row) =>
+          row.payment ? row.payment.receipt_number : row.visit.visit_number,
       },
       {
         key: 'patient',
@@ -381,12 +393,18 @@ export function CashierHomeView() {
       {
         key: 'date',
         header: t('cashier:columns.date'),
-        render: (row) => formatDate(row.payment.taken_at, lang, timeZone),
+        render: (row) =>
+          formatDate(
+            row.payment ? row.payment.taken_at : row.visit.opened_at,
+            lang,
+            timeZone,
+          ),
       },
       {
         key: 'method',
         header: t('cashier:columns.method'),
-        render: (row) => paymentMethodLabel(t, row.payment.method),
+        render: (row) =>
+          row.payment ? paymentMethodLabel(t, row.payment.method) : '—',
       },
       {
         key: 'amount',
@@ -394,7 +412,7 @@ export function CashierHomeView() {
         align: 'right',
         render: (row) => (
           <Money
-            amount={row.payment.amount}
+            amount={row.payment ? row.payment.amount : (row.totals?.total ?? 0)}
             currency={currency}
             locale={lang}
           />
@@ -503,7 +521,7 @@ export function CashierHomeView() {
                   columns={receiptHitColumns}
                   rows={searchData.receipts.map((r) => ({
                     ...r,
-                    id: r.payment.id,
+                    id: r.payment ? r.payment.id : `visit:${r.visit.id}`,
                   }))}
                   onRowOpen={(row) =>
                     navigate(

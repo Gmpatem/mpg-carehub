@@ -244,7 +244,7 @@ export interface CashierSearchPatientHit {
 }
 
 export interface CashierSearchReceiptHit {
-  payment: PaymentRecord
+  payment: PaymentRecord | null
   visit: VisitRecord
   patient: PatientRecord | null
   totals: VisitTotalsRecord | null
@@ -363,6 +363,18 @@ export function useCashierSearch(
       seenVisitIds.add(visit.id)
       receipts.push({
         payment,
+        visit,
+        patient: visit.patient_id
+          ? (extraPatientMap.get(visit.patient_id) ?? null)
+          : null,
+        totals: rTotalsMap.get(visit.id) ?? null,
+      })
+    }
+    for (const visit of matchingVisits) {
+      if (visit.clinic_id !== clinicId || seenVisitIds.has(visit.id)) continue
+      seenVisitIds.add(visit.id)
+      receipts.push({
+        payment: null,
         visit,
         patient: visit.patient_id
           ? (extraPatientMap.get(visit.patient_id) ?? null)
