@@ -54,6 +54,7 @@ import {
   useActiveReceiverRoles,
   useHospitalRecord,
   useOpenIssuesBadgeCount,
+  useWaitingBillsBadgeCount,
   useWaitingCashBadgeCount,
 } from '@/db/hospital'
 import { useNotifications } from '@/db/notifications'
@@ -205,6 +206,13 @@ export function AppShell({
     normalizedCode,
     clinicRecord?.id ?? '',
     Boolean(unlockedStaff) && hasOfficeRole(unlockedStaff?.roles ?? []),
+  )
+  const waitingBillsBadge = useWaitingBillsBadgeCount(
+    normalizedCode,
+    clinicRecord?.id ?? '',
+    clinicRecord?.time_zone ?? null,
+    Boolean(unlockedStaff) &&
+      Boolean(unlockedStaff?.roles?.includes('cashier')),
   )
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
@@ -1449,15 +1457,22 @@ export function AppShell({
               count: Math.max(1, syncSnap.waitingCount),
             })
           : effectiveOnline
-            ? t('shell.menuOnline', { time: formattedLastSync })
+            ? t('shell.menuOnline')
             : t('shell.menuOffline')
+  const menuConnectionSubLabel =
+    attentionCount === 0 &&
+    !syncSnap.needsLogin &&
+    syncStatusState !== 'sending' &&
+    effectiveOnline
+      ? t('shell.menuOnlineLastSync', { time: formattedLastSync })
+      : undefined
 
   const personRoleSummary = activeStaffRoles
     .map((r) => t(`auth:roles.${r}`, { defaultValue: r }))
     .join(', ')
   const personDetail = [personRoleSummary, deviceLabel]
     .filter(Boolean)
-    .join(', ')
+    .join(' · ')
   const personInitials = deriveHospitalInitials(unlockedStaff.full_name)
 
   const handleMenuNavigate = (to: string) => {
@@ -1512,6 +1527,7 @@ export function AppShell({
           id: mod.id,
           label,
           icon: <Icon />,
+          badge: mod.id === 'cashier' ? waitingBillsBadge : undefined,
           active,
           href: to,
           onSelect: () => handleMenuNavigate(to),
@@ -1598,6 +1614,7 @@ export function AppShell({
             entries={menuEntries}
             ariaLabel={t('menu.navigationLabel')}
             connectionLabel={menuConnectionLabel}
+            connectionSubLabel={menuConnectionSubLabel}
             connectionOk={menuConnectionOk}
             onConnectionClick={() => {
               setSyncDialogLoaded(true)
@@ -1773,6 +1790,7 @@ export function AppShell({
                 entries={menuEntries}
                 ariaLabel={t('menu.navigationLabel')}
                 connectionLabel={menuConnectionLabel}
+                connectionSubLabel={menuConnectionSubLabel}
                 connectionOk={menuConnectionOk}
                 onConnectionClick={() => {
                   setMobileMenuOpen(false)

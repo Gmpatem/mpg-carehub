@@ -9,6 +9,8 @@ import {
 } from '@/config/hospital'
 import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
 import type { ClinicRecord } from '@/db/types'
+import { hospitalDayRangeUtcIso } from '@/lib/format'
+import { isWalkInVisibleInLists } from '@/rules/cashier'
 
 export interface HospitalResolvedSettings {
   id: string
@@ -170,5 +172,59 @@ export function useOpenIssuesBadgeCount(
       .filter((i) => !i.resolved_at)
       .count()
   }, [normalized, valid, clinicId])
+  return count ?? 0
+}
+
+export function useWaitingBillsBadgeCount(
+  code: string,
+  clinicId: string,
+  timeZone: string | null | undefined,
+  enabled: boolean,
+): number {
+  const normalized = normalizeHospitalCode(code)
+  const valid = enabled && isValidHospitalCode(normalized) && Boolean(clinicId)
+  const count = useLiveQuery(async () => {
+    if (!valid) return 0
+    const db = getHospitalDb(normalized)
+    const now = new Date()
+    const { startIso, endIso } = hospitalDayRangeUtcIso(now, timeZone)
+    const { startIso: yesterdayStartIso } = hospitalDayRangeUtcIso(
+      new Date(now.getTime() - 86_400_000),
+      timeZone,
+    )
+    const totals = await db.visit_totals
+      .where('[clinic_id+last_activity_at]')
+      .between([clinicId, yesterdayStartIso], [clinicId, endIso], true, true)
+      .reverse()
+      .toArray()
+    if (totals.length === 0) return 0
+    const candidateTotals = totals.filter(
+      (t) => t.missing_prices > 0 || t.balance > 0,
+    )
+    if (candidateTotals.length === 0) return 0
+    const visitsRaw = await db.visits.bulkGet(
+      candidateTotals.map((t) => t.visit_id),
+    )
+    let waiting = 0
+    for (let i = 0; i < candidateTotals.length; i += 1) {
+      const t = candidateTotals[i]!
+      const v = visitsRaw[i]
+      if (!v) continue
+      const isToday = t.last_activity_at >= startIso
+      if (!isToday) {
+        if (!(
+          v.is_walk_in &&
+          t.paid <= 0 &&
+          isWalkInVisibleInLists(v, t.paid, now, timeZone)
+        )) {
+          continue
+        }
+      } else if (!isWalkInVisibleInLists(v, t.paid, now, timeZone)) {
+        continue
+      }
+      waiting += 1
+    }
+    return waiting
+  }, [normalized, valid, clinicId, timeZone])
   return count ?? 0
 }

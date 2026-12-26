@@ -34,6 +34,8 @@ export interface SideMenuProps {
   ariaLabel: string
   /** Connection line state shown at the bottom. */
   connectionLabel: string
+  /** Optional second line shown quietly under connectionLabel (e.g. "Last sync 10:42"). */
+  connectionSubLabel?: string
   connectionOk: boolean
   onConnectionClick: () => void
   /** Person button shown at the bottom. */
@@ -50,16 +52,29 @@ export interface SideMenuProps {
   className?: string
 }
 
-function MenuRow({ item }: { item: SideMenuItem }) {
+function MenuRow({
+  item,
+  frontline = false,
+}: {
+  item: SideMenuItem
+  frontline?: boolean
+}) {
   const showBadge = typeof item.badge === 'number' && item.badge > 0
   const classes = cn(
-    'flex min-h-menu-item w-full items-center gap-2 rounded-md px-2.5 text-left text-sm transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
+    'relative flex w-full items-center gap-2.5 overflow-hidden rounded-md px-3 text-left text-item transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
+    frontline ? 'min-h-menu-frontline' : 'min-h-menu-item px-2.5 text-sm',
     item.active
-      ? 'bg-surface font-bold text-main-dark'
+      ? 'bg-surface font-semibold text-main-dark'
       : 'font-medium text-main-soft hover:bg-surface/10',
   )
   const content = (
     <>
+      {item.active ? (
+        <span
+          aria-hidden
+          className="absolute inset-y-2 left-0 w-active-bar rounded-r-sm bg-main"
+        />
+      ) : null}
       {item.icon ? (
         <span className="flex h-5 w-5 shrink-0 items-center justify-center [&>svg]:h-4 [&>svg]:w-4">
           {item.icon}
@@ -67,7 +82,7 @@ function MenuRow({ item }: { item: SideMenuItem }) {
       ) : null}
       <span className="min-w-0 flex-1 truncate">{item.label}</span>
       {showBadge ? (
-        <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-badge px-1.5 py-0.5 text-xs font-bold text-badge-ink tabular-nums">
+        <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-badge px-1.5 py-0.5 text-label font-bold text-badge-ink tabular-nums">
           {item.badge! > 99 ? '99+' : item.badge}
         </span>
       ) : null}
@@ -113,6 +128,7 @@ export function SideMenu({
   entries,
   ariaLabel,
   connectionLabel,
+  connectionSubLabel,
   connectionOk,
   onConnectionClick,
   personInitials,
@@ -123,6 +139,7 @@ export function SideMenu({
   onSignOut,
   className,
 }: SideMenuProps) {
+  const isFrontlineMenu = entries.every((entry) => entry.kind === 'item')
   return (
     <aside
       data-slot="side-menu"
@@ -131,7 +148,7 @@ export function SideMenu({
         className,
       )}
     >
-      <div className="shrink-0 px-3 pt-3 pb-2">{brand}</div>
+      <div className="shrink-0 px-3 pt-4 pb-3">{brand}</div>
 
       <nav
         aria-label={ariaLabel}
@@ -139,7 +156,13 @@ export function SideMenu({
       >
         {entries.map((entry) => {
           if (entry.kind === 'item') {
-            return <MenuRow key={entry.item.id} item={entry.item} />
+            return (
+              <MenuRow
+                key={entry.item.id}
+                item={entry.item}
+                frontline={isFrontlineMenu}
+              />
+            )
           }
           const { group } = entry
           const hasActive = group.items.some((i) => i.active)
@@ -154,11 +177,11 @@ export function SideMenu({
                 type="button"
                 aria-expanded={!collapsed}
                 onClick={group.onToggle}
-                className="flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-xs font-semibold text-main-soft/80 outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+                className="flex min-h-7 w-full items-center gap-1.5 rounded-md px-2 text-left text-label font-semibold text-main-soft/80 outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
               >
                 <span className="min-w-0 flex-1 truncate">{group.label}</span>
                 {collapsed && sumBadge > 0 ? (
-                  <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-badge px-1.5 py-0.5 text-xs font-bold text-badge-ink tabular-nums">
+                  <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-badge px-1.5 py-0.5 text-label font-bold text-badge-ink tabular-nums">
                     {sumBadge > 99 ? '99+' : sumBadge}
                   </span>
                 ) : null}
@@ -180,20 +203,29 @@ export function SideMenu({
         })}
       </nav>
 
-      <div className="flex shrink-0 flex-col gap-2 border-t border-surface/15 px-3 pt-2.5 pb-3">
+      <div className="flex shrink-0 flex-col gap-2.5 border-t border-surface/15 px-3 pt-3 pb-3.5">
         <button
           type="button"
           onClick={onConnectionClick}
-          className="flex w-full items-center gap-2 rounded-md px-1 py-1 text-left text-xs text-main-soft outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+          className="flex w-full items-start gap-2 rounded-md px-1 py-1 text-left text-label text-main-soft outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <span
             aria-hidden
             className={cn(
-              'h-2.5 w-2.5 shrink-0 rounded-full',
+              'mt-1 h-2.5 w-2.5 shrink-0 rounded-full',
               connectionOk ? 'bg-online' : 'bg-badge',
             )}
           />
-          <span className="min-w-0 flex-1 truncate">{connectionLabel}</span>
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span className="truncate font-semibold text-surface">
+              {connectionLabel}
+            </span>
+            {connectionSubLabel ? (
+              <span className="truncate text-label text-main-soft/85 tabular-nums">
+                {connectionSubLabel}
+              </span>
+            ) : null}
+          </span>
         </button>
 
         <button
@@ -201,14 +233,14 @@ export function SideMenu({
           onClick={onPersonClick}
           className="flex w-full items-center gap-2.5 rounded-md px-1 py-1 text-left outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-main-soft text-xs font-bold text-main-dark">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-main-soft text-label font-bold text-main-dark">
             {personInitials}
           </span>
           <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-sm font-bold text-surface">
+            <span className="truncate text-item font-semibold text-surface">
               {personName}
             </span>
-            <span className="truncate text-xs text-main-soft/85">
+            <span className="truncate text-label text-main-soft/85">
               {personDetail}
             </span>
           </span>
@@ -217,7 +249,7 @@ export function SideMenu({
         <button
           type="button"
           onClick={onSignOut}
-          className="flex min-h-control-sm w-full items-center justify-center gap-2 rounded-md border border-main-soft/35 bg-transparent px-3 text-sm font-semibold text-surface transition-colors duration-[var(--time-press)] outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+          className="flex min-h-control-sm w-full items-center justify-center gap-2 rounded-md border border-main-soft/35 bg-transparent px-3 text-item font-semibold text-surface transition-colors duration-[var(--time-press)] outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <LogOut className="h-4 w-4 shrink-0" aria-hidden />
           <span className="truncate">{signOutLabel}</span>

@@ -122,127 +122,134 @@ export function NotificationPanel({
   const hasAny = groups.some((g) => g.items.length > 0)
 
   return (
-    <div
-      role="dialog"
-      aria-label={title}
-      data-slot="notification-panel"
-      className={cn(
-        'fixed inset-y-0 right-0 z-40 flex w-full flex-col border-l border-line bg-surface shadow-lg sm:w-notes animate-notes',
-        className,
-      )}
-    >
-      <header className="flex min-h-header shrink-0 items-center justify-between gap-2 border-b border-line px-4">
-        <h2 className="text-lg font-bold text-ink">{title}</h2>
-        <div className="flex items-center gap-2">
-          {hasUnread ? (
-            <Button
+    <>
+      <div
+        aria-hidden
+        onClick={onClose}
+        className="fixed inset-0 z-30 bg-transparent"
+      />
+      <div
+        role="dialog"
+        aria-label={title}
+        data-slot="notification-panel"
+        className={cn(
+          'fixed top-header right-3 left-3 z-40 mt-1 flex max-h-bell-h flex-col overflow-hidden rounded-card border border-line bg-surface shadow-lg animate-dialog sm:right-4 sm:left-auto sm:w-bell-w',
+          className,
+        )}
+      >
+        <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+          <h2 className="text-item font-semibold text-ink">{title}</h2>
+          <div className="flex items-center gap-1.5">
+            {hasUnread ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onMarkAllRead}
+              >
+                {markAllLabel}
+              </Button>
+            ) : null}
+            <button
               type="button"
-              variant="other"
-              size="sm"
-              onClick={onMarkAllRead}
+              aria-label={closeLabel}
+              onClick={onClose}
+              className="flex h-8 w-8 items-center justify-center rounded-md text-ink-quiet outline-none hover:bg-page hover:text-ink focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
             >
-              {markAllLabel}
-            </Button>
-          ) : null}
-          <button
-            type="button"
-            aria-label={closeLabel}
-            onClick={onClose}
-            className="flex h-control-sm w-control-sm items-center justify-center rounded-md text-ink-quiet outline-none hover:bg-page hover:text-ink focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
-          >
-            <X className="h-5 w-5" aria-hidden />
-          </button>
-        </div>
-      </header>
-
-      {offlineTitle ? (
-        <div className="shrink-0 border-b border-line bg-warn-bg px-4 py-2.5 text-sm text-warn-ink">
-          <div className="font-bold">{offlineTitle}</div>
-          {offlineBody ? <div>{offlineBody}</div> : null}
-        </div>
-      ) : null}
-
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {!hasAny ? (
-          <div className="px-6 py-10 text-center text-sm text-ink-quiet">
-            {emptyText}
+              <X className="h-4 w-4" aria-hidden />
+            </button>
           </div>
-        ) : (
-          groups.map((group) => {
-            if (group.items.length === 0) return null
-            return (
-              <div key={group.id} className="flex flex-col">
-                <div className="border-b border-line-soft bg-page px-4 py-1.5 text-xs font-semibold text-ink-quiet">
-                  {group.label}
-                </div>
-                {group.items.map((item) => {
-                  const tone = item.iconTone ?? 'info'
-                  return (
-                    <div
-                      key={item.id}
-                      onClick={() => item.onOpen?.()}
-                      className={cn(
-                        'flex items-start gap-3 border-b border-line-soft px-4 py-3 text-left transition-colors duration-[var(--time-press)]',
-                        item.unread && !item.done
-                          ? 'bg-main-soft/65'
-                          : 'bg-surface',
-                        item.onOpen && 'cursor-pointer hover:bg-page',
-                      )}
-                    >
-                      {item.icon ? (
-                        <span
-                          aria-hidden
-                          className={cn(
-                            'mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full [&>svg]:h-4 [&>svg]:w-4',
-                            ICON_BG[item.done ? 'info' : tone],
-                          )}
-                        >
-                          {item.icon}
-                        </span>
-                      ) : null}
-                      <div className="flex min-w-0 flex-1 flex-col gap-1">
-                        <div className="flex items-start justify-between gap-2">
+        </header>
+
+        {offlineTitle ? (
+          <div className="shrink-0 border-b border-warn-area-line bg-warn-area-bg px-4 py-2 text-table text-warn-ink">
+            <div className="font-semibold">{offlineTitle}</div>
+            {offlineBody ? <div>{offlineBody}</div> : null}
+          </div>
+        ) : null}
+
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {!hasAny ? (
+            <div className="px-6 py-8 text-center text-table text-ink-quiet">
+              {emptyText}
+            </div>
+          ) : (
+            groups.map((group) => {
+              if (group.items.length === 0) return null
+              return (
+                <div key={group.id} className="flex flex-col">
+                  <div className="border-b border-line-soft bg-line-soft px-4 py-1.5 text-label font-semibold text-ink-quiet">
+                    {group.label}
+                  </div>
+                  {group.items.map((item) => {
+                    const tone = item.iconTone ?? 'info'
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => item.onOpen?.()}
+                        className={cn(
+                          'flex items-start gap-2.5 border-b border-line-soft px-4 py-2.5 text-left transition-colors duration-[var(--time-press)]',
+                          item.unread && !item.done
+                            ? 'bg-main-area-bg'
+                            : 'bg-surface',
+                          item.onOpen && 'cursor-pointer hover:bg-page',
+                        )}
+                      >
+                        {item.icon ? (
                           <span
+                            aria-hidden
                             className={cn(
-                              'min-w-0 flex-1 text-sm text-ink',
-                              item.unread && !item.done
-                                ? 'font-bold'
-                                : 'font-semibold',
+                              'mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full [&>svg]:h-3.5 [&>svg]:w-3.5',
+                              ICON_BG[item.done ? 'info' : tone],
                             )}
                           >
-                            {item.title}
+                            {item.icon}
                           </span>
-                          <span className="shrink-0 text-xs text-ink-quiet tabular-nums">
-                            {item.time}
-                          </span>
-                        </div>
-                        <span className="text-sm text-ink-quiet">
-                          {item.detail}
-                        </span>
-                        {!item.done && item.actionLabel && item.onAction ? (
-                          <div className="pt-1">
-                            <Button
-                              type="button"
-                              variant="other"
-                              size="sm"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                item.onAction?.()
-                              }}
-                            >
-                              {item.actionLabel}
-                            </Button>
-                          </div>
                         ) : null}
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span
+                              className={cn(
+                                'min-w-0 flex-1 text-table text-ink',
+                                item.unread && !item.done
+                                  ? 'font-semibold'
+                                  : 'font-medium',
+                              )}
+                            >
+                              {item.title}
+                            </span>
+                            <span className="shrink-0 text-label text-ink-quiet tabular-nums">
+                              {item.time}
+                            </span>
+                          </div>
+                          <span className="text-label text-ink-quiet">
+                            {item.detail}
+                          </span>
+                          {!item.done && item.actionLabel && item.onAction ? (
+                            <div className="pt-1">
+                              <Button
+                                type="button"
+                                variant="other"
+                                size="sm"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  item.onAction?.()
+                                }}
+                              >
+                                {item.actionLabel}
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
                       </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )
-          })
-        )}
+                    )
+                  })}
+                </div>
+              )
+            })
+          )}
+        </div>
       </div>
-    </div>
+    </>
   )
 }
