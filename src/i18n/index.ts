@@ -2,20 +2,13 @@ import { useEffect, useState } from 'react'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import authEn from './en/auth.json'
-import cashierEn from './en/cashier.json'
 import commonEn from './en/common.json'
-import inventoryEn from './en/inventory.json'
-import pharmacyEn from './en/pharmacy.json'
-import reportsEn from './en/reports.json'
 import authFr from './fr/auth.json'
-import cashierFr from './fr/cashier.json'
 import commonFr from './fr/common.json'
-import inventoryFr from './fr/inventory.json'
-import pharmacyFr from './fr/pharmacy.json'
-import reportsFr from './fr/reports.json'
 
 export type AppLanguage = 'en' | 'fr'
-export type LazyI18nNamespace = 'patients' | 'settings'
+export type LazyI18nNamespace =
+  'patients' | 'settings' | 'cashier' | 'pharmacy' | 'inventory' | 'reports'
 
 const LANG_STORAGE_KEY = 'mpg-carehub:lang'
 
@@ -36,6 +29,45 @@ export function setAppLanguage(lang: AppLanguage) {
 
 const namespaceLoads = new Map<LazyI18nNamespace, Promise<void>>()
 
+async function loadNamespaceModules(
+  ns: LazyI18nNamespace,
+): Promise<
+  [{ default: Record<string, unknown> }, { default: Record<string, unknown> }]
+> {
+  switch (ns) {
+    case 'patients':
+      return Promise.all([
+        import('./en/patients.json'),
+        import('./fr/patients.json'),
+      ])
+    case 'settings':
+      return Promise.all([
+        import('./en/settings.json'),
+        import('./fr/settings.json'),
+      ])
+    case 'cashier':
+      return Promise.all([
+        import('./en/cashier.json'),
+        import('./fr/cashier.json'),
+      ])
+    case 'pharmacy':
+      return Promise.all([
+        import('./en/pharmacy.json'),
+        import('./fr/pharmacy.json'),
+      ])
+    case 'inventory':
+      return Promise.all([
+        import('./en/inventory.json'),
+        import('./fr/inventory.json'),
+      ])
+    case 'reports':
+      return Promise.all([
+        import('./en/reports.json'),
+        import('./fr/reports.json'),
+      ])
+  }
+}
+
 async function loadLazyNamespace(ns: LazyI18nNamespace): Promise<void> {
   if (i18n.hasResourceBundle('en', ns) && i18n.hasResourceBundle('fr', ns)) {
     return
@@ -44,16 +76,7 @@ async function loadLazyNamespace(ns: LazyI18nNamespace): Promise<void> {
   if (pending) return pending
 
   const promise = (async () => {
-    const [enMod, frMod] =
-      ns === 'patients'
-        ? await Promise.all([
-            import('./en/patients.json'),
-            import('./fr/patients.json'),
-          ])
-        : await Promise.all([
-            import('./en/settings.json'),
-            import('./fr/settings.json'),
-          ])
+    const [enMod, frMod] = await loadNamespaceModules(ns)
     i18n.addResourceBundle('en', ns, enMod.default, true, true)
     i18n.addResourceBundle('fr', ns, frMod.default, true, true)
   })().catch((err) => {
@@ -121,18 +144,10 @@ void i18n.use(initReactI18next).init({
     en: {
       common: commonEn,
       auth: authEn,
-      cashier: cashierEn,
-      pharmacy: pharmacyEn,
-      inventory: inventoryEn,
-      reports: reportsEn,
     },
     fr: {
       common: commonFr,
       auth: authFr,
-      cashier: cashierFr,
-      pharmacy: pharmacyFr,
-      inventory: inventoryFr,
-      reports: reportsFr,
     },
   },
 })

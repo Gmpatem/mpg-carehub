@@ -23,6 +23,7 @@ import {
   type ReportsExportSpec,
 } from '@/features/reports/reportsContext'
 import { Button } from '@/components/ui/button'
+import { useI18nNamespaces } from '@/i18n'
 import { exportReportToExcel } from '@/lib/exportExcel'
 import {
   formatLastSyncRelative,
@@ -91,6 +92,14 @@ const IssuesSection = IssuesLazy.Component
 const MissingPricesSection = MissingPricesLazy.Component
 
 export function ReportsPage() {
+  const i18nReady = useI18nNamespaces(['reports', 'cashier'])
+  if (!i18nReady) {
+    return <LoadingRows rows={6} />
+  }
+  return <ReportsPageContent />
+}
+
+function ReportsPageContent() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['reports', 'common'])

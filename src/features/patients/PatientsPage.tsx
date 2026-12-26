@@ -7,7 +7,7 @@ import { PatientNewView } from '@/features/patients/PatientNewView'
 import { useI18nNamespaces } from '@/i18n'
 
 export function PatientsPage() {
-  const i18nReady = useI18nNamespaces(['patients'])
+  const i18nReady = useI18nNamespaces(['patients', 'cashier'])
   if (!i18nReady) {
     return <LoadingRows rows={6} />
   }

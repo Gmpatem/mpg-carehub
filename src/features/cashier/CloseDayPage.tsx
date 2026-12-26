@@ -32,6 +32,7 @@ import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
 import type { CashClosingRecord, ComputerConfig } from '@/db/types'
 import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
+import { useI18nNamespaces } from '@/i18n'
 import { formatDateTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
@@ -46,6 +47,14 @@ interface CloseDayOutletContext {
 }
 
 export function CloseDayPage() {
+  const i18nReady = useI18nNamespaces(['cashier'])
+  if (!i18nReady) {
+    return <LoadingRows rows={5} />
+  }
+  return <CloseDayPageContent />
+}
+
+function CloseDayPageContent() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['cashier', 'common'])
