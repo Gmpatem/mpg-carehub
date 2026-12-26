@@ -282,26 +282,18 @@ export function DispenseView() {
         .filter(Boolean)
         .join(' ')
       const sortedUnits = [...opt.units].sort((a, b) => a.size - b.size)
-      setAddedDrugs((prev) => {
-        const existingIdx = prev.findIndex(
-          (d) => d.productId === opt.product.id,
-        )
-        let next: AddedDrugDraft[]
-        let toastTitle: string
-        if (existingIdx >= 0) {
-          const nextQty = prev[existingIdx].quantity + 1
-          next = prev.map((d, i) =>
-            i === existingIdx ? { ...d, quantity: nextQty } : d,
+      const existing = addedDrugs.find((d) => d.productId === opt.product.id)
+      const targetItemId = existing ? existing.itemId : crypto.randomUUID()
+      const next = existing
+        ? addedDrugs.map((d) =>
+            d.itemId === existing.itemId
+              ? { ...d, quantity: d.quantity + 1 }
+              : d,
           )
-          toastTitle = t('pharmacy:newList.scanRaised', {
-            name: label,
-            qty: nextQty,
-          })
-        } else {
-          next = [
-            ...prev,
+        : [
+            ...addedDrugs,
             {
-              itemId: crypto.randomUUID(),
+              itemId: targetItemId,
               productId: opt.product.id,
               name: label,
               unitId: chosen.id,
@@ -313,21 +305,31 @@ export function DispenseView() {
               quantity: 1,
             },
           ]
-          toastTitle =
-            chosen.size === 1
-              ? t('pharmacy:newList.scanAddedPiece', { name: label })
-              : t('pharmacy:newList.scanAddedUnit', {
-                  name: `${label}, ${chosen.name}`,
-                })
-        }
-        persistAddedDraft(next)
-        if (opts?.fromScan) {
-          appFeedback.showScan({ kind: 'ok', title: toastTitle })
-        }
-        return next
-      })
+      setAddedDrugs(next)
+      persistAddedDraft(next)
+      if (opts?.fromScan) {
+        const scannedStep = Math.max(
+          1,
+          existing ? existing.unitSize : chosen.size,
+        )
+        setCheckedCounts((prev) => ({
+          ...prev,
+          [targetItemId]: (prev[targetItemId] ?? 0) + scannedStep,
+        }))
+        const toastTitle = existing
+          ? t('pharmacy:newList.scanRaised', {
+              name: label,
+              qty: existing.quantity + 1,
+            })
+          : chosen.size === 1
+            ? t('pharmacy:newList.scanAddedPiece', { name: label })
+            : t('pharmacy:newList.scanAddedUnit', {
+                name: `${label}, ${chosen.name}`,
+              })
+        appFeedback.showScan({ kind: 'ok', title: toastTitle })
+      }
     },
-    [persistAddedDraft, t],
+    [addedDrugs, persistAddedDraft, t],
   )
 
   const visit = detail?.visit ?? null
@@ -857,6 +859,9 @@ export function DispenseView() {
                           (u) => u.id === nextUnitId,
                         )
                         if (!unit) return
+                        const curDraft = addedDrugs.find(
+                          (d) => d.itemId === row.id,
+                        )
                         setAddedDrugs((prev) => {
                           const updated = prev.map((d) =>
                             d.itemId === row.id
@@ -872,6 +877,17 @@ export function DispenseView() {
                           persistAddedDraft(updated)
                           return updated
                         })
+                        if (
+                          curDraft &&
+                          (checkedCounts[row.id] ?? 0) >=
+                            curDraft.quantity * Math.max(1, curDraft.unitSize)
+                        ) {
+                          setCheckedCounts((prev) => ({
+                            ...prev,
+                            [row.id]:
+                              curDraft.quantity * Math.max(1, unit.size),
+                          }))
+                        }
                       }}
                     >
                       <SelectTrigger
@@ -1100,6 +1116,7 @@ export function DispenseView() {
       detail?.unitsByProduct,
       addedDrugs,
       batchOverrides,
+      checkedCounts,
       todayIso,
       canCancelOnDispense,
       billHasNoPayments,
