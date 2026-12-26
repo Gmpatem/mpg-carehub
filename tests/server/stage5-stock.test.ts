@@ -25,8 +25,12 @@ function loadScriptsEnv(): Record<string, string> {
 }
 
 const env = loadScriptsEnv()
-const SUPABASE_URL = (env.SUPABASE_URL || 'http://127.0.0.1:54321').replace(/\/+$/, '')
-const PUBLISHABLE_KEY = env.VITE_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || ''
+const SUPABASE_URL = (env.SUPABASE_URL || 'http://127.0.0.1:54321').replace(
+  /\/+$/,
+  '',
+)
+const PUBLISHABLE_KEY =
+  env.VITE_SUPABASE_PUBLISHABLE_KEY || env.SUPABASE_PUBLISHABLE_KEY || ''
 const SECRET_KEY = env.SUPABASE_SECRET_KEY || ''
 const STAFF_DOMAIN = env.STAFF_EMAIL_DOMAIN || 'staff.mpgcarehub.local'
 
@@ -73,7 +77,14 @@ describe('Stage 5 server: stock, dispense, returns, permissions, and sample seed
         currency: 'XAF',
         time_zone: 'Africa/Douala',
         payment_methods: ['cash', 'mtn_momo', 'orange_money'],
-        modules: ['cashier', 'patients', 'pharmacy', 'inventory', 'reports', 'settings'],
+        modules: [
+          'cashier',
+          'patients',
+          'pharmacy',
+          'inventory',
+          'reports',
+          'settings',
+        ],
         payment_status: 'active',
         data_version: 1,
         last_seq: 1,
@@ -107,7 +118,10 @@ describe('Stage 5 server: stock, dispense, returns, permissions, and sample seed
       })
       if (sErr) throw sErr
       const c = makePub()
-      const { error: siErr } = await c.auth.signInWithPassword({ email, password })
+      const { error: siErr } = await c.auth.signInWithPassword({
+        email,
+        password,
+      })
       if (siErr) throw siErr
       clients[spec.username] = c
     }
@@ -131,10 +145,10 @@ describe('Stage 5 server: stock, dispense, returns, permissions, and sample seed
       clinicId,
       credentialsByUsername: creds,
     })
-    expect(result.patients).toBe(30)
-    expect(result.visits).toBe(40)
+    expect(result.patients).toBe(150)
+    expect(result.visits).toBe(404)
     expect(result.services).toBe(15)
-    expect(result.drugs).toBe(25)
+    expect(result.drugs).toBe(60)
 
     // Verify every stock_levels row equals sum of stock_movements
     const [{ data: levels }, { data: movs }] = await Promise.all([
@@ -159,11 +173,14 @@ describe('Stage 5 server: stock, dispense, returns, permissions, and sample seed
       p_label: 'Store Test Dev',
       p_department: 'store',
     })
-    const { data: devPharmData } = await clients.pharmacist1.rpc('register_device', {
-      p_hospital_code: code,
-      p_label: 'Pharm Test Dev',
-      p_department: 'pharmacy',
-    })
+    const { data: devPharmData } = await clients.pharmacist1.rpc(
+      'register_device',
+      {
+        p_hospital_code: code,
+        p_label: 'Pharm Test Dev',
+        p_department: 'pharmacy',
+      },
+    )
     const storeDev = devData.id
     const pharmDev = devPharmData.id
 
@@ -188,7 +205,15 @@ describe('Stage 5 server: stock, dispense, returns, permissions, and sample seed
             smallest_unit_name: 'tablet',
             low_stock_level: 10,
             active: true,
-            units: [{ id: unitId, name: 'tablet', size: 1, selling_price: 100, active: true }],
+            units: [
+              {
+                id: unitId,
+                name: 'tablet',
+                size: 1,
+                selling_price: 100,
+                active: true,
+              },
+            ],
           },
         },
       ],
@@ -196,7 +221,13 @@ describe('Stage 5 server: stock, dispense, returns, permissions, and sample seed
     expect(pRes[0].status).toBe('ok')
 
     // Two offline computers receive same batch -> ONE batch with both quantities
-    const detBatch = computeBatchId(clinicId, productId, 'MERGE1', '2029-05-31', false)
+    const detBatch = computeBatchId(
+      clinicId,
+      productId,
+      'MERGE1',
+      '2029-05-31',
+      false,
+    )
     const { data: rec1 } = await clients.store1.rpc('push_ops', {
       p_hospital_code: code,
       p_sent_at: new Date().toISOString(),
@@ -392,7 +423,14 @@ describe('Stage 5 server: stock, dispense, returns, permissions, and sample seed
             id: randomUUID(),
             bill_item_id: itemId,
             quantity: 5,
-            batches: [{ batch_id: detBatch, movement_id: randomUUID(), quantity: 5, is_not_known: false }],
+            batches: [
+              {
+                batch_id: detBatch,
+                movement_id: randomUUID(),
+                quantity: 5,
+                is_not_known: false,
+              },
+            ],
           },
         ],
       },

@@ -43,8 +43,14 @@ function padNum(n, width = 4) {
 }
 
 function daysAgoIso(daysAgo, hour = 9, minute = 0) {
+  const maxMs = Date.now() - 5 * 60_000
   const d = new Date(Date.now() - daysAgo * 86_400_000)
   d.setUTCHours(hour, minute, 0, 0)
+  if (d.getTime() > maxMs) {
+    // Keep today's sample timestamps strictly in the past (before now)
+    const offsetMin = 10 + ((hour * 13 + minute) % 180)
+    return new Date(Math.max(0, maxMs - offsetMin * 60_000)).toISOString()
+  }
   return d.toISOString()
 }
 
@@ -66,6 +72,7 @@ export const SAMPLE_STAFF_SPECS = [
   { username: 'cashier2', full_name: 'Daniel Fon', roles: ['cashier'] },
   { username: 'pharmacist1', full_name: 'Joseph Tabi', roles: ['pharmacist'] },
   { username: 'store1', full_name: 'Ruth Ndive', roles: ['storekeeper'] },
+  { username: 'accountant1', full_name: 'Claudine Mba', roles: ['accountant'] },
   { username: 'viewer1', full_name: 'Dr. Paul Enow', roles: ['viewer'] },
   {
     username: 'both1',
@@ -340,9 +347,10 @@ export const SAMPLE_DRUGS = [
     form: 'supply',
     unit: 'piece',
     packName: 'Box',
-    packSize: 100,
+    packSize: 10,
     price: 50,
-    costPack: 2800,
+    costPack: 350,
+    noPackPrice: true,
     low: 300,
     storeQty: 1500,
     pharmQty: 400,
@@ -1244,6 +1252,15 @@ export async function seedFilledSampleHospital({
     'store1',
     credentialsByUsername.store1,
   )
+  const accountant1 = credentialsByUsername.accountant1
+    ? await signInAs(
+        createPublishableClient,
+        config,
+        hospitalCode,
+        'accountant1',
+        credentialsByUsername.accountant1,
+      )
+    : null
 
   const devCash1 = await registerSampleDevice(
     cashier1,
@@ -1296,6 +1313,10 @@ export async function seedFilledSampleHospital({
     const packUnitId = randomUUID()
     const expDate = monthsFromNowEndIso(drug.expMonths)
     const batchId = computeBatchId(clinicId, id, drug.batch, expDate, false)
+    const isUnpricedProduct = idx === 59
+    const boostPharm = idx < 12 ? 600 : 0
+    const pharmQty = drug.pharmQty + boostPharm
+    const storeQty = drug.storeQty
     drugRecords.push({
       id,
       smallestUnitId,
@@ -1303,6 +1324,8 @@ export async function seedFilledSampleHospital({
       batchId,
       expDate,
       ...drug,
+      pharmQty,
+      storeQty,
     })
     return {
       op_id: randomUUID(),
@@ -1323,14 +1346,17 @@ export async function seedFilledSampleHospital({
             id: smallestUnitId,
             name: drug.unit,
             size: 1,
-            selling_price: drug.price,
+            selling_price: isUnpricedProduct ? null : drug.price,
             active: true,
           },
           {
             id: packUnitId,
             name: `${drug.packName} of ${drug.packSize}`,
             size: drug.packSize,
-            selling_price: drug.price * drug.packSize,
+            selling_price:
+              isUnpricedProduct || drug.noPackPrice
+                ? null
+                : drug.price * drug.packSize,
             active: true,
           },
         ],
@@ -1338,6 +1364,38 @@ export async function seedFilledSampleHospital({
     }
   })
   await pushBatch(admin, hospitalCode, [...serviceOps, ...drugOps], 'catalog')
+
+  // 5 sample barcodes (including Gloves box of 10 w/o box price & Amoxicillin capsule box of 100 w/ box price)
+  const barcodeSpecs = [
+    { idx: 16, code: '03700012345672', unitKind: 'pack' }, // Gloves, box of 10 (no box price)
+    { idx: 1, code: '03700012345689', unitKind: 'pack' }, // Amoxicillin 500 mg capsule, box of 100 (has box price)
+    { idx: 0, code: '03700012345696', unitKind: 'pack' }, // Paracetamol 500 mg
+    { idx: 2, code: '03700012345702', unitKind: 'pack' }, // Artemether-lumefantrine
+    { idx: 7, code: '03700012345719', unitKind: 'pack' }, // Oral rehydration salts
+  ]
+  const barcodes = []
+  const barcodeOps = barcodeSpecs.map((spec) => {
+    const d = drugRecords[spec.idx]
+    const unitId = spec.unitKind === 'pack' ? d.packUnitId : d.smallestUnitId
+    barcodes.push({
+      name: `${d.name} ${d.strength} (${d.packName} of ${d.packSize})`,
+      code: spec.code,
+    })
+    return {
+      op_id: randomUUID(),
+      type: 'barcode.link',
+      device_id: devStore1.id,
+      created_at: daysAgoIso(44, 9, 0),
+      payload: {
+        id: randomUUID(),
+        product_id: d.id,
+        unit_id: unitId,
+        code: spec.code,
+        active: true,
+      },
+    }
+  })
+  await pushBatch(admin, hospitalCode, barcodeOps, 'barcodes')
 
   const stockedDrugs = drugRecords.filter((d) => d.storeQty + d.pharmQty > 0)
   const deliveryDate1 = daysAgoDate(43)
@@ -1451,11 +1509,144 @@ export async function seedFilledSampleHospital({
       ],
     },
   }
+  // Extra second batch in pharmacy for Gloves (16) and Amoxicillin (1)
+  const gloves = drugRecords[16]
+  const amox = drugRecords[1]
+  const extraBatches = [
+    { d: gloves, batch: 'GLV-B2', exp: monthsFromNowEndIso(20), qty: 50 },
+    { d: amox, batch: 'AMX-B2', exp: monthsFromNowEndIso(18), qty: 200 },
+  ]
+  const extraDeliveryDocId = randomUUID()
+  const extraBatchOps = [
+    {
+      op_id: randomUUID(),
+      type: 'stock.receive',
+      device_id: devStore1.id,
+      created_at: daysAgoIso(10, 10, 0),
+      payload: {
+        document_id: extraDeliveryDocId,
+        supplier: 'CENAME',
+        supplier_invoice: 'CEN-4012',
+        doc_date: daysAgoDate(10),
+        note: 'Second batch delivery',
+        lines: extraBatches.map((eb) => {
+          const bid = computeBatchId(clinicId, eb.d.id, eb.batch, eb.exp, false)
+          return {
+            product_id: eb.d.id,
+            batch_id: bid,
+            movement_id: randomUUID(),
+            batch_number: eb.batch,
+            expiry_date: eb.exp,
+            quantity: eb.qty,
+            unit_cost: eb.d.costPack,
+            cost_unit_name: `${eb.d.packName} of ${eb.d.packSize}`,
+            cost_unit_size: eb.d.packSize,
+          }
+        }),
+      },
+    },
+    // Put right one delivery line (1 delivery fixed in sample)
+    {
+      op_id: randomUUID(),
+      type: 'stock.fix_delivery',
+      device_id: devStore1.id,
+      created_at: daysAgoIso(9, 11, 0),
+      payload: {
+        document_id: randomUUID(),
+        fixes_document_id: extraDeliveryDocId,
+        doc_date: daysAgoDate(9),
+        note: 'Corrected Amoxicillin count on invoice',
+        lines: [
+          {
+            movement_id: randomUUID(),
+            product_id: amox.id,
+            batch_id: computeBatchId(
+              clinicId,
+              amox.id,
+              'AMX-B2',
+              extraBatches[1].exp,
+              false,
+            ),
+            batch_number: 'AMX-B2',
+            expiry_date: extraBatches[1].exp,
+            expected_quantity: 200,
+            right_quantity: 180,
+          },
+        ],
+      },
+    },
+    {
+      op_id: randomUUID(),
+      type: 'stock.transfer',
+      device_id: devStore1.id,
+      created_at: daysAgoIso(8, 12, 0),
+      payload: {
+        document_id: randomUUID(),
+        direction: 'to_pharmacy',
+        doc_date: daysAgoDate(8),
+        note: 'Stocking second batches in pharmacy',
+        lines: [
+          {
+            product_id: gloves.id,
+            batch_id: computeBatchId(
+              clinicId,
+              gloves.id,
+              'GLV-B2',
+              extraBatches[0].exp,
+              false,
+            ),
+            out_movement_id: randomUUID(),
+            in_movement_id: randomUUID(),
+            quantity: 30,
+            is_not_known: false,
+          },
+          {
+            product_id: amox.id,
+            batch_id: computeBatchId(
+              clinicId,
+              amox.id,
+              'AMX-B2',
+              extraBatches[1].exp,
+              false,
+            ),
+            out_movement_id: randomUUID(),
+            in_movement_id: randomUUID(),
+            quantity: 100,
+            is_not_known: false,
+          },
+        ],
+      },
+    },
+  ]
+
   await pushBatch(
     store1,
     hospitalCode,
-    [receiveOp, transferOp, giveOp, removeOp, countOp],
+    [receiveOp, transferOp, giveOp, removeOp, countOp, ...extraBatchOps],
     'stock',
+  )
+
+  // 1 open request from pharmacy to store
+  await pushBatch(
+    pharmacist1,
+    hospitalCode,
+    [
+      {
+        op_id: randomUUID(),
+        type: 'stock.request',
+        device_id: devPharm1.id,
+        created_at: daysAgoIso(0, 9, 5),
+        payload: {
+          id: randomUUID(),
+          lines: [
+            { product_id: drugRecords[0].id, quantity: 200 },
+            { product_id: gloves.id, quantity: 20 },
+          ],
+          note: 'Needed for afternoon clinic',
+        },
+      },
+    ],
+    'open-request',
   )
 
   const patients = []
@@ -1497,23 +1688,31 @@ export async function seedFilledSampleHospital({
   let r2 = 1
 
   for (let i = 0; i < 400; i += 1) {
-    const daysAgo = i >= 388 ? 0 : 41 - Math.floor((i / 388) * 40)
+    const daysAgo = i >= 388 ? 0 : Math.max(1, 41 - Math.floor((i / 387) * 41))
     const hour = 8 + (i % 9)
     const openedAt = daysAgoIso(daysAgo, hour, (i * 7) % 55)
     const visitId = randomUUID()
     const visitNum = `V-${padNum(i + 1, 5)}`
     const isWalkIn = i % 25 === 0
-    const isEmergency = i === 392
-    const isWaitingAtPharm = i === 393 || i === 394 || i === 395
-    const useCash2 = i % 2 === 1 && !isWaitingAtPharm && !isEmergency
+    const isEmergency = i === 389
+    const isWaitingAtPharm = i >= 390 && i <= 395 // exactly 6 paid bills waiting today
+    const isUnpaidPatientList = i === 396
+    const isUnpaidWalkInList = i === 397
+    const useCash2 =
+      i % 2 === 1 &&
+      !isWaitingAtPharm &&
+      !isEmergency &&
+      !isUnpaidPatientList &&
+      !isUnpaidWalkInList
     const dev = useCash2 ? devCash2 : devCash1
-    const pt = isWalkIn ? null : patients[i % patients.length]
+    const pt =
+      isWalkIn || isUnpaidWalkInList ? null : patients[i % patients.length]
 
     const svc = serviceRecords[i % 13]
     const drug1 = drugRecords[i % 12]
     const drug2 = drugRecords[(i + 4) % 12]
     const items = []
-    if (!isWalkIn) {
+    if (!isWalkIn && !isUnpaidWalkInList) {
       items.push({
         id: randomUUID(),
         kind: 'service',
@@ -1528,24 +1727,26 @@ export async function seedFilledSampleHospital({
         given_at: openedAt,
       })
     }
-    const q1 = isEmergency ? 2 : 2 + (i % 4)
+    const q1 = isEmergency ? 2 : 1 + (i % 2)
     const dItem1 = {
       id: randomUUID(),
       kind: 'product',
       service_id: null,
-      product_id: drug1.id,
-      name: `${drug1.name} ${drug1.strength}`,
-      unit_name: drug1.unit,
+      product_id: isEmergency ? drugRecords[59].id : drug1.id,
+      name: isEmergency
+        ? `${drugRecords[59].name} ${drugRecords[59].strength}`
+        : `${drug1.name} ${drug1.strength}`,
+      unit_name: isEmergency ? drugRecords[59].unit : drug1.unit,
       unit_size: 1,
       quantity: q1,
-      unit_price: drug1.price,
-      amount: drug1.price * q1,
+      unit_price: isEmergency ? null : drug1.price,
+      amount: isEmergency ? null : drug1.price * q1,
       given_at: openedAt,
     }
     items.push(dItem1)
     let dItem2 = null
-    if (i % 3 === 0 || isWaitingAtPharm) {
-      const q2 = 2
+    if (!isEmergency && (i % 3 === 0 || isWaitingAtPharm)) {
+      const q2 = 1
       dItem2 = {
         id: randomUUID(),
         kind: 'product',
@@ -1573,8 +1774,12 @@ export async function seedFilledSampleHospital({
         patient_id: pt ? pt.id : null,
         visit_number: visitNum,
         opened_at: openedAt,
-        is_walk_in: isWalkIn,
-        buyer_name: isWalkIn ? 'Walk-in Buyer' : null,
+        is_walk_in: isWalkIn || isUnpaidWalkInList,
+        buyer_name: isUnpaidWalkInList
+          ? 'Pauline Kembe'
+          : isWalkIn
+            ? 'Walk-in Buyer'
+            : null,
         is_emergency: isEmergency,
         items,
       },
@@ -1583,7 +1788,13 @@ export async function seedFilledSampleHospital({
     else visitOps1.push(vOp)
 
     let payAmt = total
-    if (isEmergency || i === 396 || i === 397 || i === 398 || i === 399) {
+    if (
+      isEmergency ||
+      isUnpaidPatientList ||
+      isUnpaidWalkInList ||
+      i === 398 ||
+      i === 399
+    ) {
       payAmt = 0
     } else if (i % 19 === 0 && i < 380) {
       payAmt = Math.floor(total / 2)
@@ -1648,7 +1859,43 @@ export async function seedFilledSampleHospital({
       }
     }
 
-    if (!isWaitingAtPharm && !isEmergency && i % 4 === 0 && i < 360) {
+    // Dispense all bills except the 6 paid waiting today, unpaid lists, and emergency
+    if (
+      !isWaitingAtPharm &&
+      !isEmergency &&
+      !isUnpaidPatientList &&
+      !isUnpaidWalkInList
+    ) {
+      const dispenseLines = [
+        {
+          id: randomUUID(),
+          bill_item_id: dItem1.id,
+          quantity: dItem1.quantity,
+          batches: [
+            {
+              batch_id: drug1.batchId,
+              movement_id: randomUUID(),
+              quantity: dItem1.quantity,
+              is_not_known: false,
+            },
+          ],
+        },
+      ]
+      if (dItem2) {
+        dispenseLines.push({
+          id: randomUUID(),
+          bill_item_id: dItem2.id,
+          quantity: dItem2.quantity,
+          batches: [
+            {
+              batch_id: drug2.batchId,
+              movement_id: randomUUID(),
+              quantity: dItem2.quantity,
+              is_not_known: false,
+            },
+          ],
+        })
+      }
       dispOps.push({
         op_id: randomUUID(),
         type: 'dispense.record',
@@ -1658,21 +1905,7 @@ export async function seedFilledSampleHospital({
           visit_id: visitId,
           given_at: openedAt,
           items: [],
-          dispenses: [
-            {
-              id: randomUUID(),
-              bill_item_id: dItem1.id,
-              quantity: dItem1.quantity,
-              batches: [
-                {
-                  batch_id: drug1.batchId,
-                  movement_id: randomUUID(),
-                  quantity: dItem1.quantity,
-                  is_not_known: false,
-                },
-              ],
-            },
-          ],
+          dispenses: dispenseLines,
         },
       })
     }
@@ -1792,7 +2025,9 @@ export async function seedFilledSampleHospital({
   // Daily closings for past days (daysAgo >= 1), leaving today open
   const closeOps1 = []
   const closeOps2 = []
+  const handoverOps = []
   let diffApplied = 0
+  let handoverDiffApplied = false
   let totalClosed = 0
 
   for (const [daysAgo, pmts] of Array.from(dailyPayments1.entries()).sort(
@@ -1805,19 +2040,39 @@ export async function seedFilledSampleHospital({
     const delta = diffApplied === 0 && daysAgo <= 10 ? -1000 : 0
     if (delta !== 0) diffApplied += 1
     const closedAt = daysAgoIso(daysAgo, 18, 0)
+    const closingId = randomUUID()
+    const counted = Math.max(0, expectedCash + delta)
     closeOps1.push({
       op_id: randomUUID(),
       type: 'cash.close',
       device_id: devCash1.id,
       created_at: closedAt,
       payload: {
-        id: randomUUID(),
+        id: closingId,
         closed_at: closedAt,
-        counted_cash: Math.max(0, expectedCash + delta),
+        counted_cash: counted,
         note: delta !== 0 ? 'Change error' : null,
         payment_ids: pmts.map((p) => p.id),
       },
     })
+    // Confirm all closings older than yesterday (daysAgo >= 2); leave yesterday waiting
+    if (accountant1 && daysAgo >= 2) {
+      const hDiff = !handoverDiffApplied && counted >= 500 ? -500 : 0
+      if (hDiff !== 0) handoverDiffApplied = true
+      handoverOps.push({
+        op_id: randomUUID(),
+        type: 'cash.receive',
+        device_id: devStore1.id,
+        created_at: daysAgoIso(daysAgo, 19, 0),
+        payload: {
+          id: randomUUID(),
+          closing_id: closingId,
+          amount_received: counted + hDiff,
+          reason: hDiff !== 0 ? 'Short one 500 note' : null,
+          received_at: daysAgoIso(daysAgo, 19, 0),
+        },
+      })
+    }
     totalClosed += pmts.length
   }
 
@@ -1831,24 +2086,44 @@ export async function seedFilledSampleHospital({
     const delta = diffApplied === 1 && daysAgo <= 12 ? 250 : 0
     if (delta !== 0) diffApplied += 1
     const closedAt = daysAgoIso(daysAgo, 18, 10)
+    const closingId = randomUUID()
+    const counted = Math.max(0, expectedCash + delta)
     closeOps2.push({
       op_id: randomUUID(),
       type: 'cash.close',
       device_id: devCash2.id,
       created_at: closedAt,
       payload: {
-        id: randomUUID(),
+        id: closingId,
         closed_at: closedAt,
-        counted_cash: Math.max(0, expectedCash + delta),
+        counted_cash: counted,
         note: delta !== 0 ? 'Small overage' : null,
         payment_ids: pmts.map((p) => p.id),
       },
     })
+    if (accountant1 && daysAgo >= 2) {
+      handoverOps.push({
+        op_id: randomUUID(),
+        type: 'cash.receive',
+        device_id: devStore1.id,
+        created_at: daysAgoIso(daysAgo, 19, 10),
+        payload: {
+          id: randomUUID(),
+          closing_id: closingId,
+          amount_received: counted,
+          reason: null,
+          received_at: daysAgoIso(daysAgo, 19, 10),
+        },
+      })
+    }
     totalClosed += pmts.length
   }
 
   await pushBatch(cashier1, hospitalCode, closeOps1, 'close1')
   await pushBatch(cashier2, hospitalCode, closeOps2, 'close2')
+  if (accountant1 && handoverOps.length > 0) {
+    await pushBatch(accountant1, hospitalCode, handoverOps, 'handovers')
+  }
 
   return {
     patients: patients.length,
@@ -1856,5 +2131,6 @@ export async function seedFilledSampleHospital({
     services: serviceRecords.length,
     drugs: drugRecords.length,
     paymentsClosed: totalClosed,
+    barcodes,
   }
 }

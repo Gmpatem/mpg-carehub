@@ -385,7 +385,7 @@ async function ensureSampleHospital(config, recreateNew) {
     icons,
   })
 
-  await seedFilledSampleHospital({
+  const seedInfo = await seedFilledSampleHospital({
     adminClient,
     createPublishableClient: () => createScriptPublishableClient(config),
     config,
@@ -394,7 +394,7 @@ async function ensureSampleHospital(config, recreateNew) {
     credentialsByUsername,
   })
 
-  return { created: true, credentials }
+  return { created: true, credentials, barcodes: seedInfo.barcodes ?? [] }
 }
 
 function killProcessTree(proc) {
@@ -652,6 +652,13 @@ async function main() {
     console.log('One-time passwords for Palm Valley Hospital (printed once):')
     for (const c of hospitalResult.credentials) {
       console.log(`  - ${c.username} (${c.roles}): ${c.password}`)
+    }
+    if (hospitalResult.barcodes && hospitalResult.barcodes.length > 0) {
+      console.log('')
+      console.log('Sample barcodes to try scanning:')
+      for (const bc of hospitalResult.barcodes) {
+        console.log(`  - ${bc.code}  ${bc.name}`)
+      }
     }
   } else {
     console.log(
