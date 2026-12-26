@@ -29,7 +29,7 @@ export function Notice({ tone, title, body, action, className }: NoticeProps) {
       data-slot="notice"
       data-tone={tone}
       className={cn(
-        'flex flex-wrap items-center justify-between gap-3 rounded-md border p-4',
+        'flex max-w-scan-w flex-wrap items-center justify-between gap-3 rounded-md border p-3',
         toneClasses[tone],
         className,
       )}

@@ -10,12 +10,14 @@ export interface AppHeaderOverride {
 }
 
 export interface AppHeaderContextValue {
+  hasAppHeader: boolean
   setHeader: (override: AppHeaderOverride | null) => void
   openNotifications: () => void
   unreadCount: number
 }
 
 export const AppHeaderContext = createContext<AppHeaderContextValue>({
+  hasAppHeader: false,
   setHeader: () => undefined,
   openNotifications: () => undefined,
   unreadCount: 0,

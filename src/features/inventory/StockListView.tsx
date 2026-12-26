@@ -17,6 +17,7 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
+import { useAppHeader } from '@/lib/appHeaderContext'
 import {
   findProductUnitByBarcodeForStock,
   useStockList,
@@ -52,6 +53,7 @@ export function StockListView() {
   const { t, i18n } = useTranslation(['inventory', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
+  const { hasAppHeader, setHeader } = useAppHeader()
   const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
   const clinic = useHospitalRecord(normalizedCode)
 
@@ -278,33 +280,27 @@ export function StockListView() {
     })
   }
 
-  return (
-    <ListPage
-      title={t('inventory:title')}
-      subtitle={t('inventory:countProducts', { count: rows.length })}
-      action={
-        <div className="flex flex-wrap items-center gap-2">
+  const pageSubtitle = t('inventory:countProducts', { count: rows.length })
+  useEffect(() => {
+    setHeader({
+      title: t('inventory:title'),
+      detail: pageSubtitle,
+      actions: (
+        <>
           <Button
             type="button"
-            variant="main"
+            variant="other"
+            size="sm"
             onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/receive'))
+              navigate(hospitalPath(normalizedCode, 'stock/deliveries'))
             }
           >
-            {t('inventory:receiveStock')}
+            {t('inventory:deliveries.button')}
           </Button>
           <Button
             type="button"
             variant="other"
-            onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/send-out'))
-            }
-          >
-            {t('inventory:sendOutStock')}
-          </Button>
-          <Button
-            type="button"
-            variant="other"
+            size="sm"
             onClick={() =>
               navigate(hospitalPath(normalizedCode, 'stock/count'))
             }
@@ -314,117 +310,135 @@ export function StockListView() {
           <Button
             type="button"
             variant="other"
+            size="sm"
             onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/deliveries'))
+              navigate(hospitalPath(normalizedCode, 'stock/send-out'))
             }
           >
-            {t('inventory:deliveries.button')}
+            {t('inventory:sendOutStock')}
           </Button>
-        </div>
-      }
-      notice={
-        openRequests.length > 0 ||
-        needsFirstCountCount > 0 ||
-        drafts.length > 0 ? (
-          <div className="flex flex-col gap-2">
-            {openRequests.map((req) => (
-              <Notice
-                key={req.id}
-                tone="info"
-                title={t('inventory:requests.openNotice', {
-                  name: req.askedByName,
-                  lines: req.lines
-                    .map((l) => `${l.name} (${l.quantity})`)
-                    .join(', '),
-                })}
-                action={
-                  <Button
-                    type="button"
-                    variant="other"
-                    size="sm"
-                    onClick={() =>
-                      navigate(hospitalPath(normalizedCode, 'stock/send-out'), {
-                        state: { requestId: req.id },
-                      })
-                    }
-                  >
-                    {t('inventory:requests.open')}
-                  </Button>
+          <Button
+            type="button"
+            variant="main"
+            size="sm"
+            onClick={() =>
+              navigate(hospitalPath(normalizedCode, 'stock/receive'))
+            }
+          >
+            {t('inventory:receiveStock')}
+          </Button>
+        </>
+      ),
+    })
+  }, [setHeader, t, pageSubtitle, navigate, normalizedCode])
+
+  const singleNotice = (() => {
+    if (drafts.length > 0) {
+      const d = drafts[0]
+      const title =
+        d.screen === 'stock.receive'
+          ? t('inventory:unfinishedDelivery', { count: d.count })
+          : d.screen === 'stock.send_out'
+            ? t('inventory:unfinishedSendOut', { count: d.count })
+            : t('inventory:unfinishedCount')
+      const openLabel =
+        d.screen === 'stock.receive'
+          ? t('inventory:openDelivery')
+          : d.screen === 'stock.send_out'
+            ? t('inventory:openSendOut')
+            : t('inventory:openCount')
+      const targetPath =
+        d.screen === 'stock.receive'
+          ? 'stock/receive'
+          : d.screen === 'stock.send_out'
+            ? 'stock/send-out'
+            : 'stock/count'
+      return (
+        <Notice
+          tone="warn"
+          title={title}
+          action={
+            <div className="flex items-center gap-2">
+              <Button
+                type="button"
+                variant="other"
+                size="sm"
+                onClick={() =>
+                  navigate(hospitalPath(normalizedCode, targetPath))
                 }
-              />
-            ))}
-            {needsFirstCountCount > 0 ? (
-              <Notice
-                tone="info"
-                title={t('inventory:firstCountsNotice', {
-                  count: needsFirstCountCount,
-                })}
-                action={
-                  <Button
-                    type="button"
-                    variant="other"
-                    size="sm"
-                    onClick={() =>
-                      navigate(hospitalPath(normalizedCode, 'stock/prices'))
-                    }
-                  >
-                    {t('inventory:enterCounts')}
-                  </Button>
-                }
-              />
-            ) : null}
-            {drafts.map((d) => {
-              const title =
-                d.screen === 'stock.receive'
-                  ? t('inventory:unfinishedDelivery', { count: d.count })
-                  : d.screen === 'stock.send_out'
-                    ? t('inventory:unfinishedSendOut', { count: d.count })
-                    : t('inventory:unfinishedCount')
-              const openLabel =
-                d.screen === 'stock.receive'
-                  ? t('inventory:openDelivery')
-                  : d.screen === 'stock.send_out'
-                    ? t('inventory:openSendOut')
-                    : t('inventory:openCount')
-              const targetPath =
-                d.screen === 'stock.receive'
-                  ? 'stock/receive'
-                  : d.screen === 'stock.send_out'
-                    ? 'stock/send-out'
-                    : 'stock/count'
-              return (
-                <Notice
-                  key={d.screen}
-                  tone="warn"
-                  title={title}
-                  action={
-                    <div className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        variant="other"
-                        size="sm"
-                        onClick={() =>
-                          navigate(hospitalPath(normalizedCode, targetPath))
-                        }
-                      >
-                        {openLabel}
-                      </Button>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => discardDraft(d)}
-                      >
-                        {t('inventory:discard')}
-                      </Button>
-                    </div>
-                  }
-                />
-              )
-            })}
-          </div>
-        ) : undefined
-      }
+              >
+                {openLabel}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => discardDraft(d)}
+              >
+                {t('inventory:discard')}
+              </Button>
+            </div>
+          }
+        />
+      )
+    }
+    if (openRequests.length > 0) {
+      const req = openRequests[0]
+      return (
+        <Notice
+          tone="info"
+          title={t('inventory:requests.openNotice', {
+            name: req.askedByName,
+            lines: req.lines.map((l) => `${l.name} (${l.quantity})`).join(', '),
+          })}
+          action={
+            <Button
+              type="button"
+              variant="other"
+              size="sm"
+              onClick={() =>
+                navigate(hospitalPath(normalizedCode, 'stock/send-out'), {
+                  state: { requestId: req.id },
+                })
+              }
+            >
+              {t('inventory:requests.open')}
+            </Button>
+          }
+        />
+      )
+    }
+    if (needsFirstCountCount > 0) {
+      return (
+        <Notice
+          tone="info"
+          title={t('inventory:firstCountsNotice', {
+            count: needsFirstCountCount,
+          })}
+          action={
+            <Button
+              type="button"
+              variant="other"
+              size="sm"
+              onClick={() =>
+                navigate(hospitalPath(normalizedCode, 'stock/prices'))
+              }
+            >
+              {t('inventory:enterCounts')}
+            </Button>
+          }
+        />
+      )
+    }
+    return undefined
+  })()
+
+  return (
+    <ListPage
+      title={t('inventory:title')}
+      subtitle={pageSubtitle}
+      hideHeader={hasAppHeader}
+      notice={singleNotice}
       controls={
         <div className="flex flex-col gap-3">
           <SearchBox

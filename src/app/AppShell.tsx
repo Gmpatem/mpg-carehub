@@ -1389,6 +1389,7 @@ export function AppShell({
       : undefined
 
   const headerContextValue = {
+    hasAppHeader: true,
     setHeader: setHeaderOverride,
     openNotifications: () => {
       setBellLoaded(true)

@@ -2,8 +2,10 @@ import type * as React from 'react'
 import { cn } from 'cn'
 
 export interface ListPageProps {
-  /** Page title (24 px bold). */
-  title: string
+  /** Page title (24 px bold). Omit or set hideHeader when PageHeader renders the title. */
+  title?: string
+  /** Hide the inner header when PageHeader already shows the page title and actions. */
+  hideHeader?: boolean
   /** Optional detail or count beside the title. */
   subtitle?: React.ReactNode
   /** Primary action button at top right. */
@@ -25,6 +27,7 @@ export interface ListPageProps {
 
 export function ListPage({
   title,
+  hideHeader = false,
   subtitle,
   action,
   notice,
@@ -43,15 +46,19 @@ export function ListPage({
         className,
       )}
     >
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h1 className="text-2xl font-bold text-ink">{title}</h1>
-          {subtitle ? (
-            <div className="text-base text-ink-quiet">{subtitle}</div>
-          ) : null}
-        </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
-      </header>
+      {!hideHeader && (title || subtitle || action) ? (
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-baseline gap-3">
+            {title ? (
+              <h2 className="text-2xl font-bold text-ink">{title}</h2>
+            ) : null}
+            {subtitle ? (
+              <div className="text-base text-ink-quiet">{subtitle}</div>
+            ) : null}
+          </div>
+          {action ? <div className="shrink-0">{action}</div> : null}
+        </header>
+      ) : null}
 
       {notice ? <div className="shrink-0">{notice}</div> : null}
 

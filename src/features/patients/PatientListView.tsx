@@ -11,6 +11,7 @@ import { Status } from '@/components/shared/Status'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { useHospitalRecord } from '@/db/hospital'
+import { useAppHeader } from '@/lib/appHeaderContext'
 import {
   PATIENTS_PAGE_SIZE,
   usePatientsPageList,
@@ -25,6 +26,7 @@ export function PatientListView() {
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['patients', 'common'])
   const navigate = useNavigate()
+  const { hasAppHeader, setHeader } = useAppHeader()
   const outletCtx = useOutletContext<
     { activeStaffRoles?: readonly string[] } | undefined
   >()
@@ -265,20 +267,39 @@ export function PatientListView() {
     />
   )
 
+  const patientCountText = snapshot
+    ? t('patients:patientCount', {
+        count: snapshot.totalCount,
+        formatParams: { count: {} },
+      }).replace(
+        String(snapshot.totalCount),
+        formatInteger(snapshot.totalCount, i18n.language),
+      )
+    : undefined
+
+  useEffect(() => {
+    setHeader({
+      title: t('patients:title'),
+      detail: patientCountText,
+      actions: canCreate ? (
+        <Button
+          type="button"
+          variant="main"
+          size="sm"
+          shortcut="F2"
+          onClick={() => openNewPatient()}
+        >
+          {t('patients:newPatient')}
+        </Button>
+      ) : undefined,
+    })
+  }, [setHeader, t, patientCountText, canCreate, openNewPatient])
+
   return (
     <ListPage
       title={t('patients:title')}
-      subtitle={
-        snapshot
-          ? t('patients:patientCount', {
-              count: snapshot.totalCount,
-              formatParams: { count: {} },
-            }).replace(
-              String(snapshot.totalCount),
-              formatInteger(snapshot.totalCount, i18n.language),
-            )
-          : undefined
-      }
+      subtitle={patientCountText}
+      hideHeader={hasAppHeader}
       action={
         canCreate ? (
           <Button

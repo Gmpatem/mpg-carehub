@@ -41,7 +41,7 @@ export function WorkPage({
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-4">
           <div className="flex flex-wrap items-baseline gap-3">
             {title ? (
-              <h1 className="text-2xl font-bold text-ink">{title}</h1>
+              <h2 className="text-2xl font-bold text-ink">{title}</h2>
             ) : null}
             {subtitle ? (
               <div className="text-base text-ink-quiet">{subtitle}</div>
