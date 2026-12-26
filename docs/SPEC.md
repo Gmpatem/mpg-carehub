@@ -288,7 +288,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 3. The states are Waiting, Paid, Refused, No answer and Not possible, with the reason: not enough money, no account for this number, or a limit reached. The cashier can go on with other bills while a request waits.
 4. **Only the provider’s own answer makes a payment.** The server asks the provider for the state. A message that arrives, or a browser, never decides. The server then writes the payment once, with the exact amount and the provider’s reference, and the receipt can be printed at any computer.
 5. **A late answer always counts.** A sent request cannot be called back, so the button says Stop waiting and not Cancel. If the patient confirms after that, or after a page was closed, the payment is still recorded. If the bill was paid by cash meanwhile, it is flagged as paid too much and the cashier gives the money back.
-6. One request at a time for a bill, and never more than the balance. While one is not finished, a second one is refused, so that nobody pays twice.
+6. One request at a time for a bill, and never more than the balance, except a deposit for an admitted patient. While one is not finished, a second one is refused, so that nobody pays twice. After 10 minutes, the cashier can send another one after a clear warning.
 7. Without internet, or in a hospital with no connection, the cashier records mobile money by hand, as before.
 8. Reports and the shift report show how much mobile money was confirmed by the provider and how much was typed by hand.
 9. A confirmed payment cannot be changed with Correct, because the money really moved. It is given back with Refund. The app does not send money back to a phone.
