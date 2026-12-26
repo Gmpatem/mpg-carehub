@@ -11,6 +11,7 @@
   "staleSyncBody": "{{device}} last synced {{when}}.",
   "tabs": {
     "overview": "Overview",
+    "live": "Live",
     "toReceive": "To receive",
     "toReceiveCount": "To receive ({{count}})",
     "money": "Money",
@@ -47,6 +48,32 @@
       "remove": "Stock removed",
       "return": "Return not reused"
     }
+  },
+  "live": {
+    "title": "Live",
+    "places": {
+      "cashier": "Cashier",
+      "pharmacy": "Pharmacy",
+      "store": "Store"
+    },
+    "working": "Working",
+    "lastAction": "Last action {{time}}",
+    "nothingToday": "Nothing yet today.",
+    "open": "Open",
+    "back": "Back",
+    "dayLabel": "Day",
+    "personFilter": "Person",
+    "allPeople": "All people",
+    "showMore": "Show more",
+    "colTime": "Time",
+    "colPerson": "Person",
+    "colWhat": "What",
+    "colAmount": "Amount",
+    "waitingPayment": "{{count}} bills waiting for payment",
+    "openShiftSince": "{{name}}, open since {{time}}",
+    "pharmacySummary": "{{dispensed}} given out · {{waiting}} waiting · {{requests}} open requests",
+    "storeSummary": "{{deliveries}} deliveries · {{sendOuts}} send-outs · {{requests}} open requests · {{unconfirmed}} unconfirmed",
+    "notConnected": "{{device}} not connected since {{time}}. Work done there appears later."
   },
   "toReceive": {
     "title": "To receive",

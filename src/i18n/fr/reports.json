@@ -11,6 +11,7 @@
   "staleSyncBody": "{{device}} a synchronisé pour la dernière fois {{when}}.",
   "tabs": {
     "overview": "Aperçu",
+    "live": "En direct",
     "toReceive": "À recevoir",
     "toReceiveCount": "À recevoir ({{count}})",
     "money": "Argent",
@@ -47,6 +48,32 @@
       "remove": "Retrait du stock",
       "return": "Retour non réutilisé"
     }
+  },
+  "live": {
+    "title": "En direct",
+    "places": {
+      "cashier": "Caisse",
+      "pharmacy": "Pharmacie",
+      "store": "Magasin"
+    },
+    "working": "Au travail",
+    "lastAction": "Dernière action {{time}}",
+    "nothingToday": "Rien encore aujourd'hui.",
+    "open": "Ouvrir",
+    "back": "Retour",
+    "dayLabel": "Jour",
+    "personFilter": "Personne",
+    "allPeople": "Tout le monde",
+    "showMore": "Afficher plus",
+    "colTime": "Heure",
+    "colPerson": "Personne",
+    "colWhat": "Action",
+    "colAmount": "Montant",
+    "waitingPayment": "{{count}} factures en attente de paiement",
+    "openShiftSince": "{{name}}, ouvert depuis {{time}}",
+    "pharmacySummary": "{{dispensed}} délivrés · {{waiting}} en attente · {{requests}} demandes ouvertes",
+    "storeSummary": "{{deliveries}} livraisons · {{sendOuts}} envois · {{requests}} demandes · {{unconfirmed}} non confirmés",
+    "notConnected": "{{device}} non connecté depuis {{time}}. Le travail fait là apparaîtra plus tard."
   },
   "toReceive": {
     "title": "À recevoir",

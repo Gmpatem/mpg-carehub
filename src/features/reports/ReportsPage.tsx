@@ -40,6 +40,7 @@ import { retryableLazy } from '@/lib/lazyWithRetry'
 type ReportsTab =
   | 'to-receive'
   | 'overview'
+  | 'live'
   | 'money'
   | 'debts'
   | 'closings'
@@ -62,6 +63,11 @@ const ToReceiveLazy = retryableLazy(() =>
 const OverviewLazy = retryableLazy(() =>
   import('@/features/reports/OverviewSection').then((m) => ({
     default: m.OverviewSection,
+  })),
+)
+const LiveLazy = retryableLazy(() =>
+  import('@/features/reports/LiveSection').then((m) => ({
+    default: m.LiveSection,
   })),
 )
 const MoneyLazy = retryableLazy(() =>
@@ -107,6 +113,7 @@ const MissingPricesLazy = retryableLazy(() =>
 
 const ToReceiveSection = ToReceiveLazy.Component
 const OverviewSection = OverviewLazy.Component
+const LiveSection = LiveLazy.Component
 const MoneySection = MoneyLazy.Component
 const DebtsSection = DebtsLazy.Component
 const ClosingsSection = ClosingsLazy.Component
@@ -179,6 +186,7 @@ function ReportsPageContent() {
 
   const activeTab: ReportsTab =
     firstSegment === 'to-receive' ||
+    firstSegment === 'live' ||
     firstSegment === 'money' ||
     firstSegment === 'debts' ||
     firstSegment === 'closings' ||
@@ -207,6 +215,7 @@ function ReportsPageContent() {
           ]
         : []),
       { value: 'overview', label: t('reports:tabs.overview') },
+      { value: 'live', label: t('reports:tabs.live') },
       { value: 'money', label: t('reports:tabs.money') },
       { value: 'debts', label: t('reports:tabs.debts') },
       { value: 'closings', label: t('reports:tabs.closings') },
@@ -353,6 +362,18 @@ function ReportsPageContent() {
                     hospitalCode={normalizedCode}
                     clinic={clinic}
                     todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="live"
+                element={
+                  <LiveSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    activeStaffId={activeStaffId}
+                    todayDateKey={todayDateKey}
+                    isOnline={outletCtx?.isOnline ?? true}
                   />
                 }
               />

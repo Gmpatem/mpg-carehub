@@ -118,3 +118,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 18. done (Stock checks section in Reports with To check / Checked tabs, It is right / Something is wrong remark dialog, recordStockCheckOp writing immutable stock_checks, own-work refusal, Viewer read-only)
 - 19. done (read-only product history accessible from Reports Stock with i18n headers, running Left after balance, kind/person filters, Typed on late notice, Excel export; Count stock link and count-diff month picker; enriched activity log sentences)
 - 20. done (info notice in Settings Staff when Storekeeper is paired with Pharmacist or Cashier; Checked by the same person label on self-resolved issues)
+- 21. done (Reports Live section right after Overview built from local indexed records, Cashier/Pharmacy/Store cards, Working/Last action status, place drill-down with day & person filters and links, 1-min visible last_seen polling with cleanup)
