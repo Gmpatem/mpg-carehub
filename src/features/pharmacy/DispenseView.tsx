@@ -153,8 +153,12 @@ export function DispenseView() {
   const [checkedCounts, setCheckedCounts] = useState<Record<string, number>>({})
   const [anyScanUsed, setAnyScanUsed] = useState(false)
   const [drugQuery, setDrugQuery] = useState('')
-  const [givenDate, setGivenDate] = useState('')
-  const [givenTime, setGivenTime] = useState('')
+  const [givenDateOverride, setGivenDateOverride] = useState<string | null>(
+    null,
+  )
+  const [givenTimeOverride, setGivenTimeOverride] = useState<string | null>(
+    null,
+  )
   const [countLowerOpen, setCountLowerOpen] = useState(false)
   const [notScannedOpen, setNotScannedOpen] = useState(false)
   const [returnTarget, setReturnTarget] = useState<DispenseRecord | null>(null)
@@ -192,13 +196,15 @@ export function DispenseView() {
     [normalizedCode, staffId, visitId, draftScreen],
   )
 
-  useEffect(() => {
-    if (!givenDate) {
-      const parts = dateTimeInputPartsInTimeZone(new Date(), timeZone)
-      setGivenDate(parts.date)
-      setGivenTime(parts.time)
-    }
-  }, [givenDate, timeZone])
+  const defaultGivenParts = useMemo(
+    () =>
+      timeZone
+        ? dateTimeInputPartsInTimeZone(new Date(), timeZone)
+        : { date: '', time: '' },
+    [timeZone],
+  )
+  const givenDate = givenDateOverride ?? defaultGivenParts.date
+  const givenTime = givenTimeOverride ?? defaultGivenParts.time
 
   const drugCatalog = useProductCatalogSearch(normalizedCode, drugQuery, {
     limit: 12,
@@ -489,8 +495,10 @@ export function DispenseView() {
     if (!clinicId || !detail || activeRowsToGive.length === 0 || isBlocked)
       return
     void runLocked(async () => {
+      const userEditedGivenAt =
+        givenDateOverride !== null || givenTimeOverride !== null
       const givenAtIso =
-        canAddDrugs && givenDate && givenTime
+        canAddDrugs && userEditedGivenAt && givenDate && givenTime
           ? (localHospitalDateTimeToIso(givenDate, givenTime, timeZone) ??
             new Date().toISOString())
           : new Date().toISOString()
@@ -574,6 +582,8 @@ export function DispenseView() {
     isBlocked,
     runLocked,
     canAddDrugs,
+    givenDateOverride,
+    givenTimeOverride,
     givenDate,
     givenTime,
     timeZone,
@@ -1052,13 +1062,13 @@ export function DispenseView() {
                 label={t('pharmacy:dispense.givenAtDate')}
                 type="date"
                 value={givenDate}
-                onChange={setGivenDate}
+                onChange={setGivenDateOverride}
               />
               <Field
                 label={t('pharmacy:dispense.givenAtTime')}
                 type="time"
                 value={givenTime}
-                onChange={setGivenTime}
+                onChange={setGivenTimeOverride}
               />
               <SearchBox
                 label={t('pharmacy:dispense.addDrugLabel')}

@@ -263,8 +263,12 @@ export function BillView() {
     'item',
   )
   const [printJob, setPrintJob] = useState<PrintJobState | null>(null)
-  const [givenDate, setGivenDate] = useState('')
-  const [givenTime, setGivenTime] = useState('')
+  const [givenDateOverride, setGivenDateOverride] = useState<string | null>(
+    null,
+  )
+  const [givenTimeOverride, setGivenTimeOverride] = useState<string | null>(
+    null,
+  )
   const { submitting, runLocked } = useSubmitLock()
 
   // Update pendingVisit when navigating between pending bills
@@ -429,13 +433,15 @@ export function BillView() {
     )
   }, [visit, timeZone])
 
-  useEffect(() => {
-    if (isOlderOrDischargedVisit && !givenDate) {
-      const parts = dateTimeInputPartsInTimeZone(new Date(), timeZone)
-      setGivenDate(parts.date)
-      setGivenTime(parts.time)
-    }
-  }, [isOlderOrDischargedVisit, givenDate, timeZone])
+  const defaultGivenParts = useMemo(
+    () =>
+      isOlderOrDischargedVisit && timeZone
+        ? dateTimeInputPartsInTimeZone(new Date(), timeZone)
+        : { date: '', time: '' },
+    [isOlderOrDischargedVisit, timeZone],
+  )
+  const givenDate = givenDateOverride ?? defaultGivenParts.date
+  const givenTime = givenTimeOverride ?? defaultGivenParts.time
 
   const { options: catalogOptions, resolvedQuery: catalogResolvedQuery } =
     useCatalogSearchForBill(normalizedCode, clinicId, searchQuery, {
@@ -464,8 +470,13 @@ export function BillView() {
         setEmergencyDrugWarning(opt.displayLabel)
       }
 
+      const userEditedGivenAt =
+        givenDateOverride !== null || givenTimeOverride !== null
       const givenAtIso =
-        isOlderOrDischargedVisit && givenDate && givenTime
+        isOlderOrDischargedVisit &&
+        userEditedGivenAt &&
+        givenDate &&
+        givenTime
           ? localHospitalDateTimeToIso(givenDate, givenTime, timeZone)
           : null
 
@@ -513,6 +524,8 @@ export function BillView() {
       allowUnpriced,
       isEmergency,
       isOlderOrDischargedVisit,
+      givenDateOverride,
+      givenTimeOverride,
       givenDate,
       givenTime,
       timeZone,
@@ -714,7 +727,7 @@ export function BillView() {
         e.key === 'F4' &&
         canTakePayment &&
         !takePayOpen &&
-        liveBalance > 0 &&
+        (liveBalance > 0 || isAdmitted) &&
         (visit || effectivePendingVisit)
       ) {
         e.preventDefault()
@@ -723,7 +736,14 @@ export function BillView() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [canTakePayment, takePayOpen, liveBalance, visit, effectivePendingVisit])
+  }, [
+    canTakePayment,
+    takePayOpen,
+    liveBalance,
+    isAdmitted,
+    visit,
+    effectivePendingVisit,
+  ])
 
   const removeDraftItem = useCallback(
     (item: DraftBillItem) => {
@@ -1053,6 +1073,7 @@ export function BillView() {
                 </Button>
               ) : null}
               {canCancelItem &&
+              row.kind !== 'room' &&
               !row.takesBackItemId &&
               !row.hasReturnLine &&
               row.netDispensedSmallest === 0 ? (
@@ -1281,7 +1302,7 @@ export function BillView() {
   ]
 
   const noticesList: React.ReactNode[] = []
-  if (liveBalance < 0) {
+  if (liveBalance < 0 && !isAdmitted) {
     noticesList.push(
       <Notice
         key="credit"
@@ -1426,13 +1447,13 @@ export function BillView() {
                   label={t('cashier:bill.givenAtDateLabel')}
                   type="date"
                   value={givenDate}
-                  onChange={setGivenDate}
+                  onChange={setGivenDateOverride}
                 />
                 <Field
                   label={t('cashier:bill.givenAtTimeLabel')}
                   type="time"
                   value={givenTime}
-                  onChange={setGivenTime}
+                  onChange={setGivenTimeOverride}
                 />
               </div>
             ) : null}
@@ -1477,7 +1498,9 @@ export function BillView() {
             facts={facts}
             amountLabel={
               liveBalance < 0
-                ? t('cashier:bill.toGiveBack')
+                ? isAdmitted
+                  ? t('patients:admission.leftFromDeposit')
+                  : t('cashier:bill.toGiveBack')
                 : t('cashier:columns.balance')
             }
             amountValue={
@@ -1517,7 +1540,7 @@ export function BillView() {
             }
             actions={
               <div className="flex flex-col gap-2">
-                {canTakePayment && liveBalance > 0 ? (
+                {canTakePayment && (liveBalance > 0 || isAdmitted) ? (
                   <Button
                     type="button"
                     variant="main"

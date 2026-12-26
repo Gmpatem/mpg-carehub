@@ -70,3 +70,6 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 4. done (SearchBox waits for resultsQuery to match value before Enter chooses the first fresh result, adds nothing if empty, and ignores stationary mouseEnter/same-coord mouseMove; BillView passes resolvedQuery from useCatalogSearchForBill)
 - 5. done (AppShell isScannerActive uses activeComputer and syncSnap.initialDownloadDone so scanner works right after computer setup without reload; BillView registers scanner claim for unsaved visits and walk-in bills too)
 - 6. done (BillView hides Print bill on unpaid walk-in sales so an unpaid walk-in bill cannot be saved without payment; server stays permissive)
+- 7. done (admitted bill with deposit shows Left from the deposit instead of To give back, hides refund notice, and keeps Take payment and F4 shortcut)
+- 8. done (DispenseView, BillView, ChangeBedDialog, and TakePaymentDialog derive date/time defaults from hospital time zone via override state so Asia/Manila browsers save Africa/Douala time)
+- 9. done (removed Cancel button from room lines in BillView)
