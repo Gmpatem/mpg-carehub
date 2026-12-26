@@ -1018,15 +1018,38 @@ export function useReportsOverviewData(
       timeZone: tz,
     })
 
+    const last7Days: Array<{ dateKey: string; received: number }> = []
+    for (let offset = -6; offset <= 0; offset += 1) {
+      const dk = shiftDateKey(todayDateKey, offset)
+      const rep =
+        offset === 0
+          ? todayReport
+          : offset === -1
+            ? yesterdayReport
+            : computeDayMoneyReport({
+                dayKey: dk,
+                billItems: moneyInputs.billItems,
+                payments: moneyInputs.payments,
+                serviceCategoryById: moneyInputs.serviceCategoryById,
+                visitDischargedAtById: moneyInputs.visitDischargedAtById,
+                paymentsByIdLookup: moneyInputs.paymentLookup,
+                billItemsByIdLookup: moneyInputs.itemLookup,
+                timeZone: tz,
+              })
+      last7Days.push({ dateKey: dk, received: rep.received })
+    }
+
     const closingsWithDiffCount = closingsThisMonth.filter(
       (c) => c.clinic_id === clinicId && c.difference !== 0,
     ).length
 
     return {
       receivedToday: todayReport.received,
+      todayByMethod: todayReport.receivedByMethod,
       receivedYesterday: yesterdayReport.received,
       receivedThisMonth: thisMonthReport.received,
       receivedPrevMonth: prevMonthReport.received,
+      last7Days,
       thisMonthKey,
       prevMonthKey,
       debts: debtsData.summary,

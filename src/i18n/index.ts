@@ -16,6 +16,7 @@ export type LazyI18nNamespace =
   | 'inventory'
   | 'reports'
   | 'notifications'
+  | 'home'
 
 const LANG_STORAGE_KEY = 'mpg-carehub:lang'
 
@@ -76,6 +77,11 @@ async function loadNamespaceModules(
       return Promise.all([
         import('./en/notifications.json'),
         import('./fr/notifications.json'),
+      ])
+    case 'home':
+      return Promise.all([
+        import('./en/home.json'),
+        import('./fr/home.json'),
       ])
   }
 }
