@@ -75,6 +75,11 @@ const IssuesLazy = retryableLazy(() =>
     default: m.IssuesSection,
   })),
 )
+const MissingPricesLazy = retryableLazy(() =>
+  import('@/features/reports/MissingPricesSection').then((m) => ({
+    default: m.MissingPricesSection,
+  })),
+)
 
 const OverviewSection = OverviewLazy.Component
 const MoneySection = MoneyLazy.Component
@@ -83,6 +88,7 @@ const ClosingsSection = ClosingsLazy.Component
 const StockReportSection = StockLazy.Component
 const ActivityLogSection = ActivityLazy.Component
 const IssuesSection = IssuesLazy.Component
+const MissingPricesSection = MissingPricesLazy.Component
 
 export function ReportsPage() {
   const { code = '' } = useParams()
@@ -333,6 +339,17 @@ export function ReportsPage() {
                 path="issues"
                 element={
                   <IssuesSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    activeStaffId={activeStaffId}
+                    isAdmin={isAdmin}
+                  />
+                }
+              />
+              <Route
+                path="missing-prices"
+                element={
+                  <MissingPricesSection
                     hospitalCode={normalizedCode}
                     clinic={clinic}
                     activeStaffId={activeStaffId}

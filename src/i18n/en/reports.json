@@ -35,6 +35,10 @@
     "colHowMany": "How many",
     "cashToReceive_one": "Cash to receive: {{count}} closing, {{amount}}",
     "cashToReceive_other": "Cash to receive: {{count}} closings, {{amount}}",
+    "unpricedGivenItems_one": "{{count}} given item has no price",
+    "unpricedGivenItems_other": "{{count}} given items have no price",
+    "unpricedProducts_one": "{{count}} product has no price",
+    "unpricedProducts_other": "{{count}} products have no price",
     "issuesToCheck": "Issues to check",
     "closingsWithDiffMonth": "Cash closings with a difference this month",
     "productsOutOfStock": "Products out of stock",
@@ -314,7 +318,26 @@
       "payment_changed_twice_title": "Payment changed twice: {{subject}}",
       "payment_changed_twice_body": "Two computers changed the same payment. A Cashier compares the bill with the receipts and corrects it.",
       "clock_wrong_title": "Clock was wrong: {{subject}}",
-      "clock_wrong_body": "This computer's date or time did not match the server when sending. Set the right date and time on that computer."
+      "clock_wrong_body": "This computer's date or time did not match the server when sending. Set the right date and time on that computer.",
+      "cash_confirmed_twice_title": "Cash confirmed twice: {{subject}}",
+      "cash_confirmed_twice_body": "Two people confirmed the same cash closing. Check which confirmation is right and correct it if needed."
     }
+  },
+  "missingPrices": {
+    "title": "Given items with no price",
+    "backToOverview": "Back to Overview",
+    "colPatient": "Patient",
+    "colBill": "Bill",
+    "colItem": "Item",
+    "colQuantity": "Quantity",
+    "colDate": "Date",
+    "setPrice": "Set price",
+    "dialogTitle": "Set price for {{name}}",
+    "priceLabel": "Price for one ({{currency}})",
+    "priceInvalid": "Enter a valid price.",
+    "savedToast": "Price saved for {{name}}.",
+    "viewerNote": "An Admin sets missing prices.",
+    "emptyTitle": "Every given item has a price",
+    "emptyBody": "Items given without a price appear here until priced."
   }
 }

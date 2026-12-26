@@ -35,6 +35,10 @@
     "colHowMany": "Combien",
     "cashToReceive_one": "Espèces à recevoir : {{count}} clôture, {{amount}}",
     "cashToReceive_other": "Espèces à recevoir : {{count}} clôtures, {{amount}}",
+    "unpricedGivenItems_one": "{{count}} article délivré n'a pas de prix",
+    "unpricedGivenItems_other": "{{count}} articles délivrés n'ont pas de prix",
+    "unpricedProducts_one": "{{count}} produit n'a pas de prix",
+    "unpricedProducts_other": "{{count}} produits n'ont pas de prix",
     "issuesToCheck": "Anomalies à vérifier",
     "closingsWithDiffMonth": "Clôtures de caisse avec un écart ce mois-ci",
     "productsOutOfStock": "Produits en rupture",
@@ -314,7 +318,26 @@
       "payment_changed_twice_title": "Paiement modifié deux fois : {{subject}}",
       "payment_changed_twice_body": "Deux ordinateurs ont modifié le même paiement. Un caissier compare la facture aux reçus et le corrige.",
       "clock_wrong_title": "Horloge incorrecte : {{subject}}",
-      "clock_wrong_body": "La date ou l'heure de cet ordinateur ne correspondait pas au serveur lors de l'envoi. Réglez l'heure de cet ordinateur."
+      "clock_wrong_body": "La date ou l'heure de cet ordinateur ne correspondait pas au serveur lors de l'envoi. Réglez l'heure de cet ordinateur.",
+      "cash_confirmed_twice_title": "Espèces confirmées deux fois : {{subject}}",
+      "cash_confirmed_twice_body": "Deux personnes ont confirmé la même clôture. Vérifiez laquelle est exacte et corrigez si besoin."
     }
+  },
+  "missingPrices": {
+    "title": "Articles délivrés sans prix",
+    "backToOverview": "Retour à l'aperçu",
+    "colPatient": "Patient",
+    "colBill": "Facture",
+    "colItem": "Article",
+    "colQuantity": "Quantité",
+    "colDate": "Date",
+    "setPrice": "Définir le prix",
+    "dialogTitle": "Définir le prix pour {{name}}",
+    "priceLabel": "Prix unitaire ({{currency}})",
+    "priceInvalid": "Saisissez un prix valide.",
+    "savedToast": "Prix enregistré pour {{name}}.",
+    "viewerNote": "Un administrateur définit les prix manquants.",
+    "emptyTitle": "Tous les articles délivrés ont un prix",
+    "emptyBody": "Les articles délivrés sans prix apparaissent ici."
   }
 }

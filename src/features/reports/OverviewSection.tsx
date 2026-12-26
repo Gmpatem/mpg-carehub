@@ -118,6 +118,30 @@ export function OverviewSection({
             },
           ]
         : []),
+      ...(data.unpricedGivenItemsCount > 0
+        ? [
+            {
+              id: 'unpriced_items',
+              label: t('overview.unpricedGivenItems', {
+                count: data.unpricedGivenItemsCount,
+              }),
+              count: data.unpricedGivenItemsCount,
+              targetPath: 'reports/missing-prices',
+            },
+          ]
+        : []),
+      ...(data.unpricedProductsCount > 0
+        ? [
+            {
+              id: 'unpriced_products',
+              label: t('overview.unpricedProducts', {
+                count: data.unpricedProductsCount,
+              }),
+              count: data.unpricedProductsCount,
+              targetPath: 'settings/prices?filter=price_needed',
+            },
+          ]
+        : []),
       {
         id: 'issues',
         label: t('overview.issuesToCheck'),
