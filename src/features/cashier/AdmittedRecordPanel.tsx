@@ -152,7 +152,7 @@ export function AdmittedRecordPanel({
             <Button
               type="button"
               variant="main"
-              className="min-w-0 basis-1/3"
+              className="min-w-0 basis-1/3 justify-start"
               onClick={onOpenBill}
             >
               <SharedIcon name="receipt" />
@@ -176,7 +176,7 @@ export function AdmittedRecordPanel({
               <Button
                 type="button"
                 variant="main"
-                className="min-w-0 basis-1/3"
+                className="min-w-0 basis-1/3 justify-start"
                 onClick={onReceiveDeposit}
               >
                 <SharedIcon name="banknote" />

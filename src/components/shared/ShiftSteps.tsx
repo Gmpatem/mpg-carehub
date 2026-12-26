@@ -1,3 +1,4 @@
+import { Check } from 'lucide-react'
 import { cn } from '@/lib/cn'
 
 export type ShiftStepState = 'done' | 'current' | 'waiting'
@@ -13,62 +14,58 @@ export interface ShiftStepsProps {
   className?: string
 }
 
+/** Numbered steps on one line; a step that is done shows a tick. */
 export function ShiftSteps({ steps, ariaLabel, className }: ShiftStepsProps) {
   return (
     <ol
       aria-label={ariaLabel}
       data-slot="shift-steps"
-      className={cn('flex items-start gap-2', className)}
+      className={cn('flex items-start', className)}
     >
       {steps.map((step, idx) => {
-        const isLast = idx === steps.length - 1
+        const line = (done: boolean, hidden: boolean) => (
+          <span
+            aria-hidden
+            className={cn(
+              'h-px flex-1',
+              hidden ? 'bg-transparent' : done ? 'bg-ok-area-line' : 'bg-line',
+            )}
+          />
+        )
         return (
           <li
             key={step.label}
-            className="flex min-w-0 flex-1 flex-col items-center gap-1 text-center"
+            aria-current={step.state === 'current' ? 'step' : undefined}
+            className="flex min-w-0 flex-1 flex-col items-center gap-2 text-center"
           >
             <div className="flex w-full items-center">
+              {line(steps[idx - 1]?.state === 'done', idx === 0)}
               <span
                 aria-hidden
                 className={cn(
-                  'h-0.5 flex-1',
-                  idx === 0
-                    ? 'bg-transparent'
-                    : steps[idx - 1].state === 'done'
-                      ? 'bg-ok-ink'
-                      : 'bg-line',
-                )}
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  'h-3 w-3 shrink-0 rounded-full',
+                  'flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-label font-bold tabular-nums',
                   step.state === 'done'
-                    ? 'bg-ok-ink'
+                    ? 'bg-ok-bg text-ok-area-ink'
                     : step.state === 'current'
-                      ? 'border-2 border-warn-ink bg-surface'
-                      : 'bg-line',
+                      ? 'bg-main text-on-main'
+                      : 'bg-line-soft text-ink-quiet',
                 )}
-              />
-              <span
-                aria-hidden
-                className={cn(
-                  'h-0.5 flex-1',
-                  isLast
-                    ? 'bg-transparent'
-                    : step.state === 'done'
-                      ? 'bg-ok-ink'
-                      : 'bg-line',
+              >
+                {step.state === 'done' ? (
+                  <Check className="h-4 w-4" aria-hidden />
+                ) : (
+                  idx + 1
                 )}
-              />
+              </span>
+              {line(step.state === 'done', idx === steps.length - 1)}
             </div>
             <span
               className={cn(
-                'text-xs font-semibold',
+                'text-table',
                 step.state === 'done'
-                  ? 'text-ok-ink'
+                  ? 'font-semibold text-ok-area-ink'
                   : step.state === 'current'
-                    ? 'text-warn-ink'
+                    ? 'font-semibold text-main-dark'
                     : 'text-ink-quiet',
               )}
             >

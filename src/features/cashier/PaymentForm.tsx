@@ -371,7 +371,6 @@ export function PaymentForm({
             value={amountText}
             suffix={currency}
             size="item"
-            selectOnFocus
             autoFocus
             onChange={(digits) => {
               typed()
@@ -432,7 +431,6 @@ export function PaymentForm({
               ariaLabel={t('cashier:ws.cashReceived')}
               value={cashDigits}
               suffix={currency}
-              selectOnFocus
               onChange={(digits) => {
                 typed()
                 setCashDigits(digits)

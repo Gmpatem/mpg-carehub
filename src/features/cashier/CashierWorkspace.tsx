@@ -375,6 +375,7 @@ export function CashierWorkspace({
           query={query}
           onQueryChange={setQuery}
           searchPatients={search.patients}
+          searchBills={search.bills}
           searchReceipts={search.receipts}
           searchLoading={search.loading}
           loading={loading}

@@ -180,12 +180,19 @@ export interface CashierSearchPatientHit {
   balance: number
 }
 
-export interface CashierSearchReceiptHit {
-  payment: PaymentRecord | null
+export interface CashierSearchBillHit {
   visit: VisitRecord
   patient: PatientRecord | null
   totals: VisitTotalsRecord | null
 }
+
+export interface CashierSearchReceiptHit extends CashierSearchBillHit {
+  payment: PaymentRecord | null
+}
+
+const MAX_SEARCH_BILLS = 30
+/** A buyer's name is looked for among the bills of these last days. */
+const WALK_IN_SEARCH_DAYS = 2
 
 export function useCashierSearch(
   code: string,
@@ -194,6 +201,8 @@ export function useCashierSearch(
   timeZone?: string | null,
 ): {
   patients: CashierSearchPatientHit[]
+  /** Bills of the found patients, walk-in buyers, bill numbers and receipts. */
+  bills: CashierSearchBillHit[]
   receipts: CashierSearchReceiptHit[]
   loading: boolean
 } {
@@ -203,31 +212,56 @@ export function useCashierSearch(
     isValidHospitalCode(normalized) && Boolean(clinicId) && query.length > 0
 
   const result = useLiveQuery(async () => {
-    if (!valid) return { patients: [], receipts: [] }
+    if (!valid) return { patients: [], bills: [], receipts: [] }
     const db = getHospitalDb(normalized)
 
     const upperQ = query.toUpperCase()
-    const [patientRows, matchingPayments, matchingVisits] = await Promise.all([
-      searchPatients(normalized, query, 20),
-      db.payments
-        .where('receipt_number')
-        .between(upperQ, `${upperQ}\uffff`, true, true)
-        .limit(20)
-        .toArray(),
-      /^V-?\d/i.test(query)
-        ? db.visits
-            .where('visit_number')
-            .between(upperQ, `${upperQ}\uffff`, true, true)
-            .limit(10)
-            .toArray()
-        : Promise.resolve([] as VisitRecord[]),
-    ])
+    const walkInsSince = new Date(
+      Date.now() - WALK_IN_SEARCH_DAYS * 24 * 60 * 60 * 1000,
+    ).toISOString()
+    const lowerQ = query.toLowerCase()
+    const [patientRows, matchingPayments, numberVisits, buyerVisits] =
+      await Promise.all([
+        searchPatients(normalized, query, 20),
+        db.payments
+          .where('receipt_number')
+          .between(upperQ, `${upperQ}\uffff`, true, true)
+          .limit(20)
+          .toArray(),
+        /^V-?\d/i.test(query)
+          ? db.visits
+              .where('visit_number')
+              .between(upperQ, `${upperQ}\uffff`, true, true)
+              .limit(10)
+              .toArray()
+          : Promise.resolve([] as VisitRecord[]),
+        db.visits
+          .where('opened_at')
+          .above(walkInsSince)
+          .filter(
+            (v) =>
+              v.is_walk_in &&
+              Boolean(v.buyer_name?.toLowerCase().includes(lowerQ)),
+          )
+          .limit(10)
+          .toArray(),
+      ])
+    const matchingVisits = [...numberVisits, ...buyerVisits]
 
     const filteredPayments = matchingPayments.filter(
       (p) => p.clinic_id === clinicId,
     )
+    const patientIds = patientRows.map((p) => p.id)
+    const ptVisits =
+      patientIds.length > 0
+        ? await db.visits.where('patient_id').anyOf(patientIds).toArray()
+        : []
+    const newestPtVisits = [...ptVisits]
+      .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+      .slice(0, MAX_SEARCH_BILLS)
     const pVisitIds = Array.from(
       new Set([
+        ...newestPtVisits.map((v) => v.id),
         ...filteredPayments.map((p) => p.visit_id),
         ...matchingVisits
           .filter((v) => v.clinic_id === clinicId)
@@ -235,11 +269,7 @@ export function useCashierSearch(
       ]),
     )
 
-    const patientIds = patientRows.map((p) => p.id)
-    const [ptVisits, rVisitsRaw, rTotalsRaw] = await Promise.all([
-      patientIds.length > 0
-        ? db.visits.where('patient_id').anyOf(patientIds).toArray()
-        : [],
+    const [rVisitsRaw, rTotalsRaw] = await Promise.all([
       pVisitIds.length > 0 ? db.visits.bulkGet(pVisitIds) : [],
       pVisitIds.length > 0 ? db.visit_totals.bulkGet(pVisitIds) : [],
     ])
@@ -365,11 +395,23 @@ export function useCashierSearch(
       })
     }
 
-    return { patients, receipts }
+    const bills: CashierSearchBillHit[] = Array.from(rVisitMap.values())
+      .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+      .slice(0, MAX_SEARCH_BILLS)
+      .map((visit) => ({
+        visit,
+        patient: visit.patient_id
+          ? (extraPatientMap.get(visit.patient_id) ?? null)
+          : null,
+        totals: rTotalsMap.get(visit.id) ?? null,
+      }))
+
+    return { patients, bills, receipts }
   }, [normalized, valid, clinicId, query, timeZone])
 
   return {
     patients: result?.patients ?? [],
+    bills: result?.bills ?? [],
     receipts: result?.receipts ?? [],
     loading: valid && result === undefined,
   }
@@ -559,7 +601,10 @@ export function useQuickAddItems(
 export interface ClosingPaymentLine {
   id: string
   taken_at: string
+  created_at: string
   receipt_number: string
+  corrects_payment_id: string | null
+  /** Empty for a buyer without a name. */
   patientLabel: string
   method: string
   kind: PaymentRecord['kind']
@@ -571,18 +616,18 @@ export function useClosingPayments(
   code: string,
   clinicId: string,
   closingId: string | null | undefined,
-): ClosingPaymentLine[] {
+): ClosingPaymentLine[] | undefined {
   const normalized = normalizeHospitalCode(code)
   const valid =
     isValidHospitalCode(normalized) && Boolean(clinicId) && Boolean(closingId)
 
-  const result = useLiveQuery(async (): Promise<ClosingPaymentLine[]> => {
+  return useLiveQuery(async (): Promise<ClosingPaymentLine[]> => {
     if (!valid || !closingId) return []
     const db = getHospitalDb(normalized)
     const pays = await db.payments
-      .where('clinic_id')
-      .equals(clinicId)
-      .filter((p) => p.closing_id === closingId)
+      .where('closing_id')
+      .equals(closingId)
+      .filter((p) => p.clinic_id === clinicId)
       .toArray()
     pays.sort(comparePaymentsOrder)
     if (pays.length === 0) return []
@@ -608,9 +653,11 @@ export function useClosingPayments(
       return {
         id: p.id,
         taken_at: p.taken_at,
+        created_at: p.created_at,
         receipt_number: p.receipt_number,
+        corrects_payment_id: p.corrects_payment_id,
         patientLabel: v?.is_walk_in
-          ? v.buyer_name?.trim() || 'Walk-in'
+          ? v.buyer_name?.trim() || ''
           : pt?.full_name || v?.visit_number || '—',
         method: p.method,
         kind: p.kind,
@@ -619,8 +666,6 @@ export function useClosingPayments(
       }
     })
   }, [normalized, valid, clinicId, closingId])
-
-  return result ?? []
 }
 
 export interface EarlierVisitRow {
@@ -1316,6 +1361,8 @@ export interface CashierRecentClosingRow {
   closing: CashClosingRecord
   effectiveHandover: import('@/db/types').CashHandoverRecord | null
   receivedByName: string | null
+  /** The computer the shift was closed on. */
+  deviceLabel: string
   waitingHandover: boolean
   beforeHandoverStart: boolean
 }
@@ -1334,7 +1381,7 @@ export function useCashierRecentClosings(
   const rows = useLiveQuery(async () => {
     if (!valid || !staffId || !clinic) return []
     const db = getHospitalDb(normalized)
-    const [closings, handovers, staffList] = await Promise.all([
+    const [closings, handovers, staffList, devices] = await Promise.all([
       db.cash_closings
         .where('clinic_id')
         .equals(clinicId)
@@ -1342,7 +1389,9 @@ export function useCashierRecentClosings(
         .toArray(),
       db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
       db.staff.where('clinic_id').equals(clinicId).toArray(),
+      db.devices.where('clinic_id').equals(clinicId).toArray(),
     ])
+    const deviceLabels = new Map(devices.map((d) => [d.id, d.label]))
     closings.sort((a, b) => b.closed_at.localeCompare(a.closed_at))
     const recent = closings.slice(0, limit)
     const byClosing = new Map<
@@ -1368,6 +1417,7 @@ export function useCashierRecentClosings(
         closing: c,
         effectiveHandover: eff,
         receivedByName: eff ? (staffNames.get(eff.received_by) ?? '—') : null,
+        deviceLabel: deviceLabels.get(c.device_id) ?? '',
         waitingHandover: isClosingWaitingHandover(c, clinic, hs),
         beforeHandoverStart: beforeStart,
       }

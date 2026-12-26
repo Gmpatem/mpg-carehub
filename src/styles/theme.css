@@ -75,6 +75,7 @@
   --spacing-bill-search: var(--wide-bill-search);
   --spacing-fold: var(--high-fold);
   --spacing-row-queue: var(--high-row-queue);
+  --spacing-row-bill: var(--high-row-bill);
   --spacing-header: var(--high-header);
   --spacing-scan-h: var(--high-scan);
   --spacing-head-compact: var(--high-head-compact);
@@ -103,6 +104,8 @@
   --spacing-popup-edit: var(--wide-popup-edit);
   --spacing-popup-select: var(--wide-popup-select);
   --spacing-popup-slip: var(--wide-popup-slip);
+  --spacing-popup-closed: var(--wide-popup-closed);
+  --spacing-popup-record: var(--wide-popup-record);
   --spacing-popup-admit-side: var(--wide-popup-admit-side);
   --spacing-popup-discharge-side: var(--wide-popup-discharge-side);
   --spacing-popup-bill-side: var(--wide-popup-bill-side);

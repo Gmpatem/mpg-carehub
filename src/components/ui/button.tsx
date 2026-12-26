@@ -4,7 +4,7 @@ import { cn } from '@/lib/cn'
 import { Slot } from 'radix-ui'
 
 const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 rounded-md border whitespace-nowrap transition-colors duration-100 active:translate-y-px outline-none select-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:active:translate-y-0 disabled:not-data-[loading=true]:bg-info-bg disabled:not-data-[loading=true]:text-ink-quiet disabled:not-data-[loading=true]:border-line [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4',
+  'inline-flex shrink-0 items-center justify-center gap-2 rounded-md border whitespace-nowrap transition-colors duration-100 active:translate-y-px outline-none select-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:active:translate-y-0 disabled:not-data-[loading=true]:bg-line-soft disabled:not-data-[loading=true]:text-ink-quiet disabled:not-data-[loading=true]:border-line [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4',
   {
     variants: {
       variant: {
@@ -90,7 +90,7 @@ function Button({
         <kbd
           className={cn(
             size === 'lg' && 'ml-auto',
-            'shrink-0 rounded-sm bg-current/15 px-2 py-1 text-label leading-none font-semibold',
+            'shrink-0 rounded-sm bg-current/15 font-sans px-2 py-1 text-label leading-none font-semibold',
           )}
         >
           {shortcut}

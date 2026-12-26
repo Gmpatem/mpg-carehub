@@ -141,13 +141,29 @@ export function PatientsListPanel({
   )
 
   const columns = [
-    { key: 'patient', label: t('patients:colPatient') },
+    {
+      key: 'patient',
+      label: t('patients:colPatient'),
+      share: narrow ? undefined : ('quarter' as const),
+    },
     ...(narrow
       ? []
       : [
-          { key: 'number', label: t('patients:ws.colPatientNumber') },
-          { key: 'sexAge', label: t('patients:ws.colSexAge') },
-          { key: 'phone', label: t('patients:colPhone') },
+          {
+            key: 'number',
+            label: t('patients:ws.colPatientNumber'),
+            share: 'eighth' as const,
+          },
+          {
+            key: 'sexAge',
+            label: t('patients:ws.colSexAge'),
+            share: 'sixth' as const,
+          },
+          {
+            key: 'phone',
+            label: t('patients:colPhone'),
+            share: 'sixth' as const,
+          },
         ]),
     { key: 'lastVisit', label: t('patients:colLastVisit') },
     {
@@ -155,7 +171,7 @@ export function PatientsListPanel({
       label: t('patients:ws.colBalanceIn', { currency }),
       align: 'right' as const,
     },
-    { key: 'open', label: '' },
+    { key: 'open', label: '', share: 'cross' as const },
   ]
 
   return (
@@ -311,7 +327,7 @@ export function PatientsListPanel({
                       ? narrow
                         ? formatDayMonth(row.lastVisitAt, lang, timeZone)
                         : formatDayMonthYear(row.lastVisitAt, lang, timeZone)
-                      : ''}
+                      : '—'}
                   </WsText>
                 </WsTableCell>
                 <WsTableCell align="right">{balanceText(row)}</WsTableCell>

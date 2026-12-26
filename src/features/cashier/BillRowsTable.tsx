@@ -55,16 +55,23 @@ export function BillRowsTable({
   const columns = [
     ...(byDay ? [{ key: 'time', label: t('cashier:columns.time') }] : []),
     { key: 'item', label: t('cashier:columns.item') },
-    { key: 'qty', label: t('cashier:columns.qty'), align: 'center' as const },
+    {
+      key: 'qty',
+      label: t('cashier:columns.qty'),
+      align: 'center' as const,
+      share: 'eighth' as const,
+    },
     {
       key: 'price',
       label: t('cashier:columns.unitPrice'),
       align: 'right' as const,
+      share: 'sixth' as const,
     },
     {
       key: 'amount',
       label: t('cashier:columns.amount'),
       align: 'right' as const,
+      share: 'quarter' as const,
     },
   ]
 
@@ -124,41 +131,44 @@ export function BillRowsTable({
           </WsTableCell>
         ) : null}
         <WsTableCell first={!byDay}>
-          <div className="flex flex-wrap items-center gap-1.5">
-            <WsText>{row.name}</WsText>
-            {units.length > 1 && row.unitId ? (
-              <WsPlainSelect
-                ariaLabel={t('cashier:ws.unitOf', { name: row.name })}
-                value={row.unitId}
-                options={units.map((u) => ({
-                  value: u.id,
-                  label: u.size > 1 ? `${u.name} (${u.size})` : u.name,
-                }))}
-                onChange={(unitId) => onUnit?.(row.id, unitId)}
-              />
-            ) : null}
-            {row.isDraft ? (
-              <Status tone="info" label={t('cashier:bill.unsavedBadge')} />
-            ) : null}
-            {row.cancelledAt ? (
-              <Status tone="disabled" label={t('cashier:status.cancelled')} />
-            ) : null}
-            {isLate(row) ? (
-              <Status tone="info" label={t('cashier:status.late')} />
-            ) : null}
-            {row.returnedNotTakenOffUnits > 0 ? (
-              <Status
-                tone="warn"
-                label={t('cashier:returns.badge', {
-                  count: row.returnedNotTakenOffUnits,
-                })}
-              />
-            ) : null}
-            {row.isRejected ? (
-              <Status tone="bad" label={t('cashier:status.not_saved')} />
-            ) : row.isPending ? (
-              <Status tone="warn" label={t('cashier:status.waiting')} />
-            ) : null}
+          <div className="flex items-center gap-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <WsText>{row.name}</WsText>
+              {units.length > 1 && row.unitId ? (
+                <WsPlainSelect
+                  inRow
+                  ariaLabel={t('cashier:ws.unitOf', { name: row.name })}
+                  value={row.unitId}
+                  options={units.map((u) => ({
+                    value: u.id,
+                    label: u.size > 1 ? `${u.name} (${u.size})` : u.name,
+                  }))}
+                  onChange={(unitId) => onUnit?.(row.id, unitId)}
+                />
+              ) : null}
+              {row.isDraft ? (
+                <Status tone="info" label={t('cashier:bill.unsavedBadge')} />
+              ) : null}
+              {row.cancelledAt ? (
+                <Status tone="disabled" label={t('cashier:status.cancelled')} />
+              ) : null}
+              {isLate(row) ? (
+                <Status tone="info" label={t('cashier:status.late')} />
+              ) : null}
+              {row.returnedNotTakenOffUnits > 0 ? (
+                <Status
+                  tone="warn"
+                  label={t('cashier:returns.badge', {
+                    count: row.returnedNotTakenOffUnits,
+                  })}
+                />
+              ) : null}
+              {row.isRejected ? (
+                <Status tone="bad" label={t('cashier:status.not_saved')} />
+              ) : row.isPending ? (
+                <Status tone="warn" label={t('cashier:status.waiting')} />
+              ) : null}
+            </div>
             <WsMoreMenu
               ariaLabel={t('cashier:ws.rowActions')}
               bordered={false}
@@ -189,7 +199,7 @@ export function BillRowsTable({
               onChange={(next) => onQuantity(row.id, next)}
             />
           ) : (
-            <WsText numeric>
+            <WsText tone="quiet" numeric>
               {row.quantity}
               {row.unitName && row.kind === 'product' && row.unitSize > 1
                 ? ` ${row.unitName}`

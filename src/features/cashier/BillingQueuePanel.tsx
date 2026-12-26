@@ -16,6 +16,7 @@ import {
 import type { UnfinishedBillDraftInfo } from '@/db/billDrafts'
 import type {
   CashierSearchPatientHit,
+  CashierSearchBillHit,
   CashierSearchReceiptHit,
   CashierTodayBillRow,
 } from '@/db/cashier'
@@ -40,6 +41,7 @@ export interface BillingQueuePanelProps {
   query: string
   onQueryChange: (q: string) => void
   searchPatients: readonly CashierSearchPatientHit[]
+  searchBills: readonly CashierSearchBillHit[]
   searchReceipts: readonly CashierSearchReceiptHit[]
   searchLoading: boolean
   loading: boolean
@@ -66,6 +68,7 @@ export function BillingQueuePanel({
   query,
   onQueryChange,
   searchPatients,
+  searchBills,
   searchReceipts,
   searchLoading,
   loading,
@@ -77,7 +80,8 @@ export function BillingQueuePanel({
   const { t, i18n } = useTranslation(['cashier', 'common'])
   const lang = i18n.language
   const [page, setPage] = useState(0)
-  const [searchTab, setSearchTab] = useState<SearchTab>('bills')
+  /** Null until a person picks a tab: the first one with a result opens. */
+  const [chosenSearchTab, setChosenSearchTab] = useState<SearchTab | null>(null)
   const [rowsPerPage, setRowsPerPage] = useState(6)
   const bodyContainerRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
@@ -143,21 +147,16 @@ export function BillingQueuePanel({
   const pageStart = safePage * rowsPerPage
   const visibleEntries = activeEntries.slice(pageStart, pageStart + rowsPerPage)
 
-  const searchBills = useMemo(() => {
-    const seen = new Set<string>()
-    const out: CashierSearchReceiptHit[] = []
-    for (const hit of searchReceipts) {
-      if (seen.has(hit.visit.id)) continue
-      seen.add(hit.visit.id)
-      out.push(hit)
-    }
-    return out
-  }, [searchReceipts])
-
   const searchReceiptsOnly = useMemo(
     () => searchReceipts.filter((hit) => hit.payment !== null),
     [searchReceipts],
   )
+
+  const searchTab: SearchTab =
+    chosenSearchTab ??
+    (searchBills.length === 0 && searchPatients.length > 0
+      ? 'patients'
+      : 'bills')
 
   const badgeForRow = (row: CashierTodayBillRow) => {
     if (row.visit.is_emergency) {
@@ -207,9 +206,11 @@ export function BillingQueuePanel({
             onChange={(val) => {
               onQueryChange(val)
               setPage(0)
+              if (!val.trim()) setChosenSearchTab(null)
             }}
             onClear={() => {
               onQueryChange('')
+              setChosenSearchTab(null)
               searchInputRef.current?.focus()
             }}
             onEscape={() => onQueryChange('')}
@@ -220,7 +221,7 @@ export function BillingQueuePanel({
             <Segment<SearchTab>
               ariaLabel={t('cashier:ws.billingQueue')}
               value={searchTab}
-              onChange={setSearchTab}
+              onChange={setChosenSearchTab}
               options={[
                 {
                   value: 'bills',
@@ -318,12 +319,6 @@ export function BillingQueuePanel({
               <RowList inset ariaLabel={t('cashier:ws.tabBills')}>
                 {searchBills.map((hit) => {
                   const balance = hit.totals?.balance ?? 0
-                  const statusTone =
-                    balance <= 0
-                      ? 'ok'
-                      : (hit.totals?.paid ?? 0) > 0
-                        ? 'warn'
-                        : 'unpaid'
                   const statusLabel =
                     balance <= 0
                       ? t('cashier:status.paid')
@@ -350,17 +345,14 @@ export function BillingQueuePanel({
                           {statusLabel}
                         </WsText>
                       </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1.5">
-                        <WsText weight="bold" numeric>
-                          {formatMoney(
-                            balance > 0 ? balance : (hit.totals?.total ?? 0),
-                            currency,
-                            lang,
-                            true,
-                          )}
-                        </WsText>
-                        <Status tone={statusTone} label={statusLabel} />
-                      </div>
+                      <WsText weight="bold" numeric>
+                        {formatMoney(
+                          balance > 0 ? balance : (hit.totals?.total ?? 0),
+                          currency,
+                          lang,
+                          true,
+                        )}
+                      </WsText>
                       <SharedIcon name="chevron-right" />
                     </RowListItem>
                   )
@@ -507,7 +499,12 @@ export function BillingQueuePanel({
                     </WsText>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1.5">
-                    <WsText size="item" weight="bold" numeric>
+                    <WsText
+                      size="item"
+                      weight="bold"
+                      tone={row.totals.balance > 0 ? 'ink' : 'quiet'}
+                      numeric
+                    >
                       {formatMoney(displayAmount, currency, lang, true)}
                     </WsText>
                     <Status tone={badge.tone} label={badge.label} />

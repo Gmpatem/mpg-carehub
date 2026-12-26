@@ -529,6 +529,76 @@ export function computeCashClosingPreview(
   }
 }
 
+export interface ClosedPayment {
+  id: string
+  method: string
+  kind: ClosingCandidatePayment['kind']
+  amount: number
+  corrects_payment_id: string | null
+}
+
+/**
+ * Totals of each method of a shift that is already closed, counted from its
+ * payments as on the day of closing. A correction of an older shift stands in
+ * the corrections of the closing and not here. Where the payments no longer
+ * add up to what was saved, the saved sum counts and the numbers stay out.
+ */
+export function closedShiftRows(
+  expectedByMethod: Readonly<Record<string, number>>,
+  payments: readonly ClosedPayment[],
+  clinicMethods: readonly string[],
+): MethodTotalsRow[] {
+  const ids = new Set(payments.map((p) => p.id))
+  const own = payments.filter(
+    (p) =>
+      p.kind === 'refund' ||
+      p.corrects_payment_id === null ||
+      ids.has(p.corrects_payment_id),
+  )
+  const methods = new Set([...clinicMethods, ...Object.keys(expectedByMethod)])
+  return Array.from(methods).map((method) => {
+    const expected = expectedByMethod[method] ?? 0
+    const mine = own.filter((p) => p.method === method)
+    const back = mine.filter((p) => p.kind !== 'correction' && p.amount < 0)
+    const refunds = back.reduce((sum, p) => sum - p.amount, 0)
+    const received = mine.reduce((sum, p) => sum + p.amount, 0) + refunds
+    if (received - refunds !== expected) {
+      return { method, received: expected, refunds: 0, expected }
+    }
+    return {
+      method,
+      received,
+      refunds,
+      expected,
+      paymentCount: mine.filter(
+        (p) => (p.kind === 'payment' || p.kind === 'deposit') && p.amount >= 0,
+      ).length,
+      refundCount: back.filter((p) => p.kind === 'refund').length,
+    }
+  })
+}
+
+export interface ShiftTotals {
+  paymentCount: number
+  received: number
+  refundCount: number
+  refunds: number
+  net: number
+}
+
+export function shiftTotals(rows: readonly MethodTotalsRow[]): ShiftTotals {
+  return rows.reduce<ShiftTotals>(
+    (sum, row) => ({
+      paymentCount: sum.paymentCount + (row.paymentCount ?? 0),
+      received: sum.received + row.received,
+      refundCount: sum.refundCount + (row.refundCount ?? 0),
+      refunds: sum.refunds + row.refunds,
+      net: sum.net + row.expected,
+    }),
+    { paymentCount: 0, received: 0, refundCount: 0, refunds: 0, net: 0 },
+  )
+}
+
 export type VisitPaymentStatusLabel = VisitPaymentStatus
 
 /** Cash handed over against what the cashier counted when closing. */

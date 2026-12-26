@@ -143,7 +143,6 @@ export function CorrectPaymentDialog({
             value={newAmountStr}
             suffix={currency}
             size="item"
-            selectOnFocus
             autoFocus
             onChange={(val) => {
               setNewAmountStr(val)

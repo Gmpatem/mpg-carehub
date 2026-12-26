@@ -136,3 +136,21 @@ export function WorkspacePanel({
     </section>
   )
 }
+
+/** Two halves of one panel, side by side from a small laptop up. */
+export function WorkspaceSplit({
+  left,
+  right,
+}: {
+  left: React.ReactNode
+  right: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col border-b border-line lg:flex-row">
+      <div className="flex min-w-0 flex-1 flex-col gap-4 p-5">{left}</div>
+      <div className="flex min-w-0 flex-col gap-4 border-t border-line p-5 lg:w-1/3 lg:border-t-0 lg:border-l">
+        {right}
+      </div>
+    </div>
+  )
+}

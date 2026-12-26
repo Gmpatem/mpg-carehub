@@ -33,7 +33,7 @@ import { ReceiveCashPopup } from '@/features/reports/ReceiveCashPopup'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { paymentMethodLabel } from '@/lib/paymentMethod'
-import { comparePaymentsOrder } from '@/rules/cashier'
+import { closedShiftRows, comparePaymentsOrder } from '@/rules/cashier'
 import { canReceiveCashWithFallback } from '@/rules/permissions'
 
 export function ToReceiveSection({
@@ -390,33 +390,19 @@ export function ToReceiveSection({
                       })
                     : formatDateTime(selectedClosing.closed_at, lang, timeZone)
                 })()}
-                methods={methods.map((m) => {
-                  let paymentCount = 0
-                  let received = 0
-                  let refundCount = 0
-                  let refunds = 0
-                  for (const p of selectedPayments) {
-                    if (p.method !== m) continue
-                    if (p.kind === 'refund' || p.amount < 0) {
-                      refunds += Math.abs(p.amount)
-                      if (p.kind === 'refund') refundCount += 1
-                    } else {
-                      received += p.amount
-                      if (p.kind === 'payment' || p.kind === 'deposit') {
-                        paymentCount += 1
-                      }
-                    }
-                  }
-                  return {
-                    id: m,
-                    methodLabel: paymentMethodLabel(t, m),
-                    paymentCount,
-                    received,
-                    refundCount,
-                    refunds,
-                    expected: selectedClosing.expected_by_method[m] ?? 0,
-                  }
-                })}
+                methods={closedShiftRows(
+                  selectedClosing.expected_by_method,
+                  selectedPayments,
+                  methods,
+                ).map((row) => ({
+                  id: row.method,
+                  methodLabel: paymentMethodLabel(t, row.method),
+                  paymentCount: row.paymentCount ?? 0,
+                  received: row.received,
+                  refundCount: row.refundCount ?? 0,
+                  refunds: row.refunds,
+                  expected: row.expected,
+                }))}
                 corrections={Object.entries(
                   selectedClosing.corrections_by_method ?? {},
                 ).map(([m, amount]) => ({

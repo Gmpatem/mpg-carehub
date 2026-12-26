@@ -142,14 +142,21 @@ export function BillLinesEditor({
               key: 'price',
               label: t('cashier:columns.unitPrice'),
               align: 'right',
+              share: 'eighth',
             },
-            { key: 'qty', label: t('cashier:columns.qty'), align: 'center' },
+            {
+              key: 'qty',
+              label: t('cashier:columns.qty'),
+              align: 'center',
+              share: 'eighth',
+            },
             {
               key: 'amount',
               label: t('cashier:columns.amount'),
               align: 'right',
+              share: 'eighth',
             },
-            { key: 'remove', label: '' },
+            { key: 'remove', label: '', share: 'cross' },
           ]}
         >
           {savedItems.map((item) => (
@@ -182,6 +189,7 @@ export function BillLinesEditor({
                   <WsText weight="bold">{line.name}</WsText>
                   {line.units && line.units.length > 1 && line.unit_id ? (
                     <WsPlainSelect
+                      inRow
                       ariaLabel={t('cashier:ws.unitOf', { name: line.name })}
                       value={line.unit_id}
                       options={line.units.map((u) => ({

@@ -176,13 +176,14 @@ export function PatientRecordPanel({
                 type="button"
                 variant="main"
                 loading={billingBusy}
-                className="min-w-0 basis-1/3"
+                className="min-w-0 basis-1/3 justify-start"
                 onClick={onOpenBill}
               >
                 <SharedIcon name={openVisit ? 'receipt' : 'plus'} />
                 {openVisit
                   ? t('patients:ws.openBill')
                   : t('patients:ws.newBill')}
+                <SharedIcon name="chevron-right" className="ml-auto" />
               </Button>
             ) : null}
           </>

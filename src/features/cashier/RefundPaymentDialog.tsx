@@ -153,7 +153,6 @@ export function RefundPaymentDialog({
             value={amountStr}
             suffix={currency}
             size="item"
-            selectOnFocus
             autoFocus
             onChange={(val) => {
               setAmountStr(val)

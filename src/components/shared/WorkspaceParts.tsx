@@ -1,4 +1,11 @@
-import { forwardRef, useId, useState } from 'react'
+import {
+  forwardRef,
+  useId,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react'
 import type * as React from 'react'
 import {
   AlertCircle,
@@ -21,6 +28,7 @@ import {
   X,
 } from 'lucide-react'
 import { cn } from '@/lib/cn'
+import { isFullTime, timeTextFrom } from '@/lib/timeText'
 import { formatThousands } from '@/lib/format'
 import {
   DropdownMenu,
@@ -274,9 +282,12 @@ export function ActionLink({
 export function IconCircleBadge({
   tone = 'ok',
   icon,
+  large = false,
 }: {
   tone?: 'ok' | 'warn' | 'main' | 'bad'
   icon: SharedIconName
+  /** Beside the result of a whole step. */
+  large?: boolean
 }) {
   const cls = {
     ok: 'bg-ok-bg text-ok-area-ink',
@@ -288,11 +299,24 @@ export function IconCircleBadge({
     <span
       aria-hidden
       className={cn(
-        'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full',
+        'flex shrink-0 items-center justify-center rounded-full',
+        large ? 'h-10 w-10' : 'mt-0.5 h-6 w-6',
         cls,
       )}
     >
-      <SharedIcon name={icon} className="h-3.5 w-3.5" />
+      <SharedIcon name={icon} className={large ? 'h-5 w-5' : 'h-3.5 w-3.5'} />
+    </span>
+  )
+}
+
+/** Icon in a small soft square, before the name of a payment method. */
+export function IconTile({ name }: { name: SharedIconName }) {
+  return (
+    <span
+      aria-hidden
+      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-line bg-line-soft"
+    >
+      <SharedIcon name={name} tone="main" />
     </span>
   )
 }
@@ -364,6 +388,7 @@ export function WsPlainSelect<T extends string = string>({
   value,
   options,
   boxed = false,
+  inRow = false,
   onChange,
 }: {
   ariaLabel: string
@@ -371,6 +396,8 @@ export function WsPlainSelect<T extends string = string>({
   options: readonly { value: T; label: string }[]
   /** A field of a form instead of a quiet line. */
   boxed?: boolean
+  /** Beside a name in a table, only as wide as its words. */
+  inRow?: boolean
   onChange: (value: T) => void
 }) {
   return (
@@ -381,7 +408,10 @@ export function WsPlainSelect<T extends string = string>({
         className={
           boxed
             ? 'min-h-11 w-full border-field-edge bg-surface px-3 text-item text-ink'
-            : 'border-transparent bg-transparent px-1 text-table text-ink-quiet'
+            : cn(
+                'border-transparent bg-transparent px-1 text-table text-ink-quiet',
+                inRow && 'min-h-7 w-auto gap-1 border-line px-2',
+              )
         }
       >
         <SelectValue />
@@ -568,7 +598,6 @@ export const WsMoneyInput = forwardRef<
     placeholder?: string
     ariaLabel?: string
     size?: 'cash' | 'item'
-    selectOnFocus?: boolean
     autoFocus?: boolean
     /** Language of the thousands separator, the page's own when left out. */
     locale?: string
@@ -584,7 +613,6 @@ export const WsMoneyInput = forwardRef<
     placeholder = '0',
     ariaLabel,
     size = 'cash',
-    selectOnFocus = false,
     autoFocus = false,
     onChange,
     onEnter,
@@ -593,20 +621,24 @@ export const WsMoneyInput = forwardRef<
   ref,
 ) {
   const [focused, setFocused] = useState(false)
+  const inputRef = useRef<HTMLInputElement>(null)
+  useImperativeHandle(ref, () => inputRef.current!, [])
+  // The separators leave the field on focus and that drops the selection, so
+  // the amount is marked after the new text is in: typing always replaces it.
+  useLayoutEffect(() => {
+    if (focused) inputRef.current?.select()
+  }, [focused])
   return (
     <div className={cn('relative flex items-center', className)}>
       <input
-        ref={ref}
+        ref={inputRef}
         type="text"
         inputMode="numeric"
         aria-label={ariaLabel}
         value={focused ? value : formatThousands(value, locale)}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        onFocus={(e) => {
-          setFocused(true)
-          if (selectOnFocus) e.currentTarget.select()
-        }}
+        onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, ''))}
         onKeyDown={(e) => {
@@ -656,6 +688,23 @@ export interface WsTextInputProps {
   className?: string
 }
 
+/**
+ * Time as 24 hours on every computer: a browser's own time field follows
+ * Windows and may show AM and PM. Reports an empty value until it is complete.
+ */
+function useTimeText(value: string, onChange: (value: string) => void) {
+  const [typed, setTyped] = useState<string | null>(null)
+  return {
+    value: typed ?? value,
+    onBlur: () => setTyped(null),
+    onChange: (raw: string) => {
+      const text = timeTextFrom(raw)
+      setTyped(text)
+      onChange(isFullTime(text) ? text : '')
+    },
+  }
+}
+
 export function WsTextInput({
   value,
   type = 'text',
@@ -673,25 +722,28 @@ export function WsTextInput({
   onChange,
   className,
 }: WsTextInputProps) {
+  const time = useTimeText(value, onChange)
+  const isTime = type === 'time'
   return (
     <input
       ref={inputRef}
       id={id}
-      type={type}
-      inputMode={digitsOnly ? 'numeric' : undefined}
-      value={value}
-      maxLength={maxLength}
+      type={isTime ? 'text' : type}
+      inputMode={digitsOnly || isTime ? 'numeric' : undefined}
+      value={isTime ? time.value : value}
+      maxLength={isTime ? 5 : maxLength}
       aria-label={ariaLabel}
       aria-describedby={describedBy}
       aria-required={required || undefined}
       aria-invalid={invalid || undefined}
       autoFocus={autoFocus}
-      placeholder={placeholder}
-      onChange={(e) =>
-        onChange(
-          digitsOnly ? e.target.value.replace(/\D+/g, '') : e.target.value,
-        )
-      }
+      placeholder={isTime ? '00:00' : placeholder}
+      onBlur={isTime ? time.onBlur : undefined}
+      onChange={(e) => {
+        const text = e.target.value
+        if (isTime) time.onChange(text)
+        else onChange(digitsOnly ? text.replace(/\D+/g, '') : text)
+      }}
       className={cn(
         'h-11 w-full min-w-0 rounded-md border bg-surface px-3 text-item text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
         focusedBorder ? 'border-main' : 'border-field-edge',
@@ -765,7 +817,7 @@ export function WsField({
       {children ? (
         <div className="flex items-center gap-3">
           {field}
-          {children}
+          <div className="min-w-0 flex-1">{children}</div>
         </div>
       ) : (
         field
@@ -1037,6 +1089,17 @@ export interface WsTableColumn {
   key: string
   label: string
   align?: 'left' | 'center' | 'right'
+  /** Part of the width that is kept free; the others share the rest. */
+  share?: 'cross' | 'eighth' | 'sixth' | 'quarter'
+  /** Room before a left column that follows a right one. */
+  inset?: boolean
+}
+
+const COLUMN_SHARE = {
+  cross: 'w-9',
+  eighth: 'w-1/8',
+  sixth: 'w-1/6',
+  quarter: 'w-1/4',
 }
 
 export function WsTable({
@@ -1068,6 +1131,8 @@ export function WsTable({
                 className={cn(
                   'px-2 whitespace-nowrap',
                   list ? 'py-3' : 'py-2',
+                  col.share && COLUMN_SHARE[col.share],
+                  col.inset && 'pl-16',
                   idx === 0 && 'rounded-l-sm pl-2.5',
                   idx === columns.length - 1 && 'rounded-r-sm pr-2.5',
                   col.align === 'right'
@@ -1096,6 +1161,7 @@ export function WsTableRow({
   controls = false,
   quiet = false,
   striped = false,
+  total = false,
   selected = false,
   highlighted = false,
   onClick,
@@ -1106,6 +1172,8 @@ export function WsTableRow({
   /** Height of a patient row. */
   tall?: boolean
   striped?: boolean
+  /** Last row that adds the others up. */
+  total?: boolean
   selected?: boolean
   /** Two lines with room around them, as in the record of a patient. */
   roomy?: boolean
@@ -1124,12 +1192,13 @@ export function WsTableRow({
       onClick={onClick}
       data-selected={selected || undefined}
       className={cn(
-        'group border-b border-line',
+        'group h-row-bill border-b border-line',
         cancelled && 'opacity-50 line-through',
         tall && 'h-row-patient',
         roomy && '[&>td]:py-4',
-        controls && '[&>td]:py-1.75',
+        controls && '[&>td]:py-1',
         quiet && 'bg-page text-ink-quiet',
+        total && 'border-main-chosen-line bg-main-area-bg',
         onClick && 'cursor-pointer',
         selected
           ? 'bg-main-chosen-bg shadow-row-bar'
@@ -1173,20 +1242,23 @@ export function WsTableCell({
   align = 'left',
   first = false,
   last = false,
+  inset = false,
   className,
 }: {
   children: React.ReactNode
   align?: 'left' | 'center' | 'right'
   first?: boolean
   last?: boolean
+  inset?: boolean
   className?: string
 }) {
   return (
     <td
       className={cn(
-        'px-2 py-3.5 text-table text-ink',
+        'px-2 py-2.5 text-table text-ink',
         first && 'pl-2.5',
         last && 'pr-2.5',
+        inset && 'pl-16',
         align === 'right'
           ? 'text-right'
           : align === 'center'

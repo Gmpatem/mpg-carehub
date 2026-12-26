@@ -5,7 +5,16 @@ import { cn } from '@/lib/cn'
 import { registerScannerClaim, type ScanEvent } from '@/lib/scanner'
 
 export type PopupSize =
-  'md' | 'patient' | 'edit' | 'select' | 'slip' | 'admit' | 'discharge' | 'lg'
+  | 'md'
+  | 'patient'
+  | 'edit'
+  | 'select'
+  | 'slip'
+  | 'closed'
+  | 'record'
+  | 'admit'
+  | 'discharge'
+  | 'lg'
 
 export interface PopupProps {
   open: boolean
@@ -40,6 +49,8 @@ const SIZE_CLASSES: Record<PopupSize, string> = {
   edit: 'md:w-popup-edit md:max-h-full',
   select: 'md:w-popup-select md:max-h-full',
   slip: 'md:w-popup-slip md:max-h-full',
+  closed: 'md:w-popup-closed md:max-h-full',
+  record: 'md:w-popup-record md:max-h-full',
   admit: 'md:w-popup-admit-w md:h-popup-admit-h md:max-h-full',
   discharge: 'md:w-popup-discharge-w md:h-popup-discharge-h md:max-h-full',
   lg: 'md:w-popup-lg-w md:h-popup-lg-h md:max-h-full',
@@ -199,7 +210,7 @@ export function Popup({
           className,
         )}
       >
-        <header className="flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line px-6 py-3">
+        <header className="flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line py-3 pr-3 pl-5.5">
           <div className="min-w-0 flex-1">
             <h2
               id={titleId}
@@ -239,7 +250,7 @@ export function Popup({
         </div>
 
         {footer || footerStart ? (
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4 [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:px-6">
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-5.5 py-4 [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:px-6">
             <div className="flex min-w-0 items-center gap-2">{footerStart}</div>
             {footerCenter}
             <div

@@ -1,8 +1,8 @@
 import type { ComponentType } from 'react'
 import {
   BarChart3,
-  BedDouble,
-  Calculator,
+  Bed,
+  Wallet,
   Package,
   Pill,
   ReceiptText,
@@ -203,7 +203,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     hasNestedRoutes: true,
     path: 'admitted',
     labelKey: 'common:menu.admitted',
-    Icon: BedDouble,
+    Icon: Bed,
     Component: AdmittedPage,
   },
   {
@@ -212,7 +212,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     allowedRoles: ['cashier', 'pharmacist'],
     path: 'close-day',
     labelKey: 'common:menu.closeDay',
-    Icon: Calculator,
+    Icon: Wallet,
     Component: CloseDayPage,
   },
   {

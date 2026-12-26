@@ -175,6 +175,7 @@
   --high-cash: 62px;
   --high-method: 67px;
   --high-row-queue: 86px;
+  --high-row-bill: 46px;
   --high-row-patient: 51px;
   --wide-bell-panel: 380px;
   --high-bell-panel: 480px;
@@ -197,6 +198,8 @@
   --wide-popup-edit: 650px;
   --wide-popup-select: 720px;
   --wide-popup-slip: 520px;
+  --wide-popup-closed: 692px;
+  --wide-popup-record: 738px;
   --wide-popup-admit-side: 384px;
   --wide-popup-discharge-side: 402px;
   --wide-popup-bill-side: 324px;
