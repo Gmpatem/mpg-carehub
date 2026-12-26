@@ -40,6 +40,25 @@ function runCommandInherit(cmd, args, options = {}) {
   })
 }
 
+function formatScriptError(err) {
+  if (err instanceof Error) return err.message
+  if (err && typeof err === 'object') {
+    const parts = []
+    if ('code' in err && err.code) parts.push(`[${String(err.code)}]`)
+    if ('message' in err && err.message) parts.push(String(err.message))
+    if ('details' in err && err.details)
+      parts.push(`details: ${String(err.details)}`)
+    if ('hint' in err && err.hint) parts.push(`hint: ${String(err.hint)}`)
+    if (parts.length > 0) return parts.join(' — ')
+    try {
+      return JSON.stringify(err)
+    } catch {
+      return String(err)
+    }
+  }
+  return String(err)
+}
+
 function failOneSentence(message) {
   console.error(message)
   process.exit(1)
@@ -240,6 +259,12 @@ async function removeSampleHospitalIfNew(adminClient, code) {
     ? existing.staff.map((s) => s.user_id).filter(Boolean)
     : []
 
+  const { error: purgeErr } = await adminClient.rpc(
+    'mpg_remove_sample_clinic',
+    { p_clinic_code: code },
+  )
+  if (purgeErr) throw purgeErr
+
   const { data: files } = await adminClient.storage
     .from('brand')
     .list(code, { limit: 100 })
@@ -248,12 +273,6 @@ async function removeSampleHospitalIfNew(adminClient, code) {
       .from('brand')
       .remove(files.map((f) => `${code}/${f.name}`))
   }
-
-  const { error: purgeErr } = await adminClient.rpc(
-    'mpg_remove_sample_clinic',
-    { p_clinic_code: code },
-  )
-  if (purgeErr) throw purgeErr
 
   for (const uid of userIds) {
     await adminClient.auth.admin.deleteUser(uid)
@@ -775,7 +794,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  const msg = err instanceof Error ? err.message : String(err)
-  console.error(msg)
+  console.error(formatScriptError(err))
   process.exit(1)
 })
