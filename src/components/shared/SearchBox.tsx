@@ -236,7 +236,9 @@ export function SearchBox({
                   )}
                 >
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                    <span className="font-bold leading-snug">{result.name}</span>
+                    <span className="font-bold leading-snug">
+                      {result.name}
+                    </span>
                     {result.meta ? (
                       <span className="text-sm text-ink-quiet">
                         {result.meta}

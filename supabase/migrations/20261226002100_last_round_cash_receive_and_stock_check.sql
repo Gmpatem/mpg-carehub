@@ -1,4 +1,4 @@
--- Last Round Item 10: enforce cash_handover_receiver = 'treasurer_only' in op_cash_receive
+-- Last Round Item 10: enforce clinics.cash_handover_receiver ('accountant' | 'treasurer' | 'both') in op_cash_receive
 -- Last Round Item 13b: verify target_kind matches actual document kind in op_stock_check
 
 create or replace function public.op_cash_receive(
@@ -46,16 +46,25 @@ begin
     raise exception 'invalid_content';
   end if;
 
-  -- Item 10: Enforce treasurer_only setting on the server (Admin always allowed).
+  -- Item 10: Enforce cash_handover_receiver setting on the server (Admin always allowed).
   select coalesce(c.cash_handover_receiver, 'both') into v_receiver_setting
   from public.clinics c where c.id = p_clinic_id;
   select coalesce(s.roles, array[]::text[]) into v_staff_roles
   from public.staff s where s.id = p_staff_id;
-  if v_receiver_setting = 'treasurer_only'
-     and not ('treasurer' = any(v_staff_roles))
-     and not ('admin' = any(v_staff_roles))
-  then
-    raise exception 'forbidden_role';
+  if not ('admin' = any(v_staff_roles)) then
+    if v_receiver_setting = 'treasurer'
+       and not ('treasurer' = any(v_staff_roles))
+    then
+      raise exception 'forbidden_role';
+    elsif v_receiver_setting = 'accountant'
+       and not ('accountant' = any(v_staff_roles))
+    then
+      raise exception 'forbidden_role';
+    elsif not ('treasurer' = any(v_staff_roles))
+       and not ('accountant' = any(v_staff_roles))
+    then
+      raise exception 'forbidden_role';
+    end if;
   end if;
 
   select * into v_closing from public.cash_closings where id = v_closing_id;

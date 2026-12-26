@@ -677,7 +677,9 @@ function CloseDayPageContent() {
               </SectionCard>
             ) : null}
 
-            {isPharmacist && pharmShiftData && (openCount > 0 || pharmHasActivity) ? (
+            {isPharmacist &&
+            pharmShiftData &&
+            (openCount > 0 || pharmHasActivity) ? (
               <SectionCard title={t('pharmacy:shift.heading')}>
                 {pharmHasActivity ? (
                   <DataTable

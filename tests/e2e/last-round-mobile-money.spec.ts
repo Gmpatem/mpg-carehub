@@ -11,7 +11,10 @@ async function addItemAndOpenTakePayment(page: Page, itemName: string) {
   const search = page.getByLabel(/Add service or drug/i)
   await search.click()
   await search.fill(itemName)
-  await page.getByRole('option', { name: new RegExp(itemName, 'i') }).first().click()
+  await page
+    .getByRole('option', { name: new RegExp(itemName, 'i') })
+    .first()
+    .click()
   await page.keyboard.press('F4')
   await expect(page.getByRole('dialog')).toBeVisible({ timeout: 10_000 })
 }
@@ -55,10 +58,7 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       seq: 2,
     })
     if (svcErr) throw svcErr
-    await admin
-      .from('clinics')
-      .update({ last_seq: 2 })
-      .eq('id', hosp.clinicId)
+    await admin.from('clinics').update({ last_seq: 2 }).eq('id', hosp.clinicId)
 
     const ctx1 = await browser.newContext({
       viewport: { width: 1366, height: 768 },
@@ -93,11 +93,15 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       ).toBeVisible({ timeout: 15_000 })
 
       // --- Flow 1: Unsaved bill -> Cash 2,000 + MTN MoMo 2,000 + Orange Money 2,000 ---
-      await cashierPage.getByRole('button', { name: 'New bill', exact: true }).click()
+      await cashierPage
+        .getByRole('button', { name: 'New bill', exact: true })
+        .click()
       await cashierPage.getByLabel(/Full name/i).fill('Aline Fon')
       await cashierPage.getByRole('radio', { name: 'Female' }).click()
       await cashierPage.getByRole('textbox', { name: 'Age' }).fill('30')
-      await cashierPage.getByRole('button', { name: /Save and open bill/i }).click()
+      await cashierPage
+        .getByRole('button', { name: /Save and open bill/i })
+        .click()
       await expect(
         cashierPage.getByRole('heading', { name: 'Aline Fon' }),
       ).toBeVisible({ timeout: 15_000 })
@@ -146,14 +150,18 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       await expect(
         momoRow.getByText(/Give the money back by hand/i),
       ).toBeVisible()
-      await expect(momoRow.getByRole('button', { name: 'Refund' })).toBeVisible()
+      await expect(
+        momoRow.getByRole('button', { name: 'Refund' }),
+      ).toBeVisible()
       await expect(
         momoRow.getByRole('button', { name: 'Correct' }),
       ).toHaveCount(0)
 
       // Orange Money 2,000: Refuse first -> Try again -> Confirm
       if (await cashierPage.getByRole('dialog').isVisible()) {
-        await cashierPage.getByRole('button', { name: /Take the rest/i }).click()
+        await cashierPage
+          .getByRole('button', { name: /Take the rest/i })
+          .click()
       } else {
         await cashierPage.keyboard.press('F4')
       }
@@ -223,11 +231,18 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
 
       // --- Flow 2: Paid after cash -> overpaid issue with truthful message ---
       await cashierPage.getByRole('link', { name: 'Cashier' }).click()
-      await cashierPage.getByRole('button', { name: /New bill/i }).first().click()
+      await cashierPage
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
       await cashierPage.getByLabel(/Full name/i).fill('Jean Paul')
-      await cashierPage.getByRole('radio', { name: 'Male', exact: true }).click()
+      await cashierPage
+        .getByRole('radio', { name: 'Male', exact: true })
+        .click()
       await cashierPage.getByRole('textbox', { name: 'Age' }).fill('35')
-      await cashierPage.getByRole('button', { name: /Save and open bill/i }).click()
+      await cashierPage
+        .getByRole('button', { name: /Save and open bill/i })
+        .click()
       await addItemAndOpenTakePayment(cashierPage, 'Consultation')
       await cashierPage.getByRole('radio', { name: 'MTN MoMo' }).click()
       await cashierPage.getByLabel(/Phone that pays/i).fill('670000999')
@@ -245,9 +260,9 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       await cashierPage
         .getByRole('button', { name: /Save and print receipt/i })
         .click()
-      await expect(
-        cashierPage.getByText(/Payment saved/i),
-      ).toBeVisible({ timeout: 10_000 })
+      await expect(cashierPage.getByText(/Payment saved/i)).toBeVisible({
+        timeout: 10_000,
+      })
       await cashierPage.keyboard.press('Escape')
 
       // Phone confirms afterwards -> saved once + truthful overpaid issue
@@ -270,7 +285,9 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       await cashierPage.getByRole('link', { name: 'Reports' }).click()
       await cashierPage.getByRole('radio', { name: /Issues/i }).click()
       await expect(
-        cashierPage.getByText(/mobile money payment arrived after the bill was already paid/i),
+        cashierPage.getByText(
+          /mobile money payment arrived after the bill was already paid/i,
+        ),
       ).toBeVisible({ timeout: 15_000 })
       await expect(
         cashierPage.getByText(/Two computers took payments for the same bill/i),

@@ -717,7 +717,8 @@ export class SyncEngine {
       }
 
       pageCount += 1
-      const skipNotify = isInitialPull && res.data.has_more && pageCount % 10 !== 0
+      const skipNotify =
+        isInitialPull && res.data.has_more && pageCount % 10 !== 0
       const applied = await applyPullPage(this.hospitalCode, res.data, {
         deferInitialDownloadDone: true,
         skipNotify,

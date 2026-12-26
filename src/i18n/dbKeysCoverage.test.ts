@@ -40,10 +40,22 @@ describe('last-round 14: EN/FR coverage for DB issue, movement, count reason, an
     const enKinds = enReports.issues.kinds as Record<string, string>
     const frKinds = frReports.issues.kinds as Record<string, string>
     for (const k of ISSUE_KINDS) {
-      expect(enKinds[`${k}_title`], `EN missing issues.kinds.${k}_title`).toBeTruthy()
-      expect(enKinds[`${k}_body`], `EN missing issues.kinds.${k}_body`).toBeTruthy()
-      expect(frKinds[`${k}_title`], `FR missing issues.kinds.${k}_title`).toBeTruthy()
-      expect(frKinds[`${k}_body`], `FR missing issues.kinds.${k}_body`).toBeTruthy()
+      expect(
+        enKinds[`${k}_title`],
+        `EN missing issues.kinds.${k}_title`,
+      ).toBeTruthy()
+      expect(
+        enKinds[`${k}_body`],
+        `EN missing issues.kinds.${k}_body`,
+      ).toBeTruthy()
+      expect(
+        frKinds[`${k}_title`],
+        `FR missing issues.kinds.${k}_title`,
+      ).toBeTruthy()
+      expect(
+        frKinds[`${k}_body`],
+        `FR missing issues.kinds.${k}_body`,
+      ).toBeTruthy()
     }
   })
 
@@ -57,8 +69,14 @@ describe('last-round 14: EN/FR coverage for DB issue, movement, count reason, an
   })
 
   it('every stock count diff reason has both EN and FR text', () => {
-    const enReasons = enReports.stockChecks.countReasons as Record<string, string>
-    const frReasons = frReports.stockChecks.countReasons as Record<string, string>
+    const enReasons = enReports.stockChecks.countReasons as Record<
+      string,
+      string
+    >
+    const frReasons = frReports.stockChecks.countReasons as Record<
+      string,
+      string
+    >
     for (const k of COUNT_REASONS) {
       expect(enReasons[k], `EN missing countReasons.${k}`).toBeTruthy()
       expect(frReasons[k], `FR missing countReasons.${k}`).toBeTruthy()

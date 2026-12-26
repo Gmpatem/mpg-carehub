@@ -605,9 +605,7 @@ export function PharmacyWaitingView() {
             </div>
 
             {emergencyQuery.trim() && emergencyPatients.length === 0 ? (
-              <BodyText tone="quiet">
-                {t('pharmacy:searchNoMatches')}
-              </BodyText>
+              <BodyText tone="quiet">{t('pharmacy:searchNoMatches')}</BodyText>
             ) : null}
           </div>
           <DialogFooter>

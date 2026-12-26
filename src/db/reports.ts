@@ -1731,7 +1731,9 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
         val = Math.round(
           sentMovs.reduce((s, m) => {
             const unitCost = batchCostById.get(m.batch_id) ?? 0
-            return s + unitCost * (Math.abs(diff) * (m.quantity / (pharmSent || 1)))
+            return (
+              s + unitCost * (Math.abs(diff) * (m.quantity / (pharmSent || 1)))
+            )
           }, 0),
         )
         if (!reasonText && d.transfer_confirmed_note) {

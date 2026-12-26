@@ -168,11 +168,7 @@ function writeTryEnvFile() {
     .filter((line) => !line.startsWith('MOBILE_MONEY_TEST='))
     .join('\n')
     .trimEnd()
-  writeFileSync(
-    tryEnvPath,
-    `${filtered}\nMOBILE_MONEY_TEST=on\n`,
-    'utf8',
-  )
+  writeFileSync(tryEnvPath, `${filtered}\nMOBILE_MONEY_TEST=on\n`, 'utf8')
   return tryEnvPath
 }
 
@@ -531,7 +527,9 @@ async function main() {
   writeTryEnvFile()
   const existingEdge = findEdgeRuntimeContainer()
   if (existingEdge) {
-    console.log(`Restarting Edge Functions (${existingEdge}) with test payments on...`)
+    console.log(
+      `Restarting Edge Functions (${existingEdge}) with test payments on...`,
+    )
     try {
       runCommand('docker', ['rm', '-f', existingEdge])
     } catch {

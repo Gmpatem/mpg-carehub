@@ -110,6 +110,9 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       viewport: { width: 1366, height: 768 },
     })
     const page = await ctx.newPage()
+    page.on('console', (m) => {
+      if (m.text().includes('[PROF ')) console.log(m.text())
+    })
 
     try {
       await completeBrowserOnboarding(page, {
@@ -133,9 +136,28 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       await expect(page.getByText('20,000 patients')).toHaveCount(0)
       await expect(page.getByText(/^\d[\d,]* patients$/)).toBeVisible()
       await page.waitForTimeout(150)
+      await cdp.send('Profiler.enable')
+      await cdp.send('Profiler.start')
       await page.evaluate(() => {
-        const win = window as unknown as { __searchMs?: number }
+        const win = window as unknown as {
+          __searchMs?: number
+          __dbg?: Array<{ t: string; n: string; s: number; d: number }>
+          __tKey?: number
+          __tMut?: number
+        }
         win.__searchMs = undefined
+        win.__dbg = []
+        const obs = new PerformanceObserver((list) => {
+          for (const e of list.getEntries()) {
+            win.__dbg!.push({
+              t: e.entryType,
+              n: e.name.split('/').pop() || e.name,
+              s: Math.round(e.startTime),
+              d: Math.round(e.duration),
+            })
+          }
+        })
+        obs.observe({ entryTypes: ['longtask', 'resource'] })
         const input = document.querySelector<HTMLInputElement>(
           'input[placeholder="Number, name or phone"]',
         )
@@ -143,15 +165,18 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
           'keydown',
           (ev) => {
             const start = ev.timeStamp
-            const obs = new MutationObserver(() => {
+            win.__tKey = Math.round(start)
+            const m = new MutationObserver(() => {
               if (document.body.textContent?.includes('8 patients')) {
-                obs.disconnect()
+                win.__tMut = Math.round(performance.now())
+                m.disconnect()
                 requestAnimationFrame(() => {
                   win.__searchMs = performance.now() - start
+                  obs.disconnect()
                 })
               }
             })
-            obs.observe(document.body, { childList: true, subtree: true })
+            m.observe(document.body, { childList: true, subtree: true })
           },
           { once: true },
         )
@@ -159,6 +184,40 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       await searchBox.press('E')
       await expect(page.getByText('8 patients')).toBeVisible()
       await expect(page.locator('table tbody tr')).toHaveCount(8)
+      const { profile } = await cdp.send('Profiler.stop')
+      const nodeById = new Map<
+        number,
+        {
+          callFrame?: {
+            functionName?: string
+            url?: string
+            lineNumber?: number
+          }
+        }
+      >(
+        profile.nodes.map(
+          (n: {
+            id: number
+            callFrame?: {
+              functionName?: string
+              url?: string
+              lineNumber?: number
+            }
+          }) => [n.id, n],
+        ),
+      )
+      const hits = new Map<string, number>()
+      for (const s of profile.samples ?? []) {
+        const cf = nodeById.get(s)?.callFrame
+        const key = `${cf?.functionName || '(anon)'} @ ${(cf?.url || '').split('/').pop()}:${cf?.lineNumber}`
+        hits.set(key, (hits.get(key) ?? 0) + 1)
+      }
+      console.log(
+        'CPU TOP DanielE:',
+        Array.from(hits.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 12),
+      )
       await expect
         .poll(() =>
           page.evaluate(
@@ -166,10 +225,22 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
           ),
         )
         .toBeDefined()
-      const msDanielE =
-        (await page.evaluate(
-          () => (window as unknown as { __searchMs?: number }).__searchMs,
-        )) ?? 9999
+      const dbg = await page.evaluate(() => {
+        const win = window as unknown as {
+          __searchMs?: number
+          __tKey?: number
+          __tMut?: number
+          __dbg?: Array<{ t: string; n: string; s: number; d: number }>
+        }
+        return {
+          tKey: win.__tKey,
+          tMut: win.__tMut,
+          ms: win.__searchMs,
+          dbg: (win.__dbg ?? []).filter((e) => e.s >= (win.__tKey ?? 0) - 200),
+        }
+      })
+      console.log('DIAG DanielE:', JSON.stringify(dbg))
+      const msDanielE = dbg.ms ?? 9999
 
       // Exact count for "Achu Daniel" = 119, showing 50 first + "Show more"
       await searchBox.fill('Achu Daniel')

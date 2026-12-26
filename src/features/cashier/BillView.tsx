@@ -89,7 +89,10 @@ import {
   computeRoomCharges,
   type RoomChargeRule,
 } from '@/rules/admission'
-import { computePaymentRefundEligibility, isUnpaidWalkIn } from '@/rules/cashier'
+import {
+  computePaymentRefundEligibility,
+  isUnpaidWalkIn,
+} from '@/rules/cashier'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
 import { computeLeftToDispense, resolveUnitSellingPrice } from '@/rules/stock'
@@ -507,7 +510,12 @@ export function BillView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmitted, visit?.admitted_at, bedData, roomRule, timeZone, dayTick])
   const dischargedRoomCharges = useMemo(() => {
-    if (!isDischarged || !visit?.admitted_at || !visit?.discharged_at || !bedData) {
+    if (
+      !isDischarged ||
+      !visit?.admitted_at ||
+      !visit?.discharged_at ||
+      !bedData
+    ) {
       return null
     }
     return computeRoomCharges({
@@ -520,7 +528,14 @@ export function BillView() {
         room_name: bedData.roomNames.get(s.room_service_id) ?? '',
       })),
     })
-  }, [isDischarged, visit?.admitted_at, visit?.discharged_at, bedData, roomRule, timeZone])
+  }, [
+    isDischarged,
+    visit?.admitted_at,
+    visit?.discharged_at,
+    bedData,
+    roomRule,
+    timeZone,
+  ])
   const formatSavedRoomItemName = useCallback(
     (
       item: BillItemRecord,
@@ -2059,138 +2074,137 @@ export function BillView() {
           </SectionCard>
 
           <div ref={requestSectionRef}>
-            {latestRequest ? (
-              (() => {
-                const isWaiting = latestRequest.state === 'waiting'
-                const isStopped = stoppedWaitingIds.includes(latestRequest.id)
-                const ageMs =
-                  Date.now() - Date.parse(latestRequest.asked_at)
-                const under5m = isWaiting && ageMs < 5 * 60 * 1000
-                const fmtReqAmt = formatMoney(
-                  latestRequest.amount,
-                  currency,
-                  lang,
-                  true,
-                )
-                const methodName = paymentMethodLabel(t, latestRequest.method)
-                if (isWaiting && isStopped) {
+            {latestRequest
+              ? (() => {
+                  const isWaiting = latestRequest.state === 'waiting'
+                  const isStopped = stoppedWaitingIds.includes(latestRequest.id)
+                  const ageMs = Date.now() - Date.parse(latestRequest.asked_at)
+                  const under5m = isWaiting && ageMs < 5 * 60 * 1000
+                  const fmtReqAmt = formatMoney(
+                    latestRequest.amount,
+                    currency,
+                    lang,
+                    true,
+                  )
+                  const methodName = paymentMethodLabel(t, latestRequest.method)
+                  if (isWaiting && isStopped) {
+                    return (
+                      <Notice
+                        tone="info"
+                        title={t('cashier:bill.mobileMoney.stoppedWaiting')}
+                        action={
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              loading={checkingReq}
+                              onClick={() =>
+                                void handleCheckRequestNow(latestRequest.id)
+                              }
+                            >
+                              {t('cashier:bill.mobileMoney.checkAgain')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              onClick={() => setTakePayOpen(true)}
+                            >
+                              {t('cashier:bill.mobileMoney.payAnotherWay')}
+                            </Button>
+                          </div>
+                        }
+                      />
+                    )
+                  }
+                  if (isWaiting) {
+                    return (
+                      <Notice
+                        tone="info"
+                        title={t('cashier:bill.mobileMoney.waitingTitle', {
+                          amount: fmtReqAmt,
+                        })}
+                        body={`${t('cashier:bill.mobileMoney.waitingBody')} (${methodName} · ${latestRequest.phone_masked})${under5m ? ` ${t('cashier:bill.mobileMoney.wait5mHint')}` : ''}`}
+                        action={
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              loading={checkingReq}
+                              onClick={() =>
+                                void handleCheckRequestNow(latestRequest.id)
+                              }
+                            >
+                              {t('cashier:bill.mobileMoney.checkAgain')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              onClick={() =>
+                                void handleStopWaiting(latestRequest.id)
+                              }
+                            >
+                              {t('cashier:bill.mobileMoney.stopWaiting')}
+                            </Button>
+                          </div>
+                        }
+                      />
+                    )
+                  }
+                  if (latestRequest.state === 'paid') {
+                    return (
+                      <Notice
+                        tone="ok"
+                        title={t('cashier:bill.mobileMoney.answerPaid', {
+                          amount: fmtReqAmt,
+                          method: methodName,
+                        })}
+                      />
+                    )
+                  }
+                  const reasonText =
+                    latestRequest.state === 'refused'
+                      ? t('cashier:bill.mobileMoney.answerRefused')
+                      : latestRequest.reason === 'not_enough_money'
+                        ? t('cashier:bill.mobileMoney.answerNotEnough')
+                        : latestRequest.reason === 'no_account'
+                          ? t('cashier:bill.mobileMoney.answerNoAccount')
+                          : latestRequest.state === 'no_answer'
+                            ? t('cashier:bill.mobileMoney.answerNoAnswer')
+                            : t('cashier:bill.mobileMoney.answerNotPossible')
                   return (
                     <Notice
-                      tone="info"
-                      title={t('cashier:bill.mobileMoney.stoppedWaiting')}
+                      tone="warn"
+                      title={reasonText}
                       action={
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            variant="other"
-                            size="sm"
-                            loading={checkingReq}
-                            onClick={() =>
-                              void handleCheckRequestNow(latestRequest.id)
-                            }
-                          >
-                            {t('cashier:bill.mobileMoney.checkAgain')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="other"
-                            size="sm"
-                            onClick={() => setTakePayOpen(true)}
-                          >
-                            {t('cashier:bill.mobileMoney.payAnotherWay')}
-                          </Button>
-                        </div>
+                        liveBalance > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="main"
+                              size="sm"
+                              onClick={() => setTakePayOpen(true)}
+                            >
+                              {t('cashier:bill.mobileMoney.tryAgain')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              onClick={() => setTakePayOpen(true)}
+                            >
+                              {t('cashier:bill.mobileMoney.payAnotherWay')}
+                            </Button>
+                          </div>
+                        ) : undefined
                       }
                     />
                   )
-                }
-                if (isWaiting) {
-                  return (
-                    <Notice
-                      tone="info"
-                      title={t('cashier:bill.mobileMoney.waitingTitle', {
-                        amount: fmtReqAmt,
-                      })}
-                      body={`${t('cashier:bill.mobileMoney.waitingBody')} (${methodName} · ${latestRequest.phone_masked})${under5m ? ` ${t('cashier:bill.mobileMoney.wait5mHint')}` : ''}`}
-                      action={
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            variant="other"
-                            size="sm"
-                            loading={checkingReq}
-                            onClick={() =>
-                              void handleCheckRequestNow(latestRequest.id)
-                            }
-                          >
-                            {t('cashier:bill.mobileMoney.checkAgain')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="other"
-                            size="sm"
-                            onClick={() =>
-                              void handleStopWaiting(latestRequest.id)
-                            }
-                          >
-                            {t('cashier:bill.mobileMoney.stopWaiting')}
-                          </Button>
-                        </div>
-                      }
-                    />
-                  )
-                }
-                if (latestRequest.state === 'paid') {
-                  return (
-                    <Notice
-                      tone="ok"
-                      title={t('cashier:bill.mobileMoney.answerPaid', {
-                        amount: fmtReqAmt,
-                        method: methodName,
-                      })}
-                    />
-                  )
-                }
-                const reasonText =
-                  latestRequest.state === 'refused'
-                    ? t('cashier:bill.mobileMoney.answerRefused')
-                    : latestRequest.reason === 'not_enough_money'
-                      ? t('cashier:bill.mobileMoney.answerNotEnough')
-                      : latestRequest.reason === 'no_account'
-                        ? t('cashier:bill.mobileMoney.answerNoAccount')
-                        : latestRequest.state === 'no_answer'
-                          ? t('cashier:bill.mobileMoney.answerNoAnswer')
-                          : t('cashier:bill.mobileMoney.answerNotPossible')
-                return (
-                  <Notice
-                    tone="warn"
-                    title={reasonText}
-                    action={
-                      liveBalance > 0 ? (
-                        <div className="flex flex-wrap gap-2">
-                          <Button
-                            type="button"
-                            variant="main"
-                            size="sm"
-                            onClick={() => setTakePayOpen(true)}
-                          >
-                            {t('cashier:bill.mobileMoney.tryAgain')}
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="other"
-                            size="sm"
-                            onClick={() => setTakePayOpen(true)}
-                          >
-                            {t('cashier:bill.mobileMoney.payAnotherWay')}
-                          </Button>
-                        </div>
-                      ) : undefined
-                    }
-                  />
-                )
-              })()
-            ) : null}
+                })()
+              : null}
           </div>
 
           <SectionCard title={t('cashier:bill.paymentsHeading')}>
@@ -2231,10 +2245,13 @@ export function BillView() {
           }) => {
             const friendlyErr = (codeKey: string) =>
               t(`cashier:bill.mobileMoney.errors.${codeKey}`, {
-                defaultValue: t('cashier:bill.mobileMoney.errors.request_failed'),
+                defaultValue: t(
+                  'cashier:bill.mobileMoney.errors.request_failed',
+                ),
               })
             const devId = outletCtx?.activeDeviceId ?? ''
-            if (!devId) return { ok: false, error: friendlyErr('missing_device') }
+            if (!devId)
+              return { ok: false, error: friendlyErr('missing_device') }
 
             if (!visit || draftItems.length > 0) {
               await saveDraftItemsOnly()

@@ -1,6 +1,6 @@
 -- Last Round database tests (runs inside pnpm test:db via pgTAP)
 begin;
-select plan(3);
+select plan(7);
 
 -- ---------------------------------------------------------------------------
 -- Item 1a: Every table in public with a clinic_id column (except clinics itself,
@@ -196,6 +196,252 @@ end;
 $$;
 
 select pass('mpg_remove_sample_clinic still refuses non-sample clinics');
+
+-- ---------------------------------------------------------------------------
+-- Item 7: pull_changes for a store_phone device never returns patients even
+-- when the caller spoofs p_device_kind = 'computer'.
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_code text := 'lr-item7-phone';
+  v_clinic uuid := gen_random_uuid();
+  v_user uuid := gen_random_uuid();
+  v_staff uuid := gen_random_uuid();
+  v_phone uuid := gen_random_uuid();
+  v_res jsonb;
+  v_has_patients boolean;
+begin
+  insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_user, 'authenticated', 'authenticated', 'lr-item7@test.local', '{}'::jsonb, '{}'::jsonb, now(), now());
+
+  insert into public.clinics (id, code, name, short_name, is_sample, last_seq)
+  values (v_clinic, v_code, 'LR Item 7', 'LR7', true, 10);
+
+  insert into public.staff (id, clinic_id, user_id, full_name, username, roles, active, must_change_password)
+  values (v_staff, v_clinic, v_user, 'Store User', 'store1', array['storekeeper'], true, false);
+
+  insert into public.devices (id, clinic_id, device_number, label, department, device_kind, created_by)
+  values (v_phone, v_clinic, 1, 'Phone 1', 'store', 'store_phone', v_staff);
+
+  insert into public.patients (id, clinic_id, patient_number, full_name, sex, created_by, seq)
+  values (gen_random_uuid(), v_clinic, 'P-0001', 'Secret Patient', 'female', v_staff, 5);
+
+  perform set_config('request.jwt.claims', json_build_object('sub', v_user, 'role', 'authenticated')::text, true);
+  perform set_config('role', 'authenticated', true);
+
+  v_res := public.pull_changes(v_code, 0, 100, v_phone, 'computer');
+  select exists (
+    select 1 from jsonb_array_elements(v_res->'changes') ch
+    where ch->>'table' in ('patients', 'visits', 'bill_items', 'payments', 'dispenses')
+  ) into v_has_patients;
+
+  if v_has_patients then
+    raise exception 'store_phone received clinical rows when spoofing computer';
+  end if;
+
+  reset role;
+  perform set_config('request.jwt.claims', '', true);
+end;
+$$;
+
+select pass('Item 7: pull_changes blocks patients on store_phone even when p_device_kind is spoofed as computer');
+
+-- ---------------------------------------------------------------------------
+-- Item 8: op_stock_confirm_transfer refuses forged product lines, duplicate
+-- lines, and ignores forged sent_quantity (uses authoritative stock_movements).
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_clinic uuid := gen_random_uuid();
+  v_user_store uuid := gen_random_uuid();
+  v_user_pharm uuid := gen_random_uuid();
+  v_store uuid := gen_random_uuid();
+  v_pharm uuid := gen_random_uuid();
+  v_dev uuid := gen_random_uuid();
+  v_prod_real uuid := gen_random_uuid();
+  v_prod_fake uuid := gen_random_uuid();
+  v_batch_real uuid := gen_random_uuid();
+  v_batch_fake uuid := gen_random_uuid();
+  v_doc uuid := gen_random_uuid();
+  v_store_lvl integer;
+  v_pharm_lvl integer;
+begin
+  insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values
+    (v_user_store, 'authenticated', 'authenticated', 'lr-i8-s@test.local', '{}'::jsonb, '{}'::jsonb, now(), now()),
+    (v_user_pharm, 'authenticated', 'authenticated', 'lr-i8-p@test.local', '{}'::jsonb, '{}'::jsonb, now(), now());
+
+  insert into public.clinics (id, code, name, short_name, is_sample, last_seq)
+  values (v_clinic, 'lr-item8', 'LR Item 8', 'LR8', true, 10);
+
+  insert into public.staff (id, clinic_id, user_id, full_name, username, roles, active, must_change_password)
+  values
+    (v_store, v_clinic, v_user_store, 'Store', 'store1', array['storekeeper'], true, false),
+    (v_pharm, v_clinic, v_user_pharm, 'Pharm', 'pharm1', array['pharmacist'], true, false);
+
+  insert into public.devices (id, clinic_id, device_number, label, department, device_kind, created_by)
+  values (v_dev, v_clinic, 1, 'C1', 'pharmacy', 'computer', v_pharm);
+
+  insert into public.products (id, clinic_id, name, category, smallest_unit_name, created_by)
+  values
+    (v_prod_real, v_clinic, 'Real Drug', 'medicine', 'tablet', v_store),
+    (v_prod_fake, v_clinic, 'Fake Drug', 'medicine', 'tablet', v_store);
+
+  insert into public.batches (id, clinic_id, product_id, batch_number, expiry_date, created_by)
+  values
+    (v_batch_real, v_clinic, v_prod_real, 'R-1', current_date + 365, v_store),
+    (v_batch_fake, v_clinic, v_prod_fake, 'F-1', current_date + 365, v_store);
+
+  insert into public.stock_documents (id, clinic_id, kind, location, doc_date, created_by)
+  values (v_doc, v_clinic, 'transfer', 'pharmacy', current_date, v_store);
+
+  insert into public.stock_movements (id, clinic_id, document_id, product_id, batch_id, location, quantity, kind, created_by)
+  values
+    (gen_random_uuid(), v_clinic, v_doc, v_prod_real, v_batch_real, 'store', -5, 'transfer', v_store),
+    (gen_random_uuid(), v_clinic, v_doc, v_prod_real, v_batch_real, 'pharmacy', 5, 'transfer', v_store);
+
+  insert into public.stock_levels (id, clinic_id, product_id, batch_id, location, quantity, created_by)
+  values
+    (gen_random_uuid(), v_clinic, v_prod_real, v_batch_real, 'store', 95, v_store),
+    (gen_random_uuid(), v_clinic, v_prod_real, v_batch_real, 'pharmacy', 5, v_store);
+
+  -- 1. Forged product not in transfer must be rejected
+  begin
+    perform public.op_stock_confirm_transfer(
+      v_clinic, v_pharm, v_dev, 11,
+      jsonb_build_object('document_id', v_doc, 'lines', jsonb_build_array(
+        jsonb_build_object('product_id', v_prod_fake, 'batch_id', v_batch_fake, 'sent_quantity', 777, 'arrived_quantity', 777, 'out_movement_id', gen_random_uuid(), 'in_movement_id', gen_random_uuid())
+      ))
+    );
+    raise exception 'should have refused forged transfer line';
+  exception when others then
+    if sqlerrm not like '%invalid_content%' then raise; end if;
+  end;
+
+  -- 2. Duplicate line must be rejected
+  begin
+    perform public.op_stock_confirm_transfer(
+      v_clinic, v_pharm, v_dev, 12,
+      jsonb_build_object('document_id', v_doc, 'lines', jsonb_build_array(
+        jsonb_build_object('product_id', v_prod_real, 'batch_id', v_batch_real, 'sent_quantity', 5, 'arrived_quantity', 5, 'out_movement_id', gen_random_uuid(), 'in_movement_id', gen_random_uuid()),
+        jsonb_build_object('product_id', v_prod_real, 'batch_id', v_batch_real, 'sent_quantity', 5, 'arrived_quantity', 5, 'out_movement_id', gen_random_uuid(), 'in_movement_id', gen_random_uuid())
+      ))
+    );
+    raise exception 'should have refused duplicate transfer line';
+  exception when others then
+    if sqlerrm not like '%invalid_content%' then raise; end if;
+  end;
+
+  -- 3. Forged sent_quantity=1000 with arrived_quantity=5 uses real sent=5 (diff=0, no 995 shift!)
+  perform public.op_stock_confirm_transfer(
+    v_clinic, v_pharm, v_dev, 13,
+    jsonb_build_object('document_id', v_doc, 'lines', jsonb_build_array(
+      jsonb_build_object('product_id', v_prod_real, 'batch_id', v_batch_real, 'sent_quantity', 1000, 'arrived_quantity', 5, 'out_movement_id', gen_random_uuid(), 'in_movement_id', gen_random_uuid())
+    ))
+  );
+
+  select quantity into v_store_lvl from public.stock_levels where clinic_id = v_clinic and product_id = v_prod_real and location = 'store';
+  select quantity into v_pharm_lvl from public.stock_levels where clinic_id = v_clinic and product_id = v_prod_real and location = 'pharmacy';
+  if v_store_lvl <> 95 or v_pharm_lvl <> 5 then
+    raise exception 'forged sent_quantity moved stock unexpectedly: store=%, pharm=%', v_store_lvl, v_pharm_lvl;
+  end if;
+end;
+$$;
+
+select pass('Item 8: op_stock_confirm_transfer rejects forged/duplicate lines and ignores forged sent_quantity');
+
+-- ---------------------------------------------------------------------------
+-- Item 10: op_cash_receive enforces treasurer_only setting on the server.
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_clinic uuid := gen_random_uuid();
+  v_u_cash uuid := gen_random_uuid();
+  v_u_acct uuid := gen_random_uuid();
+  v_u_tres uuid := gen_random_uuid();
+  v_cash uuid := gen_random_uuid();
+  v_acct uuid := gen_random_uuid();
+  v_tres uuid := gen_random_uuid();
+  v_dev uuid := gen_random_uuid();
+  v_closing uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values
+    (v_u_cash, 'authenticated', 'authenticated', 'lr-i10-c@test.local', '{}'::jsonb, '{}'::jsonb, now(), now()),
+    (v_u_acct, 'authenticated', 'authenticated', 'lr-i10-a@test.local', '{}'::jsonb, '{}'::jsonb, now(), now()),
+    (v_u_tres, 'authenticated', 'authenticated', 'lr-i10-t@test.local', '{}'::jsonb, '{}'::jsonb, now(), now());
+
+  insert into public.clinics (id, code, name, short_name, is_sample, cash_handover_receiver, last_seq)
+  values (v_clinic, 'lr-item10', 'LR Item 10', 'LR10', true, 'treasurer', 10);
+
+  insert into public.staff (id, clinic_id, user_id, full_name, username, roles, active, must_change_password)
+  values
+    (v_cash, v_clinic, v_u_cash, 'Cashier', 'cash1', array['cashier'], true, false),
+    (v_acct, v_clinic, v_u_acct, 'Accountant', 'acct1', array['accountant'], true, false),
+    (v_tres, v_clinic, v_u_tres, 'Treasurer', 'tres1', array['treasurer'], true, false);
+
+  insert into public.devices (id, clinic_id, device_number, label, department, device_kind, created_by)
+  values (v_dev, v_clinic, 1, 'C1', 'cashier', 'computer', v_cash);
+
+  insert into public.cash_closings (id, clinic_id, cashier_id, device_id, closed_at, expected_by_method, counted_cash, difference, created_by)
+  values (v_closing, v_clinic, v_cash, v_dev, now(), '{"cash":5000}'::jsonb, 5000, 0, v_cash);
+
+  -- Accountant refused when cash_handover_receiver = 'treasurer'
+  begin
+    perform public.op_cash_receive(
+      v_clinic, v_acct, 11,
+      jsonb_build_object('id', gen_random_uuid(), 'closing_id', v_closing, 'amount_received', 5000)
+    );
+    raise exception 'accountant should have been refused under treasurer setting';
+  exception when others then
+    if sqlerrm not like '%forbidden_role%' then raise; end if;
+  end;
+
+  -- Treasurer allowed
+  perform public.op_cash_receive(
+    v_clinic, v_tres, 12,
+    jsonb_build_object('id', gen_random_uuid(), 'closing_id', v_closing, 'amount_received', 5000)
+  );
+end;
+$$;
+
+select pass('Item 10: op_cash_receive enforces cash_handover_receiver = treasurer (refuses accountant, allows treasurer)');
+
+-- ---------------------------------------------------------------------------
+-- Item 13b: op_stock_check refuses wrong target_kind for a stock document.
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_clinic uuid := gen_random_uuid();
+  v_user uuid := gen_random_uuid();
+  v_staff uuid := gen_random_uuid();
+  v_doc uuid := gen_random_uuid();
+begin
+  insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_user, 'authenticated', 'authenticated', 'lr-i13@test.local', '{}'::jsonb, '{}'::jsonb, now(), now());
+
+  insert into public.clinics (id, code, name, short_name, is_sample, last_seq)
+  values (v_clinic, 'lr-item13', 'LR Item 13', 'LR13', true, 10);
+
+  insert into public.staff (id, clinic_id, user_id, full_name, username, roles, active, must_change_password)
+  values (v_staff, v_clinic, v_user, 'Accountant', 'acct1', array['accountant'], true, false);
+
+  insert into public.stock_documents (id, clinic_id, kind, doc_date, created_by)
+  values (v_doc, v_clinic, 'count', current_date, v_staff);
+
+  begin
+    perform public.op_stock_check(
+      v_clinic, v_staff, 11,
+      jsonb_build_object('id', gen_random_uuid(), 'target_kind', 'delivery', 'target_id', v_doc, 'verdict', 'ok')
+    );
+    raise exception 'should have refused mismatched target_kind';
+  exception when others then
+    if sqlerrm not like '%invalid_content%' then raise; end if;
+  end;
+end;
+$$;
+
+select pass('Item 13b: op_stock_check refuses mismatched target_kind');
 
 select * from finish();
 rollback;

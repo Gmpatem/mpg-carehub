@@ -306,7 +306,8 @@ export function useLiveBoardData(
       .toArray()
     const waitingPaymentBills = todayTotals.filter(
       (vt) =>
-        vt.balance > 0 && isIsoOnHospitalDay(vt.last_activity_at, dayKey, timeZone),
+        vt.balance > 0 &&
+        isIsoOnHospitalDay(vt.last_activity_at, dayKey, timeZone),
     ).length
 
     const staffById = new Map(staffList.map((s) => [s.id, s.full_name]))

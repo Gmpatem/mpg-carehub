@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { deleteHospitalDb, getHospitalDb } from '@/db/database'
 import type { PatientRecord } from '@/db/types'
 import { enqueueAndApplyOp } from '@/sync/localApply'
@@ -37,6 +37,27 @@ function makePatientRow(id: string, seq: number, name: string): PatientRecord {
 }
 
 describe('Stage 2b Step 5: Receiving engine', () => {
+  beforeEach(async () => {
+    const db = getHospitalDb('recv-test')
+    await db.device_settings.put({
+      key: 'computer',
+      value: {
+        device_id: DEVICE_ID,
+        device_number: 1,
+        label: 'Cashier 1',
+        department: 'cashier',
+        device_kind: 'computer',
+      },
+    })
+    await db.device_settings.put({
+      key: 'reserved_numbers',
+      value: {
+        patient: Array.from({ length: 150 }, (_, i) => i + 1),
+        visit: Array.from({ length: 150 }, (_, i) => i + 1),
+      },
+    })
+  })
+
   afterEach(async () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
@@ -537,6 +558,7 @@ describe('Stage 2b Step 5: Receiving engine', () => {
       }),
     })
 
+    await db.device_settings.delete('computer')
     engine.setActiveStaffId(CASHIER_1.staffId)
     await engine.triggerSyncNow()
 
@@ -580,6 +602,23 @@ describe('Stage 2b Step 5: Receiving engine', () => {
     vi.stubGlobal('BroadcastChannel', MockChannel)
     await deleteHospitalDb('recv-test')
     const db = getHospitalDb('recv-test')
+    await db.device_settings.put({
+      key: 'computer',
+      value: {
+        device_id: DEVICE_ID,
+        device_number: 1,
+        label: 'Cashier 1',
+        department: 'cashier',
+        device_kind: 'computer',
+      },
+    })
+    await db.device_settings.put({
+      key: 'reserved_numbers',
+      value: {
+        patient: Array.from({ length: 150 }, (_, i) => i + 1),
+        visit: Array.from({ length: 150 }, (_, i) => i + 1),
+      },
+    })
     await db.local_staff_auth.put({
       staff_id: CASHIER_1.staffId,
       user_id: CASHIER_1.userId,
@@ -680,14 +719,19 @@ describe('Stage 2b Step 5: Receiving engine', () => {
     expect(engineA.getSnapshot().isLeader).toBe(true)
     expect(engineB.getSnapshot().isLeader).toBe(false)
 
+    await vi.waitFor(() => {
+      expect(pullA.mock.calls.length).toBeGreaterThanOrEqual(1)
+    })
+    await engineA.waitForIdle()
     const callsBefore = pullA.mock.calls.length
     await engineB.triggerSyncNow()
-    await new Promise((r) => setTimeout(r, 20))
+    await vi.waitFor(() => {
+      expect(pullA.mock.calls.length).toBeGreaterThan(callsBefore)
+    })
     await engineA.waitForIdle()
 
     // Non-leader Engine B must NEVER call pullB itself; Engine A handles the forwarded request
     expect(pullB).not.toHaveBeenCalled()
-    expect(pullA.mock.calls.length).toBeGreaterThan(callsBefore)
 
     // Stage 3 Step 1.3: second window asks leader for its present state when it opens
     // instead of waiting up to a minute showing Offline.

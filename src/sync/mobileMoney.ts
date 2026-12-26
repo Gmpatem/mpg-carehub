@@ -51,7 +51,9 @@ export async function waitForVisitOpsSynced(
   hospitalCode: string,
   visitId: string,
   timeoutMs = 15_000,
-): Promise<{ ok: true } | { ok: false; error: 'network_error' | 'sync_rejected' }> {
+): Promise<
+  { ok: true } | { ok: false; error: 'network_error' | 'sync_rejected' }
+> {
   const code = normalizeHospitalCode(hospitalCode)
   const db = getHospitalDb(code)
   const engine = getHospitalSyncEngine(code)
