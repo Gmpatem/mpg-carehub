@@ -69,3 +69,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 3. done (refused visit.admit, visit.change_bed, visit.discharge, visit.undo_discharge revert affected rows from server_shadows, clear pending_marks, and recompute visit_totals on reject; db.bed_stays added to setAsideRejectedOpChain)
 - 4. done (SearchBox waits for resultsQuery to match value before Enter chooses the first fresh result, adds nothing if empty, and ignores stationary mouseEnter/same-coord mouseMove; BillView passes resolvedQuery from useCatalogSearchForBill)
 - 5. done (AppShell isScannerActive uses activeComputer and syncSnap.initialDownloadDone so scanner works right after computer setup without reload; BillView registers scanner claim for unsaved visits and walk-in bills too)
+- 6. done (BillView hides Print bill on unpaid walk-in sales so an unpaid walk-in bill cannot be saved without payment; server stays permissive)

@@ -824,4 +824,286 @@ test.describe('Part A fixes', () => {
       await deleteE2eHospital(code)
     }
   })
+
+  test('6: Unpaid cashier walk-in sale does not show Print bill', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000)
+    const code = `fx6e-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Fix 6 Hospital',
+      shortName: 'FX6',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const staffId = hosp.staff[0].staffId
+    const prodId = randomUUID()
+    const unitId = randomUUID()
+    await admin.from('products').insert({
+      id: prodId,
+      clinic_id: hosp.clinicId,
+      name: 'Paracetamol',
+      strength: '500 mg',
+      form: 'tablet',
+      category: 'Medicine',
+      smallest_unit_name: 'tablet',
+      low_stock_level: 10,
+      active: true,
+      created_by: staffId,
+      seq: 2,
+    })
+    await admin.from('product_units').insert({
+      id: unitId,
+      clinic_id: hosp.clinicId,
+      product_id: prodId,
+      name: 'tablet',
+      size: 1,
+      selling_price: 500,
+      active: true,
+      created_by: staffId,
+      seq: 3,
+    })
+    await admin.from('clinics').update({ last_seq: 3 }).eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+    const page = await ctx.newPage()
+    try {
+      const pw = hosp.staff.find((s) => s.username === 'cashier1')!.password
+      await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
+
+      await page
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
+      await page.getByRole('button', { name: /Walk-in sale/i }).click()
+      const search = page.getByRole('combobox').first()
+      await expect(search).toBeVisible({ timeout: 15_000 })
+      await search.fill('Paracetamol')
+      await page.getByRole('option', { name: /Paracetamol/i }).first().click()
+      const outDialog = page.getByRole('dialog')
+      if ((await outDialog.count()) > 0) {
+        await outDialog.getByRole('button', { name: /Add anyway/i }).click()
+      }
+      await expect(
+        page.locator('table tbody tr', { hasText: 'Paracetamol' }),
+      ).toBeVisible({ timeout: 10_000 })
+
+      // Must NOT show Print bill on an unpaid walk-in sale
+      await expect(page.getByRole('button', { name: /Print bill/i })).toHaveCount(
+        0,
+      )
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('7: Admitted patient with deposit shows Left from the deposit and keeps Take payment', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000)
+    const code = `fx7e-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Fix 7 Hospital',
+      shortName: 'FX7',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const staffId = hosp.staff[0].staffId
+    await admin.from('services').insert([
+      {
+        id: randomUUID(),
+        clinic_id: hosp.clinicId,
+        name: 'Shared ward',
+        category: 'room',
+        price: 5000,
+        active: true,
+        created_by: staffId,
+        seq: 2,
+      },
+      {
+        id: randomUUID(),
+        clinic_id: hosp.clinicId,
+        name: 'General consult',
+        category: 'consultation',
+        price: 5000,
+        active: true,
+        created_by: staffId,
+        seq: 3,
+      },
+    ])
+    await admin.from('clinics').update({ last_seq: 3 }).eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+    const page = await ctx.newPage()
+    await page.addInitScript(() => {
+      window.print = () => {
+        window.setTimeout(() => {
+          window.dispatchEvent(new Event('afterprint'))
+        }, 40)
+      }
+    })
+    try {
+      const pw = hosp.staff.find((s) => s.username === 'cashier1')!.password
+      await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
+
+      await page
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
+      await page.getByLabel('Full name').fill('Nora Deposit')
+      await page.getByRole('radio', { name: 'Female', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Age' }).fill('35')
+      await page.getByRole('button', { name: /Save and open bill/i }).click()
+
+      const billSearch = page.getByRole('combobox').first()
+      await expect(billSearch).toBeVisible({ timeout: 15_000 })
+      await billSearch.fill('General consult')
+      await page
+        .getByRole('option', { name: /General consult/i })
+        .first()
+        .click()
+
+      await page.getByRole('button', { name: 'Admit', exact: true }).click()
+      await page.getByRole('radio', { name: /Shared ward/i }).click()
+      await page.getByLabel('Bed').fill('B1')
+      await page
+        .getByRole('button', { name: /Admit and take a deposit/i })
+        .click()
+      const payDialog = page.getByRole('dialog')
+      await expect(payDialog.getByText(/Take payment/i)).toBeVisible({
+        timeout: 15_000,
+      })
+      const amtInput = payDialog.getByLabel(/Amount/i).first()
+      await amtInput.click()
+      await page.keyboard.press('Control+a')
+      await page.keyboard.type('30000')
+      await payDialog
+        .getByRole('button', { name: /Save and print receipt/i })
+        .click()
+      await expect(page.getByText('Payment saved')).toBeVisible({
+        timeout: 15_000,
+      })
+      await page.keyboard.press('Escape')
+
+      // While admitted: MUST say "Left from the deposit", NOT "To give back", and MUST keep Take payment
+      await expect(page.getByText('Left from the deposit').first()).toBeVisible(
+        { timeout: 10_000 },
+      )
+      await expect(page.getByText('To give back')).toHaveCount(0)
+      await expect(
+        page.getByRole('button', { name: /Take payment/i }),
+      ).toBeVisible()
+      // Item 9 check: room line must NOT have Cancel button
+      await expect(
+        page
+          .locator('table tbody tr', { hasText: 'Shared ward' })
+          .getByRole('button', { name: /Cancel/i }),
+      ).toHaveCount(0)
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
+
+  test('8: Given at in Dispense uses hospital time zone (Africa/Douala) even in Asia/Manila browser', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000)
+    const code = `fx8e-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Fix 8 Hospital',
+      shortName: 'FX8',
+      staffSpecs: [
+        {
+          username: 'both1',
+          full_name: 'Dual Staff',
+          roles: ['cashier', 'pharmacist'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const staffId = hosp.staff[0].staffId
+    const prodId = randomUUID()
+    const unitId = randomUUID()
+    await admin.from('products').insert({
+      id: prodId,
+      clinic_id: hosp.clinicId,
+      name: 'Amoxicillin',
+      strength: '500 mg',
+      form: 'capsule',
+      category: 'Medicine',
+      smallest_unit_name: 'capsule',
+      low_stock_level: 10,
+      active: true,
+      created_by: staffId,
+      seq: 2,
+    })
+    await admin.from('product_units').insert({
+      id: unitId,
+      clinic_id: hosp.clinicId,
+      product_id: prodId,
+      name: 'capsule',
+      size: 1,
+      selling_price: 200,
+      active: true,
+      created_by: staffId,
+      seq: 3,
+    })
+    await admin.from('clinics').update({ last_seq: 3 }).eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+      timezoneId: 'Asia/Manila',
+    })
+    const page = await ctx.newPage()
+    try {
+      const pw = hosp.staff.find((s) => s.username === 'both1')!.password
+      await loginAndSetup(page, code, 'both1', pw, /Cashier|Waiting for drugs/i)
+
+      await page.getByRole('link', { name: 'Pharmacy' }).click()
+      await page.getByRole('button', { name: /Emergency/i }).click()
+      await page.getByRole('button', { name: /Unknown patient/i }).click()
+      await expect(page.getByLabel('Time', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      })
+
+      const expectedDoualaTime = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Africa/Douala',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: false,
+      }).format(new Date())
+
+      await expect(page.getByLabel('Time', { exact: true })).toHaveValue(
+        expectedDoualaTime,
+        { timeout: 5_000 },
+      )
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })

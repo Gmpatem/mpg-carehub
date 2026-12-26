@@ -1529,7 +1529,11 @@ export function BillView() {
                     {t('cashier:bill.takePayment')}
                   </Button>
                 ) : null}
-                {visit || draftItems.length > 0 ? (
+                {(
+                  isWalkIn
+                    ? Boolean(visit && paidTotal > 0 && liveBalance <= 0)
+                    : Boolean(visit || draftItems.length > 0)
+                ) ? (
                   <Button
                     type="button"
                     variant="other"
