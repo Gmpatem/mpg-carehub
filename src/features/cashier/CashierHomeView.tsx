@@ -513,7 +513,13 @@ export function CashierHomeView() {
             onChange={setQuery}
             results={/^V-?\d/i.test(query.trim()) ? [] : searchBoxResults}
             onSelect={handleSearchSelect}
-            emptyText={t('cashier:noSearchMatches', { query })}
+            emptyText={
+              /^V-?\d/i.test(query.trim()) ||
+              searchData.receipts.length > 0 ||
+              searchData.patients.length > 0
+                ? ''
+                : t('cashier:noSearchMatches', { query })
+            }
             autoFocus
             clearOnSelect={false}
           />

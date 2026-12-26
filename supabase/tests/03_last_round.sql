@@ -1,6 +1,6 @@
 -- Last Round database tests (runs inside pnpm test:db via pgTAP)
 begin;
-select plan(7);
+select plan(8);
 
 -- ---------------------------------------------------------------------------
 -- Item 1a: Every table in public with a clinic_id column (except clinics itself,
@@ -442,6 +442,87 @@ end;
 $$;
 
 select pass('Item 13b: op_stock_check refuses mismatched target_kind');
+
+-- ---------------------------------------------------------------------------
+-- PR #11 Followup Item 3: When a mobile money payment arrives first and a
+-- cash payment arrives second, the overpaid issue still carries
+-- cause = 'phone_after_cash'.
+-- ---------------------------------------------------------------------------
+do $$
+declare
+  v_clinic uuid := gen_random_uuid();
+  v_user uuid := gen_random_uuid();
+  v_staff uuid := gen_random_uuid();
+  v_dev uuid := gen_random_uuid();
+  v_patient uuid := gen_random_uuid();
+  v_svc uuid := gen_random_uuid();
+  v_visit uuid := gen_random_uuid();
+  v_preq uuid := gen_random_uuid();
+  v_phone_pay uuid := gen_random_uuid();
+  v_cash_pay uuid := gen_random_uuid();
+  v_cause text;
+begin
+  insert into auth.users (id, aud, role, email, raw_app_meta_data, raw_user_meta_data, created_at, updated_at)
+  values (v_user, 'authenticated', 'authenticated', 'lr-overpaid-cause@test.local', '{}'::jsonb, '{}'::jsonb, now(), now());
+
+  insert into public.clinics (id, code, name, short_name, is_sample, payment_methods, payment_request_methods, last_seq)
+  values (v_clinic, 'lr-overpaid-cause', 'LR Overpaid', 'LRO', true, array['cash', 'mtn_momo'], array['mtn_momo'], 10);
+
+  insert into public.staff (id, clinic_id, user_id, full_name, username, roles, active, must_change_password)
+  values (v_staff, v_clinic, v_user, 'Cashier', 'cash1', array['cashier'], true, false);
+
+  insert into public.devices (id, clinic_id, device_number, label, department, device_kind, created_by)
+  values (v_dev, v_clinic, 1, 'C1', 'cashier', 'computer', v_staff);
+
+  insert into public.patients (id, clinic_id, patient_number, full_name, sex, created_by)
+  values (v_patient, v_clinic, 'P-0001', 'Overpaid Patient', 'female', v_staff);
+
+  insert into public.services (id, clinic_id, name, category, price, created_by)
+  values (v_svc, v_clinic, 'Consultation', 'consultation', 5000, v_staff);
+
+  insert into public.visits (id, clinic_id, visit_number, patient_id, opened_at, created_by)
+  values (v_visit, v_clinic, 'V-0001', v_patient, now(), v_staff);
+
+  insert into public.bill_items (id, clinic_id, visit_id, kind, service_id, name, unit_name, quantity, unit_price, amount, created_by)
+  values (gen_random_uuid(), v_clinic, v_visit, 'service', v_svc, 'Consultation', 'each', 1, 5000, 5000, v_staff);
+
+  insert into public.payment_requests (id, clinic_id, visit_id, method, amount, phone, state, provider, asked_by, device_id, asked_at, created_by)
+  values (v_preq, v_clinic, v_visit, 'mtn_momo', 5000, '67****123', 'paid', 'test', v_staff, v_dev, now(), v_staff);
+
+  -- Phone payment arrives FIRST
+  insert into public.payments (id, clinic_id, visit_id, kind, method, amount, receipt_number, taken_at, device_id, payment_request_id, provider, created_by)
+  values (v_phone_pay, v_clinic, v_visit, 'payment', 'mtn_momo', 5000, 'M-00001', now(), v_dev, v_preq, 'test', v_staff);
+
+  -- Cash payment arrives SECOND via op_payment_record
+  perform public.op_payment_record(
+    v_clinic, v_staff, v_dev, 11,
+    jsonb_build_object(
+      'id', v_cash_pay,
+      'visit_id', v_visit,
+      'receipt_number', 'C1-00001',
+      'kind', 'payment',
+      'method', 'cash',
+      'amount', 5000,
+      'reference', null,
+      'taken_at', now()
+    ),
+    now()
+  );
+
+  select i.details->>'cause'
+  into v_cause
+  from public.issues i
+  where i.clinic_id = v_clinic
+    and i.kind = 'overpaid'
+    and i.record_id in (v_phone_pay, v_cash_pay);
+
+  if v_cause is distinct from 'phone_after_cash' then
+    raise exception 'expected overpaid issue cause phone_after_cash, got %', coalesce(v_cause, '<null>');
+  end if;
+end;
+$$;
+
+select pass('PR #11 #3: phone payment first then cash payment second flags overpaid issue with cause = phone_after_cash');
 
 select * from finish();
 rollback;

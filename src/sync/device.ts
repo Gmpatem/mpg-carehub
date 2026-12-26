@@ -7,6 +7,7 @@ import type {
 } from '@/db/types'
 import type { ComputerDepartment } from '@/rules/computerSetup'
 import { getStaffSupabaseClient } from '@/sync/client'
+import { flushPendingOps } from '@/sync/sender'
 
 export interface DeferredInstallPrompt {
   prompt: () => Promise<void>
@@ -126,6 +127,23 @@ export async function registerComputerAndReserveNumbers(params: {
   let candidateLabel = trimmedLabel
   let savedDeviceRow: DeviceRecord | null = null
   let lastDeviceErr: unknown = null
+
+  // Item 7: Before switching to store_phone, flush any unsent ops first and refuse
+  // before mutating the server device record if any unsent ops remain.
+  if (deviceKind === 'store_phone') {
+    const countUnsent = async () =>
+      db.local_ops
+        .filter((op) => op.status === 'pending' || op.status === 'rejected')
+        .count()
+    const beforeUnsent = await countUnsent()
+    if (beforeUnsent > 0) {
+      await flushPendingOps(code).catch(() => undefined)
+      const remainingUnsent = await countUnsent()
+      if (remainingUnsent > 0) {
+        throw new Error('unsent_ops_before_store_phone')
+      }
+    }
+  }
 
   const maxAttempts = params.existingDeviceId ? 1 : 4
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -268,10 +286,11 @@ async function finishDeviceRegistration(
   const prevComputerEntry = await db.device_settings.get('computer')
   const prevKind = (prevComputerEntry?.value as ComputerConfig | undefined)
     ?.device_kind
-  const kindChanged = Boolean(prevKind && prevKind !== resolvedKind)
+  const shouldWipeClinicalData =
+    resolvedKind === 'store_phone' || Boolean(prevKind && prevKind !== resolvedKind)
 
-  if (kindChanged) {
-    // Item 7: Changing device_kind wipes local hospital data before re-downloading.
+  if (shouldWipeClinicalData) {
+    // Item 7: Setting/changing to store_phone (or changing device_kind) always wipes local clinical data before re-downloading.
     await db.transaction(
       'rw',
       [

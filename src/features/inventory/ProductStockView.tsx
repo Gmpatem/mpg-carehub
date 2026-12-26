@@ -222,6 +222,13 @@ export function ProductStockView() {
 
   const canRemoveStock =
     activeRoles.length === 0 || roleAllowsAction(activeRoles, 'stock.remove')
+  const canSendOutStock =
+    activeRoles.length === 0 || roleAllowsAction(activeRoles, 'stock.transfer')
+  const canAccessStockArea =
+    activeRoles.length === 0 ||
+    roleAllowsAction(activeRoles, 'stock.transfer') ||
+    roleAllowsAction(activeRoles, 'stock.receive')
+  const backTargetPath = canAccessStockArea ? 'stock' : 'reports/stock'
   const canAddBarcode =
     activeRoles.length === 0 || roleAllowsAction(activeRoles, 'barcode.link')
 
@@ -547,15 +554,17 @@ export function ProductStockView() {
             ]}
             actions={
               <div className="flex flex-col gap-2">
-                <Button
-                  type="button"
-                  variant="main"
-                  onClick={() =>
-                    navigate(hospitalPath(normalizedCode, 'stock/send-out'))
-                  }
-                >
-                  {t('inventory:sendOutStock')}
-                </Button>
+                {canSendOutStock ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    onClick={() =>
+                      navigate(hospitalPath(normalizedCode, 'stock/send-out'))
+                    }
+                  >
+                    {t('inventory:sendOutStock')}
+                  </Button>
+                ) : null}
                 {canEditProduct ? (
                   <Button
                     type="button"
@@ -577,7 +586,7 @@ export function ProductStockView() {
                   variant="other"
                   shortcut="Esc"
                   onClick={() =>
-                    navigate(hospitalPath(normalizedCode, 'stock'))
+                    navigate(hospitalPath(normalizedCode, backTargetPath))
                   }
                 >
                   {t('inventory:product.backToStock')}

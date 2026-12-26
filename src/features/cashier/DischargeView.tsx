@@ -524,15 +524,57 @@ function DischargeViewContent() {
             currency={currency}
             items={printSnap.snap.billItems
               .filter((i) => !i.cancelled_at)
-              .map((i): PaperBillLine => ({
-                id: i.id,
-                name: i.name,
-                quantity: i.quantity,
-                unitLabel: i.unit_name,
-                unitPrice: i.unit_price,
-                amount: i.amount,
-                cancelled: false,
-              }))}
+              .map((i): PaperBillLine => {
+                let name = i.name
+                if (i.kind === 'room' && printSnap.snap.roomLines.length > 0) {
+                  const match =
+                    printSnap.snap.roomLines.find(
+                      (l) =>
+                        l.room_service_id === i.service_id &&
+                        l.quantity === i.quantity &&
+                        [l.room_name, l.bed_label]
+                          .filter(Boolean)
+                          .join(', ') === i.name,
+                    ) ??
+                    printSnap.snap.roomLines.find(
+                      (l) =>
+                        l.room_service_id === i.service_id &&
+                        l.quantity === i.quantity,
+                    ) ??
+                    printSnap.snap.roomLines.find(
+                      (l) => l.room_service_id === i.service_id,
+                    )
+                  if (match) {
+                    const unitLbl =
+                      match.unit_name === 'night'
+                        ? t('cashier:bill.nights', { count: i.quantity })
+                        : t('cashier:bill.days', { count: i.quantity })
+                    const startStr = formatDate(
+                      match.started_at,
+                      lang,
+                      timeZone,
+                    )
+                    const endStr = formatDate(
+                      match.ended_at ?? i.given_at ?? leavingIso,
+                      lang,
+                      timeZone,
+                    )
+                    name = `${i.name} — ${unitLbl} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`
+                  }
+                }
+                return {
+                  id: i.id,
+                  name,
+                  quantity: i.quantity,
+                  unitLabel: i.unit_name,
+                  unitSize: i.unit_size,
+                  unitPrice: i.unit_price,
+                  amount: i.amount,
+                  cancelled: false,
+                  isRoom: i.kind === 'room',
+                  isProduct: i.kind === 'product',
+                }
+              })}
             total={printSnap.snap.totals.total}
             paid={printSnap.snap.totals.paid}
             balance={printSnap.snap.totals.balance}

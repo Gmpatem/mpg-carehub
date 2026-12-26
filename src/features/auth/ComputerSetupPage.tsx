@@ -67,7 +67,7 @@ export function ComputerSetupPage({
   const [nameEditedManually, setNameEditedManually] = useState(false)
   const [manualName, setManualName] = useState('')
   const [nameError, setNameError] = useState<string | undefined>()
-  const [saveError, setSaveError] = useState(false)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const { submitting: saving, runLocked: runSaveLocked } = useSubmitLock()
   const [savedConfig, setSavedConfig] = useState<ComputerConfig | null>(null)
   const [installedLocally, setInstalledLocally] = useState(false)
@@ -102,7 +102,7 @@ export function ComputerSetupPage({
   const saveComputerNow = async (
     trimmedLabel: string,
   ): Promise<ComputerConfig | null> => {
-    setSaveError(false)
+    setSaveError(null)
     try {
       const saved = await onSaveComputer(
         savedConfig
@@ -120,8 +120,15 @@ export function ComputerSetupPage({
       )
       setSavedConfig(saved)
       return saved
-    } catch {
-      setSaveError(true)
+    } catch (err) {
+      if (
+        err instanceof Error &&
+        err.message === 'unsent_ops_before_store_phone'
+      ) {
+        setSaveError('unsentOpsBeforeStorePhone')
+      } else {
+        setSaveError(isPhone ? 'phoneSaveError' : 'computerSaveError')
+      }
       return null
     }
   }
@@ -253,12 +260,7 @@ export function ComputerSetupPage({
         />
 
         {saveError ? (
-          <Notice
-            tone="bad"
-            title={t(
-              isPhone ? 'auth:phoneSaveError' : 'auth:computerSaveError',
-            )}
-          />
+          <Notice tone="bad" title={t(`auth:${saveError}`)} />
         ) : null}
 
         {effectiveMode === 'installed' ? (

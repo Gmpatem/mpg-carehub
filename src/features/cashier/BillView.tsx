@@ -263,6 +263,7 @@ export function BillView() {
   const [checkingReq, setCheckingReq] = useState(false)
   const seenWaitingReqIdsRef = useRef<Set<string>>(new Set())
   const autoOpenedPaidReqIdsRef = useRef<Set<string>>(new Set())
+  const waitingToastReqIdRef = useRef<string | null>(null)
   const requestSectionRef = useRef<HTMLDivElement | null>(null)
 
   useEffect(() => {
@@ -286,8 +287,17 @@ export function BillView() {
     }
   }, [normalizedCode])
 
-  // When a waiting request turns paid while viewing this bill, open PaymentSavedDialog + receipt
+  // When a waiting request turns paid (or finishes) while viewing this bill, clear waiting toast & open PaymentSavedDialog on paid
   useEffect(() => {
+    if (waitingToastReqIdRef.current) {
+      const tracked = paymentRequests.find(
+        (r) => r.id === waitingToastReqIdRef.current,
+      )
+      if (tracked && tracked.state !== 'waiting') {
+        waitingToastReqIdRef.current = null
+        appFeedback.clear()
+      }
+    }
     if (!detail?.payments) return
     for (const req of paymentRequests) {
       if (
@@ -2281,11 +2291,13 @@ export function BillView() {
             })
             if (res.ok) {
               seenWaitingReqIdsRef.current.add(res.request.id)
+              waitingToastReqIdRef.current = res.request.id
               setTakePayOpen(false)
               appFeedback.showToast({
                 message: t('cashier:bill.mobileMoney.waitingTitle', {
                   amount: formatMoney(amount, currency, lang, true),
                 }),
+                durationMs: 25_000,
               })
               return { ok: true }
             }

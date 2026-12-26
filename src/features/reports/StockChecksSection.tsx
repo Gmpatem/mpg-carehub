@@ -246,7 +246,12 @@ export function StockChecksSection({
                         ? t(
                             `reports:stockChecks.countReasons.${row.reasonKey}`,
                             {
-                              defaultValue: row.reason,
+                              defaultValue: t(
+                                `reports:stock.reasons.${row.reasonKey}`,
+                                {
+                                  defaultValue: row.reason,
+                                },
+                              ),
                             },
                           )
                         : row.reason || '—'}

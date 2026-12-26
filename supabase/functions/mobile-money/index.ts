@@ -199,13 +199,17 @@ Deno.serve(async (req) => {
       const provider = createTestProvider(async (requestId) => {
         const { data: row } = await admin
           .from('payment_requests')
-          .select('state, reason, provider_ref')
+          .select('state, amount, reason, provider_ref')
           .eq('id', requestId)
           .eq('clinic_id', clinicId)
           .maybeSingle()
         if (!row) return { state: 'waiting' }
         if (row.state === 'paid') {
-          return { state: 'paid', providerRef: row.provider_ref ?? undefined }
+          return {
+            state: 'paid',
+            amount: row.amount,
+            providerRef: row.provider_ref ?? undefined,
+          }
         }
         if (row.state === 'refused') {
           return { state: 'refused', reason: row.reason ?? undefined }
@@ -219,8 +223,27 @@ Deno.serve(async (req) => {
         return { state: 'waiting' }
       })
 
-      const checkRes = await provider.check(existing.id, existing.provider_ref)
-      if (checkRes.state !== 'waiting') {
+      const checkRes = await provider.state(existing.id)
+      if (checkRes.state === 'paid') {
+        if (
+          typeof checkRes.amount === 'number' &&
+          checkRes.amount !== existing.amount
+        ) {
+          return jsonResponse(409, { error: 'amount_mismatch' })
+        }
+        const { data: finalized } = await admin.rpc('complete_payment_request', {
+          p_request_id: existing.id,
+          p_state: 'paid',
+          p_reason: null,
+          p_provider_ref: checkRes.providerRef ?? existing.provider_ref,
+        })
+        return jsonResponse(200, { request: finalized ?? existing })
+      }
+      if (
+        checkRes.state === 'refused' ||
+        checkRes.state === 'not_possible' ||
+        checkRes.state === 'no_answer'
+      ) {
         const { data: finalized } = await admin.rpc('complete_payment_request', {
           p_request_id: existing.id,
           p_state: checkRes.state,

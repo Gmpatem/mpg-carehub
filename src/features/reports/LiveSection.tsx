@@ -91,11 +91,18 @@ export function LiveSection({
           defaultValue: a.status,
         })
       : ''
+    const qty = a.quantity ?? 0
+    const isItemMove = a.kind === 'dispense' || a.kind === 'return'
+    const itemLabel = isItemMove
+      ? a.detail || t('reports:live.unit', { count: qty })
+      : ''
     return t(`reports:live.actions.${a.kind}`, {
+      count: qty,
+      item: itemLabel,
       method: methodLabel,
       receipt: a.receiptNumber ?? '',
       amount: amountLabel,
-      qty: a.quantity ?? 0,
+      qty,
       detail: a.detail ? ` — ${a.detail}` : '',
       status: statusLabel,
     })
@@ -318,11 +325,17 @@ export function LiveSection({
           <SectionCard title={t('reports:live.places.pharmacy')}>
             <div className="flex flex-col gap-3">
               <HelpText>
-                {t('reports:live.pharmacySummary', {
-                  dispensed: data.pharmacy.dispensedTodayCount,
-                  waiting: data.pharmacy.waitingBillsCount,
-                  requests: data.pharmacy.openRequestsCount,
-                })}
+                {[
+                  t('reports:live.dispensedCount', {
+                    count: data.pharmacy.dispensedTodayCount,
+                  }),
+                  t('reports:live.waitingCount', {
+                    count: data.pharmacy.waitingBillsCount,
+                  }),
+                  t('reports:live.openRequestsCount', {
+                    count: data.pharmacy.openRequestsCount,
+                  }),
+                ].join(' · ')}
               </HelpText>
               <div className="flex flex-wrap gap-2">
                 {data.pharmacy.people.map((p) => (
@@ -359,12 +372,20 @@ export function LiveSection({
           <SectionCard title={t('reports:live.places.store')}>
             <div className="flex flex-col gap-3">
               <HelpText>
-                {t('reports:live.storeSummary', {
-                  deliveries: data.store.deliveriesTodayCount,
-                  sendOuts: data.store.sendOutsTodayCount,
-                  requests: data.store.openRequestsCount,
-                  unconfirmed: data.store.unconfirmedTransfersCount,
-                })}
+                {[
+                  t('reports:live.deliveriesCount', {
+                    count: data.store.deliveriesTodayCount,
+                  }),
+                  t('reports:live.sendOutsCount', {
+                    count: data.store.sendOutsTodayCount,
+                  }),
+                  t('reports:live.openRequestsCount', {
+                    count: data.store.openRequestsCount,
+                  }),
+                  t('reports:live.unconfirmedCount', {
+                    count: data.store.unconfirmedTransfersCount,
+                  }),
+                ].join(' · ')}
               </HelpText>
               <div className="flex flex-wrap gap-2">
                 {data.store.people.map((p) => (

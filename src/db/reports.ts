@@ -1712,7 +1712,7 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
       let sentQuantity: number | undefined
       let arrivedQuantity: number | undefined
       let diffQuantity: number | undefined
-      let reasonKey: string | null = null
+      let reasonKey: string | null = d.reason ?? null
       let reasonText = d.reason ?? d.note ?? ''
 
       if (targetKind === 'transfer') {

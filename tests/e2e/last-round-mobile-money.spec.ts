@@ -126,6 +126,15 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
         cashierPage.getByText(/Waiting for the phone, 2,000 XAF/i).first(),
       ).toBeVisible({ timeout: 15_000 })
 
+      // PR #11 #2: Press "Check again" while the request is waiting -> no error, still waiting
+      await cashierPage.getByRole('button', { name: /Check again/i }).click()
+      await expect(
+        cashierPage.getByText(/Waiting for the phone, 2,000 XAF/i).first(),
+      ).toBeVisible({ timeout: 10_000 })
+      await expect(
+        cashierPage.getByText(/Could not check|error|crash|failed/i),
+      ).toHaveCount(0)
+
       // Test phone must display "MTN MoMo" (never raw "mtn_momo")
       await expect(phonePage.getByText('MTN MoMo')).toBeVisible({
         timeout: 10_000,
@@ -137,6 +146,10 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       await expect(cashierPage.getByText(/Receipt M-00001/i)).toBeVisible({
         timeout: 15_000,
       })
+      // PR #11 #8: Waiting toast must go away when the answer arrives
+      await expect(
+        cashierPage.getByText(/Waiting for the phone, 2,000 XAF/i),
+      ).toHaveCount(0)
       await cashierPage.keyboard.press('Escape')
       await expect(
         cashierPage.getByText(/Paid, 2,000 XAF \(MTN MoMo\)/i),

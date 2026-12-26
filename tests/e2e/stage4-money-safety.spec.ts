@@ -577,9 +577,7 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
               `/h/${code}/cashier/bill/${visitId}`,
               item.spec.full_name,
             )
-            await expect(page).toHaveURL(
-              new RegExp(`/cashier/bill/${visitId}`),
-            )
+            await expect(page).toHaveURL(new RegExp(`/cashier/bill/${visitId}`))
             await expect(
               page.getByRole('button', { name: /Take payment/i }),
             ).toHaveCount(0)

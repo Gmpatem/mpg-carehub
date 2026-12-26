@@ -509,7 +509,9 @@ export function PharmacyWaitingView() {
             }}
             emptyText={
               query.trim()
-                ? t('pharmacy:searchNoMatches')
+                ? tableRows.length === 0
+                  ? ''
+                  : t('pharmacy:searchNoMatches')
                 : t('pharmacy:emptyTitle')
             }
             clearOnSelect={false}

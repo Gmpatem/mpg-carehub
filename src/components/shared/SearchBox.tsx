@@ -68,7 +68,10 @@ export function SearchBox({
 
   const visibleResults = useMemo(() => results.slice(0, 8), [results])
   const hasQuery = value.trim().length > 0
-  const showDropdown = open && hasQuery
+  const showDropdown =
+    open &&
+    hasQuery &&
+    (visibleResults.length > 0 || Boolean(emptyText) || Boolean(footerAction))
   const isFresh =
     !loading && (resultsQuery === undefined ? true : resultsQuery === value)
   const safeActiveIndex = activeIndex < visibleResults.length ? activeIndex : 0

@@ -14,7 +14,7 @@ function isIsoOnHospitalDay(
   const d = new Date(iso)
   if (!Number.isFinite(d.getTime())) return false
   const p = datePartsInTimeZone(d, timeZone)
-  const key = `${p.year}-${String(p.month).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
+  const key = `${p.year}-${String(p.month + 1).padStart(2, '0')}-${String(p.day).padStart(2, '0')}`
   return key === dayKey
 }
 
@@ -291,13 +291,26 @@ export function useLiveBoardData(
         ...paymentRequestsToday.map((r) => r.visit_id),
       ]),
     )
-    const visitsList =
+    const dispenseBillItemIds = Array.from(
+      new Set(dispensesToday.map((d) => d.bill_item_id).filter(Boolean)),
+    )
+    const [visitsRaw, dispenseItemsRaw] = await Promise.all([
       referencedVisitIds.length > 0
-        ? (await db.visits.bulkGet(referencedVisitIds)).filter(
-            (v): v is VisitRecord => Boolean(v),
-          )
-        : []
+        ? db.visits.bulkGet(referencedVisitIds)
+        : Promise.resolve([]),
+      dispenseBillItemIds.length > 0
+        ? db.bill_items.bulkGet(dispenseBillItemIds)
+        : Promise.resolve([]),
+    ])
+    const visitsList: VisitRecord[] = []
+    for (const v of visitsRaw) {
+      if (v) visitsList.push(v)
+    }
     const visitMap = new Map(visitsList.map((v) => [v.id, v]))
+    const dispenseItemNameById = new Map<string, string>()
+    for (const bi of dispenseItemsRaw) {
+      if (bi) dispenseItemNameById.set(bi.id, bi.name)
+    }
 
     // Today's unpaid bills count via visit_totals indexed by [clinic_id+last_activity_at].
     const todayTotals = await db.visit_totals
@@ -537,6 +550,7 @@ export function useLiveBoardData(
         staffId: d.created_by,
         staffName: staffName(d.created_by),
         quantity: Math.abs(d.quantity),
+        detail: dispenseItemNameById.get(d.bill_item_id) || undefined,
         linkTo: `pharmacy/dispense/${d.visit_id}`,
       })
     }

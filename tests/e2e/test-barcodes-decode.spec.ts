@@ -13,17 +13,27 @@ function loadZxingReader() {
   if (!zxingPkg) {
     throw new Error('zxing-wasm package not found in node_modules/.pnpm')
   }
-  const readerPath = path.join(
-    pnpmDir,
-    zxingPkg,
-    'node_modules/zxing-wasm/dist/cjs/reader/index.js',
-  )
-  return require(readerPath) as {
+  const pkgRoot = path.join(pnpmDir, zxingPkg, 'node_modules/zxing-wasm')
+  const readerPath = path.join(pkgRoot, 'dist/cjs/reader/index.js')
+  const wasmPath = path.join(pkgRoot, 'dist/reader/zxing_reader.wasm')
+  const mod = require(readerPath) as {
+    prepareZXingModule: (options: {
+      overrides?: { wasmBinary?: Uint8Array }
+      fireImmediately?: boolean
+    }) => void
     readBarcodes: (
       input: Uint8Array | Buffer | Blob,
       options?: { formats?: string[]; tryHarder?: boolean },
     ) => Promise<Array<{ text: string; format: string }>>
   }
+  const wasmBytes = fs.readFileSync(wasmPath)
+  mod.prepareZXingModule({
+    overrides: {
+      wasmBinary: new Uint8Array(wasmBytes),
+    },
+    fireImmediately: true,
+  })
+  return mod
 }
 
 test('docs/test-barcodes.html renders real barcodes decodable by zxing-wasm', async ({
