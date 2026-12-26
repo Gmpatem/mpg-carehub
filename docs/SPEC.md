@@ -57,6 +57,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `bill_items` | visit, kind (`service`, `product` or `room`), service or product id, name, unit name, unit size, quantity, unit price, amount, given at (when it was used, if earlier than when it was typed), cancelled at, cancelled by, cancel reason. Stage 5 adds a link to the item a minus line takes back |
 | `payments` | visit, receipt number, kind (`payment`, `deposit`, `refund` or `correction`), method (`cash`, `mtn_momo` or `orange_money`), amount, reference, corrects payment, reason, taken at (if earlier than typed), device, closing |
 | `cash_closings` | cashier, device, closed at, expected amount for each payment method, corrections of earlier closings for each payment method, counted cash, difference, note |
+| `cash_handovers` | closing, amount received, difference, reason, received by, received at, corrects handover. Never edited or deleted. |
 
 `amount` is negative for refunds and for corrections. A refund gives money back. A correction undoes a typing mistake. A payment method is a code checked against the hospital’s own list, not a fixed list in the database.
 
@@ -105,21 +106,22 @@ A computer that loses its local data registers again and gets a new device numbe
 
 The server checks every action. Hiding a button is only for tidiness.
 
-| Action | Cashier | Pharmacist | Storekeeper | Viewer | Admin |
-| --- | --- | --- | --- | --- | --- |
-| Register and edit patients | Yes |  |  |  |  |
-| Bill, take payment, refund, correct | Yes |  |  |  |  |
-| Admit, change bed, discharge, undo a discharge | Yes |  |  |  |  |
-| Close the cash day | Yes |  |  |  |  |
-| Dispense and take returns |  | Yes |  |  |  |
-| Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |
-| Ask the store for stock |  | Yes |  |  |  |
-| Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |
-| Open reports and the activity log |  |  |  | Yes | Yes |
-| Resolve flagged issues |  |  |  |  | Yes |
-| Manage staff, prices, products and hospital settings |  |  |  |  | Yes |
+| Action | Cashier | Pharmacist | Storekeeper | Viewer | Admin | Accountant |
+| --- | --- | --- | --- | --- | --- | --- |
+| Register and edit patients | Yes |  |  |  |  |  |
+| Bill, take payment, refund, correct | Yes |  |  |  |  |  |
+| Admit, change bed, discharge, undo a discharge | Yes |  |  |  |  |  |
+| Close the cash day | Yes |  |  |  |  |  |
+| Confirm the cash received from a cashier |  |  |  |  | Yes | Yes |
+| Dispense and take returns |  | Yes |  |  |  |  |
+| Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |  |
+| Ask the store for stock |  | Yes |  |  |  |  |
+| Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |  |
+| Open reports and the activity log |  |  |  | Yes | Yes | Yes |
+| Resolve flagged issues |  |  |  |  | Yes |  |
+| Manage staff, prices, products and hospital settings |  |  |  |  | Yes |  |
 
-1. **Reading:** active staff can read their own hospital’s synced records, because the cashier and pharmacy need each other’s data. The `ops` log is only for Viewers and Admins.
+1. **Reading:** active staff can read their own hospital’s synced records, because the cashier and pharmacy need each other’s data. The `ops` log is only for Viewers, Accountants and Admins.
 2. **Writing:** the app never writes to tables directly. It sends actions to one database function, `push_ops`, which checks the hospital, active status and role each time. The only other write functions are `register_device` and `reserve_numbers`, which make the same checks and need the internet.
 3. **Hospital separation:** the server takes the hospital from the login, never from what the app sends.
 4. **Deactivated staff** lose access at the next request, because status is read from the `staff` table, not stored in the login token.
@@ -190,6 +192,7 @@ Every button that changes something creates one action, called an op. The app ap
 | `op.set_aside` | Admin | Closes a rejected change that will not be sent again, with a reason |
 | `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
 | `cash.close` | Cashier | Closes that person’s payments and refunds on that device since their last closing, with corrections as described under Close the day |
+| `cash.receive` | Accountant, Admin | Confirms the cash received for one closing of another person, with a reason if it differs. It can also correct an earlier confirmation, with a reason |
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
 | `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason. Items that cannot be used again are taken out in the same op as removed, damaged |
 | `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
@@ -265,6 +268,16 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 **Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip. Correct saves two entries in one step: one that takes back the whole first payment, and, unless the right amount is 0, a new payment with the right amount and method and its own receipt number, linked to the first and with its time. Correct accepts 0, for money that was never taken or belongs to another patient. A payment that was partly refunded cannot be corrected, only refunded further. Both also work on a payment from a closed day. If two computers offline change the same payment, both entries are saved and flagged.
 
 **Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
+
+**Cash handover.** Asked for by Malcom on December 26, 2026, and built in its own step after the pharmacy round. It replaces the book in which the cashier writes the money before handing it over.
+
+1. After Close the day, the closing is marked “Waiting to be handed over”, and the cashier takes the cash and the printed summary to the accountant or treasurer.
+2. That person opens the closing under their own login, counts the money, types the amount received and confirms. The amount the cashier counted is shown beside it. If the two differ, a reason is needed, and the difference stays on record. A difference never stops the confirmation.
+3. The app keeps both names, the amount and the time. The cashier sees “Received by” with the name. A slip can be printed for both to sign.
+4. The Accountant role sees the reports like a Viewer and can also confirm cash. It fits an accountant or a treasurer. An Admin can confirm too. Nobody can confirm their own closing.
+5. Only cash is handed over. Mobile money is shown for information, because it is already in the hospital’s account.
+6. A confirmation is never edited. A mistake is corrected with a new entry and a reason. If two people confirm the same closing on offline computers, both are saved and flagged.
+7. Each hospital can switch Cash handover off in Settings. It is on at first. Closings from before it was switched on never wait.
 
 ### Patients
 
@@ -374,7 +387,7 @@ All reports use the synced local data, state when it was last updated, and expor
 | Overview | Money received today and this month, debts, admitted patients, stock warnings. Each opens the report behind it |
 | Money | For any day or month: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason. A month also has one row for each day, and equals the sum of its days |
 | Debts | Patients who owe, amount and age of debt, counted from the oldest unpaid visit. Opens their unpaid visits, for reading only |
-| Closings | Money not closed yet, for each person and computer, then every cash closing with its difference |
+| Closings | Money not closed yet, for each person and computer, then every cash closing with its difference, and whether its cash was received, by whom and how much. Cash that still waits is first |
 | Stock | Stock value where cost is known, low, expiring, count differences, and stock removed this month for each reason, with its value where cost is known |
 | Activity log | Who did what and when, by date, person, patient, receipt or bill. Needs the internet. |
 | Issues | Flagged problems, which an Admin can mark as checked, or open again |
@@ -561,7 +574,7 @@ The test version is for one hospital in Cameroon. These choices are made now bec
 
 These are not decided and belong to no stage. Each one notes the usual way in other systems, as a starting point for the talk with the hospital.
 
-1. **Cash handover:** today the cashier closes the day, and nothing records who received the money. In one [open-source hospital system](https://github-wiki-see.page/m/hmislk/hmis/wiki/Finance-Shift-Handover), the cashier hands over the shift’s totals by payment method to a named person. That person accepts, which can print a receipt, or sends it back for correction. For us: the treasurer opens a closing, types the amount received and confirms, and any difference stays on record. To ask: who receives the money, how often, and do they sign for it today?
+1. **Cash handover:** the first form is decided, see Cash handover under Cashier. To ask: who receives the money, the accountant or the treasurer, how often, for one cashier or several together, and do they sign for it today?
 2. **Writing off a debt:** today a debt stays until it is paid. The usual way is that someone other than the person who takes the money approves it, as in the rules of the [US Indian Health Service](https://www.ihs.gov/ihm/pc/part-5/chapter-1-third-party-revenue-accounts-management-and-internal-controls) and [Duke University](https://finance.duke.edu/accounting/gap/m200-035/). For us: only an Admin who did not take payments on that bill, with a reason, as its own entry that never counts as a payment. Reports show it apart, and the debt stays on record. To ask: who may decide this, and for which reasons?
 
 ### After the first trial, do not build yet
