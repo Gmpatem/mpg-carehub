@@ -341,17 +341,17 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         cashPage.getByRole('button', { name: 'Undo discharge' }),
       ).toBeVisible({ timeout: 15_000 })
 
-      // Close the day
-      await cashPage.getByRole('link', { name: 'Close the day' }).click()
+      // Close shift
+      await cashPage.getByRole('link', { name: 'Close shift' }).click()
       await expect(
-        cashPage.getByRole('heading', { name: /Close the day/i }).first(),
+        cashPage.getByRole('heading', { name: /Close shift/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       await cashPage.getByLabel(/Cash counted/i).pressSequentially('12025')
       await cashPage
-        .getByRole('button', { name: /Close the day/i })
+        .getByRole('button', { name: /Close shift/i })
         .last()
         .click()
-      await expect(cashPage.getByText(/The day is closed/i)).toBeVisible({
+      await expect(cashPage.getByText(/Your shift is closed/i)).toBeVisible({
         timeout: 15_000,
       })
 

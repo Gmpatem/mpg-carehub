@@ -78,6 +78,9 @@ function RowInner<T extends { id: string }>({
         return (
           <TableCell
             key={col.key}
+            data-mobile-label={
+              mobileCards && !isFirst && col.header ? col.header : undefined
+            }
             className={cn(
               compact && 'px-2',
               isFirst && 'font-semibold',
@@ -86,13 +89,12 @@ function RowInner<T extends { id: string }>({
               col.hideOnCompact && 'hidden lg:table-cell',
               mobileCards &&
                 'max-sm:flex max-sm:w-full max-sm:items-center max-sm:justify-between max-sm:gap-3 max-sm:border-0 max-sm:p-0 max-sm:text-left max-sm:whitespace-normal',
+              mobileCards &&
+                !isFirst &&
+                col.header &&
+                'max-sm:before:shrink-0 max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-ink-quiet max-sm:before:content-[attr(data-mobile-label)]',
             )}
           >
-            {mobileCards && !isFirst && col.header ? (
-              <span className="shrink-0 text-xs font-semibold text-ink-quiet sm:hidden">
-                {col.header}
-              </span>
-            ) : null}
             {isFirst && onRowOpen ? (
               <button
                 type="button"

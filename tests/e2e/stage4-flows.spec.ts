@@ -521,10 +521,10 @@ test.describe('Stage 4: Keyboard flows (EN & FR), dedicated cases, and review sc
         )
         .not.toBeNull()
 
-      // 6. Close the day screenshot
-      await page.getByRole('link', { name: 'Close the day' }).click()
+      // 6. Close shift screenshot
+      await page.getByRole('link', { name: 'Close shift' }).click()
       await expect(
-        page.getByRole('heading', { name: 'Close the day', level: 1 }),
+        page.getByRole('heading', { name: 'Close shift', level: 1 }),
       ).toBeVisible()
       await page.getByLabel('Cash counted').fill('7000')
       await page.screenshot({

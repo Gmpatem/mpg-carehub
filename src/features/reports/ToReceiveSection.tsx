@@ -2,10 +2,11 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext } from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
-import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
+import { PrintPortal } from '@/components/shared/paper/PrintHost'
+import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { ShiftReportCard } from '@/components/shared/ShiftReportCard'
 import { Status } from '@/components/shared/Status'
@@ -25,7 +26,11 @@ import {
   useToReceiveData,
   type DayReportSummaryRow,
 } from '@/db/reports'
-import type { CashClosingRecord, ClinicRecord } from '@/db/types'
+import type {
+  CashClosingRecord,
+  CashHandoverRecord,
+  ClinicRecord,
+} from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
@@ -74,6 +79,11 @@ export function ToReceiveSection({
   const [receiveTarget, setReceiveTarget] = useState<CashClosingRecord | null>(
     null,
   )
+  const [lastSlip, setLastSlip] = useState<{
+    closing: CashClosingRecord
+    handover: CashHandoverRecord
+  } | null>(null)
+  const [slipPrintKey, setSlipPrintKey] = useState<number | null>(null)
   const [amountStr, setAmountStr] = useState('')
   const [reason, setReason] = useState('')
   const [remark, setRemark] = useState('')
@@ -114,7 +124,7 @@ export function ToReceiveSection({
     setError('')
     const target = receiveTarget
     void runLocked(async () => {
-      await receiveCashOp({
+      const { handover } = await receiveCashOp({
         hospitalCode,
         clinicId: clinic.id,
         staffId: activeStaffId,
@@ -127,7 +137,7 @@ export function ToReceiveSection({
       })
       setReceiveTarget(null)
       setSelectedClosing(null)
-      appFeedback.showToast({ message: t('reports:closings.slipTitle') })
+      setLastSlip({ closing: target, handover })
     })
   }
 
@@ -231,7 +241,7 @@ export function ToReceiveSection({
       })),
       {
         key: 'total',
-        header: t('reports:money.total'),
+        header: t('reports:money.colTotal'),
         align: 'right',
         render: (row) => (
           <BodyText weight="bold" numeric>
@@ -564,6 +574,99 @@ export function ToReceiveSection({
           ) : null}
         </DialogContent>
       </Dialog>
+
+      <Dialog
+        open={lastSlip !== null}
+        onOpenChange={(open) => {
+          if (!open) setLastSlip(null)
+        }}
+      >
+        <DialogContent>
+          {lastSlip ? (
+            <>
+              <DialogHeader>
+                <DialogTitle>{t('reports:closings.slipTitle')}</DialogTitle>
+                <DialogDescription>
+                  {t('reports:closings.receivedByShort', {
+                    name:
+                      data.staffById.get(lastSlip.handover.received_by)
+                        ?.full_name ?? '—',
+                    when: formatDateTime(
+                      lastSlip.handover.received_at,
+                      lang,
+                      timeZone,
+                    ),
+                    amount: formatMoney(
+                      lastSlip.handover.amount_received,
+                      currency,
+                      lang,
+                      true,
+                    ),
+                  })}
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant="other"
+                  onClick={() => setSlipPrintKey(Date.now())}
+                >
+                  {t('reports:closings.printSlip')}
+                </Button>
+                <Button
+                  type="button"
+                  variant="main"
+                  onClick={() => setLastSlip(null)}
+                >
+                  {t('reports:closings.close')}
+                </Button>
+              </DialogFooter>
+            </>
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
+      <PrintPortal
+        triggerKey={slipPrintKey}
+        onAfterPrint={() => setSlipPrintKey(null)}
+      >
+        {lastSlip ? (
+          <ReceiptPaper
+            header={{
+              hospitalName: clinic.name,
+              address: clinic.address,
+              phone: clinic.phone,
+              footer: clinic.receipt_footer,
+              isTestData: clinic.is_sample,
+            }}
+            title={t('reports:closings.slipTitle')}
+            isClosingSummary
+            dateLabel={formatDateTime(
+              lastSlip.closing.closed_at,
+              lang,
+              timeZone,
+            )}
+            cashierName={
+              data.staffById.get(lastSlip.closing.cashier_id)?.full_name ?? ''
+            }
+            currency={currency}
+            countedCash={lastSlip.closing.counted_cash}
+            expectedCash={lastSlip.closing.expected_by_method.cash ?? 0}
+            difference={lastSlip.handover.difference}
+            note={lastSlip.handover.reason}
+            showHandoverLines
+            receivedByName={
+              data.staffById.get(lastSlip.handover.received_by)?.full_name ?? ''
+            }
+            receivedAtLabel={formatDateTime(
+              lastSlip.handover.received_at,
+              lang,
+              timeZone,
+            )}
+            receivedAmount={lastSlip.handover.amount_received}
+          />
+        ) : null}
+      </PrintPortal>
     </>
   )
 }

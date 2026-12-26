@@ -275,18 +275,18 @@ test.describe('Stage 4: Cashier end-to-end flows', () => {
         page.getByText('Emergency', { exact: true }).first(),
       ).toBeVisible()
 
-      // 9. Close the day OFFLINE (expected cash = 5000 - 1000 + 500 = 4500), then reconnect and verify server cash_closings
-      await page.getByRole('link', { name: 'Close the day' }).click()
+      // 9. Close shift OFFLINE (expected cash = 5000 - 1000 + 500 = 4500), then reconnect and verify server cash_closings
+      await page.getByRole('link', { name: 'Close shift' }).click()
       await expect(
-        page.getByRole('heading', { name: 'Close the day', level: 1 }),
+        page.getByRole('heading', { name: 'Close shift', level: 1 }),
       ).toBeVisible()
       await expect(page.getByText('4,500').first()).toBeVisible()
 
       await ctx.setOffline(true)
       await page.getByLabel('Cash counted').fill('4500')
       await expect(page.getByText('Exact match')).toBeVisible()
-      await page.getByRole('button', { name: 'Close the day' }).click()
-      await expect(page.getByText('The day is closed')).toBeVisible({
+      await page.getByRole('button', { name: 'Close shift' }).click()
+      await expect(page.getByText('Your shift is closed')).toBeVisible({
         timeout: 10_000,
       })
 
