@@ -1,16 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Choice } from '@/components/shared/Choice'
-import { Field } from '@/components/shared/Field'
-import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
-import { Button } from '@/components/ui/button'
+import { MethodTiles } from '@/components/shared/MethodTiles'
+import { Popup } from '@/components/shared/Popup'
+import { Segment } from '@/components/shared/Segment'
+import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  WsFieldLabel,
+  WsText,
+  WsTextInput,
+} from '@/components/shared/WorkspaceParts'
+import { Button } from '@/components/ui/button'
 import { useOccupiedBedsInRoom, useRoomServices } from '@/db/admission'
 import type { BedStayRecord } from '@/db/types'
 import {
@@ -149,8 +148,7 @@ export function ChangeBedDialog({
     bedLabel,
   ])
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = () => {
     if (!selectedRoom || selectedRoom.price === null) {
       setError(t('patients:admission.roomRequired'))
       return
@@ -168,129 +166,141 @@ export function ChangeBedDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t('patients:admission.changeBedTitle')}</DialogTitle>
-        </DialogHeader>
-        <form className="flex flex-col gap-4" onSubmit={handleSubmit}>
-          <BodyText tone="quiet">
-            {t('patients:admission.changeBedNow', {
-              room: curRoomName,
-              bed: currentStay.bed_label,
-              price: formatMoney(
-                currentStay.price_per_night,
-                currency,
-                lang,
-                true,
-              ),
-            })}
-          </BodyText>
+    <Popup
+      open={open}
+      size="md"
+      title={t('patients:admission.changeBedTitle')}
+      subtitle={t('patients:admission.changeBedNow', {
+        room: curRoomName,
+        bed: currentStay.bed_label,
+        price: formatMoney(currentStay.price_per_night, currency, lang, true),
+      })}
+      closeLabel={t('common:actions.close')}
+      onClose={() => onOpenChange(false)}
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="other"
+            onClick={() => onOpenChange(false)}
+          >
+            {t('common:actions.cancel')}
+          </Button>
+          <Button
+            type="button"
+            variant="main"
+            loading={submitting}
+            onClick={handleSubmit}
+          >
+            {t('patients:admission.changeBedButton')}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-1.5">
+          <WsFieldLabel>{t('patients:admission.newRoom')}</WsFieldLabel>
+          <MethodTiles
+            ariaLabel={t('patients:admission.newRoom')}
+            value={roomId}
+            onChange={setRoomId}
+            options={rooms.map((rm) => ({
+              value: rm.id,
+              disabled: rm.price === null,
+              label: rm.name,
+              hint:
+                rm.price !== null
+                  ? formatMoney(rm.price, currency, lang, true)
+                  : undefined,
+            }))}
+          />
+        </div>
 
-          <div className="flex flex-col gap-1.5">
-            <HelpText>{t('patients:admission.newRoom')}</HelpText>
-            <Choice
-              ariaLabel={t('patients:admission.newRoom')}
-              value={roomId}
-              onChange={setRoomId}
-              options={rooms.map((rm) => ({
-                value: rm.id,
-                disabled: rm.price === null,
-                label:
-                  rm.price === null
-                    ? rm.name
-                    : `${rm.name} (${formatMoney(rm.price, currency, lang, true)})`,
-              }))}
-            />
-          </div>
+        <div className="flex flex-col gap-1">
+          <WsFieldLabel>{t('patients:admission.bedLabel')}</WsFieldLabel>
+          <WsTextInput
+            ariaLabel={t('patients:admission.bedLabel')}
+            value={bedLabel}
+            onChange={setBedLabel}
+            maxLength={40}
+            focusedBorder
+          />
+          {occupied.length > 0 ? (
+            <WsText size="label" tone="warn">
+              {t('patients:admission.bedInUse', {
+                beds: occupied.map((b) => b.bedLabel).join(', '),
+              })}
+            </WsText>
+          ) : null}
+        </div>
 
-          <div className="flex flex-col gap-1">
-            <Field
-              label={t('patients:admission.bedLabel')}
-              value={bedLabel}
-              onChange={setBedLabel}
-              maxLength={40}
-              autoFocus
-            />
-            {occupied.length > 0 ? (
-              <HelpText>
-                {t('patients:admission.bedInUse', {
-                  beds: occupied.map((b) => b.bedLabel).join(', '),
-                })}
-              </HelpText>
-            ) : null}
-          </div>
-
-          <div className="flex flex-col gap-1.5">
-            <HelpText>{t('patients:admission.whenMoved')}</HelpText>
-            <Choice
-              ariaLabel={t('patients:admission.whenMoved')}
-              value={mode}
-              onChange={(v) => setMode(v as MoveMode)}
-              options={[
-                { value: 'now', label: t('patients:admission.moveNow') },
-                {
-                  value: 'start',
-                  label: t('patients:admission.moveFromStart'),
-                },
-                {
-                  value: 'custom',
-                  label: t('patients:admission.moveAnotherTime'),
-                },
-              ]}
-            />
-            {mode === 'now' ? (
-              <HelpText>{t('patients:admission.moveNowHint')}</HelpText>
-            ) : null}
-            {mode === 'start' && beforeAfter ? (
-              <HelpText>
+        <div className="flex flex-col gap-1.5">
+          <WsFieldLabel>{t('patients:admission.whenMoved')}</WsFieldLabel>
+          <Segment<MoveMode>
+            ariaLabel={t('patients:admission.whenMoved')}
+            value={mode}
+            onChange={setMode}
+            options={[
+              { value: 'now', label: t('patients:admission.moveNow') },
+              { value: 'start', label: t('patients:admission.moveFromStart') },
+              {
+                value: 'custom',
+                label: t('patients:admission.moveAnotherTime'),
+              },
+            ]}
+          />
+          {mode === 'now' ? (
+            <WsText size="label" tone="quiet">
+              {t('patients:admission.moveNowHint')}
+            </WsText>
+          ) : null}
+          {mode === 'start' && beforeAfter ? (
+            <ToneArea tone="info" compact>
+              <WsText size="label">
                 {t('patients:admission.moveReplaceHint', {
                   room: curRoomName,
                   bed: currentStay.bed_label,
                   before: formatMoney(beforeAfter.before, currency, lang, true),
                   after: formatMoney(beforeAfter.after, currency, lang, true),
                 })}
-              </HelpText>
-            ) : null}
-          </div>
+              </WsText>
+            </ToneArea>
+          ) : null}
+        </div>
 
-          {mode === 'custom' ? (
-            <div className="grid grid-cols-2 gap-3">
-              <Field
-                label={t('patients:admission.admittedAtDate')}
+        {mode === 'custom' ? (
+          <div className="grid grid-cols-2 gap-3">
+            <div className="flex flex-col gap-1">
+              <WsFieldLabel>
+                {t('patients:admission.admittedAtDate')}
+              </WsFieldLabel>
+              <WsTextInput
                 type="date"
+                ariaLabel={t('patients:admission.admittedAtDate')}
                 value={customDate}
                 onChange={setCustomDateOverride}
               />
-              <Field
-                label={t('patients:admission.timeLabel')}
+            </div>
+            <div className="flex flex-col gap-1">
+              <WsFieldLabel>{t('patients:admission.timeLabel')}</WsFieldLabel>
+              <WsTextInput
                 type="time"
+                ariaLabel={t('patients:admission.timeLabel')}
                 value={customTime}
                 onChange={setCustomTimeOverride}
               />
             </div>
-          ) : null}
+          </div>
+        ) : null}
 
-          {error ? (
-            <ToneText tone="bad" size="base">
+        {error ? (
+          <ToneArea tone="bad" compact>
+            <WsText size="label" tone="bad">
               {error}
-            </ToneText>
-          ) : null}
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => onOpenChange(false)}
-            >
-              {t('common:actions.cancel')}
-            </Button>
-            <Button type="submit" variant="main" disabled={submitting}>
-              {t('patients:admission.changeBedButton')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+            </WsText>
+          </ToneArea>
+        ) : null}
+      </div>
+    </Popup>
   )
 }
