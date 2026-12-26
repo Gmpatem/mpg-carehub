@@ -117,6 +117,7 @@ The server checks every action. Hiding a button is only for tidiness.
 | Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |  |
 | Ask the store for stock |  | Yes |  |  |  |  |
 | Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |  |
+| Add a new product without a price while receiving a delivery |  |  | Yes |  |  |  |
 | Open reports and the activity log |  |  |  | Yes | Yes | Yes |
 | Resolve flagged issues |  |  |  |  | Yes |  |
 | Manage staff, prices, products and hospital settings |  |  |  |  | Yes |  |
@@ -196,6 +197,8 @@ Every button that changes something creates one action, called an op. The app ap
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
 | `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason. Items that cannot be used again are taken out in the same op as removed, damaged |
 | `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
+| `stock.fix_delivery` | Storekeeper | Puts a saved delivery right with a new entry that names the first one, with a reason. Only the differences change the stock |
+| `product.add` | Storekeeper | Adds a new product with its pack and no price. It cannot change an existing product |
 | `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back. It can name the request it answers, and then closes it |
 | `stock.request` | Pharmacist | Asks the store for products and quantities. Changes no stock |
 | `stock.close_request` | Pharmacist, Storekeeper | Closes a request that will not be sent, with a reason |
@@ -243,7 +246,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 ### Cashier
 
-**Cashier home.** The search box is ready for typing at once. It finds patients by number, name or phone, and any bill by its receipt number, also from an earlier day. Below it is today’s list: patient, total, paid, balance and status. The main button is **New bill**.
+**Cashier home.** The search box is ready for typing at once. It finds patients by number, name or phone, and any bill by its bill or receipt number, also from an earlier day. Below it is today’s list: patient, total, paid, balance and status. The main button is **New bill**.
 
 **New patient.** Four fields: name, phone, sex and age. Age accepts years or months. Phone can be empty. If the phone or a similar name exists, it shows “Is this the same person?” and lets the cashier choose. **Unknown patient** fills in a placeholder name.
 
@@ -269,7 +272,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
 
-**Cash handover.** Asked for by Malcom on December 26, 2026, and built in its own step after the pharmacy round. It replaces the book in which the cashier writes the money before handing it over.
+**Cash handover.** Asked for by Malcom on December 26, 2026. It replaces the book in which the cashier writes the money before handing it over.
 
 1. After Close the day, the closing is marked “Waiting to be handed over”, and the cashier takes the cash and the printed summary to the accountant or treasurer.
 2. That person opens the closing under their own login, counts the money, types the amount received and confirms. The amount the cashier counted is shown beside it. If the two differ, a reason is needed, and the difference stays on record. A difference never stops the confirmation.
@@ -290,7 +293,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 ### Pharmacy
 
 - **New list:** see “A list started in the pharmacy” below.
-- **Waiting list:** bills with drugs left to give, newest activity first, marked Paid, Part-paid or Unpaid. It updates by itself. Search also finds a receipt or patient number, and bills with everything given. An emergency stays in the list for 24 hours after it was opened, also with nothing left to give, so the nurse’s paper can be entered later.
+- **Waiting list:** bills with drugs left to give, newest activity first, marked Paid, Part-paid or Unpaid. It updates by itself. Search also finds a receipt, bill or patient number, and bills with everything given, also from months ago. A bill that nobody came for leaves the list after 7 days and is found by search. An emergency stays in the list for 24 hours after it was opened, also with nothing left to give, so the nurse’s paper can be entered later.
 - **Dispense:** shows each drug, quantity left, and the batch and expiry the system chose. If the pharmacist took another box, they pick its batch in that row, and the stock of that batch goes down. An expired batch cannot be picked. The main button is **Dispense all**, and quantities can be lowered.
 - **Unpaid outpatient bills:** warned or blocked, following the hospital’s setting. Block applies while the bill has any balance left.
 - **Admitted patients:** the list shows room, bed and drugs to give, without money. The pharmacist can search a drug, add it to the bill and dispense it in one step. A cashier who adds a drug for an admitted patient sees the same notice as for an emergency, and can continue.
@@ -324,12 +327,15 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 - **Stock list:** product, store quantity, pharmacy quantity, nearest expiry and warnings. Filters: Low, Expiring, Expired and Out of stock. Low compares the store and pharmacy together with the product’s level.
 - **Product page:** batches, movements, pack sizes and barcodes.
 - **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Two choices at the top say how to add products: **Scan boxes** or **Type by hand**. Both fill the same rows, and a person can change between them at any time. When the box has a square code with batch and expiry, the scan fills them in. With an ordinary barcode, they are typed. For many equal boxes, the person scans one and types the quantity. Batch and expiry are required, and the cost of that unit is optional. The delivery date is today unless changed to an earlier day. The same supplier and invoice number again gives a warning, not a block.
+- **Putting a delivery right:** the Stock page opens the last deliveries. In one of them, the Storekeeper types the quantity that is right for a row, 0 when it never came, or adds a row that was forgotten or typed with a wrong batch, and gives a reason. The first delivery stays as it was typed, and the difference is a new entry. Stock below zero is saved and flagged.
+- **Sent back to the supplier:** a reason in Remove from stock, with the supplier in the note. The Stock report shows it on its own line, not as a loss.
+- **A product that is not in the list:** the Storekeeper adds it from Receive stock, from the ready drug list or by name, with its smallest unit and pack, and the delivery goes on. It has no price until an Admin sets one. Until then it cannot go on an ordinary bill, but admitted and emergency patients can get it, with the price added later.
 - **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy, a department, or back to the main store from the pharmacy. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
 - **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
 - **Requests from the pharmacy:** the Stock page shows each open request with its products. Open fills Send out stock with them, and the Storekeeper can change the quantities before sending. Sending closes the request in the same step, also when less was sent. A request that cannot be met is closed with a reason, and the pharmacy sees it. Two computers answering the same request offline are both saved, because the goods have moved.
 - **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, with an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
 - **Count stock:** choose a location, type counted quantities, see the differences, then save with a note. A batch on the shelf that the app does not list can be added with its number and expiry. If a count changes elsewhere after it was typed, that row asks to count it again.
-- **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost or Other. Other needs a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.
+- **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost, Sent back to the supplier or Other. Other needs a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.
 - **Unfinished delivery, send-out or count:** kept on that computer under the name of the person who started it, and never synced. Only that person sees the notice on the Stock page, with Open and Discard.
 - **First counts:** while a chosen drug still needs its first count, the Stock page says how many and opens Prices and stock.
 
@@ -381,6 +387,8 @@ A scan shows its result within 100 milliseconds, offline too.
 ### Reports
 
 All reports use the synced local data, state when it was last updated, and export to Excel.
+
+**Prices that are missing.** Overview says how many given items and how many products have no price. An Admin opens the list and sets each price there, without opening a bill as a cashier. A Viewer or Accountant sees the list only.
 
 | Report | Shows |
 | --- | --- |

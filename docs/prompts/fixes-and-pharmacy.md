@@ -1,10 +1,10 @@
-TASK: ONE ROUND OF FIXES, AND THE MISSING PHARMACY AND STORE FLOWS
-Two things in one round. We ran the app on stage-7-reports (commit 25fef08) and found faults, listed in parts A and C. And the owner found missing flows, part B: patients come to the pharmacy with a paper prescription, the pharmacist takes the items from the shelf and scans or searches each one, and the bill is made from that. Now the app expects the cashier to type the drugs first.
+TASK: ONE ROUND OF FIXES, AND THE MISSING FLOWS
+Everything that is open, in one round. We ran the app on stage-7-reports (commit 25fef08) and found faults, listed in parts A and C. And flows are missing, part B. The biggest: patients come to the pharmacy with a paper prescription, the pharmacist takes the items from the shelf and scans or searches each one, and the bill is made from that. Now the app expects the cashier to type the drugs first.
 
 HOW TO WORK
 - Fetch first. Make the branch fixes-before-trial from origin/stage-7-reports, and merge origin/docs/mvp-documents into it. Open one pull request into stage-7-reports. Do not merge the pull request.
-- For part B, read in docs/SPEC.md: Decisions, Roles and access, the op table, Walk-in sale, Pharmacy, Receive stock, Barcode scanner. It is new there.
-- AGENTS.md, docs/SPEC.md, docs/ARCHITECTURE.md and docs/DESIGN.md decide every rule. Do not edit them, docs/design or docs/prompts. Where docs/DESIGN.md or a picture still shows the old pharmacy flow, this file wins.
+- For part B, read in docs/SPEC.md: Decisions, Roles and access, the op table, Walk-in sale, Cash handover, Pharmacy, Inventory, Barcode scanner and Reports. Parts of them are new.
+- AGENTS.md, docs/SPEC.md, docs/ARCHITECTURE.md and docs/DESIGN.md decide every rule. Do not edit them, docs/design or docs/prompts. Where docs/DESIGN.md or a picture still shows the old flow, this file wins.
 - The look stays as it is. Use the page layouts and parts that exist. New list looks like the Bill page, with the same search box, table and side panel.
 - Work in the order of the numbers, without stopping between them. Commit and push after each number. Write the number and "done" in docs/build-progress.md. In a new chat, read that file and go on from there.
 - If something is unclear, choose the simplest way that fits docs/SPEC.md, build it, and write the choice in docs/build-progress.md. Stop only if going on would lose data or make money or stock wrong.
@@ -99,9 +99,53 @@ PART B. THE MISSING FLOWS
 - The Pharmacy page shows the open requests with "Waiting for the store" and Take back. After an answer it shows for one day "Sent by the store" or "Closed", with the reason.
 - It works offline and arrives when the internet is back.
 
+17. PUTTING A DELIVERY RIGHT, AND STOCK SENT BACK
+- The Stock page gets a button Deliveries: the last ones first, with date, supplier, invoice, who typed it and the number of products. Search by supplier or invoice.
+- A delivery opens with its rows and a button Put it right. In each row the Storekeeper types the quantity that is right, 0 when it never came. A row can be added, for a forgotten product or a wrong batch or expiry. A reason is needed. Before saving, show what changes: "Amoxicillin 500 mg, AX5520: 1,000 less in the main store".
+- One new op, stock.fix_delivery, for the Storekeeper. It writes a new document that names the first one, and movements for the differences only. The first delivery is never changed. If two people put the same delivery right, each saves its own difference, worked out by the server from the quantity shown and the quantity typed, as in stock.count. Stock below zero is saved and flagged. The Stock report counts the delivery after the correction.
+- Remove from stock gets the reason "Sent back to the supplier", with the supplier in the note. The Stock report shows it on its own line, not with the losses. Extend the checks on the reasons in the new migration.
+
+18. A DELIVERY WITH A NEW PRODUCT
+- When the search or the scan in Receive stock finds nothing, the Storekeeper sees Add a new product. It searches the ready drug list first, then takes the name, strength, form, smallest unit, pack name and pack size. It shows products with a similar name and asks "Is it one of these?". After saving, the product is a row of the delivery, and the barcode that was scanned is linked to it.
+- One new op, product.add, for the Storekeeper. It never takes a price and never changes an existing product. product.save stays for the Admin alone.
+- The product shows "Price needed" until an Admin sets the price.
+
+19. CASH HANDOVER, FROM THE CASHIER TO THE ACCOUNTANT OR TREASURER
+Today the cashier writes the money in a book after closing and hands it over. The app replaces that book. Read Cash handover in docs/SPEC.md.
+The role:
+- New role accountant, "Accountant" / "Comptable", with the help text "Sees the reports and confirms the cash received." It has every right of the Viewer, and the new right cash.receive. The Admin gets cash.receive too.
+- An Admin can choose it for a person in Settings, Staff, also together with other roles. Find every place that lists the roles or gives something to the Viewer: menu, routes, staff form, Edge Functions, row security, sync, activity log.
+The record:
+- New synced table cash_handovers: closing, amount received, difference, reason, received by, received at, corrects handover. Rows are never changed or deleted, protected like payments. Do not change cash_closings rows.
+- New op cash.receive. The server checks: the role, the same hospital, that the closing exists, and that it is not the person's own closing. The server works out the difference: amount received less the cash the cashier counted. A difference without a reason is refused with a clear text. If the closing has not arrived yet, the answer is "later", as for other ops.
+- If two people confirmed the same closing on offline computers, both are saved, the first one on the server counts, and one issue "Cash confirmed twice" shows both names and amounts.
+- Correct: a new entry with the right amount and a reason, that names the entry it corrects. Then the new one counts, and the old one stays visible.
+The cashier:
+- After Close the day: "Take the cash and the printed summary to the accountant." The printed summary gets two lines, "Handed over by" and "Received by", with space for a name and a signature.
+- The Close the day page lists this cashier's last closings with "Waiting to be handed over", or "Received by Claudine Mba, 24/12/2026 17:40, 85,000 XAF", with the difference and its reason if there is one.
+The accountant:
+- Reports, Closings starts with "Cash to receive": cashier, closed at, cash counted, and the button Receive cash.
+- The dialog shows the cashier, the time, expected, counted, and the mobile money as information only. One box, "Amount received", empty at first. The difference appears while typing. A reason is asked only if there is a difference. Buttons: Cancel and Confirm. After that, a slip can be printed, with both names, the amount and the time.
+- For your own closing there is no button, but the text "Another person must confirm this."
+- The list of closings below gets the column Received, and Correct in the dialog of a confirmed one. The Excel file has the same new columns.
+- Overview, "Needs a look": "Cash to receive: 2 closings, 170,000 XAF", only when there is some. It opens this list.
+The setting:
+- Settings, Hospital: "Cash handover", On or Off, with "The accountant or treasurer confirms the cash after each closing." It is on at first.
+- Keep the time from which it is on. A closing from before that time never waits, and shows a dash under Received.
+- When it is off, the parts for the cashier and the accountant are hidden and Close the day works as before. Old confirmations stay visible in the closing. The server still accepts a confirmation made before it was switched off.
+
+20. FINDING A BILL AGAIN
+- The search in Pharmacy looks only among the 200 bills that changed last (usePharmacyWaitingList in src/db/stock.ts). In a busy hospital, a patient who comes back after some days is not found, and an older bill with drugs to give falls out of the list without a word. The search must find every bill, by receipt number, bill number, patient number, name or buyer's name, through indexes. The list must be read by "drugs left to give", not from the last 200. A bill that nobody came for leaves the list after 7 days and is still found by search.
+- Cashier home does not show a bill by its number: useCashierSearch in src/db/cashier.ts reads the visits for "V-01873", but gives back only those with a payment. An unpaid bill must be found too, because the pharmacy tells the cashier this number.
+- Keep the speed limits, with the big test hospital.
+
+21. PRICES THAT ARE MISSING
+- An item given without a price can only be priced on the bill, and a person who is only Admin cannot open a bill. So its price is never set. Overview, "Needs a look": "4 given items have no price" and "2 products have no price", only when there are some.
+- The first opens a list: patient, bill, item, quantity, date, and Set price for an Admin, with the op bill.set_price that exists. The second opens Prices and stock in Settings with the filter Price needed. A Viewer or Accountant sees the numbers and the first list, without the button.
+
 PART C. WHAT PEOPLE SEE FIRST
 
-17. The sample hospital (pnpm try --new).
+22. The sample hospital (pnpm try --new).
 - Today's bills and payments are later than now, up to 17:15, so a new bill lands low in the Cashier and Pharmacy lists. No sample time may be later than the moment the sample is made. A new bill must be the first row.
 - Yesterday has no data, so Overview says "Yesterday 0". Give every day data, also yesterday.
 - About 160 old paid bills still wait for drugs. Leave about 6 waiting, all from today, and mark the drugs of the others as given.
@@ -109,29 +153,31 @@ PART C. WHAT PEOPLE SEE FIRST
 - Give 5 products a barcode, so that scanning can be shown, and print these barcodes in the terminal. Two of them are gloves in boxes of 10 and a capsule in boxes of 100. Each of these two has a price for one piece and two batches in the pharmacy. The capsule box also has its own price; the glove box has none.
 - One walk-in list that waits for payment, and one patient list that is unpaid. They come on top of the 6.
 - One open request from the pharmacy to the store.
+- A login accountant1. Old closings are confirmed, one of them with a difference and a reason. Two closings of yesterday wait, one for each cashier.
+- One delivery that was put right, one given item without a price and one product without a price.
 - Stock levels must still equal the sum of their movements.
 
-18. Overview. The figures are cut off at the top and bottom of their boxes. Use the one band with equal sizes from the drawing. "Admitted now" says 3 when 4 patients are admitted, because it counts only those who owe. Count all.
+23. Overview. The figures are cut off at the top and bottom of their boxes. Use the one band with equal sizes from the drawing. "Admitted now" says 3 when 4 patients are admitted, because it counts only those who owe. Count all.
 
-19. Issues do not say what they are about. "Stock below zero: pharmacy" and "Paid too much:" have no name or amount. Write them as in the drawing: product and strength, place, how many were given and how many there were; patient, visit number and amount. Each issue opens the bill or product.
+24. Issues do not say what they are about. "Stock below zero: pharmacy" and "Paid too much:" have no name or amount. Write them as in the drawing: product and strength, place, how many were given and how many there were; patient, visit number and amount. Each issue opens the bill or product.
 
-20. Day by day on the bill looks the same as By item. Group it by day, with the day as a heading and the time on each row.
+25. Day by day on the bill looks the same as By item. Group it by day, with the day as a heading and the time on each row.
 
-21. The room line on the bill and on the paper: show "3 nights" and the dates. Now the paper says "Shared ward, Bed 7 x 3 | 3". Show "Late" only on an item that was given on an earlier day than it was typed in, never on a room line or an item added now.
+26. The room line on the bill and on the paper: show "3 nights" and the dates. Now the paper says "Shared ward, Bed 7 x 3 | 3". Show "Late" only on an item that was given on an earlier day than it was typed in, never on a room line or an item added now.
 
-22. On Dispense, an empty emergency says "Paid" and "Everything is given out". Before the first drug, say "No drugs yet. Add the first one above." and show no payment label. The payment label must follow the balance, also while new rows are not saved.
+27. On Dispense, an empty emergency says "Paid" and "Everything is given out". Before the first drug, say "No drugs yet. Add the first one above." and show no payment label. The payment label must follow the balance, also while new rows are not saved.
 
-23. A search on a bill with no result says "No patients or receipts match". Say that no service or drug matches.
+28. A search on a bill with no result says "No patients or receipts match". Say that no service or drug matches.
 
-24. Show the label above each search box on the bill, Dispense and New list pages, as in the drawings, and the patient's sex and age beside the name on both.
+29. Show the label above each search box on the bill, Dispense and New list pages, as in the drawings, and the patient's sex and age beside the name on both.
 
-25. The product page in Stock lacks parts of its drawing: Low below, Packs and barcodes with Add barcode, and Edit product for people who may do it. Show a transfer as one row, not two. "Box of 10 10" shows the size twice.
+30. The product page in Stock lacks parts of its drawing: Low below, Packs and barcodes with Add barcode, and Edit product for people who may do it. Show a transfer as one row, not two. "Box of 10 10" shows the size twice.
 
-26. Reports: replace the lone "XAF" beside the title with "Updated 10:42. All amounts in XAF". Do not list days that have not come yet in the month view. In the Excel files write reasons in words, not "out_of_stock".
+31. Reports: replace the lone "XAF" beside the title with "Updated 10:42. All amounts in XAF". Do not list days that have not come yet in the month view. In the Excel files write reasons in words, not "out_of_stock".
 
 PART D. TESTS THAT ARE RED ON GITHUB
 
-27. GitHub is red, and because of that the browser tests did not run there for stage 7.
+32. GitHub is red, and because of that the browser tests did not run there for stage 7.
 - tests/server/stage5-stock.test.ts expects 30 patients where the sample has 150, and it is not formatted. Commit 4b3c26a put an old version back.
 - behaviour.spec.ts:8, offline.spec.ts:178 and :303, and pwa-update.spec.ts:239 look for the heading "Pharmacy". It is now "Waiting for drugs". With only that word changed, all four passed here.
 - stage4-fixes.spec.ts:547 passed only after a second try in the run of stage 6. Find out why.
@@ -141,13 +187,16 @@ TESTS FOR PART B
 - Database tests: each rule of number 10, allowed and refused, and that stock does not change when a list is sent.
 - Browser tests with real key events: (a) pharmacist1 scans gloves and a capsule, chooses Walk-in and sends; on a second computer cashier1 takes the payment without typing an item; the pharmacist gives them out; stock falls by exactly the pieces, from the right batch. (b) The same for a new patient, and for an admitted patient, who gets them at once. (c) An unpaid walk-in cannot be given out and is in no report. (d) 1 glove from a box of 10, with another batch picked. (e) Receive stock: the same box scanned three times gives one row with 3; a square code fills batch and expiry; the same batch typed by hand becomes the same batch.
 - For number 16: the pharmacist asks for 2 products, the storekeeper opens the request on another computer, lowers one quantity and sends. Stock moves by what was sent, the request is closed, and both sides see it. The database test: wrong roles refused, a request changes no stock, two answers to one request are both saved.
+- For numbers 17 and 18, in the database: only the difference moves, the first delivery is unchanged, a Storekeeper can add a product without a price and cannot change one. In the browser: a delivery typed with 100 instead of 10 is put right; a scanned box that nobody knows becomes a new product inside the delivery.
+- For number 19, in the database: each role allowed or refused, own closing refused, another hospital refused, a difference without a reason refused, two confirmations saved with one issue, a correction, and a row that cannot be changed. In the browser: cashier1 closes; accountant1 on another computer receives less than counted, with a reason; cashier1 sees it; the report and the Excel file show it. The same work offline, sent later. The setting off.
+- For numbers 20 and 21, in the browser: a bill from 6 days ago with more than 200 newer ones is still in the Pharmacy list, and one from 30 days ago is found by search; an unpaid bill is found by its number at the cashier; admin sets the price of a given item.
 
 AT THE END
 - Run pnpm check, pnpm test:db and pnpm test:e2e once in full, then only what failed.
-- Run "pnpm try --new" and do this in the browser: new patient, bill, payment, the bill is first in Pharmacy, dispense, admit, deposit, print, discharge, and Overview shows it all. Then the flows of part B as pharmacist1, cashier1, store1 and both1. Repair what does not work.
+- Run "pnpm try --new" and do this in the browser: new patient, bill, payment, the bill is first in Pharmacy, dispense, admit, deposit, print, discharge, and Overview shows it all. Then the flows of part B as pharmacist1, cashier1, store1, accountant1, admin and both1. Repair what does not work.
 
 DONE WHEN
 - Numbers 1 to 9 each have a test that failed before the fix, and the tests for part B pass.
-- Everything is pushed, the pull request is open with a picture of New list, Dispense with the batch choice, and Receive stock in both ways, and GitHub is green except stage2b-perf, if only that fails.
+- Everything is pushed, the pull request is open with a picture of New list, Dispense with the batch choice, Receive stock in both ways, Deliveries and Cash to receive, and GitHub is green except stage2b-perf, if only that fails.
 
-REPORT TO THE OWNER, in at most 25 short lines: each number with done or not done, what is still open, the link of the pull request, and the newest commit.
+REPORT TO THE OWNER, in at most 30 short lines: each number with done or not done, what is still open, the link of the pull request, and the newest commit.
