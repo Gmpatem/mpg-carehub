@@ -65,3 +65,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 
 ## Fixes & Missing Flows (`fixes-before-trial`)
 - 1. done (op_stock_opening refuses existing product+location movements even on different batch, allows multiple batches sharing document_id; OpeningCountsView shows plain text, filters, count line, Add expiry)
+- 2. done (shared computeBillTotalsWithRoom in src/rules/admission.ts used by BillView, useAdmittedList, and readBillSnapshotForPrint; deposit receipt, Not final bill, and final bill include room so far and match screen totals)

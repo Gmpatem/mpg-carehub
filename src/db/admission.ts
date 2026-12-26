@@ -11,6 +11,7 @@ import type {
 } from '@/db/types'
 import { hospitalDayRangeUtcIso, todayIsoDateInTimeZone } from '@/lib/format'
 import {
+  computeBillTotalsWithRoom,
   computeRoomCharges,
   type RoomChargeResult,
   type RoomChargeRule,
@@ -222,9 +223,11 @@ export function useAdmittedList(
               })),
             })
           : null
-      const baseTotal = tot?.total ?? 0
-      const liveTotal = baseTotal + (roomSoFar?.totalAmount ?? 0)
-      const paid = tot?.paid ?? 0
+      const combined = computeBillTotalsWithRoom({
+        savedTotal: tot?.total ?? 0,
+        paid: tot?.paid ?? 0,
+        roomSoFarTotal: roomSoFar?.totalAmount ?? 0,
+      })
       return {
         id: v.id,
         visit: v,
@@ -235,9 +238,9 @@ export function useAdmittedList(
         bedLabel: activeBed?.bed_label ?? '',
         totals: tot,
         roomSoFar,
-        liveTotal,
-        paid,
-        liveBalance: liveTotal - paid,
+        liveTotal: combined.total,
+        paid: combined.paid,
+        liveBalance: combined.balance,
         drugsToGive: tot?.drugs_to_give ?? 0,
         isDischargedToday: isDischarged,
       }

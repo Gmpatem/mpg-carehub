@@ -70,7 +70,11 @@ import {
 import { formatMoney } from '@/lib/money'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import { computeRoomCharges, type RoomChargeRule } from '@/rules/admission'
+import {
+  computeBillTotalsWithRoom,
+  computeRoomCharges,
+  type RoomChargeRule,
+} from '@/rules/admission'
 import { computePaymentRefundEligibility } from '@/rules/cashier'
 import { roleAllowsAction } from '@/rules/permissions'
 import { computeLeftToDispense } from '@/rules/stock'
@@ -686,16 +690,16 @@ export function BillView() {
   const savedTotal = detail?.totals?.total ?? 0
   const roomSoFarTotal = liveRoomCharges?.totalAmount ?? 0
   const paidTotal = detail?.totals?.paid ?? 0
-  const liveTotal = savedTotal + draftTotal + roomSoFarTotal
-  const liveBalance = liveTotal - paidTotal
-  const liveStatus =
-    liveBalance < 0
-      ? 'credit'
-      : liveBalance === 0
-        ? 'paid'
-        : paidTotal > 0
-          ? 'part_paid'
-          : 'unpaid'
+  const {
+    total: liveTotal,
+    balance: liveBalance,
+    status: liveStatus,
+  } = computeBillTotalsWithRoom({
+    savedTotal,
+    paid: paidTotal,
+    draftTotal,
+    roomSoFarTotal,
+  })
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -2012,17 +2016,33 @@ export function BillView() {
               const origPay = pay.corrects_payment_id
                 ? snap.payments.find((p) => p.id === pay.corrects_payment_id)
                 : null
-              const snapItems: PaperBillLine[] = snap.billItems
-                .filter((it) => !it.cancelled_at)
-                .map((it) => ({
-                  id: it.id,
-                  name: it.name,
-                  unitLabel: it.unit_name,
-                  quantity: it.quantity,
-                  unitPrice: it.unit_price,
-                  amount: it.amount,
-                  cancelled: Boolean(it.cancelled_at),
-                }))
+              const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
+                (line) => ({
+                  id: `room-so-far:${line.bed_stay_id}`,
+                  name: [line.room_name, line.bed_label]
+                    .filter(Boolean)
+                    .join(', '),
+                  unitLabel: line.unit_name,
+                  quantity: line.quantity,
+                  unitPrice: line.unit_price,
+                  amount: line.amount,
+                  cancelled: false,
+                }),
+              )
+              const snapItems: PaperBillLine[] = [
+                ...snap.billItems
+                  .filter((it) => !it.cancelled_at)
+                  .map((it) => ({
+                    id: it.id,
+                    name: it.name,
+                    unitLabel: it.unit_name,
+                    quantity: it.quantity,
+                    unitPrice: it.unit_price,
+                    amount: it.amount,
+                    cancelled: Boolean(it.cancelled_at),
+                  })),
+                ...snapRoomItems,
+              ]
               const payIdx = snap.payments.findIndex((p) => p.id === pay.id)
               const paidUpToNow =
                 payIdx >= 0
@@ -2087,15 +2107,31 @@ export function BillView() {
                   : snap.patient?.is_unknown_patient
                     ? t('cashier:newPatient.unknownPatient')
                     : (snap.patient?.full_name ?? snap.visit.visit_number)
-                const snapItems: PaperBillLine[] = snap.billItems.map((it) => ({
-                  id: it.id,
-                  name: it.name,
-                  unitLabel: it.unit_name,
-                  quantity: it.quantity,
-                  unitPrice: it.unit_price,
-                  amount: it.amount,
-                  cancelled: Boolean(it.cancelled_at),
-                }))
+                const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
+                  (line) => ({
+                    id: `room-so-far:${line.bed_stay_id}`,
+                    name: [line.room_name, line.bed_label]
+                      .filter(Boolean)
+                      .join(', '),
+                    unitLabel: line.unit_name,
+                    quantity: line.quantity,
+                    unitPrice: line.unit_price,
+                    amount: line.amount,
+                    cancelled: false,
+                  }),
+                )
+                const snapItems: PaperBillLine[] = [
+                  ...snap.billItems.map((it) => ({
+                    id: it.id,
+                    name: it.name,
+                    unitLabel: it.unit_name,
+                    quantity: it.quantity,
+                    unitPrice: it.unit_price,
+                    amount: it.amount,
+                    cancelled: Boolean(it.cancelled_at),
+                  })),
+                  ...snapRoomItems,
+                ]
                 return (
                   <ReceiptPaper
                     header={{

@@ -21,6 +21,12 @@ import type {
 } from '@/db/types'
 import { hospitalDayRangeUtcIso } from '@/lib/format'
 import {
+  computeBillTotalsWithRoom,
+  computeRoomCharges,
+  type RoomChargeLine,
+  type RoomChargeRule,
+} from '@/rules/admission'
+import {
   comparePaymentsOrder,
   computeCashClosingPreview,
   computeVisitSummaryRecord,
@@ -373,6 +379,7 @@ export interface PrintBillSnapshot {
   billItems: BillItemRecord[]
   payments: PaymentRecord[]
   totals: VisitTotalsRecord
+  roomLines: RoomChargeLine[]
   staffNames: Record<string, string>
 }
 
@@ -383,19 +390,69 @@ export async function readBillSnapshotForPrint(
   const db = getHospitalDb(normalizeHospitalCode(code))
   const visit = await db.visits.get(visitId)
   if (!visit) return null
-  const [patient, billItems, payments, cachedTotals] = await Promise.all([
-    visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
-    db.bill_items.where('visit_id').equals(visitId).toArray(),
-    db.payments.where('visit_id').equals(visitId).toArray(),
-    db.visit_totals.get(visitId),
-  ])
+  const isCurrentlyAdmitted = Boolean(visit.admitted_at && !visit.discharged_at)
+  const [patient, billItems, payments, cachedTotals, clinic, bedStays] =
+    await Promise.all([
+      visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
+      db.bill_items.where('visit_id').equals(visitId).toArray(),
+      db.payments.where('visit_id').equals(visitId).toArray(),
+      db.visit_totals.get(visitId),
+      isCurrentlyAdmitted ? db.clinics.get(visit.clinic_id) : undefined,
+      isCurrentlyAdmitted
+        ? db.bed_stays.where('visit_id').equals(visitId).toArray()
+        : Promise.resolve([]),
+    ])
   billItems.sort((a, b) => a.created_at.localeCompare(b.created_at))
   payments.sort(comparePaymentsOrder)
-  const totals: VisitTotalsRecord = cachedTotals ?? {
+
+  let roomLines: RoomChargeLine[] = []
+  let roomSoFarTotal = 0
+  if (isCurrentlyAdmitted && visit.admitted_at && bedStays.length > 0) {
+    const roomServiceIds = Array.from(
+      new Set(bedStays.map((s) => s.room_service_id)),
+    )
+    const roomServices =
+      roomServiceIds.length > 0
+        ? await db.services.bulkGet(roomServiceIds)
+        : []
+    const roomNameById = new Map<string, string>()
+    for (const svc of roomServices) {
+      if (svc) roomNameById.set(svc.id, svc.name)
+    }
+    const charges = computeRoomCharges({
+      admittedAt: visit.admitted_at,
+      leavingAt: new Date().toISOString(),
+      rule: (visit.room_charge_rule ??
+        clinic?.room_charge_rule ??
+        'per_night') as RoomChargeRule,
+      timeZone: clinic?.time_zone,
+      bedStays: bedStays.map((s) => ({
+        ...s,
+        room_name: roomNameById.get(s.room_service_id) ?? '',
+      })),
+    })
+    roomLines = charges.lines
+    roomSoFarTotal = charges.totalAmount
+  }
+
+  const baseTotals: VisitTotalsRecord = cachedTotals ?? {
     ...computeVisitSummaryRecord(visit, billItems, payments),
     clinic_id: visit.clinic_id,
     patient_id: visit.patient_id,
   }
+  const combined = computeBillTotalsWithRoom({
+    savedTotal: baseTotals.total,
+    paid: baseTotals.paid,
+    roomSoFarTotal,
+  })
+  const totals: VisitTotalsRecord = {
+    ...baseTotals,
+    total: combined.total,
+    paid: combined.paid,
+    balance: combined.balance,
+    status: combined.status,
+  }
+
   const staffIds = Array.from(
     new Set([
       visit.created_by,
@@ -414,6 +471,7 @@ export async function readBillSnapshotForPrint(
     billItems,
     payments,
     totals,
+    roomLines,
     staffNames,
   }
 }

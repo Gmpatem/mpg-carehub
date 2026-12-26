@@ -193,4 +193,204 @@ test.describe('Part A fixes', () => {
       await deleteE2eHospital(code)
     }
   })
+
+  test('2: Admitted papers include room so far and match screen totals', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000)
+    const code = `fx2e-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Fix 2 Hospital',
+      shortName: 'FX2',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const staffId = hosp.staff[0].staffId
+    const wardId = randomUUID()
+    const consultId = randomUUID()
+
+    await admin.from('services').insert([
+      {
+        id: wardId,
+        clinic_id: hosp.clinicId,
+        name: 'Shared ward',
+        category: 'room',
+        price: 5000,
+        active: true,
+        created_by: staffId,
+        seq: 2,
+      },
+      {
+        id: consultId,
+        clinic_id: hosp.clinicId,
+        name: 'General consult',
+        category: 'consultation',
+        price: 5000,
+        active: true,
+        created_by: staffId,
+        seq: 3,
+      },
+    ])
+    await admin.from('clinics').update({ last_seq: 3 }).eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+    const page = await ctx.newPage()
+    await page.addInitScript(() => {
+      ;(window as unknown as { __printed: string[] }).__printed = []
+      window.print = () => {
+        const el = document.querySelector(
+          '[data-testid="paper-receipt"]',
+        ) as HTMLElement | null
+        ;(window as unknown as { __printed: string[] }).__printed.push(
+          el?.innerText ?? '',
+        )
+        window.setTimeout(() => {
+          window.dispatchEvent(new Event('afterprint'))
+        }, 40)
+      }
+    })
+
+    try {
+      const cashierPw = hosp.staff.find((s) => s.username === 'cashier1')!.password
+      await loginAndSetup(page, code, 'cashier1', cashierPw, /Cashier/i)
+
+      await page.getByRole('button', { name: /New bill/i }).first().click()
+      await page.getByLabel('Full name').fill('Mary Tabi')
+      await page.getByRole('radio', { name: 'Female', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Age' }).fill('40')
+      await page.getByRole('button', { name: /Save and open bill/i }).click()
+
+      const billSearch = page.getByRole('combobox').first()
+      await expect(billSearch).toBeVisible({ timeout: 15_000 })
+      await billSearch.fill('General consult')
+      await page.getByRole('option', { name: /General consult/i }).first().click()
+
+      await page.getByRole('button', { name: 'Admit', exact: true }).click()
+      await expect(
+        page.getByRole('heading', { name: /Admit Mary Tabi/i }),
+      ).toBeVisible({ timeout: 15_000 })
+
+      await page.getByRole('radio', { name: /Shared ward/i }).click()
+      await page.getByLabel('Bed').fill('B1')
+      const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000)
+        .toISOString()
+        .slice(0, 10)
+      await page.getByLabel(/Admitted at, date/i).fill(threeDaysAgo)
+      await page.getByLabel('Time', { exact: true }).fill('12:00')
+
+      await page
+        .getByRole('button', { name: /Admit and take a deposit/i })
+        .click()
+      const payDialog = page.getByRole('dialog')
+      await expect(payDialog.getByText(/Take payment/i)).toBeVisible({
+        timeout: 15_000,
+      })
+      const amtInput = payDialog.getByLabel(/Amount/i).first()
+      await amtInput.click()
+      await page.keyboard.press('Control+a')
+      await page.keyboard.type('30000')
+      await payDialog
+        .getByRole('button', { name: /Save and print receipt/i })
+        .click()
+      await expect(page.getByText('Payment saved')).toBeVisible({
+        timeout: 15_000,
+      })
+
+      // Screen should show Total 20,000 (5,000 consult + 15,000 room) and Paid 30,000
+      await expect(page.getByText('20,000 XAF').first()).toBeVisible({
+        timeout: 10_000,
+      })
+
+      // Wait for deposit receipt print
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { __printed: string[] }).__printed.length,
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(1)
+      const depositPaper = await page.evaluate(
+        () => (window as unknown as { __printed: string[] }).__printed[0],
+      )
+      expect(depositPaper).toContain('Shared ward')
+      expect(depositPaper).toContain('15,000')
+      expect(depositPaper).toContain('20,000')
+      expect(depositPaper).toContain('30,000')
+      expect(depositPaper).toContain('10,000 XAF')
+
+      // Close Payment saved dialog
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+
+      // Print bill (marked Not final)
+      await page.getByRole('button', { name: /Print bill/i }).click()
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { __printed: string[] }).__printed.length,
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(2)
+      const notFinalPaper = await page.evaluate(
+        () => (window as unknown as { __printed: string[] }).__printed[1],
+      )
+      expect(notFinalPaper).toMatch(/Not final/i)
+      expect(notFinalPaper).toContain('Shared ward')
+      expect(notFinalPaper).toContain('15,000')
+      expect(notFinalPaper).toContain('20,000')
+      expect(notFinalPaper).toContain('30,000')
+      expect(notFinalPaper).toContain('10,000')
+
+      // Discharge and print final bill
+      await page.getByRole('button', { name: 'Discharge' }).click()
+      await expect(
+        page.getByRole('heading', { name: /Discharge Mary Tabi/i }),
+      ).toBeVisible({ timeout: 15_000 })
+      await page
+        .getByRole('button', { name: /Discharge and print bill/i })
+        .click()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: /Discharge and print bill/i })
+        .click()
+      await expect
+        .poll(
+          () =>
+            page.evaluate(
+              () =>
+                (window as unknown as { __printed: string[] }).__printed.length,
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(3)
+      const finalPaper = await page.evaluate(
+        () => (window as unknown as { __printed: string[] }).__printed[2],
+      )
+      expect(finalPaper).not.toMatch(/Not final/i)
+      expect(finalPaper).toContain('Shared ward')
+      expect(finalPaper).toContain('15,000')
+      expect(finalPaper).toContain('20,000')
+      expect(finalPaper).toContain('30,000')
+      expect(finalPaper).toContain('10,000')
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })
