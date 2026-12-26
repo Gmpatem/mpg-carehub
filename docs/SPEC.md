@@ -14,7 +14,7 @@ Rows marked “Settled” are decided. The others are working defaults, and the 
 | Can the pharmacist add drugs to a bill? | Asked for by Malcom on December 26, 2026: yes, for everyone. The pharmacist can start a list from a paper prescription, for a patient or a walk-in buyer, by scanning or searching what was taken from the shelf. The list goes on the bill at the fixed prices, and the cashier takes the payment. The cashier can still add drugs too. |
 | Can the cashier change a price on a bill? | Settled by Malcom: no. Prices are fixed, and what the patient cannot pay stays as a debt. |
 | Does a payment cover certain items or the whole bill? | Settled by Malcom: the whole bill. A bill is unpaid, part-paid or paid. |
-| Is mobile money connected to MTN or Orange? | No. The cashier records the payment and may type its reference. |
+| Is mobile money connected to MTN or Orange? | Asked for by Malcom on December 26, 2026: the app sends the payment request to the patient’s phone, see Payment request to a phone. The real connections to MTN and Orange come after the first trial, in the hospital’s own name. Until then, the cashier records mobile money by hand and may type its reference. |
 | Do the theatre and wards keep their own drugs? | Settled by Malcom: no. They collect from the pharmacy each time, so the main store and the pharmacy are the only stock places. The pharmacist dispenses to the patient’s visit, and unused items come back as a return. |
 | Who records what was used in an emergency? | Settled by Malcom: the pharmacy records the drugs from the nurse’s paper, and they go on the patient’s bill. By default, the pharmacy also records dressings, gloves and anything else kept in stock, and the cashier adds procedures and other services. |
 | Who can give money back? | Settled by Malcom: the cashier alone, always with a reason. Every refund shows in the daily report. |
@@ -58,6 +58,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `payments` | visit, receipt number, kind (`payment`, `deposit`, `refund` or `correction`), method (`cash`, `mtn_momo` or `orange_money`), amount, reference, corrects payment, reason, taken at (if earlier than typed), device, closing |
 | `cash_closings` | cashier, device, closed at, expected amount for each payment method, corrections of earlier closings for each payment method, counted cash, difference, note |
 | `cash_handovers` | closing, amount received, difference, reason, remark, received by, received at, corrects handover. Never edited or deleted. |
+| `payment_requests` | visit, method, amount, phone (only its first and last digits are synced), state, reason, asked by, device, asked at, answered at, provider, provider’s reference, payment. Written only by the server |
 | `pharmacy_shifts` | pharmacist, device, from, closed at, note. Never edited or deleted. |
 
 `amount` is negative for refunds and for corrections. A refund gives money back. A correction undoes a typing mistake. A payment method is a code checked against the hospital’s own list, not a fixed list in the database.
@@ -102,6 +103,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | Patient | P-0142 | Each computer reserves 200 numbers while online, and more when fewer than 100 are left. A saved number moves the hospital’s counter only when it has the app’s own form and is at most 100,000 ahead |
 | Visit | V-01873 | Same as patients |
 | Receipt | C1-00042 | Device number plus that device’s own counter, saved in the same step as the payment |
+| Receipt of a confirmed payment request | M-00042 | Given by the server when the payment is confirmed |
 
 A computer that loses its local data registers again and gets a new device number.
 
@@ -278,6 +280,19 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 **Take payment.** The amount starts as the full balance and can be lowered. Methods are Cash, MTN MoMo and Orange Money. For cash, typing the amount given shows the change due. Saving prints the receipt, then offers Print again, New bill and Back to Cashier. If the person is also a pharmacist, **Dispense now** appears.
 
 **Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip. Correct saves two entries in one step: one that takes back the whole first payment, and, unless the right amount is 0, a new payment with the right amount and method and its own receipt number, linked to the first and with its time. Correct accepts 0, for money that was never taken or belongs to another patient. A payment that was partly refunded cannot be corrected, only refunded further. Both also work on a payment from a closed day. If two computers offline change the same payment, both entries are saved and flagged.
+
+**Payment request to a phone.** Asked for by Malcom on December 26, 2026. The app asks for the money, the patient confirms on their own phone, and the payment records itself. The flow is in the next build with a pretend provider for the sample hospital. The real connections to MTN and Orange come later.
+
+1. In Take payment, the cashier chooses MTN MoMo or Orange Money. The patient’s phone number is filled in and can be changed, because a relative may pay. The amount is the balance and can be lowered. One bill can be paid partly by cash, partly by MTN and partly by Orange.
+2. **Send request** needs the internet and is never kept for later. The patient sees the request on their phone and types their own PIN there. Nobody types a patient’s PIN into this app, and the app never asks for one.
+3. The states are Waiting, Paid, Refused, No answer and Not possible, with the reason: not enough money, no account for this number, or a limit reached. The cashier can go on with other bills while a request waits.
+4. **Only the provider’s own answer makes a payment.** The server asks the provider for the state. A message that arrives, or a browser, never decides. The server then writes the payment once, with the exact amount and the provider’s reference, and the receipt can be printed at any computer.
+5. **A late answer always counts.** A sent request cannot be called back, so the button says Stop waiting and not Cancel. If the patient confirms after that, or after a page was closed, the payment is still recorded. If the bill was paid by cash meanwhile, it is flagged as paid too much and the cashier gives the money back.
+6. One request at a time for a bill, and never more than the balance. While one is not finished, a second one is refused, so that nobody pays twice.
+7. Without internet, or in a hospital with no connection, the cashier records mobile money by hand, as before.
+8. Reports and the shift report show how much mobile money was confirmed by the provider and how much was typed by hand.
+9. A confirmed payment cannot be changed with Correct, because the money really moved. It is given back with Refund. The app does not send money back to a phone.
+10. The pretend provider works only in a sample hospital, and says on each screen and receipt that it is a test. The database refuses it for any other hospital.
 
 **Close shift.** Each cashier closes their own money when their work ends, at any hour. A closing covers everything since that person’s last closing on that computer, so a shift from evening to morning is one closing, and two shifts in one day are two. The page and the printed summary show the period, from the first payment to the closing. Nobody closes the day: the daily report makes itself for each date, from all cashiers. A night shift therefore shows on two dates in the daily report, and as one closing in Closings. It shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
 
@@ -617,7 +632,7 @@ Chrome 111 or newer is required. Older versions see a clear message instead of a
 
 ### Not in the test version
 
-QR receipts, one-click printing, the local server and mobile money connections. A person’s first login on each computer needs the internet. After that, their PIN works offline.
+QR receipts, one-click printing, the local server and the real connections to MTN and Orange. A person’s first login on each computer needs the internet. After that, their PIN works offline.
 
 ### Room to grow
 
@@ -641,6 +656,8 @@ These are not decided and belong to no stage. Each one notes the usual way in ot
 
 1. **Cash handover:** the first form is decided, see Cash handover under Cashier. To ask: who receives the money, the accountant or the treasurer, how often, for one cashier or several together, and do they sign for it today?
 2. **Writing off a debt:** today a debt stays until it is paid. The usual way is that someone other than the person who takes the money approves it, as in the rules of the [US Indian Health Service](https://www.ihs.gov/ihm/pc/part-5/chapter-1-third-party-revenue-accounts-management-and-internal-controls) and [Duke University](https://finance.duke.edu/accounting/gap/m200-035/). For us: only an Admin who did not take payments on that bill, with a reason, as its own entry that never counts as a payment. Reports show it apart, and the debt stays on record. To ask: who may decide this, and for which reasons?
+
+**Mobile money connections, to ask before they are built.** Does the hospital have a merchant account at MTN and at Orange, in its own name? Who pays the fee of each payment? From MTN: production access to the Collections API for Cameroon, which needs its own forms and company papers. Its public guide says that a patient has 5 minutes to approve, that the state can be asked at any time, and names no way to call a request back. From Orange Cameroon: written confirmation that a merchant can send a request to a customer’s phone, with its documents, time limit and test access. Orange’s public page describes only a payment page on the web. Code from others shows the request to a phone, but Orange does not publish it.
 
 ### After the first trial, do not build yet
 

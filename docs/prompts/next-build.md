@@ -1,8 +1,8 @@
-# Next build: close shift, camera scanning, stock control and Live
+# Next build: close shift, camera scanning, stock control, Live and payment requests
 
 Start only when the 32 numbers of docs/prompts/fixes-and-pharmacy.md are finished and pushed. This builds on them.
 
-Read docs/SPEC.md again: Close shift, The shift report, Cash handover, Close shift for the pharmacist, Inventory, Stock control, Barcode scanner, Scanning with a camera, Reports, Live and the list of ops. Where docs/DESIGN.md or the 32 numbers say something else, this file wins. Use the existing components and look. Do the numbers in order.
+Read docs/SPEC.md again: Close shift, The shift report, Cash handover, Close shift for the pharmacist, Inventory, Stock control, Barcode scanner, Scanning with a camera, Reports, Live, Payment request to a phone and the list of ops. Where docs/DESIGN.md or the 32 numbers say something else, this file wins. Use the existing components and look. Do the numbers in order.
 
 # PART A. CLOSE SHIFT
 
@@ -177,13 +177,49 @@ Read Live in docs/SPEC.md. Build it only from what is saved already: no new tabl
 - New actions come through the sync that exists. Only the new line appears and only its number changes: no loading, no jump of the row being read, no request for the whole list. Actions that arrive late go to the place of their own time.
 - Speed: do not read whole tables on each change. Use an index, also for a hospital with 20,000 patients and a year of payments. When the page is closed, its listeners and timer are gone.
 
-# PART E. FINISHING
+# PART E. PAYMENT REQUEST TO A PHONE
 
-## 22. Sample hospital
+Read Payment request to a phone in docs/SPEC.md. The real MTN and Orange connections are not part of this build. Do not write calls to them, and do not ask for their keys.
+
+## 22. The server side
+
+- New table payment_requests: hospital, visit, method, amount, full phone, state (waiting, paid, refused, no_answer, not_possible), reason, asked by, device, asked at, answered at, last checked at, provider, provider's reference, payment. Only the server writes it. pull_changes sends it without the full phone, only "6 77 .. .. 12". Not sent to a phone for the store.
+- New synced field on clinics: payment_request_methods, a list, empty at first. Only an MPG script can change it. clinic.save and Settings cannot.
+- One new Edge Function, mobile-money, with two actions for a person with payment.record: start and check. It is not an op and never enters the queue of waiting work, so that a request is never sent hours later.
+- start: the browser makes the id. The same id again gives the same answer and never a second request. The server checks the hospital, the role, the visit, that the method is in payment_request_methods, that no other request for this visit is waiting, and that the amount is not above the balance that the server works out. An admitted patient can pay more, as a deposit. It saves the row before it calls the provider.
+- One small interface for a provider, in its own folder: start(request) and state(reference). A provider answers waiting, paid, refused, no_answer, not_possible with a reason, or unknown. Unknown never becomes "failed": the request stays waiting and is asked again. MTN and Orange will be two more files here later. Write a short README there with this rule: a message from a provider only starts a check. The answer of state() decides, and its amount must be the amount asked.
+- When the answer is paid: in one database transaction, lock the request, write the payment once, mark the request paid. The payment has the asked amount, the method, the provider's reference, the person and computer that asked, the time of the answer, and the next number of the hospital's own row M-00001. A unique link from payment to request makes a second payment impossible. All rules after a payment stay, also the flag for paid too much. The database refuses payment.correct for such a payment, with a clear text: "This payment was confirmed by the provider. Use Refund."
+- A payment from a request counts in the next closing of the person who asked, also when that person had closed the shift before the answer. A request that waits never blocks Close shift. The page says "1 payment request still waits. If it is paid, it counts in your next shift."
+- check: asks the provider again for one request, at most every 3 seconds, and saves a changed state. Any computer of a cashier with waiting requests calls it, so an answer is not lost when the first computer is closed. A request without a final answer is asked for 24 hours, less and less often.
+- The pretend provider: it works only when clinics.is_sample is true AND the server has the setting MOBILE_MONEY_TEST=on, which only "pnpm try" and the tests give. A rule in the database also refuses a request or payment with provider "test" in a hospital that is not a sample, and refuses to turn such a hospital from sample to real.
+
+## 23. The screens for the cashier
+
+- Take payment, MTN MoMo or Orange Money, when the hospital has the method in its list and there is internet: "Phone that pays" / "Téléphone qui paie", filled in from the patient and changeable. Changing it does not change the patient. The main button becomes Send request / "Envoyer la demande". A quiet button "Paid already, type it by hand" / "Déjà payé, saisir à la main" opens the form of today.
+- With no internet: "No internet. The request cannot be sent." and the form of today. In a hospital with an empty list, nothing changes from today.
+- The bill must be saved and sent to the server first. If work of this bill still waits to be sent, say "Sending the bill first" and go on by itself.
+- Waiting: amount, method, the short phone, the time since sending, and "The patient confirms with their own PIN on their phone." Close / "Fermer" lets the cashier work on. The bill and Cashier home show "Waiting for the phone, 5,000 XAF", which opens this again.
+- Paid: the row changes by itself, everywhere. If the dialog is open, it shows the same saved dialog as other payments and prints. If not, a short message says "Florence Mokube paid 5,000 XAF" with Print receipt, and nothing prints by itself.
+- Refused, no answer, not possible: one clear line with the reason and what to do, such as "This number has no MTN MoMo account. Choose Orange Money or another number." Buttons: Try again, Pay another way.
+- After 5 minutes without an answer: "No answer yet. The patient can still confirm." Check again and Stop waiting. After Stop waiting, the line stays on the bill until the final answer. A new request for this bill is possible only after a final answer, or after 10 minutes with one question: "The first request can still be paid. Send another one?" For that case the server accepts a second request with this confirmation.
+- Cash while a request waits: "A request for 5,000 XAF still waits. If it is paid too, the bill is paid too much." The person can go on.
+- A bill can be paid with several methods, one after the other. After each part payment, Take payment stays with the new balance.
+- A walk-in sale: the phone is typed, the amount is the full amount. When the request is sent, the sale is saved with the state Waiting for payment, with the same rules as a list from the pharmacy. The pharmacy can give out the drugs when it is paid.
+- Receipt: method, "Confirmed by the provider", its reference and the number M-00042. In Reports, Money, in the shift report and on the Cashier card of Live: mobile money confirmed, and mobile money typed by hand, for each method. Live shows requests sent and their result.
+
+## 24. The test phone, only for the sample hospital
+
+- A page /h/{code}/test-phone, for a person with the Cashier or Admin role, only when the pretend provider is on. In every other hospital the address does not exist. Settings of the sample hospital has a link to it. It can be open in a second window or on a phone.
+- It shows the newest waiting requests as a plain phone message: "Palm Valley Hospital asks for 5,000 XAF. Bill V-01873." Buttons: Confirm, Refuse, Not enough money, and nothing pressed means no answer. Confirm says "On a real phone, the patient types their PIN here." There is no PIN box. A test number ending in 000 has no account.
+- It always says "TEST. No real money moves. Not a page of MTN or Orange." Use no logo and no look of theirs. The cashier's dialog and the receipt also say TEST.
+
+# PART F. FINISHING
+
+## 25. Sample hospital
 
 Add treasurer1, one closing of a night shift (payments from 19:00 to 06:30, closed at 07:00) that still waits, one received with a remark, and one pharmacy shift with a note. Also: one send-out where 2 boxes less arrived, one count with a difference, one delivery to check, one lost item, one supply given to the ward with a name, and three products with real check digits for their barcodes. Write a printable page docs/test-barcodes.html with an ordinary barcode for each of the three and one square code with batch and expiry.
 
-## 23. Tests, with a fixed clock
+## 26. Tests, with a fixed clock
 
 For part A:
 - Payments at 22:00 and 02:00, closed at 07:00: one closing with both, the right period and counts, and each payment on its own date in the day report.
@@ -216,6 +252,15 @@ For part D:
 - With last_seen 20 minutes ago the notice shows. It is read once a minute at most, and not after leaving the page.
 - Totals on the Cashier card equal Reports, Money, for that day.
 - A cashier, pharmacist or storekeeper without a reports role cannot open it, also by typing the address.
+
+For part E:
+- The whole way in two browsers: cashier1 sends a request, the test phone confirms, the bill is paid on both computers without a reload, one payment, one receipt number, right amount.
+- 3,000 cash, then 2,000 MTN, then the rest Orange, on one bill. The totals for each method are right in the shift report and in Money.
+- Double press, the same start twice, and two checks at the same moment: one request and one payment.
+- Closed page while waiting; confirmed after Stop waiting; confirmed after the shift was closed; confirmed after the bill was paid by cash: the payment is saved once, and the last case is flagged as paid too much.
+- Refused, not enough money, no account, no answer, provider answers unknown: no payment.
+- No internet: nothing is sent, then or later. Typing by hand works.
+- In the database: the test provider is refused in a hospital that is not a sample; a person without the Cashier role is refused; another hospital is refused; an amount above the balance is refused; payment.correct is refused; the full phone is not in the answer of pull_changes.
 
 For all parts:
 - Change old tests only where they look for old words, moved lists or the count page before Compare. Say which ones.
