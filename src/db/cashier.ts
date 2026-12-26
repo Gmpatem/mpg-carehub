@@ -613,6 +613,73 @@ export function useQuickAddItems(
   return result ?? []
 }
 
+export interface ClosingPaymentLine {
+  id: string
+  taken_at: string
+  receipt_number: string
+  patientLabel: string
+  method: string
+  kind: PaymentRecord['kind']
+  amount: number
+  reason: string | null
+}
+
+export function useClosingPayments(
+  code: string,
+  clinicId: string,
+  closingId: string | null | undefined,
+): ClosingPaymentLine[] {
+  const normalized = normalizeHospitalCode(code)
+  const valid =
+    isValidHospitalCode(normalized) && Boolean(clinicId) && Boolean(closingId)
+
+  const result = useLiveQuery(async (): Promise<ClosingPaymentLine[]> => {
+    if (!valid || !closingId) return []
+    const db = getHospitalDb(normalized)
+    const pays = await db.payments
+      .where('clinic_id')
+      .equals(clinicId)
+      .filter((p) => p.closing_id === closingId)
+      .toArray()
+    pays.sort(comparePaymentsOrder)
+    if (pays.length === 0) return []
+    const visitIds = Array.from(new Set(pays.map((p) => p.visit_id)))
+    const visits = await db.visits.bulkGet(visitIds)
+    const visitMap = new Map(
+      visits.filter((v): v is VisitRecord => Boolean(v)).map((v) => [v.id, v]),
+    )
+    const ptIds = Array.from(
+      new Set(
+        Array.from(visitMap.values())
+          .map((v) => v.patient_id)
+          .filter((id): id is string => Boolean(id)),
+      ),
+    )
+    const pts = ptIds.length > 0 ? await db.patients.bulkGet(ptIds) : []
+    const ptMap = new Map(
+      pts.filter((p): p is PatientRecord => Boolean(p)).map((p) => [p.id, p]),
+    )
+    return pays.map((p) => {
+      const v = visitMap.get(p.visit_id)
+      const pt = v?.patient_id ? ptMap.get(v.patient_id) : undefined
+      return {
+        id: p.id,
+        taken_at: p.taken_at,
+        receipt_number: p.receipt_number,
+        patientLabel: v?.is_walk_in
+          ? v.buyer_name?.trim() || 'Walk-in'
+          : pt?.full_name || v?.visit_number || '—',
+        method: p.method,
+        kind: p.kind,
+        amount: p.amount,
+        reason: p.reason,
+      }
+    })
+  }, [normalized, valid, clinicId, closingId])
+
+  return result ?? []
+}
+
 export interface EarlierVisitRow {
   visit: VisitRecord
   total: number
