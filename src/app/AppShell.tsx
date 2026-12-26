@@ -595,7 +595,13 @@ export function AppShell({
       timerId = window.setTimeout(lockNow, INACTIVITY_LOCK_MS)
     }
 
-    const events = ['pointerdown', 'keydown', 'input', 'scroll'] as const
+    const events = [
+      'pointerdown',
+      'keydown',
+      'input',
+      'scroll',
+      'mpg-activity',
+    ] as const
     for (const ev of events) {
       window.addEventListener(ev, resetTimer, { passive: true })
     }

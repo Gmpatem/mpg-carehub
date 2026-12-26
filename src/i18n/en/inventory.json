@@ -339,5 +339,24 @@
     "errorPackSize": "Enter at least 2 pieces in a pack.",
     "priceNeeded": "Price needed",
     "addedToast": "{{name}} added."
+  },
+  "camera": {
+    "button": "Scan with camera",
+    "title": "Camera scanner",
+    "changeCamera": "Change camera",
+    "lightOn": "Light on",
+    "lightOff": "Light off",
+    "nextBox": "Next box",
+    "done": "Done",
+    "close": "Close",
+    "loadingReader": "Loading barcode reader...",
+    "hintPointAtBox": "Point the camera at the barcode on the box.",
+    "errorBlocked": "The camera is blocked. Allow it in the settings of the browser, or search by name.",
+    "errorNoCamera": "No camera found on this device. Search by name.",
+    "errorInsecure": "The camera needs a secure (https) address. Search by name.",
+    "errorGeneric": "Could not start the camera. Search by name.",
+    "expiredRefused": "This box is expired. Do not receive or send it.",
+    "earlierExpiryWarn": "{{batch}} expires earlier. Send that one first.",
+    "scanNotFound": "Unknown barcode: {{code}}."
   }
 }

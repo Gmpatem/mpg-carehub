@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  CameraScanButton,
+  CameraScannerPanel,
+} from '@/components/shared/CameraScannerPanel'
 import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
@@ -25,8 +29,10 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
-import { useCountStockData } from '@/db/stock'
+import { findProductUnitByBarcodeForStock, useCountStockData } from '@/db/stock'
+import { useCameraLabels } from '@/features/inventory/useCameraLabels'
 import { formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
+import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeBatchId,
@@ -100,9 +106,54 @@ export function CountStockView() {
   const [newBatchNum, setNewBatchNum] = useState('')
   const [newBatchExp, setNewBatchExp] = useState('')
   const [newBatchErr, setNewBatchErr] = useState('')
+  const cameraLabels = useCameraLabels()
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraProductId, setCameraProductId] = useState<string | null>(null)
+  const [cameraNotFoundCode, setCameraNotFoundCode] = useState<string | null>(
+    null,
+  )
+  const cameraOpenRef = useRef(false)
+  useEffect(() => {
+    cameraOpenRef.current = cameraOpen
+  }, [cameraOpen])
   const { submitting, runLocked } = useSubmitLock()
 
   const data = useCountStockData(normalizedCode, location)
+
+  useEffect(() => {
+    if (!clinicId) return
+    return registerScannerClaim({
+      onScan: (event) => {
+        if (!event.ok) return
+        void findProductUnitByBarcodeForStock(normalizedCode, event.code).then(
+          (hit) => {
+            if (!hit) {
+              if (cameraOpenRef.current) {
+                setCameraNotFoundCode(event.code)
+                setCameraProductId(null)
+              }
+              appFeedback.showScan({
+                kind: 'bad',
+                title: t('inventory:camera.scanNotFound', {
+                  code: event.code,
+                }),
+              })
+              return
+            }
+            const label = [hit.product.name, hit.product.strength]
+              .filter(Boolean)
+              .join(' ')
+            setQuery(hit.product.name)
+            if (cameraOpenRef.current) {
+              setCameraNotFoundCode(null)
+              setCameraProductId(hit.product.id)
+            }
+            appFeedback.showScan({ kind: 'ok', title: label })
+          },
+        )
+      },
+    })
+  }, [clinicId, normalizedCode, t])
 
   const draftLoadedRef = useRef('')
   useEffect(() => {
@@ -348,15 +399,123 @@ export function CountStockView() {
                 ]}
               />
             </div>
-            <SearchBox
-              label={t('inventory:count.searchLabel')}
-              placeholder={t('inventory:count.searchPlaceholder')}
-              value={query}
-              onChange={setQuery}
-              results={[]}
-              onSelect={() => undefined}
-              emptyText={t('inventory:emptyTitle')}
-              clearOnSelect={false}
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-52 flex-1">
+                <SearchBox
+                  label={t('inventory:count.searchLabel')}
+                  placeholder={t('inventory:count.searchPlaceholder')}
+                  value={query}
+                  onChange={setQuery}
+                  results={[]}
+                  onSelect={() => undefined}
+                  emptyText={t('inventory:emptyTitle')}
+                  clearOnSelect={false}
+                />
+              </div>
+              <CameraScanButton
+                label={t('inventory:camera.button')}
+                onClick={() => {
+                  setCameraOpen((prev) => !prev)
+                  setCameraProductId(null)
+                  setCameraNotFoundCode(null)
+                }}
+              />
+            </div>
+            <CameraScannerPanel
+              open={cameraOpen}
+              paused={Boolean(cameraProductId || cameraNotFoundCode)}
+              onDetected={(raw) => {
+                submitExternalScan(raw)
+              }}
+              onClose={() => {
+                setCameraOpen(false)
+                setCameraProductId(null)
+                setCameraNotFoundCode(null)
+              }}
+              onNextBox={() => {
+                setCameraProductId(null)
+                setCameraNotFoundCode(null)
+              }}
+              onDone={() => {
+                setCameraOpen(false)
+                setCameraProductId(null)
+                setCameraNotFoundCode(null)
+              }}
+              labels={cameraLabels}
+              result={
+                cameraNotFoundCode ? (
+                  <Notice
+                    tone="warn"
+                    title={t('inventory:camera.scanNotFound', {
+                      code: cameraNotFoundCode,
+                    })}
+                  />
+                ) : cameraProductId ? (
+                  (() => {
+                    const productBatches = (data ?? []).filter(
+                      (r) => r.product.id === cameraProductId,
+                    )
+                    if (productBatches.length === 0) return null
+                    const first = productBatches[0]
+                    return (
+                      <div className="flex flex-col gap-2">
+                        <BodyText weight="semibold">
+                          {[first.product.name, first.product.strength]
+                            .filter(Boolean)
+                            .join(' ')}
+                        </BodyText>
+                        {productBatches.map((b) => {
+                          const cur = counts[b.batch.id]?.countedStr ?? ''
+                          const bLabel = b.batch.is_not_known
+                            ? t('inventory:product.notKnown')
+                            : [
+                                b.batch.batch_number,
+                                b.batch.expiry_date
+                                  ? formatExpiryMonthYear(b.batch.expiry_date)
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join(', ')
+                          return (
+                            <div
+                              key={b.batch.id}
+                              className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <HelpText>{bLabel || '—'}</HelpText>
+                              <InlineTextInput
+                                width="sm"
+                                inputMode="numeric"
+                                align="right"
+                                ariaLabel={`${first.product.name} ${bLabel}`}
+                                value={cur}
+                                onChange={(val) => {
+                                  const clean = val.replace(/\D+/g, '')
+                                  const nextCounts = { ...counts }
+                                  if (clean === '') {
+                                    delete nextCounts[b.batch.id]
+                                  } else {
+                                    nextCounts[b.batch.id] = {
+                                      countedStr: clean,
+                                      expectedAtType: b.appQty,
+                                    }
+                                  }
+                                  setCounts(nextCounts)
+                                  persistDraft(
+                                    location,
+                                    note,
+                                    nextCounts,
+                                    extras,
+                                  )
+                                }}
+                              />
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )
+                  })()
+                ) : null
+              }
             />
             <Choice
               ariaLabel={t('inventory:count.title')}

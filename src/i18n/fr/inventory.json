@@ -339,5 +339,24 @@
     "errorPackSize": "Saisissez au moins 2 pièces par paquet.",
     "priceNeeded": "Prix manquant",
     "addedToast": "{{name}} ajouté."
+  },
+  "camera": {
+    "button": "Scanner avec la caméra",
+    "title": "Scanner caméra",
+    "changeCamera": "Changer de caméra",
+    "lightOn": "Allumer la lumière",
+    "lightOff": "Éteindre la lumière",
+    "nextBox": "Boîte suivante",
+    "done": "Terminé",
+    "close": "Fermer",
+    "loadingReader": "Chargement du lecteur...",
+    "hintPointAtBox": "Pointez la caméra vers le code-barres de la boîte.",
+    "errorBlocked": "La caméra est bloquée. Autorisez-la dans les paramètres du navigateur, ou cherchez par nom.",
+    "errorNoCamera": "Aucune caméra trouvée sur cet appareil. Cherchez par nom.",
+    "errorInsecure": "La caméra demande une adresse sécurisée (https). Cherchez par nom.",
+    "errorGeneric": "Impossible de démarrer la caméra. Cherchez par nom.",
+    "expiredRefused": "Cette boîte est périmée. Ne la réceptionnez pas et ne l'envoyez pas.",
+    "earlierExpiryWarn": "{{batch}} expire plus tôt. Envoyez celui-là en premier.",
+    "scanNotFound": "Code-barres inconnu : {{code}}."
   }
 }

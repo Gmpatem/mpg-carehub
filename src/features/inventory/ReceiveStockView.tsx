@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  CameraScanButton,
+  CameraScannerPanel,
+} from '@/components/shared/CameraScannerPanel'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
@@ -32,7 +36,8 @@ import {
 } from '@/db/stock'
 import type { ProductUnitRecord } from '@/db/types'
 import { todayIsoDateInTimeZone } from '@/lib/format'
-import { registerScannerClaim } from '@/lib/scanner'
+import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
+import { useCameraLabels } from '@/features/inventory/useCameraLabels'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeBatchId,
@@ -118,6 +123,17 @@ export function ReceiveStockView() {
   const [formError, setFormError] = useState('')
   const [showErrors, setShowErrors] = useState(false)
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null)
+  const cameraLabels = useCameraLabels()
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraLineId, setCameraLineId] = useState<string | null>(null)
+  const [cameraExpiredMsg, setCameraExpiredMsg] = useState<string | null>(null)
+  const [cameraUnknownCode, setCameraUnknownCode] = useState<string | null>(
+    null,
+  )
+  const cameraOpenRef = useRef(false)
+  useEffect(() => {
+    cameraOpenRef.current = cameraOpen
+  }, [cameraOpen])
   const [unknownSearch, setUnknownSearch] = useState('')
   const [newProductOpen, setNewProductOpen] = useState(false)
   const [newProductBarcode, setNewProductBarcode] = useState<string | null>(
@@ -230,7 +246,9 @@ export function ReceiveStockView() {
             )
           : -1
         let next: ReceiveLineDraft[]
+        let focusLineId: string
         if (matchIdx >= 0) {
+          focusLineId = prev[matchIdx].lineId
           const curQty = Math.trunc(
             Number(prev[matchIdx].qtyStr.replace(/\D+/g, '') || '0'),
           )
@@ -247,6 +265,7 @@ export function ReceiveStockView() {
           })
         } else {
           const newLineId = crypto.randomUUID()
+          focusLineId = newLineId
           next = [
             ...prev,
             {
@@ -268,25 +287,33 @@ export function ReceiveStockView() {
               kind: 'ok',
               title: t('inventory:receive.scanAdded', { name: displayName }),
             })
-            globalThis.setTimeout(() => {
-              const targetField = cleanBatch
-                ? t('inventory:receive.columns.quantity')
-                : t('inventory:receive.columns.batch')
-              const targetLabel = `${displayName} ${targetField}`.toLowerCase()
-              const inputs = Array.from(
-                document.querySelectorAll<HTMLInputElement>(
-                  'input[aria-label]',
-                ),
-              )
-              const el = inputs.find(
-                (inp) =>
-                  (inp.getAttribute('aria-label') ?? '').toLowerCase() ===
-                  targetLabel,
-              )
-              el?.focus()
-              el?.select()
-            }, 30)
+            if (!cameraOpenRef.current) {
+              globalThis.setTimeout(() => {
+                const targetField = cleanBatch
+                  ? t('inventory:receive.columns.quantity')
+                  : t('inventory:receive.columns.batch')
+                const targetLabel =
+                  `${displayName} ${targetField}`.toLowerCase()
+                const inputs = Array.from(
+                  document.querySelectorAll<HTMLInputElement>(
+                    'input[aria-label]',
+                  ),
+                )
+                const el = inputs.find(
+                  (inp) =>
+                    (inp.getAttribute('aria-label') ?? '').toLowerCase() ===
+                    targetLabel,
+                )
+                el?.focus()
+                el?.select()
+              }, 30)
+            }
           }
+        }
+        if (cameraOpenRef.current && scanMeta?.fromScan) {
+          setCameraLineId(focusLineId)
+          setCameraExpiredMsg(null)
+          setCameraUnknownCode(null)
         }
         persistDraft(supplier, invoice, docDate, next)
         return next
@@ -311,12 +338,30 @@ export function ReceiveStockView() {
             if (!hit) {
               setUnknownBarcode(event.code)
               setUnknownSearch('')
+              if (cameraOpenRef.current) {
+                setCameraUnknownCode(event.code)
+                setCameraLineId(null)
+                setCameraExpiredMsg(null)
+              }
               appFeedback.showScan({
                 kind: 'bad',
                 title: t('inventory:receive.scanUnknown', {
                   code: event.code,
                 }),
               })
+              return
+            }
+            if (
+              event.expiryDate &&
+              isExpiryPassed(event.expiryDate, todayIso)
+            ) {
+              const msg = t('inventory:camera.expiredRefused')
+              if (cameraOpenRef.current) {
+                setCameraExpiredMsg(msg)
+                setCameraLineId(null)
+                setCameraUnknownCode(null)
+              }
+              appFeedback.showScan({ kind: 'bad', title: msg })
               return
             }
             addProductLine(
@@ -547,18 +592,159 @@ export function ReceiveStockView() {
                     { value: 'type', label: t('inventory:receive.modeType') },
                   ]}
                 />
-                <Button
-                  type="button"
-                  variant="other"
-                  size="sm"
-                  onClick={() => {
-                    setNewProductBarcode(null)
-                    setNewProductOpen(true)
-                  }}
-                >
-                  {t('inventory:receive.addNewProduct')}
-                </Button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <CameraScanButton
+                    label={t('inventory:camera.button')}
+                    size="sm"
+                    onClick={() => {
+                      setCameraOpen((prev) => !prev)
+                      setCameraLineId(null)
+                      setCameraExpiredMsg(null)
+                      setCameraUnknownCode(null)
+                    }}
+                  />
+                  <Button
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() => {
+                      setNewProductBarcode(null)
+                      setNewProductOpen(true)
+                    }}
+                  >
+                    {t('inventory:receive.addNewProduct')}
+                  </Button>
+                </div>
               </div>
+              <CameraScannerPanel
+                open={cameraOpen}
+                paused={Boolean(
+                  cameraLineId || cameraExpiredMsg || cameraUnknownCode,
+                )}
+                onDetected={(raw) => {
+                  submitExternalScan(raw)
+                }}
+                onClose={() => {
+                  setCameraOpen(false)
+                  setCameraLineId(null)
+                  setCameraExpiredMsg(null)
+                  setCameraUnknownCode(null)
+                }}
+                onNextBox={() => {
+                  setCameraLineId(null)
+                  setCameraExpiredMsg(null)
+                  setCameraUnknownCode(null)
+                }}
+                onDone={() => {
+                  setCameraOpen(false)
+                  setCameraLineId(null)
+                  setCameraExpiredMsg(null)
+                  setCameraUnknownCode(null)
+                }}
+                labels={cameraLabels}
+                result={
+                  cameraExpiredMsg ? (
+                    <Notice tone="bad" title={cameraExpiredMsg} />
+                  ) : cameraUnknownCode ? (
+                    <Notice
+                      tone="warn"
+                      title={t('inventory:camera.scanNotFound', {
+                        code: cameraUnknownCode,
+                      })}
+                    />
+                  ) : (
+                    (() => {
+                      const activeLine = lines.find(
+                        (l) => l.lineId === cameraLineId,
+                      )
+                      if (!activeLine) return null
+                      const parsedExp = activeLine.expiryStr
+                        ? parseExpiryMonthYear(activeLine.expiryStr)
+                        : null
+                      const expired = Boolean(
+                        parsedExp?.ok &&
+                        isExpiryPassed(parsedExp.isoDate, todayIso),
+                      )
+                      return (
+                        <div className="flex flex-col gap-2">
+                          <BodyText weight="semibold">
+                            {activeLine.name}
+                          </BodyText>
+                          {expired ? (
+                            <Notice
+                              tone="bad"
+                              title={t('inventory:camera.expiredRefused')}
+                            />
+                          ) : null}
+                          {activeLine.batchFromScan ||
+                          activeLine.expiryFromScan ? (
+                            <HelpText>
+                              {t('inventory:receive.fromScanHint')}
+                            </HelpText>
+                          ) : null}
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                            <InlineSelect
+                              ariaLabel={`${activeLine.name} ${t('inventory:receive.columns.unit')}`}
+                              value={activeLine.unitId}
+                              options={activeLine.units.map((u) => ({
+                                value: u.id,
+                                label:
+                                  u.size > 1 ? `${u.name} (${u.size})` : u.name,
+                              }))}
+                              onChange={(val) =>
+                                updateLine(activeLine.lineId, { unitId: val })
+                              }
+                            />
+                            <Field
+                              label={t('inventory:receive.columns.quantity')}
+                              type="number-formatted"
+                              autoFocus={Boolean(activeLine.batchNumber)}
+                              value={activeLine.qtyStr}
+                              onChange={(val) =>
+                                updateLine(activeLine.lineId, {
+                                  qtyStr: val.replace(/\D+/g, ''),
+                                })
+                              }
+                            />
+                            <Field
+                              label={t('inventory:receive.columns.batch')}
+                              autoFocus={!activeLine.batchNumber}
+                              value={activeLine.batchNumber}
+                              onChange={(val) =>
+                                updateLine(activeLine.lineId, {
+                                  batchNumber: val,
+                                  batchFromScan: false,
+                                })
+                              }
+                            />
+                            <Field
+                              label={t('inventory:receive.columns.expiry')}
+                              placeholder={t('inventory:expiryPlaceholder')}
+                              value={activeLine.expiryStr}
+                              onChange={(val) =>
+                                updateLine(activeLine.lineId, {
+                                  expiryStr: val,
+                                  expiryFromScan: false,
+                                })
+                              }
+                            />
+                            <Field
+                              label={t('inventory:receive.columns.cost')}
+                              type="number-formatted"
+                              value={activeLine.costStr}
+                              onChange={(val) =>
+                                updateLine(activeLine.lineId, {
+                                  costStr: val.replace(/\D+/g, ''),
+                                })
+                              }
+                            />
+                          </div>
+                        </div>
+                      )
+                    })()
+                  )
+                }
+              />
               {inputMode === 'scan' ? (
                 <div className="flex min-h-11 items-center px-1">
                   <HelpText>{t('inventory:receive.scanHint')}</HelpText>
