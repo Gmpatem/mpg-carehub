@@ -1505,10 +1505,29 @@ export async function seedFilledSampleHospital({
           expiry_date: countDrug.expDate,
           movement_id: randomUUID(),
           expected_quantity: countDrug.pharmQty,
+          first_counted_quantity: Math.max(0, countDrug.pharmQty - 2),
           counted_quantity: Math.max(0, countDrug.pharmQty - 2),
+          reason: 'given_without_record',
           is_not_known: false,
         },
       ],
+    },
+  }
+  const lostOp = {
+    op_id: randomUUID(),
+    type: 'stock.remove',
+    device_id: devStore1.id,
+    created_at: daysAgoIso(3, 16, 0),
+    payload: {
+      document_id: randomUUID(),
+      movement_id: randomUUID(),
+      product_id: drugRecords[0].id,
+      batch_id: drugRecords[0].batchId,
+      location: 'store',
+      quantity: 5,
+      reason: 'lost',
+      doc_date: daysAgoDate(3),
+      note: 'Missing after weekend clinic',
     },
   }
   // Extra second batch in pharmacy for Gloves (16) and Amoxicillin (1)
@@ -1519,6 +1538,21 @@ export async function seedFilledSampleHospital({
     { d: amox, batch: 'AMX-B2', exp: monthsFromNowEndIso(18), qty: 200 },
   ]
   const extraDeliveryDocId = randomUUID()
+  const extraTransferDocId = randomUUID()
+  const extraGlovesBatchId = computeBatchId(
+    clinicId,
+    gloves.id,
+    'GLV-B2',
+    extraBatches[0].exp,
+    false,
+  )
+  const extraAmoxBatchId = computeBatchId(
+    clinicId,
+    amox.id,
+    'AMX-B2',
+    extraBatches[1].exp,
+    false,
+  )
   const extraBatchOps = [
     {
       op_id: randomUUID(),
@@ -1583,20 +1617,14 @@ export async function seedFilledSampleHospital({
       device_id: devStore1.id,
       created_at: daysAgoIso(8, 12, 0),
       payload: {
-        document_id: randomUUID(),
+        document_id: extraTransferDocId,
         direction: 'to_pharmacy',
         doc_date: daysAgoDate(8),
         note: 'Stocking second batches in pharmacy',
         lines: [
           {
             product_id: gloves.id,
-            batch_id: computeBatchId(
-              clinicId,
-              gloves.id,
-              'GLV-B2',
-              extraBatches[0].exp,
-              false,
-            ),
+            batch_id: extraGlovesBatchId,
             out_movement_id: randomUUID(),
             in_movement_id: randomUUID(),
             quantity: 30,
@@ -1604,13 +1632,7 @@ export async function seedFilledSampleHospital({
           },
           {
             product_id: amox.id,
-            batch_id: computeBatchId(
-              clinicId,
-              amox.id,
-              'AMX-B2',
-              extraBatches[1].exp,
-              false,
-            ),
+            batch_id: extraAmoxBatchId,
             out_movement_id: randomUUID(),
             in_movement_id: randomUUID(),
             quantity: 100,
@@ -1621,12 +1643,133 @@ export async function seedFilledSampleHospital({
     },
   ]
 
+  const todayTransferDocId = randomUUID()
+  const todayTransferOp = {
+    op_id: randomUUID(),
+    type: 'stock.transfer',
+    device_id: devStore1.id,
+    created_at: daysAgoIso(0, 8, 30),
+    payload: {
+      document_id: todayTransferDocId,
+      direction: 'to_pharmacy',
+      doc_date: daysAgoDate(0),
+      note: 'Morning restock waiting confirmation',
+      lines: [
+        {
+          product_id: drugRecords[0].id,
+          batch_id: drugRecords[0].batchId,
+          out_movement_id: randomUUID(),
+          in_movement_id: randomUUID(),
+          quantity: 10,
+          is_not_known: false,
+        },
+      ],
+    },
+  }
+
   await pushBatch(
     store1,
     hospitalCode,
-    [receiveOp, transferOp, giveOp, removeOp, countOp, ...extraBatchOps],
+    [
+      receiveOp,
+      transferOp,
+      giveOp,
+      removeOp,
+      countOp,
+      lostOp,
+      ...extraBatchOps,
+      todayTransferOp,
+    ],
     'stock',
   )
+
+  // Confirm older send-outs: 43d ago arrived in full; 8d ago arrived with 2 fewer gloves (28 of 30)
+  await pushBatch(
+    pharmacist1,
+    hospitalCode,
+    [
+      {
+        op_id: randomUUID(),
+        type: 'stock.confirm_transfer',
+        device_id: devPharm1.id,
+        created_at: daysAgoIso(43, 12, 0),
+        payload: {
+          document_id: transferOp.payload.document_id,
+          note: 'All arrived',
+          lines: transferOp.payload.lines.map((l) => ({
+            product_id: l.product_id,
+            batch_id: l.batch_id,
+            sent_quantity: l.quantity,
+            arrived_quantity: l.quantity,
+          })),
+        },
+      },
+      {
+        op_id: randomUUID(),
+        type: 'stock.confirm_transfer',
+        device_id: devPharm1.id,
+        created_at: daysAgoIso(8, 13, 0),
+        payload: {
+          document_id: extraTransferDocId,
+          note: '2 gloves fewer than sent',
+          lines: [
+            {
+              product_id: gloves.id,
+              batch_id: extraGlovesBatchId,
+              sent_quantity: 30,
+              arrived_quantity: 28,
+              out_movement_id: randomUUID(),
+              in_movement_id: randomUUID(),
+            },
+            {
+              product_id: amox.id,
+              batch_id: extraAmoxBatchId,
+              sent_quantity: 100,
+              arrived_quantity: 100,
+            },
+          ],
+        },
+      },
+    ],
+    'confirm-old-transfers',
+  )
+
+  // 2 checked items in Stock checks (1 ok, 1 problem)
+  if (accountant1) {
+    await pushBatch(
+      accountant1,
+      hospitalCode,
+      [
+        {
+          op_id: randomUUID(),
+          type: 'stock.check',
+          device_id: devStore1.id,
+          created_at: daysAgoIso(2, 10, 0),
+          payload: {
+            id: randomUUID(),
+            target_kind: 'delivery',
+            target_id: receiveOp.payload.document_id,
+            verdict: 'ok',
+            remark: 'Matched invoice FMS-2214',
+          },
+        },
+        {
+          op_id: randomUUID(),
+          type: 'stock.check',
+          device_id: devStore1.id,
+          created_at: daysAgoIso(2, 10, 15),
+          payload: {
+            id: randomUUID(),
+            target_kind: 'remove',
+            target_id: removeOp.payload.document_id,
+            verdict: 'problem',
+            remark: 'Missing broken-vial photo — please check with store.',
+          },
+        },
+      ],
+      'stock-checks',
+    )
+  }
 
   // 1 open request from pharmacy to store
   await pushBatch(
@@ -2054,7 +2197,12 @@ export async function seedFilledSampleHospital({
         id: closingId,
         closed_at: closedAt,
         counted_cash: counted,
-        note: delta !== 0 ? 'Change error' : null,
+        note:
+          daysAgo === 1
+            ? 'Night shift waiting handover'
+            : delta !== 0
+              ? 'Change error'
+              : null,
         payment_ids: pmts.map((p) => p.id),
       },
     })
@@ -2129,6 +2277,90 @@ export async function seedFilledSampleHospital({
       handoverOps[0].payload.remark = 'Counted together, all bills clean.'
     }
     await pushBatch(accountant1, hospitalCode, handoverOps, 'handovers')
+  }
+
+  // Ensure cash_handover_from lies before the oldest closing so older closings show Received/Waiting, never a dash
+  await adminClient
+    .from('clinics')
+    .update({
+      cash_handover_from: daysAgoIso(60, 0, 0),
+      payment_request_methods: ['mtn_momo', 'orange_money'],
+    })
+    .eq('id', clinicId)
+
+  // Seed 1 waiting + 1 refused payment request on recent unpaid visits
+  const [{ data: unpaidVisitRows }, { data: cashier1Row }] = await Promise.all([
+    adminClient
+      .from('visits')
+      .select('id, created_by')
+      .eq('clinic_id', clinicId)
+      .order('opened_at', { ascending: false })
+      .limit(10),
+    adminClient
+      .from('staff')
+      .select('id')
+      .eq('clinic_id', clinicId)
+      .eq('username', 'cashier1')
+      .single(),
+  ])
+  if (unpaidVisitRows && unpaidVisitRows.length >= 2 && cashier1Row?.id) {
+    const cashier1StaffId = cashier1Row.id
+    const { data: clinicSeqRow } = await adminClient
+      .from('clinics')
+      .select('last_seq')
+      .eq('id', clinicId)
+      .single()
+    const nextSeq = Number(clinicSeqRow?.last_seq ?? 1) + 1
+    const waitingAskedAt = new Date(Date.now() - 18 * 60_000).toISOString()
+    const refusedAskedAt = new Date(Date.now() - 45 * 60_000).toISOString()
+    const refusedAnsweredAt = new Date(Date.now() - 44 * 60_000).toISOString()
+    const { error: preqErr } = await adminClient
+      .from('payment_requests')
+      .insert([
+        {
+          id: randomUUID(),
+          clinic_id: clinicId,
+          visit_id: unpaidVisitRows[0].id,
+          method: 'mtn_momo',
+          amount: 2500,
+          phone: '670000111',
+          state: 'waiting',
+          asked_by: cashier1StaffId,
+          device_id: devCash1.id,
+          asked_at: waitingAskedAt,
+          last_checked_at: waitingAskedAt,
+          provider: 'test',
+          provider_ref: 'TEST-SEED-WAIT',
+          created_by: cashier1StaffId,
+          created_at: waitingAskedAt,
+          seq: nextSeq,
+        },
+        {
+          id: randomUUID(),
+          clinic_id: clinicId,
+          visit_id: unpaidVisitRows[1].id,
+          method: 'orange_money',
+          amount: 3000,
+          phone: '690000222',
+          state: 'refused',
+          reason: null,
+          asked_by: cashier1StaffId,
+          device_id: devCash1.id,
+          asked_at: refusedAskedAt,
+          answered_at: refusedAnsweredAt,
+          last_checked_at: refusedAnsweredAt,
+          provider: 'test',
+          provider_ref: 'TEST-SEED-REF',
+          created_by: cashier1StaffId,
+          created_at: refusedAskedAt,
+          seq: nextSeq + 1,
+        },
+      ])
+    if (preqErr) throw preqErr
+    await adminClient
+      .from('clinics')
+      .update({ last_seq: nextSeq + 1 })
+      .eq('id', clinicId)
   }
 
   // One pharmacy shift with a note for the next pharmacist
