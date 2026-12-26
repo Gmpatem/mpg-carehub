@@ -11,7 +11,7 @@ Rows marked “Settled” are decided. The others are working defaults, and the 
 | --- | --- |
 | Can the pharmacy give out drugs on an unpaid outpatient bill? | Settled by Malcom: payment must never hold up care. The pharmacy sees a warning and continues. A hospital can choose “block” for ordinary outpatients, but never for emergencies or admitted patients. |
 | How are room nights charged? | Settled by Malcom: each hospital chooses in Settings. It can charge per night, with the discharge day free, or per day, including the discharge day. New hospitals start with per night. The least is always one charge. |
-| Can the pharmacist add drugs to a bill? | Only for admitted and emergency patients. The cashier adds drugs for ordinary outpatients. |
+| Can the pharmacist add drugs to a bill? | Asked for by Malcom on December 26, 2026: yes, for everyone. The pharmacist can start a list from a paper prescription, for a patient or a walk-in buyer, by scanning or searching what was taken from the shelf. The list goes on the bill at the fixed prices, and the cashier takes the payment. The cashier can still add drugs too. |
 | Can the cashier change a price on a bill? | Settled by Malcom: no. Prices are fixed, and what the patient cannot pay stays as a debt. |
 | Does a payment cover certain items or the whole bill? | Settled by Malcom: the whole bill. A bill is unpaid, part-paid or paid. |
 | Is mobile money connected to MTN or Orange? | No. The cashier records the payment and may type its reference. |
@@ -111,7 +111,7 @@ The server checks every action. Hiding a button is only for tidiness.
 | Admit, change bed, discharge, undo a discharge | Yes |  |  |  |  |
 | Close the cash day | Yes |  |  |  |  |
 | Dispense and take returns |  | Yes |  |  |  |
-| Open an emergency visit, or add drugs to an admitted or emergency patient’s bill |  | Yes |  |  |  |
+| Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |
 | Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |
 | Open reports and the activity log |  |  |  | Yes | Yes |
 | Resolve flagged issues |  |  |  |  | Yes |
@@ -177,13 +177,13 @@ Every button that changes something creates one action, called an op. The app ap
 
 | Op | Role | What it does |
 | --- | --- | --- |
-| `patient.create`, `patient.update` | Cashier | Adds or edits a patient |
-| `visit.open` | Cashier | Opens a visit, with its first items if any. A pharmacist can also open one, but only as an emergency, for an existing or unknown patient. For an unknown patient, this op also creates the placeholder patient |
+| `patient.create`, `patient.update` | Cashier | Adds or edits a patient. A pharmacist can add one, but not edit |
+| `visit.open` | Cashier | Opens a visit, with its first items if any. A pharmacist can also open one, as a list, a walk-in list or an emergency, with drugs and stock items only. For an unknown patient in an emergency, this op also creates the placeholder patient |
 | `visit.move` | Cashier | Moves an unknown patient’s visit or a walk-in sale to a person’s record |
 | `visit.admit` | Cashier | Sets the admission time and first bed. The time can be earlier than now, never later |
 | `visit.change_bed` | Cashier | Ends one bed stay and starts another, now or earlier, but not before the current bed began. At exactly that time, it replaces the current bed |
 | `visit.discharge` | Cashier | Ends the stay at the time the patient left and writes the room charges as bill items. A second op, visit.undo_discharge, takes a reason, cancels those room charges and opens the last bed again. It is refused if the patient has been admitted again on another visit. Both are built in Stage 6 |
-| `bill.add_items`, `bill.cancel_item` | Cashier | Adds items, or cancels one with a reason |
+| `bill.add_items`, `bill.cancel_item` | Cashier, Pharmacist | Adds items, or cancels one with a reason. A pharmacist adds only drugs and stock items, and cancels one only if it was not given out and nothing has been paid on that bill |
 | `bill.take_off_return` | Cashier | Takes items that were returned or never given out off the bill with a minus line. Built in Stage 5 |
 | `op.set_aside` | Admin | Closes a rejected change that will not be sent again, with a reason |
 | `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
@@ -248,7 +248,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Late items.** The cashier can open any older or discharged visit and add items used earlier, with the time they were given. Any new balance becomes a debt.
 
-**Walk-in sale.** On the New patient page, the cashier can choose **Walk-in sale**. It opens a bill with no patient record, for drugs and other stock items only, and the buyer’s name is optional. It must be paid in full, because a debt needs a name, so Pay later and Admit are not shown. If the person turns out to need care or credit, the cashier adds their details and it becomes a normal bill. The pharmacy sees it as “Walk-in” with its receipt number, only after it is paid. Walk-in sales never appear in the patient list.
+**Walk-in sale.** On the New patient page, the cashier can choose **Walk-in sale**. It opens a bill with no patient record, for drugs and other stock items only, and the buyer’s name is optional. It must be paid in full, because a debt needs a name, so Pay later and Admit are not shown. If the person turns out to need care or credit, the cashier adds their details and it becomes a normal bill. The pharmacy sees it as “Walk-in” with its receipt number after it is paid. A walk-in list started in the pharmacy waits on Cashier home as “Waiting for payment”. The cashier opens it and takes the full payment. Walk-in sales never appear in the patient list.
 
 **Bill.** The patient is at the top, with any older debt shown. One search box finds services and drugs, and shows price and pharmacy stock. Enter adds an item with quantity 1. The right side shows total, paid and balance in large numbers. Buttons: **Take payment**, **Admit**, **Print bill**. If the patient already has an open visit, New bill continues it. A long bill can be seen by item or day by day, and prints as it is shown. While the patient is admitted, the paper says that it is not the final bill.
 
@@ -272,11 +272,30 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 ### Pharmacy
 
+- **New list:** see “A list started in the pharmacy” below.
 - **Waiting list:** bills with drugs left to give, newest activity first, marked Paid, Part-paid or Unpaid. It updates by itself. Search also finds a receipt or patient number, and bills with everything given. An emergency stays in the list for 24 hours after it was opened, also with nothing left to give, so the nurse’s paper can be entered later.
-- **Dispense:** shows each drug, quantity left, and the batch and expiry the system chose. The main button is **Dispense all**, and quantities can be lowered.
+- **Dispense:** shows each drug, quantity left, and the batch and expiry the system chose. If the pharmacist took another box, they pick its batch in that row, and the stock of that batch goes down. An expired batch cannot be picked. The main button is **Dispense all**, and quantities can be lowered.
 - **Unpaid outpatient bills:** warned or blocked, following the hospital’s setting. Block applies while the bill has any balance left.
 - **Admitted patients:** the list shows room, bed and drugs to give, without money. The pharmacist can search a drug, add it to the bill and dispense it in one step. A cashier who adds a drug for an admitted patient sees the same notice as for an emergency, and can continue.
 - **Return:** choose a past dispense, a quantity and a reason, and answer “Can it be used again?”. With No, it comes off the patient as usual but does not go back into stock. The screen shows how many already came back, and no more than the rest can be taken back. If two offline computers together take back too many, both are saved and flagged.
+
+**A list started in the pharmacy.** For a patient or buyer who comes with a paper prescription.
+
+1. The pharmacist takes the items from the shelf, presses **New list** on the Pharmacy page, or simply scans the first item there, and scans or searches each item. This covers drugs and supplies such as syringes and gloves.
+2. Each row shows the item, the unit, the quantity, the price, what the pharmacy has, and which batch to take first.
+3. The pharmacist chooses who it is for: a patient, found or newly registered with the same four fields as at the cashier, or a walk-in buyer with an optional name. A patient’s list goes on the open bill, as New bill does. For an admitted or emergency patient, the Dispense page opens with the items, and they are given now.
+4. **Send to cashier** saves the list. The prices are the fixed ones. The bill appears on Cashier home, and in the pharmacy’s waiting list as Unpaid, or Waiting for payment for a walk-in buyer.
+5. After the payment, the pharmacist opens it and gives the items out. Stock goes down then, and never when the list is made.
+6. A patient’s unpaid list follows the hospital’s setting: warn, or block. A walk-in list is given out only when it is paid in full. If the pharmacy computer is offline, it cannot see the payment, so it asks the pharmacist to look at the receipt and lets them continue.
+7. If the pharmacy computer is offline when the list is made, the cashier cannot see it. For a walk-in buyer, the page says so and does not send it: the pharmacist writes the items on the paper, and the cashier makes the bill. A patient’s list can be saved and is sent later.
+8. Someone who is both Pharmacist and Cashier sees **Take payment** on the same page, then Dispense now.
+9. A walk-in list counts in no debt, billed amount or report until it is paid. If it is not paid by the end of the next day, it leaves both lists. A pharmacist can remove a wrong item while nothing is paid.
+
+**Selling part of a box.**
+
+1. Stock is always counted in single pieces, such as one glove or one capsule. A box is only a pack size, such as 10. One glove from a box of 10 takes 1 off, and the count then reads “3 boxes + 9”.
+2. Each row on New list, Bill and Dispense lets the person choose the unit: the piece or the box. After a scan of a box, it is the box if the box has its own price, otherwise one piece. The scan result says which.
+3. The app knows the batch and expiry the pieces came from, for every sale. It does not give each single box its own number, because boxes of the same batch are the same.
 
 **Emergency.** The pharmacist can open an emergency visit without waiting for the cashier, add the drugs and dispense them. The visit then appears on Cashier home, marked Emergency, for the details and payment.
 
@@ -286,7 +305,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 - **Stock list:** product, store quantity, pharmacy quantity, nearest expiry and warnings. Filters: Low, Expiring, Expired and Out of stock. Low compares the store and pharmacy together with the product’s level.
 - **Product page:** batches, movements, pack sizes and barcodes.
-- **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Batch and expiry are required, and the cost of that unit is optional. The delivery date is today unless changed to an earlier day. The same supplier and invoice number again gives a warning, not a block.
+- **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Two choices at the top say how to add products: **Scan boxes** or **Type by hand**. Both fill the same rows, and a person can change between them at any time. When the box has a square code with batch and expiry, the scan fills them in. With an ordinary barcode, they are typed. For many equal boxes, the person scans one and types the quantity. Batch and expiry are required, and the cost of that unit is optional. The delivery date is today unless changed to an earlier day. The same supplier and invoice number again gives a warning, not a block.
 - **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy, a department, or back to the main store from the pharmacy. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
 - **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
 - **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, with an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
@@ -301,10 +320,11 @@ A USB scanner works like a keyboard: plug it in and scan. The browser cannot tel
 
 | Where | What a scan does |
 | --- | --- |
-| Bill and Walk-in sale | Adds one of the scanned pack. Scanning it again raises the quantity of the same unsaved row. The quantity can be typed for loose tablets. |
+| Bill, Walk-in sale and New list | Adds the product, as a box or a piece, as described under Selling part of a box. Scanning it again raises the quantity of the same unsaved row by one. The unit and the quantity can be changed. |
+| Pharmacy waiting list | Starts a new list with that product |
 | Dispense | Marks the matching drug as checked, such as “1 of 2”. The quantity stays what the bill says, so for loose tablets one scan of the box is enough. |
 | Dispense, emergency or admitted patient | Marks the drug, or adds it as a new row if it is not on the bill |
-| Receive stock | Picks the product and pack, then moves to quantity, batch and expiry. Scanning it again adds one pack to the same unsaved row. |
+| Receive stock | Picks the product and pack, then moves to quantity, batch and expiry. Scanning it again adds one pack to the same unsaved row. A square code with another batch makes a new row. |
 | Count stock | Jumps to the product’s row. It never changes the count. |
 | Stock list | Opens the product |
 | Cashier home | Offers to start a walk-in sale with that product |
@@ -330,7 +350,7 @@ A USB scanner works like a keyboard: plug it in and scan. The browser cannot tel
 
 1. **French keyboards:** digits are read from the key’s position, not from the character it types, so they are right on AZERTY and QWERTY, with or without Shift.
 2. **Product numbers** of 8, 12, 13 or 14 digits with a correct check digit are stored as 14 digits with zeros in front, so the same product matches whichever way it is printed.
-3. **Square codes with batch data (GS1 DataMatrix or QR):** only the product number is used for now. The batch and expiry are typed.
+3. **Square codes with batch data (GS1 DataMatrix or QR):** the product number is used everywhere. In Receive stock, the batch and expiry are filled in too, and on Dispense the batch is picked. Expiry is kept as the last day of its month, as when typed. If the scanner leaves out the mark between two parts, so the end of the batch is not certain, the batch stays empty to be typed. The app asks the person to compare the filled batch with the box.
 4. **Other codes** of 6 to 48 characters are stored as read. Longer ones, such as web links, are refused. A typed number of 8, 12, 13 or 14 digits with a wrong check digit is refused as a typing mistake, but the same code can be scanned.
 
 **Test scanner,** in Settings under Computers, shows what was read and says whether it works. It also says what to change when a scanner sends wrong characters or no Enter.
@@ -524,7 +544,7 @@ The test version is for one hospital in Cameroon. These choices are made now bec
 3. **One place for bill amounts.** Every total goes through one calculation, so tax or a legal discount can be added there later.
 4. **No code tests for a country, currency or business by name.** Phone numbers and addresses are not forced into a Cameroon format.
 
-**Later list, not to be built:** a Nurse role, scanning with a phone or tablet camera, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, reading batch and expiry from GS1 codes, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
+**Later list, not to be built:** a Nurse role, scanning with a phone or tablet camera, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
 
 **Two ideas for the later list from Malcom, December 25, 2026.** They wait for what the hospital says about scanners, and about phones or computers for nurses and doctors.
 
