@@ -77,7 +77,7 @@ export function Segment<T extends string = string>({
               }
             }}
             className={cn(
-              'inline-flex min-h-control-sm min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 text-item whitespace-nowrap transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50',
+              'inline-flex min-h-control-sm min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-table whitespace-nowrap transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50',
               selected
                 ? 'border border-line bg-surface font-semibold text-ink'
                 : 'border border-transparent font-medium text-ink-quiet hover:text-ink',

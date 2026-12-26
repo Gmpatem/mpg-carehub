@@ -149,6 +149,18 @@ export function ReceivePaymentPanel({
     setError(null)
   }, [visitId, amountDue, clinicMethods, patientPhone, depositMode])
 
+  // Keep the baseline balance synced while nothing is typed yet so initial async
+  // Dexie loads (0 -> real bill balance) never trigger a false remote-change lock.
+  useEffect(() => {
+    if (
+      !savedState &&
+      cashReceivedStr.trim().length === 0 &&
+      partialAmountStr.trim().length === 0
+    ) {
+      initialBalanceRef.current = effectiveDue
+    }
+  }, [effectiveDue, cashReceivedStr, partialAmountStr, savedState])
+
   useEffect(() => {
     if (savedState) {
       savedAtMsRef.current = Date.now()
@@ -331,8 +343,11 @@ export function ReceivePaymentPanel({
                 size="lg"
                 shortcut={t('cashier:ws.enterKey')}
                 onClick={onNextBill}
+                className="w-full max-w-full overflow-hidden px-4"
               >
-                {t('cashier:ws.nextBillNamed', { name: nextBillName })}
+                <span className="min-w-0 truncate">
+                  {t('cashier:ws.nextBillNamed', { name: nextBillName })}
+                </span>
               </Button>
             ) : (
               <Button
@@ -553,8 +568,16 @@ export function ReceivePaymentPanel({
         footClassName="flex flex-col gap-2 p-4"
         foot={
           nextBillName ? (
-            <Button type="button" variant="main" size="lg" onClick={onNextBill}>
-              {t('cashier:ws.nextBillNamed', { name: nextBillName })}
+            <Button
+              type="button"
+              variant="main"
+              size="lg"
+              onClick={onNextBill}
+              className="w-full max-w-full overflow-hidden px-4"
+            >
+              <span className="min-w-0 truncate">
+                {t('cashier:ws.nextBillNamed', { name: nextBillName })}
+              </span>
             </Button>
           ) : (
             <Button type="button" variant="other" onClick={onBackToQueue}>

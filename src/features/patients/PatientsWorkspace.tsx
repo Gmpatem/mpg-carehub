@@ -416,7 +416,8 @@ export function PatientsWorkspace() {
             ) : hasOpenRecord ? (
               <RowList ariaLabel={t('patients:title')}>
                 {displayedRows.map((row) => {
-                  const bal = row.balance ?? 0
+                  const bal = row.balance
+                  const hasBalance = bal !== null
                   return (
                     <RowListItem
                       key={row.id}
@@ -458,10 +459,10 @@ export function PatientsWorkspace() {
                       <WsText
                         size="item"
                         weight="semibold"
-                        tone={bal > 0 ? 'debt' : 'quiet'}
+                        tone={hasBalance && bal > 0 ? 'debt' : 'quiet'}
                         numeric
                       >
-                        {fmtPlain(bal)}
+                        {hasBalance ? fmtPlain(bal) : '—'}
                       </WsText>
                       <SharedIcon name="chevron-right" />
                     </RowListItem>
@@ -487,7 +488,8 @@ export function PatientsWorkspace() {
                 ]}
               >
                 {displayedRows.map((row) => {
-                  const bal = row.balance ?? 0
+                  const bal = row.balance
+                  const hasBalance = bal !== null
                   return (
                     <WsTableRow key={row.id}>
                       <WsTableCell first>
@@ -538,10 +540,10 @@ export function PatientsWorkspace() {
                         <div className="flex items-center justify-end gap-2">
                           <WsText
                             weight="semibold"
-                            tone={bal > 0 ? 'debt' : 'quiet'}
+                            tone={hasBalance && bal > 0 ? 'debt' : 'quiet'}
                             numeric
                           >
-                            {fmtPlain(bal)}
+                            {hasBalance ? fmtPlain(bal) : '—'}
                           </WsText>
                           <SharedIcon name="chevron-right" />
                         </div>

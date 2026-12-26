@@ -664,7 +664,7 @@ function AdmittedWorkspace() {
                   size="sm"
                   onClick={() => setChangeBedOpen(true)}
                 >
-                  {t('patients:admission.changeBed')}
+                  {t('patients:admission.changeBedButton')}
                 </Button>
               ) : null}
             </div>

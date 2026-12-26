@@ -955,7 +955,7 @@ export function WsSplitPopupBody({
 }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
-      <div className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-line p-5 md:w-80 md:border-r md:border-b-0">
+      <div className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-line p-5 md:w-ws-pay md:border-r md:border-b-0">
         {left}
       </div>
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-5">

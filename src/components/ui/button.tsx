@@ -87,7 +87,7 @@ function Button({
     <>
       {children}
       {shortcut ? (
-        <kbd className="rounded-sm border border-current/40 px-1.5 text-sm font-semibold leading-none py-0.5">
+        <kbd className="shrink-0 rounded-sm border border-current/40 px-1.5 py-0.5 text-sm leading-none font-semibold">
           {shortcut}
         </kbd>
       ) : null}
