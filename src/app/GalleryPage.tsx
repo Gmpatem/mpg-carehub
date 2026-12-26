@@ -44,7 +44,6 @@ import { ShiftSteps } from '@/components/shared/ShiftSteps'
 import { SideMenu } from '@/components/shared/SideMenu'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
-import { Steps } from '@/components/shared/ShiftSteps'
 import { SyncStatus } from '@/components/shared/SyncStatus'
 import { Tabs as SegmentedTabs } from '@/components/shared/Tabs'
 import { ToneArea } from '@/components/shared/ToneArea'
@@ -1685,7 +1684,7 @@ export function GalleryPage() {
                     { value: 'orange', label: t('gallery:v116.orange') },
                   ]}
                 />
-                <Steps
+                <ShiftSteps
                   steps={[
                     { label: t('gallery:v116.shiftClosed'), state: 'done' },
                     { label: t('gallery:v116.reportSent'), state: 'current' },
