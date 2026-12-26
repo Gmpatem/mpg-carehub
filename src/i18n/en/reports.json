@@ -372,6 +372,7 @@
     "markChecked": "Checked",
     "openAgain": "Open again",
     "checkedBy": "Checked by {{name}}, {{when}}",
+    "checkedBySamePerson": "Checked by the same person",
     "helpFooter": "Do the step first, then press Checked. It repairs nothing by itself.",
     "viewerNote": "An Admin does the step and marks the issue as checked.",
     "emptyTitle": "Nothing to check",

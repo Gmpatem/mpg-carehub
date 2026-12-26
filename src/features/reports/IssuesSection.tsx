@@ -203,6 +203,9 @@ export function IssuesSection({
                       clinic.time_zone,
                     ),
                   })}
+                  {row.resolved_by && row.resolved_by === row.created_by
+                    ? ` — ${t('issues.checkedBySamePerson')}`
+                    : ''}
                 </HelpText>
               ) : null}
             </div>

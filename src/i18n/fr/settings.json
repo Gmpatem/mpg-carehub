@@ -104,6 +104,7 @@
     "usernameTakenGeneric": "Ce nom d'utilisateur est déjà pris.",
     "rolesLabel": "Rôles",
     "chooseRoleError": "Choisissez au moins un rôle.",
+    "dualStockRoleNotice": "Cette personne peut réceptionner, délivrer et compter seule. Laissez une autre personne faire les comptages.",
     "roleNames": {
       "cashier": "Caissier",
       "pharmacist": "Pharmacien",

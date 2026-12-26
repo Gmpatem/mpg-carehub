@@ -117,3 +117,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 17. done (Lost/Damaged/Other require note on Remove from stock; Damaged/Expired show Keep the boxes notice; losses and count differences fall back to selling price marked 'at selling price' when cost is unknown)
 - 18. done (Stock checks section in Reports with To check / Checked tabs, It is right / Something is wrong remark dialog, recordStockCheckOp writing immutable stock_checks, own-work refusal, Viewer read-only)
 - 19. done (read-only product history accessible from Reports Stock with i18n headers, running Left after balance, kind/person filters, Typed on late notice, Excel export; Count stock link and count-diff month picker; enriched activity log sentences)
+- 20. done (info notice in Settings Staff when Storekeeper is paired with Pharmacist or Cashier; Checked by the same person label on self-resolved issues)

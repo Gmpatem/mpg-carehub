@@ -372,6 +372,7 @@
     "markChecked": "Vérifié",
     "openAgain": "Rouvrir",
     "checkedBy": "Vérifié par {{name}}, {{when}}",
+    "checkedBySamePerson": "Vérifié par la même personne",
     "helpFooter": "Faites d'abord la vérification, puis appuyez sur Vérifié. Cela ne corrige rien tout seul.",
     "viewerNote": "Un administrateur effectue la vérification et marque l'anomalie comme vérifiée.",
     "emptyTitle": "Rien à vérifier",

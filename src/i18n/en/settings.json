@@ -104,6 +104,7 @@
     "usernameTakenGeneric": "This username is already taken.",
     "rolesLabel": "Roles",
     "chooseRoleError": "Choose at least one role.",
+    "dualStockRoleNotice": "This person can receive, give out and count alone. Let another person do the counts.",
     "roleNames": {
       "cashier": "Cashier",
       "pharmacist": "Pharmacist",
