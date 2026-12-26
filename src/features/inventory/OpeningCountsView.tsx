@@ -783,7 +783,7 @@ export function OpeningCountsView() {
             : t('inventory:prices.allCounted')}
         </BodyText>
         <SectionCard>
-          <DataTable columns={columns} rows={tableRows} />
+          <DataTable mobileCards columns={columns} rows={tableRows} />
         </SectionCard>
       </div>
     </ListPage>

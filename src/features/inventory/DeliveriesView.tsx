@@ -137,6 +137,7 @@ function DeliveryListInner({ code }: { code: string }) {
           />
         ) : (
           <DataTable
+            mobileCards
             columns={columns}
             rows={rows}
             onRowOpen={(row) =>
@@ -443,7 +444,7 @@ function DeliveryDetailInner({
     >
       <div className="flex flex-col gap-4">
         <SectionCard>
-          <DataTable columns={columns} rows={lineRows} />
+          <DataTable mobileCards columns={columns} rows={lineRows} />
         </SectionCard>
 
         {detail.fixes.length > 0 ? (

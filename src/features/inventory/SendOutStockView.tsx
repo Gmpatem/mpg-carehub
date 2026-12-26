@@ -751,6 +751,7 @@ export function SendOutStockView() {
             <HelpText>{t('inventory:sendOut.addProductPlaceholder')}</HelpText>
           ) : (
             <DataTable
+              mobileCards
               rows={lines.map((l) => ({ ...l, id: l.lineId }))}
               columns={
                 [

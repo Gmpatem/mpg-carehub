@@ -817,6 +817,7 @@ export function ReceiveStockView() {
             <div className="overflow-x-auto">
               <DataTable
                 compact
+                mobileCards
                 rows={lines.map((l) => ({ ...l, id: l.lineId }))}
                 columns={
                   [

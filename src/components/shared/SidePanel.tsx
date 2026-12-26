@@ -89,7 +89,9 @@ export function SidePanel({
 
       {warnings ? <div className="flex flex-col gap-2">{warnings}</div> : null}
 
-      <div className="mt-auto flex flex-col gap-2 pt-2">{actions}</div>
+      <div className="mt-auto flex flex-col gap-2 pt-2 max-sm:sticky max-sm:bottom-0 max-sm:z-10 max-sm:-mx-4 max-sm:border-t max-sm:border-line max-sm:bg-surface max-sm:px-4 max-sm:py-3">
+        {actions}
+      </div>
     </aside>
   )
 }

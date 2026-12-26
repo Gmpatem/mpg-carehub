@@ -446,6 +446,7 @@ export function StockListView() {
           />
         ) : (
           <DataTable
+            mobileCards
             columns={columns}
             rows={filtered}
             pageSize={50}

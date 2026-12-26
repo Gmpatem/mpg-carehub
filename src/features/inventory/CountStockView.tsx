@@ -593,6 +593,7 @@ export function CountStockView() {
       >
         <SectionCard>
           <DataTable
+            mobileCards
             rows={[
               ...rows.map((r) => ({
                 id: r.batch.id,

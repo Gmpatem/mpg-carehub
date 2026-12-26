@@ -496,7 +496,11 @@ export function ProductStockView() {
                 body={t('inventory:emptyBody')}
               />
             ) : (
-              <DataTable columns={batchColumns} rows={batchTableRows} />
+              <DataTable
+                mobileCards
+                columns={batchColumns}
+                rows={batchTableRows}
+              />
             )}
           </SectionCard>
 
@@ -547,7 +551,11 @@ export function ProductStockView() {
               <HelpText>{t('inventory:product.noMovements')}</HelpText>
             ) : (
               <div className="flex flex-col gap-3">
-                <DataTable columns={movColumns} rows={movementRows} />
+                <DataTable
+                  mobileCards
+                  columns={movColumns}
+                  rows={movementRows}
+                />
                 {detail.totalMovements > movLimit ? (
                   <Button
                     type="button"
