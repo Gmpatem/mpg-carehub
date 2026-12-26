@@ -192,7 +192,7 @@ Every button that changes something creates one action, called an op. The app ap
 | `bill.take_off_return` | Cashier | Takes items that were returned or never given out off the bill with a minus line. Built in Stage 5 |
 | `op.set_aside` | Admin | Closes a rejected change that will not be sent again, with a reason |
 | `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
-| `cash.close` | Cashier | Closes that person’s payments and refunds on that device since their last closing, with corrections as described under Close the day |
+| `cash.close` | Cashier | Closes that person’s payments and refunds on that device since their last closing, with corrections as described under Close shift. Any number of times a day, and across midnight |
 | `cash.receive` | Accountant, Admin | Confirms the cash received for one closing of another person, with a reason if it differs. It can also correct an earlier confirmation, with a reason |
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
 | `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason. Items that cannot be used again are taken out in the same op as removed, damaged |
@@ -270,11 +270,11 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip. Correct saves two entries in one step: one that takes back the whole first payment, and, unless the right amount is 0, a new payment with the right amount and method and its own receipt number, linked to the first and with its time. Correct accepts 0, for money that was never taken or belongs to another patient. A payment that was partly refunded cannot be corrected, only refunded further. Both also work on a payment from a closed day. If two computers offline change the same payment, both entries are saved and flagged.
 
-**Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
+**Close shift.** Each cashier closes their own money when their work ends, at any hour. A closing covers everything since that person’s last closing on that computer, so a shift from evening to morning is one closing, and two shifts in one day are two. The page and the printed summary show the period, from the first payment to the closing. Nobody closes the day: the daily report makes itself for each date, from all cashiers. A night shift therefore shows on two dates in the daily report, and as one closing in Closings. It shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
 
 **Cash handover.** Asked for by Malcom on December 26, 2026. It replaces the book in which the cashier writes the money before handing it over.
 
-1. After Close the day, the closing is marked “Waiting to be handed over”, and the cashier takes the cash and the printed summary to the accountant or treasurer.
+1. After Close shift, the closing is marked “Waiting to be handed over”, and the cashier takes the cash and the printed summary to the accountant or treasurer.
 2. That person opens the closing under their own login, counts the money, types the amount received and confirms. The amount the cashier counted is shown beside it. If the two differ, a reason is needed, and the difference stays on record. A difference never stops the confirmation.
 3. The app keeps both names, the amount and the time. The cashier sees “Received by” with the name. A slip can be printed for both to sign.
 4. The Accountant role sees the reports like a Viewer and can also confirm cash. It fits an accountant or a treasurer. An Admin can confirm too. Nobody can confirm their own closing.
@@ -395,7 +395,7 @@ All reports use the synced local data, state when it was last updated, and expor
 | Overview | Money received today and this month, debts, admitted patients, stock warnings. Each opens the report behind it |
 | Money | For any day or month: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason. A month also has one row for each day, and equals the sum of its days |
 | Debts | Patients who owe, amount and age of debt, counted from the oldest unpaid visit. Opens their unpaid visits, for reading only |
-| Closings | Money not closed yet, for each person and computer, then every cash closing with its difference, and whether its cash was received, by whom and how much. Cash that still waits is first |
+| Closings | Money not closed yet, for each person and computer, then every cash closing with its period and its difference, and whether its cash was received, by whom and how much. Cash that still waits is first |
 | Stock | Stock value where cost is known, low, expiring, count differences, and stock removed this month for each reason, with its value where cost is known |
 | Activity log | Who did what and when, by date, person, patient, receipt or bill. Needs the internet. |
 | Issues | Flagged problems, which an Admin can mark as checked, or open again |
@@ -465,7 +465,7 @@ Most hospitals start from paper, so typing is the normal way. The first hospital
 
 ### Printed papers
 
-Receipt, bill, refund or correction slip, final bill and daily closing. The first version has one size only, the one the first hospital’s printer uses. The size is a setting, so the others can be added later without changing the content. Each shows hospital details, patient name and number, date and time, staff name, and document number. Receipts also show total paid so far and balance. Reprints say **COPY**.
+Receipt, bill, refund or correction slip, final bill and closing summary. The first version has one size only, the one the first hospital’s printer uses. The size is a setting, so the others can be added later without changing the content. Each shows hospital details, patient name and number, date and time, staff name, and document number. Receipts also show total paid so far and balance. Reprints say **COPY**.
 
 ## Safety and continuity
 
