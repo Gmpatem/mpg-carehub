@@ -1185,3 +1185,190 @@ export function useMissingPricesData(hospitalCode: string, clinicId: string) {
 
   return { rows: data ?? [], loading: data === undefined }
 }
+
+export interface DayReportSummaryRow {
+  id: string
+  dayKey: string
+  receivedByMethod: Record<string, number>
+  receivedTotal: number
+  unclosedPeopleCount: number
+  incompleteDevices: Array<{ label: string; lastSeen: string | null }>
+}
+
+export function useWaitingCashCount(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+): number {
+  const code = normalizeHospitalCode(hospitalCode)
+  const clinicId = clinic?.id ?? ''
+  const count = useLiveQuery(async () => {
+    if (!code || !clinicId || !clinic) return 0
+    if (clinic.cash_handover_enabled === false) return 0
+    const db = getHospitalDb(code)
+    const [closings, handovers] = await Promise.all([
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const handoversByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of handovers) {
+      const list = handoversByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoversByClosing.set(h.closing_id, list)
+    }
+    let waiting = 0
+    for (const c of closings) {
+      if (
+        isClosingWaitingHandover(c, clinic, handoversByClosing.get(c.id) ?? [])
+      ) {
+        waiting += 1
+      }
+    }
+    return waiting
+  }, [
+    code,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+  ])
+  return count ?? 0
+}
+
+export function useToReceiveData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+  todayDateKey: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const clinicId = clinic?.id ?? ''
+  const timeZone = clinic?.time_zone ?? null
+  const clinicMethods = clinic?.payment_methods ?? [
+    'cash',
+    'mtn_momo',
+    'orange_money',
+  ]
+
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId || !clinic) return null
+    const db = getHospitalDb(code)
+    const rangeFrom = shiftDateKey(todayDateKey, -14)
+    const rangeTo = shiftDateKey(todayDateKey, -1)
+
+    const [closings, handovers, staffList, devicesList, inputs] =
+      await Promise.all([
+        db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+        db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+        db.staff.where('clinic_id').equals(clinicId).toArray(),
+        db.devices.where('clinic_id').equals(clinicId).toArray(),
+        loadMoneyInputsForRange(code, clinicId, rangeFrom, rangeTo, timeZone),
+      ])
+
+    const handoversByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of handovers) {
+      const list = handoversByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoversByClosing.set(h.closing_id, list)
+    }
+
+    const waitingClosings = closings
+      .filter((c) =>
+        isClosingWaitingHandover(c, clinic, handoversByClosing.get(c.id) ?? []),
+      )
+      .sort((a, b) => a.closed_at.localeCompare(b.closed_at))
+
+    const waitingIds = waitingClosings.map((c) => c.id)
+    const waitingPayments =
+      waitingIds.length > 0
+        ? await db.payments.where('closing_id').anyOf(waitingIds).toArray()
+        : []
+    const periodFromByClosing = new Map<string, string>()
+    const paymentsByClosing = new Map<string, PaymentRecord[]>()
+    for (const p of waitingPayments) {
+      if (!p.closing_id) continue
+      const cur = periodFromByClosing.get(p.closing_id)
+      if (!cur || p.created_at < cur) {
+        periodFromByClosing.set(p.closing_id, p.created_at)
+      }
+      const list = paymentsByClosing.get(p.closing_id) ?? []
+      list.push(p)
+      paymentsByClosing.set(p.closing_id, list)
+    }
+
+    const deviceById = new Map(devicesList.map((d) => [d.id, d]))
+    const dayReports: DayReportSummaryRow[] = []
+    for (let offset = -1; offset >= -14; offset -= 1) {
+      const dayKey = shiftDateKey(todayDateKey, offset)
+      const { endIso } = dateKeyRangeUtcIso(dayKey, dayKey, timeZone)
+      const report = computeDayMoneyReport({
+        dayKey,
+        billItems: inputs.billItems,
+        payments: inputs.payments,
+        serviceCategoryById: inputs.serviceCategoryById,
+        visitDischargedAtById: inputs.visitDischargedAtById,
+        paymentsByIdLookup: inputs.paymentLookup,
+        billItemsByIdLookup: inputs.itemLookup,
+        timeZone,
+      })
+      const dayPayments = inputs.payments.filter((p) => {
+        if (p.clinic_id !== clinicId) return false
+        const parts = datePartsInTimeZone(new Date(p.taken_at), timeZone)
+        return (
+          `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}` ===
+          dayKey
+        )
+      })
+      const unclosedPeople = new Set<string>()
+      const activeDeviceIds = new Set<string>()
+      for (const p of dayPayments) {
+        activeDeviceIds.add(p.device_id)
+        if (p.closing_id === null) {
+          unclosedPeople.add(p.created_by)
+        }
+      }
+      const incompleteDevices: Array<{
+        label: string
+        lastSeen: string | null
+      }> = []
+      for (const devId of activeDeviceIds) {
+        const dev = deviceById.get(devId)
+        if (!dev) continue
+        if (!dev.last_seen || dev.last_seen < endIso) {
+          incompleteDevices.push({
+            label: dev.label,
+            lastSeen: dev.last_seen ?? null,
+          })
+        }
+      }
+      const receivedByMethod: Record<string, number> = {}
+      for (const m of clinicMethods) {
+        receivedByMethod[m] = report.receivedByMethod[m] ?? 0
+      }
+      dayReports.push({
+        id: dayKey,
+        dayKey,
+        receivedByMethod,
+        receivedTotal: report.received,
+        unclosedPeopleCount: unclosedPeople.size,
+        incompleteDevices,
+      })
+    }
+
+    return {
+      waitingClosings,
+      periodFromByClosing,
+      paymentsByClosing,
+      dayReports,
+      staffById: new Map(staffList.map((s) => [s.id, s])),
+      deviceById,
+    }
+  }, [
+    code,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+    todayDateKey,
+    timeZone,
+    clinicMethods.join(','),
+  ])
+
+  return { data: data ?? null, loading: data === undefined }
+}

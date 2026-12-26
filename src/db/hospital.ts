@@ -107,3 +107,49 @@ export function useActiveReceiverRoles(
     return { hasAccountant, hasTreasurer }
   }, [normalized, valid, clinicId])
 }
+
+export function useWaitingCashBadgeCount(
+  code: string,
+  clinic: ClinicRecord | null | undefined,
+  enabled: boolean,
+): number {
+  const normalized = normalizeHospitalCode(code)
+  const clinicId = clinic?.id ?? ''
+  const valid =
+    enabled &&
+    isValidHospitalCode(normalized) &&
+    Boolean(clinicId) &&
+    Boolean(clinic) &&
+    clinic?.cash_handover_enabled !== false
+  const count = useLiveQuery(async () => {
+    if (!valid || !clinic) return 0
+    const db = getHospitalDb(normalized)
+    const [closings, handovers] = await Promise.all([
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const withHandover = new Set(handovers.map((h) => h.closing_id))
+    let waiting = 0
+    for (const c of closings) {
+      if (withHandover.has(c.id)) continue
+      if ((c.expected_by_method?.cash ?? 0) === 0 && c.counted_cash === 0) {
+        continue
+      }
+      if (
+        clinic.cash_handover_from &&
+        c.closed_at < clinic.cash_handover_from
+      ) {
+        continue
+      }
+      waiting += 1
+    }
+    return waiting
+  }, [
+    normalized,
+    valid,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+  ])
+  return count ?? 0
+}

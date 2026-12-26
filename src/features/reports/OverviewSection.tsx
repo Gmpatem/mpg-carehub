@@ -114,7 +114,7 @@ export function OverviewSection({
                 amount: formatMoney(data.cashToReceiveAmount, currency, lang),
               }),
               count: data.cashToReceiveCount,
-              targetPath: 'reports/closings',
+              targetPath: 'reports/to-receive',
             },
           ]
         : []),

@@ -11,6 +11,8 @@
   "staleSyncBody": "{{device}} last synced {{when}}.",
   "tabs": {
     "overview": "Overview",
+    "toReceive": "To receive",
+    "toReceiveCount": "To receive ({{count}})",
     "money": "Money",
     "debts": "Debts",
     "closings": "Closings",
@@ -18,6 +20,16 @@
     "activity": "Activity log",
     "issues": "Issues",
     "issuesCount": "Issues {{count}}"
+  },
+  "toReceive": {
+    "title": "To receive",
+    "waitingHeading": "Waiting for the cash",
+    "noneWaiting": "No shifts are waiting for cash right now.",
+    "dayReportsHeading": "Day reports",
+    "dayReportsHelp": "Each payment counts on its own date, so a night shift shows on two days. A day can still change when something is typed late.",
+    "colDay": "Day",
+    "colNotClosed": "Not closed",
+    "incompleteDevice": "May be incomplete: {{device}} last synced {{time}}."
   },
   "overview": {
     "title": "Overview",

@@ -11,6 +11,8 @@
   "staleSyncBody": "{{device}} a synchronisé pour la dernière fois {{when}}.",
   "tabs": {
     "overview": "Aperçu",
+    "toReceive": "À recevoir",
+    "toReceiveCount": "À recevoir ({{count}})",
     "money": "Argent",
     "debts": "Dettes",
     "closings": "Clôtures",
@@ -18,6 +20,16 @@
     "activity": "Journal",
     "issues": "Anomalies",
     "issuesCount": "Anomalies {{count}}"
+  },
+  "toReceive": {
+    "title": "À recevoir",
+    "waitingHeading": "En attente des espèces",
+    "noneWaiting": "Aucune caisse n'attend la remise des espèces.",
+    "dayReportsHeading": "Rapports journaliers",
+    "dayReportsHelp": "Chaque paiement compte à sa propre date. Un service de nuit apparaît donc sur deux jours. Une journée peut encore changer si une saisie est tardive.",
+    "colDay": "Jour",
+    "colNotClosed": "Non clôturés",
+    "incompleteDevice": "Peut être incomplet : {{device}} dernière synchro {{time}}."
   },
   "overview": {
     "title": "Aperçu",

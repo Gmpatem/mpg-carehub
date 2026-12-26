@@ -45,7 +45,12 @@ import {
 } from '@/config/hospital'
 import { countUnsentOpsForStaff, useAuthOverview } from '@/db/authStore'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
-import { resolveHospitalSettings, useHospitalRecord } from '@/db/hospital'
+import {
+  resolveHospitalSettings,
+  useHospitalRecord,
+  useWaitingCashBadgeCount,
+} from '@/db/hospital'
+import { canReceiveCashForClinic } from '@/rules/permissions'
 import { requestPersistentStorage } from '@/db/persistence'
 import type { ComputerConfig, LocalStaffAuthRecord } from '@/db/types'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
@@ -1217,6 +1222,17 @@ export function AppShell({
       ? t('shell.statusOfflineWaiting', { count: syncSnap.waitingCount })
       : undefined
 
+  const activeStaffRoles = unlockedStaff?.roles ?? []
+  const isCashReceiver = canReceiveCashForClinic(
+    activeStaffRoles,
+    clinicRecord?.cash_handover_receiver ?? 'both',
+  )
+  const waitingCashBadge = useWaitingCashBadgeCount(
+    normalizedCode,
+    clinicRecord,
+    Boolean(unlockedStaff) && isCashReceiver,
+  )
+
   const renderNavLinks = (compact: boolean) => (
     <nav
       aria-label={t('menu.navigationLabel')}
@@ -1264,6 +1280,17 @@ export function AppShell({
           >
             <Icon className="size-5 shrink-0" />
             <span>{t(mod.labelKey)}</span>
+            {mod.id === 'reports' && waitingCashBadge > 0 ? (
+              <span
+                aria-label={String(waitingCashBadge)}
+                className={cn(
+                  'rounded-full bg-warn-bg px-1.5 py-0.5 text-xs font-bold text-warn-text tabular-nums',
+                  !compact && 'ml-auto',
+                )}
+              >
+                {waitingCashBadge}
+              </span>
+            ) : null}
           </NavLink>
         )
       })}

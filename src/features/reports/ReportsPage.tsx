@@ -17,7 +17,12 @@ import { ReportPage } from '@/components/shared/ReportPage'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { useHospitalRecord } from '@/db/hospital'
-import { useOpenIssuesCount, useReportsStaffAndSyncMeta } from '@/db/reports'
+import {
+  useOpenIssuesCount,
+  useReportsStaffAndSyncMeta,
+  useWaitingCashCount,
+} from '@/db/reports'
+import { canReceiveCashForClinic } from '@/rules/permissions'
 import {
   ReportsLayoutProvider,
   type ReportsExportSpec,
@@ -33,7 +38,14 @@ import {
 import { retryableLazy } from '@/lib/lazyWithRetry'
 
 type ReportsTab =
-  'overview' | 'money' | 'debts' | 'closings' | 'stock' | 'activity' | 'issues'
+  | 'to-receive'
+  | 'overview'
+  | 'money'
+  | 'debts'
+  | 'closings'
+  | 'stock'
+  | 'activity'
+  | 'issues'
 
 interface ReportsOutletContext {
   activeStaffId?: string
@@ -41,6 +53,11 @@ interface ReportsOutletContext {
   isOnline?: boolean
 }
 
+const ToReceiveLazy = retryableLazy(() =>
+  import('@/features/reports/ToReceiveSection').then((m) => ({
+    default: m.ToReceiveSection,
+  })),
+)
 const OverviewLazy = retryableLazy(() =>
   import('@/features/reports/OverviewSection').then((m) => ({
     default: m.OverviewSection,
@@ -82,6 +99,7 @@ const MissingPricesLazy = retryableLazy(() =>
   })),
 )
 
+const ToReceiveSection = ToReceiveLazy.Component
 const OverviewSection = OverviewLazy.Component
 const MoneySection = MoneyLazy.Component
 const DebtsSection = DebtsLazy.Component
@@ -111,6 +129,10 @@ function ReportsPageContent() {
   const clinic = useHospitalRecord(normalizedCode)
   const clinicId = clinic?.id ?? ''
   const openIssuesCount = useOpenIssuesCount(normalizedCode, clinicId)
+  const waitingCashCount = useWaitingCashCount(
+    normalizedCode,
+    clinic ?? undefined,
+  )
   const meta = useReportsStaffAndSyncMeta(normalizedCode, clinicId)
 
   const [heading, setHeading] = useState(t('reports:title'))
@@ -132,7 +154,12 @@ function ReportsPageContent() {
   }, [])
 
   const isOnline = outletCtx?.isOnline ?? browserOnline
-  const isAdmin = Boolean(outletCtx?.activeStaffRoles?.includes('admin'))
+  const activeRoles = outletCtx?.activeStaffRoles ?? []
+  const isAdmin = Boolean(activeRoles.includes('admin'))
+  const isReceiver = canReceiveCashForClinic(
+    activeRoles,
+    clinic?.cash_handover_receiver ?? 'both',
+  )
   const activeStaffId = outletCtx?.activeStaffId ?? ''
 
   const contextValue = useMemo(() => ({ setHeading, setExportSpec }), [])
@@ -144,6 +171,7 @@ function ReportsPageContent() {
   const firstSegment = subPath.split('/')[0] ?? ''
 
   const activeTab: ReportsTab =
+    firstSegment === 'to-receive' ||
     firstSegment === 'money' ||
     firstSegment === 'debts' ||
     firstSegment === 'closings' ||
@@ -151,10 +179,25 @@ function ReportsPageContent() {
     firstSegment === 'activity' ||
     firstSegment === 'issues'
       ? firstSegment
-      : 'overview'
+      : isReceiver
+        ? 'to-receive'
+        : 'overview'
 
   const tabOptions: ChoiceOption<ReportsTab>[] = useMemo(
     () => [
+      ...(isReceiver
+        ? [
+            {
+              value: 'to-receive' as const,
+              label:
+                waitingCashCount > 0
+                  ? t('reports:tabs.toReceiveCount', {
+                      count: waitingCashCount,
+                    })
+                  : t('reports:tabs.toReceive'),
+            },
+          ]
+        : []),
       { value: 'overview', label: t('reports:tabs.overview') },
       { value: 'money', label: t('reports:tabs.money') },
       { value: 'debts', label: t('reports:tabs.debts') },
@@ -276,8 +319,21 @@ function ReportsPageContent() {
                 index
                 element={
                   <Navigate
-                    to={hospitalPath(normalizedCode, 'reports/overview')}
+                    to={hospitalPath(
+                      normalizedCode,
+                      isReceiver ? 'reports/to-receive' : 'reports/overview',
+                    )}
                     replace
+                  />
+                }
+              />
+              <Route
+                path="to-receive"
+                element={
+                  <ToReceiveSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    todayDateKey={todayDateKey}
                   />
                 }
               />

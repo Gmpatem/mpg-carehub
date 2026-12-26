@@ -308,60 +308,6 @@ export function ClosingsSection({
     return () => setExportSpec(null)
   }, [exportSpec, setExportSpec])
 
-  const toReceiveColumns = useMemo<
-    readonly DataTableColumn<CashClosingRecord>[]
-  >(
-    () => [
-      {
-        key: 'cashier',
-        header: t('reports:closings.colCashier'),
-        render: (row) => (
-          <BodyText weight="semibold">
-            {data?.staffById.get(row.cashier_id)?.full_name ?? ''}
-          </BodyText>
-        ),
-      },
-      {
-        key: 'closed',
-        header: t('reports:closings.colClosed'),
-        render: (row) => formatDateTime(row.closed_at, lang, timeZone),
-      },
-      {
-        key: 'counted',
-        header: t('reports:closings.colCounted'),
-        align: 'right',
-        render: (row) => (
-          <BodyText weight="bold" numeric>
-            <Money
-              amount={row.counted_cash}
-              currency={currency}
-              locale={lang}
-            />
-          </BodyText>
-        ),
-      },
-      {
-        key: 'action',
-        header: '',
-        align: 'right',
-        render: (row) =>
-          row.cashier_id === activeStaffId ? (
-            <HelpText>{t('reports:closings.ownClosingNote')}</HelpText>
-          ) : canReceiveCash ? (
-            <Button
-              type="button"
-              variant="main"
-              size="sm"
-              onClick={() => openReceiveDialog(row, null)}
-            >
-              {t('reports:closings.receiveCash')}
-            </Button>
-          ) : null,
-      },
-    ],
-    [activeStaffId, canReceiveCash, currency, data, lang, t, timeZone],
-  )
-
   const openColumns = useMemo<readonly DataTableColumn<NotClosedYetRow>[]>(
     () => [
       {
@@ -547,12 +493,6 @@ export function ClosingsSection({
   return (
     <>
       <div className="flex flex-col gap-4">
-        {cashHandoverEnabled && data.cashToReceive.length > 0 ? (
-          <SectionCard title={t('reports:closings.cashToReceiveHeading')}>
-            <DataTable columns={toReceiveColumns} rows={data.cashToReceive} />
-          </SectionCard>
-        ) : null}
-
         <SectionCard title={t('reports:closings.notClosedYet')}>
           {data.notClosedYet.length === 0 ? (
             <HelpText>{t('reports:closings.noneOpen')}</HelpText>
