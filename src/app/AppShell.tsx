@@ -1127,10 +1127,12 @@ export function AppShell({
             onSaveComputer={async ({
               label,
               department,
+              deviceKind,
               existingConfig,
             }: {
               label: string
               department: ComputerDepartment
+              deviceKind?: 'computer' | 'store_phone'
               existingConfig?: ComputerConfig | null
             }) =>
               registerComputerAndReserveNumbers({
@@ -1139,6 +1141,7 @@ export function AppShell({
                 clinicId: resolvedHospital?.id ?? '',
                 label,
                 department,
+                deviceKind,
                 existingDeviceId: existingConfig?.device_id,
                 existingDeviceNumber: existingConfig?.device_number,
               })
@@ -1174,11 +1177,15 @@ export function AppShell({
     }
   }
 
-  const enabledModules = getEnabledMenuItems(
+  const isStorePhone = activeComputer?.device_kind === 'store_phone'
+  const rawEnabledModules = getEnabledMenuItems(
     effectiveModules,
     unlockedStaff.roles,
     Boolean(clinicRecord?.is_sample),
   )
+  const enabledModules = isStorePhone
+    ? rawEnabledModules.filter((m) => m.module === 'inventory')
+    : rawEnabledModules
   const deviceLabel = activeComputer?.label ?? t('shell.computerNameSample')
   const deviceId = activeComputer?.device_id ?? ''
   const clinicId = resolvedHospital?.id ?? ''
@@ -1505,7 +1512,10 @@ export function AppShell({
                 />
               ) : null}
 
-              {restoringRoute ? null : (
+              {restoringRoute ? null : isStorePhone &&
+                enabledModules.length === 0 ? (
+                <Notice tone="info" title={t('auth:storePhoneWrongRole')} />
+              ) : (
                 <PanelErrorBoundary
                   resetKey={location.pathname}
                   title={t('shell.panelErrorTitle')}

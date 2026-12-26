@@ -83,6 +83,7 @@ export interface DeviceRecord {
   device_number: number
   label: string
   department: 'cashier' | 'pharmacy' | 'store' | 'office'
+  device_kind?: 'computer' | 'store_phone'
   last_seen: string
   created_by: string | null
   created_at: string
@@ -478,6 +479,7 @@ export interface ComputerConfig {
   device_number: number
   label: string
   department: 'cashier' | 'pharmacy' | 'store' | 'office'
+  device_kind?: 'computer' | 'store_phone'
   clinic_id: string
   sound_enabled: boolean
 }

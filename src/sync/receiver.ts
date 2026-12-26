@@ -786,6 +786,12 @@ export class SyncEngine {
     const db = getHospitalDb(this.hospitalCode)
     const computerEntry = await db.device_settings.get('computer')
     if (!computerEntry?.value) return
+    if (
+      (computerEntry.value as { device_kind?: string }).device_kind ===
+      'store_phone'
+    ) {
+      return
+    }
     const authRec = await db.local_staff_auth.get(staffId)
     if (!authRec || authRec.session_expired) return
     const entry = await db.device_settings.get('reserved_numbers')

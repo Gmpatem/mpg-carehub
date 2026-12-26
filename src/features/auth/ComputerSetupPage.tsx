@@ -38,6 +38,7 @@ export interface ComputerSetupPageProps {
   onSaveComputer: (input: {
     label: string
     department: ComputerDepartment
+    deviceKind?: 'computer' | 'store_phone'
     existingConfig?: ComputerConfig | null
   }) => Promise<ComputerConfig>
   onFinished: (savedConfig: ComputerConfig) => void
@@ -60,6 +61,9 @@ export function ComputerSetupPage({
   const initialDept = getDefaultDepartmentForRoles(staffRoles, hasPharmacy)
 
   const [department, setDepartment] = useState<ComputerDepartment>(initialDept)
+  const [deviceKind, setDeviceKind] = useState<'computer' | 'store_phone'>(
+    'computer',
+  )
   const [nameEditedManually, setNameEditedManually] = useState(false)
   const [manualName, setManualName] = useState('')
   const [nameError, setNameError] = useState<string | undefined>()
@@ -87,7 +91,9 @@ export function ComputerSetupPage({
       : browserInstall.deferredPrompt
 
   const suggestedName = getNextFreeComputerName(
-    t(`auth:departments.${department}`),
+    deviceKind === 'store_phone'
+      ? t('auth:departments.store_phone')
+      : t(`auth:departments.${department}`),
     existingDevices,
   )
   const displayName = nameEditedManually ? manualName : suggestedName
@@ -102,11 +108,13 @@ export function ComputerSetupPage({
           ? {
               label: trimmedLabel,
               department,
+              ...(deviceKind === 'store_phone' ? { deviceKind } : {}),
               existingConfig: savedConfig,
             }
           : {
               label: trimmedLabel,
               department,
+              ...(deviceKind === 'store_phone' ? { deviceKind } : {}),
             },
       )
       setSavedConfig(saved)
@@ -196,15 +204,31 @@ export function ComputerSetupPage({
         <Choice
           columns={2}
           ariaLabel={t('auth:setupDepartmentsAria')}
-          value={department}
-          onChange={(nextDept) => {
-            setDepartment(nextDept)
+          value={deviceKind === 'store_phone' ? 'store_phone' : department}
+          onChange={(nextChoice) => {
+            if (nextChoice === 'store_phone') {
+              setDeviceKind('store_phone')
+              setDepartment('store')
+            } else {
+              setDeviceKind('computer')
+              setDepartment(nextChoice as ComputerDepartment)
+            }
             setNameError(undefined)
           }}
-          options={departments.map((dept) => ({
-            value: dept,
-            label: t(`auth:departments.${dept}`),
-          }))}
+          options={[
+            ...departments.map((dept) => ({
+              value: dept,
+              label: t(`auth:departments.${dept}`),
+            })),
+            ...(hasPharmacy
+              ? [
+                  {
+                    value: 'store_phone',
+                    label: t('auth:departments.store_phone'),
+                  },
+                ]
+              : []),
+          ]}
         />
 
         <Field
