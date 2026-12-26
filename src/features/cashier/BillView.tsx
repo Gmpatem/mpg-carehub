@@ -237,6 +237,10 @@ export function BillView() {
     outletCtx?.activeStaffUsername || fallbackStaff?.username || ''
   const staffRoles = outletCtx?.activeStaffRoles ?? fallbackStaff?.roles ?? []
   const canSetPrice = roleAllowsAction(staffRoles, 'bill.set_price')
+  const canEditBill =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'bill.add_items')
+  const canAdmit =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'visit.admit')
   const canTakePayment =
     staffRoles.length === 0 || roleAllowsAction(staffRoles, 'payment.record')
   const canCancelItem =
@@ -1595,7 +1599,7 @@ export function BillView() {
     : pendingPatientInfo?.oldestDebtVisitId
 
   const canAttachPatient = Boolean(
-    visit && (isWalkIn || detail?.patient?.is_unknown_patient),
+    canEditBill && visit && (isWalkIn || detail?.patient?.is_unknown_patient),
   )
   const facts: SidePanelFact[] = [
     {
@@ -1731,7 +1735,8 @@ export function BillView() {
         }
         headerActions={
           <div className="flex flex-wrap items-center gap-2">
-            {!isWalkIn &&
+            {canAdmit &&
+            !isWalkIn &&
             !isAdmitted &&
             !isDischarged &&
             (visit || draftItems.length > 0) ? (
@@ -1771,57 +1776,59 @@ export function BillView() {
           ) : undefined
         }
         controls={
-          <div className="flex flex-col gap-3">
-            {isWalkIn ? (
-              <Field
-                label={t('cashier:bill.buyerNameLabel')}
-                placeholder={t('cashier:bill.buyerNamePlaceholder')}
-                maxLength={160}
-                value={buyerName}
-                onChange={(val) => {
-                  setBuyerName(val)
-                  persistDraft(draftItems, val)
+          canEditBill ? (
+            <div className="flex flex-col gap-3">
+              {isWalkIn ? (
+                <Field
+                  label={t('cashier:bill.buyerNameLabel')}
+                  placeholder={t('cashier:bill.buyerNamePlaceholder')}
+                  maxLength={160}
+                  value={buyerName}
+                  onChange={(val) => {
+                    setBuyerName(val)
+                    persistDraft(draftItems, val)
+                  }}
+                />
+              ) : null}
+              {isOlderOrDischargedVisit ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field
+                    label={t('cashier:bill.givenAtDateLabel')}
+                    type="date"
+                    value={givenDate}
+                    onChange={setGivenDateOverride}
+                  />
+                  <Field
+                    label={t('cashier:bill.givenAtTimeLabel')}
+                    type="time"
+                    value={givenTime}
+                    onChange={setGivenTimeOverride}
+                  />
+                </div>
+              ) : null}
+              <SearchBox
+                label={t('cashier:bill.searchItemsLabel')}
+                visibleLabel
+                placeholder={
+                  isWalkIn
+                    ? t('cashier:bill.searchProductsOnlyPlaceholder')
+                    : t('cashier:bill.searchItemsPlaceholder')
+                }
+                value={searchQuery}
+                onChange={setSearchQuery}
+                results={searchResults}
+                resultsQuery={catalogResolvedQuery}
+                onSelect={(selected) => {
+                  const opt = catalogOptions.find((o) => o.key === selected.id)
+                  if (opt) addOptionToDraft(opt)
                 }}
+                emptyText={t('cashier:bill.noItemsMatch', {
+                  query: searchQuery,
+                })}
+                autoFocus
               />
-            ) : null}
-            {isOlderOrDischargedVisit ? (
-              <div className="grid grid-cols-2 gap-3">
-                <Field
-                  label={t('cashier:bill.givenAtDateLabel')}
-                  type="date"
-                  value={givenDate}
-                  onChange={setGivenDateOverride}
-                />
-                <Field
-                  label={t('cashier:bill.givenAtTimeLabel')}
-                  type="time"
-                  value={givenTime}
-                  onChange={setGivenTimeOverride}
-                />
-              </div>
-            ) : null}
-            <SearchBox
-              label={t('cashier:bill.searchItemsLabel')}
-              visibleLabel
-              placeholder={
-                isWalkIn
-                  ? t('cashier:bill.searchProductsOnlyPlaceholder')
-                  : t('cashier:bill.searchItemsPlaceholder')
-              }
-              value={searchQuery}
-              onChange={setSearchQuery}
-              results={searchResults}
-              resultsQuery={catalogResolvedQuery}
-              onSelect={(selected) => {
-                const opt = catalogOptions.find((o) => o.key === selected.id)
-                if (opt) addOptionToDraft(opt)
-              }}
-              emptyText={t('cashier:bill.noItemsMatch', {
-                query: searchQuery,
-              })}
-              autoFocus
-            />
-          </div>
+            </div>
+          ) : undefined
         }
         panel={
           <SidePanel
@@ -1932,7 +1939,7 @@ export function BillView() {
                     {t('cashier:bill.printBill')}
                   </Button>
                 ) : null}
-                {isAdmitted && activeBedStay ? (
+                {canAdmit && isAdmitted && activeBedStay ? (
                   <div className="grid grid-cols-2 gap-2">
                     <Button
                       type="button"
@@ -2001,7 +2008,7 @@ export function BillView() {
                     { value: 'day', label: t('cashier:admission.dayByDay') },
                   ]}
                 />
-                {isDischarged ? (
+                {canAdmit && isDischarged ? (
                   <Button
                     type="button"
                     variant="other"
