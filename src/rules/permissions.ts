@@ -50,6 +50,16 @@ export const OP_TYPES = [
   'product.add',
   'clinic.save',
   'issue.resolve',
+  'price_list.enter',
+  'price_list.confirm',
+  'price_list.refuse',
+  'price_list.take_back',
+  'price_list.let_count',
+  'staff_request.ask',
+  'staff_request.approve',
+  'staff_request.refuse',
+  'staff_request.keep',
+  'staff_request.undo',
 ] as const
 
 export type OpType = (typeof OP_TYPES)[number]
@@ -88,7 +98,18 @@ const RECEIVER_PERMISSIONS: readonly ActionCode[] = [
   'stock.count',
   'stock.check',
   'device.register',
+  'device.manage',
   'numbers.reserve',
+  'service.save',
+  'product.save',
+  'clinic.save',
+  'bill.set_price',
+  'price_list.enter',
+  'price_list.confirm',
+  'price_list.refuse',
+  'price_list.take_back',
+  'price_list.let_count',
+  'staff_request.ask',
 ]
 
 export const ROLE_PERMISSIONS: Readonly<
@@ -157,6 +178,16 @@ export const ROLE_PERMISSIONS: Readonly<
     'product.save',
     'clinic.save',
     'issue.resolve',
+    'price_list.enter',
+    'price_list.confirm',
+    'price_list.refuse',
+    'price_list.take_back',
+    'price_list.let_count',
+    'staff_request.ask',
+    'staff_request.approve',
+    'staff_request.refuse',
+    'staff_request.keep',
+    'staff_request.undo',
     'ops.read',
     'reports.view',
     'staff.manage',
@@ -213,6 +244,38 @@ export function canReceiveCashForClinic(
   }
   if (receiver === 'treasurer' || receiver === 'both') {
     if (roles.includes('treasurer')) return true
+  }
+  return false
+}
+
+export interface ActiveStaffSummary {
+  id: string
+  active: boolean
+  roles: readonly string[]
+}
+
+/**
+ * Matches public.op_cash_receive fallback rule (docs/rules-office.md Part 2):
+ * if nobody active (excluding the closing's cashier) holds the chosen role,
+ * the other of 'accountant' and 'treasurer' may receive the cash.
+ * Admin/Director can always receive.
+ */
+export function canReceiveCashWithFallback(
+  roles: readonly string[],
+  receiver: CashHandoverReceiver = 'accountant',
+  activeStaff: readonly ActiveStaffSummary[],
+  closingCashierId?: string | null,
+): boolean {
+  if (canReceiveCashForClinic(roles, receiver)) return true
+  const hasActive = (role: 'accountant' | 'treasurer') =>
+    activeStaff.some(
+      (s) => s.active && s.id !== closingCashierId && s.roles.includes(role),
+    )
+  if (receiver === 'accountant' && !hasActive('accountant')) {
+    return roles.includes('treasurer')
+  }
+  if (receiver === 'treasurer' && !hasActive('treasurer')) {
+    return roles.includes('accountant')
   }
   return false
 }

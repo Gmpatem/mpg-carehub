@@ -17,16 +17,19 @@ import type {
   LocalAppErrorRecord,
   LocalOpRecord,
   LocalStaffAuthRecord,
+  NotificationReadRecord,
   PatientRecord,
   PaymentRecord,
   PaymentRequestRecord,
   PendingMarkRecord,
+  PriceListRecord,
   ProductBarcodeRecord,
   ProductRecord,
   ProductUnitRecord,
   ServerShadowRecord,
   ServiceRecord,
   StaffRecord,
+  StaffRequestRecord,
   StockDocumentRecord,
   StockCountLineRecord,
   StockCheckRecord,
@@ -65,6 +68,8 @@ export class CareHubDatabase extends Dexie {
   stock_movements!: Table<StockMovementRecord, string>
   stock_levels!: Table<StockLevelRecord, string>
   issues!: Table<IssueRecord, string>
+  price_lists!: Table<PriceListRecord, string>
+  staff_requests!: Table<StaffRequestRecord, string>
 
   local_ops!: Table<LocalOpRecord, string>
   pending_marks!: Table<PendingMarkRecord, string>
@@ -73,6 +78,7 @@ export class CareHubDatabase extends Dexie {
   device_settings!: Table<DeviceSettingRecord, string>
   local_staff_auth!: Table<LocalStaffAuthRecord, string>
   local_app_errors!: Table<LocalAppErrorRecord, string>
+  notification_reads!: Table<NotificationReadRecord, string>
   visit_totals!: Table<VisitTotalsRecord, string>
 
   constructor(code: string) {
@@ -286,6 +292,17 @@ export class CareHubDatabase extends Dexie {
         '&id, clinic_id, status, asked_at, seq, [clinic_id+created_at]',
       payment_requests:
         '&id, clinic_id, visit_id, state, asked_by, asked_at, seq, [clinic_id+asked_at]',
+    })
+
+    // v14 adds local-only per-person notification read marks (new-layout #8)
+    this.version(14).stores({
+      notification_reads: '&key, staff_id, read_at',
+    })
+
+    // v15 adds synced price_lists and staff_requests (new-layout #12-#13)
+    this.version(15).stores({
+      price_lists: '&id, clinic_id, status, entered_at, seq',
+      staff_requests: '&id, clinic_id, status, asked_at, seq',
     })
 
     const notifiedTxs = new WeakSet<Transaction>()

@@ -1,7 +1,8 @@
 import { cn } from 'cn'
 import { deriveHospitalInitials } from '@/lib/brandIcons'
 
-export type HospitalMarkVariant = 'menu' | 'menu-compact' | 'header' | 'login'
+export type HospitalMarkVariant =
+  'menu' | 'menu-compact' | 'side' | 'header' | 'login'
 
 export interface HospitalMarkProps {
   /** Short hospital name (up to 30 characters). */
@@ -10,6 +11,8 @@ export interface HospitalMarkProps {
   fullName?: string
   /** Optional PNG/JPG logo URL or data URL. */
   logoUrl?: string
+  /** True when logo width is more than twice its height (uses wide 192×44 white field). */
+  wideLogo?: boolean
   /** Where the mark is shown, controlling fixed image dimensions and text rules. */
   variant?: HospitalMarkVariant
   className?: string
@@ -19,9 +22,54 @@ export function HospitalMark({
   shortName,
   fullName,
   logoUrl,
+  wideLogo = false,
   variant = 'menu',
   className,
 }: HospitalMarkProps) {
+  if (variant === 'side') {
+    const initials = deriveHospitalInitials(shortName)
+    if (logoUrl && wideLogo) {
+      return (
+        <div
+          data-slot="hospital-mark"
+          className={cn('flex flex-col items-start gap-1.5', className)}
+        >
+          <div className="flex h-11 w-48 max-w-full items-center justify-center rounded-md bg-surface px-2 py-1">
+            <img
+              src={logoUrl}
+              alt=""
+              className="max-h-full max-w-full object-contain"
+            />
+          </div>
+          <span className="line-clamp-1 text-sm font-semibold text-surface">
+            {shortName}
+          </span>
+        </div>
+      )
+    }
+    return (
+      <div
+        data-slot="hospital-mark"
+        className={cn('flex items-center gap-2.5', className)}
+      >
+        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface">
+          {logoUrl ? (
+            <img
+              src={logoUrl}
+              alt=""
+              className="max-h-full max-w-full object-contain"
+            />
+          ) : (
+            <span className="text-sm font-bold text-main">{initials}</span>
+          )}
+        </div>
+        <span className="line-clamp-2 min-w-0 text-base font-bold text-surface">
+          {shortName}
+        </span>
+      </div>
+    )
+  }
+
   if (variant === 'header') {
     return (
       <span

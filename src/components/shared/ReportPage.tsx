@@ -7,8 +7,10 @@ export interface ReportFigure {
 }
 
 export interface ReportPageProps {
-  /** Report title (24 px bold). */
-  title: string
+  /** Report title (24 px bold). Omit or set hideHeader when PageHeader renders the title. */
+  title?: string
+  /** Hide inner header when PageHeader already displays title and actions. */
+  hideHeader?: boolean
   /** Optional last updated note. */
   subtitle?: React.ReactNode
   /** Top-right action (e.g. Export to Excel). */
@@ -24,6 +26,7 @@ export interface ReportPageProps {
 
 export function ReportPage({
   title,
+  hideHeader = false,
   subtitle,
   action,
   controls,
@@ -39,15 +42,19 @@ export function ReportPage({
         className,
       )}
     >
-      <header className="flex flex-wrap items-center justify-between gap-4">
-        <div className="flex flex-wrap items-baseline gap-3">
-          <h1 className="text-2xl font-bold text-ink">{title}</h1>
-          {subtitle ? (
-            <div className="text-sm text-ink-quiet">{subtitle}</div>
-          ) : null}
-        </div>
-        {action ? <div className="shrink-0">{action}</div> : null}
-      </header>
+      {!hideHeader && (title || subtitle || action) ? (
+        <header className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex flex-wrap items-baseline gap-3">
+            {title ? (
+              <h2 className="text-2xl font-bold text-ink">{title}</h2>
+            ) : null}
+            {subtitle ? (
+              <div className="text-sm text-ink-quiet">{subtitle}</div>
+            ) : null}
+          </div>
+          {action ? <div className="shrink-0">{action}</div> : null}
+        </header>
+      ) : null}
 
       {controls ? (
         <div className="flex flex-wrap items-center gap-3">{controls}</div>

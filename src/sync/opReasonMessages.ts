@@ -301,6 +301,38 @@ const MESSAGES: Record<
     fr: () =>
       'Ce produit existe déjà. Ouvrez-le dans les paramètres pour le modifier.',
   },
+  already_decided: {
+    en: () => 'Another person already answered this price list.',
+    fr: () => 'Une autre personne a déjà répondu à cette liste de prix.',
+  },
+  not_owner: {
+    en: () => 'Only the person who entered this list can do that.',
+    fr: () => 'Seule la personne qui a saisi cette liste peut faire cela.',
+  },
+  too_early: {
+    en: () => 'You can apply this after 3 days if nobody has answered.',
+    fr: () => "Vous pourrez l'appliquer après 3 jours sans réponse.",
+  },
+  simple_roles_only: {
+    en: () =>
+      'Only Cashier, Pharmacist, Storekeeper and Viewer can be given this way.',
+    fr: () =>
+      'Seuls Caissier, Pharmacien, Magasinier et Lecteur peuvent être attribués ainsi.',
+  },
+  request_already_answered: {
+    en: () => 'This request was already answered.',
+    fr: () => 'Cette demande a déjà reçu une réponse.',
+  },
+  cannot_change_own_roles: {
+    en: () => 'You cannot change your own roles.',
+    fr: () => 'Vous ne pouvez pas changer vos propres rôles.',
+  },
+  cannot_reset_office_password: {
+    en: () =>
+      'Only the Director can reset the password of a Director, Accountant or Treasurer.',
+    fr: () =>
+      'Seul le Directeur peut réinitialiser le mot de passe d’un Directeur, Comptable ou Trésorier.',
+  },
 }
 
 export function describeOpReason(

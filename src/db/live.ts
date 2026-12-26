@@ -647,7 +647,11 @@ export function useLiveBoardData(
           name: staffName(s.staffId),
           since: s.since,
         })),
-        people: buildPeopleStatus(cashierActions, nowMs),
+        // Exclude cash handover receivers (Accountant/Treasurer/Director) from "Cashier" working status
+        people: buildPeopleStatus(
+          cashierActions.filter((a) => a.kind !== 'handover'),
+          nowMs,
+        ),
         actions: cashierActions,
       },
       pharmacy: {

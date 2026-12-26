@@ -308,7 +308,7 @@ test.describe('Part B flows', () => {
         code,
         'pharmacist1',
         pharmStaff.password,
-        /Waiting for drugs/i,
+        /Pharmacy|Waiting for drugs/i,
       )
       pPage.on('pageerror', (err) => console.log('[PAGEERROR]', err.message))
       pPage.on('console', (msg) => {
@@ -344,11 +344,11 @@ test.describe('Part B flows', () => {
       })
       await pPage.getByRole('button', { name: /Send to cashier/i }).click()
       await expect(
-        pPage.getByRole('heading', { name: /Waiting for drugs/i }),
+        pPage.getByRole('heading', { name: /Pharmacy|Waiting for drugs/i }),
       ).toBeVisible()
 
       // Cashier takes payment without typing an item
-      await expect(cPage.getByText('Pauline Test')).toBeVisible({
+      await expect(cPage.getByText('Pauline Test').first()).toBeVisible({
         timeout: 15_000,
       })
       await cPage.getByText('Pauline Test').first().click()
@@ -360,7 +360,7 @@ test.describe('Part B flows', () => {
 
       // Pharmacist opens Dispense and captures batch choice screenshot
       await expect(
-        pPage.locator('tr', { hasText: 'Pauline Test' }).getByText('Paid'),
+        pPage.getByRole('option', { name: /Pauline Test/i }).getByText('Paid'),
       ).toBeVisible({ timeout: 15_000 })
       await pPage.getByText('Pauline Test').first().click()
       await expect(
@@ -375,10 +375,7 @@ test.describe('Part B flows', () => {
         path: path.join(SHOTS_DIR, 'dispense-batch.png'),
         fullPage: true,
       })
-      await pPage
-        .getByRole('button', { name: /Back|Waiting/i })
-        .first()
-        .click()
+      await pPage.getByRole('link', { name: 'Pharmacy' }).click()
 
       // 16: Ask the store (Pharmacist requests 2, Storekeeper sees & sends 1)
       await pPage.getByRole('button', { name: /Ask the store/i }).click()
@@ -391,7 +388,7 @@ test.describe('Part B flows', () => {
       await amoxRow.getByRole('button', { name: '+' }).click()
       await pPage.getByRole('button', { name: 'Send', exact: true }).click()
       await expect(
-        pPage.getByRole('heading', { name: /Waiting for drugs/i }),
+        pPage.getByRole('heading', { name: /Pharmacy|Waiting for drugs/i }),
       ).toBeVisible()
       await expect(sPage.getByText(/Amoxicillin/i).first()).toBeVisible({
         timeout: 15_000,
@@ -429,7 +426,9 @@ test.describe('Part B flows', () => {
       await sPage.getByLabel('Supplier', { exact: true }).fill('CENAME')
       await sPage.getByLabel(/Supplier invoice/i).fill('INV-FIX-1')
       await sPage.getByRole('button', { name: /Save delivery/i }).click()
-      await expect(sPage.getByRole('heading', { name: /Stock/i })).toBeVisible()
+      await expect(
+        sPage.getByRole('heading', { name: 'Stock', exact: true }),
+      ).toBeVisible()
 
       // 17: Deliveries screen screenshot + Put it right (300 -> 100)
       await sPage.getByRole('button', { name: /Deliveries/i }).click()
@@ -536,8 +535,9 @@ test.describe('Part B flows', () => {
         code,
         'accountant1',
         acc.password,
-        /To receive/i,
+        /To receive|Home/i,
       )
+      await aPage.getByRole('link', { name: /To receive/i }).click()
       await expect(
         aPage.getByRole('button', { name: /Receive cash/i }).first(),
       ).toBeVisible({

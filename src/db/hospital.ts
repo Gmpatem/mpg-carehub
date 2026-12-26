@@ -153,3 +153,22 @@ export function useWaitingCashBadgeCount(
   ])
   return count ?? 0
 }
+
+export function useOpenIssuesBadgeCount(
+  code: string,
+  clinicId: string,
+  enabled: boolean,
+): number {
+  const normalized = normalizeHospitalCode(code)
+  const valid = enabled && isValidHospitalCode(normalized) && Boolean(clinicId)
+  const count = useLiveQuery(async () => {
+    if (!valid) return 0
+    const db = getHospitalDb(normalized)
+    return await db.issues
+      .where('clinic_id')
+      .equals(clinicId)
+      .filter((i) => !i.resolved_at)
+      .count()
+  }, [normalized, valid, clinicId])
+  return count ?? 0
+}

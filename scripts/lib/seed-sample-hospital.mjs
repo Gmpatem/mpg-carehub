@@ -2384,6 +2384,126 @@ export async function seedFilledSampleHospital({
     'pharm-shift',
   )
 
+  // New Layout examples (strictly past timestamps — never in the future):
+  // - a waiting price list
+  // - a missing price on a recent bill item
+  // - a waiting staff request
+  // - a person approved while the director was away
+  const [{ data: accRow }, { data: trRow }, { data: firstSvcs }] =
+    await Promise.all([
+      adminClient
+        .from('staff')
+        .select('id')
+        .eq('clinic_id', clinicId)
+        .eq('username', 'accountant1')
+        .maybeSingle(),
+      adminClient
+        .from('staff')
+        .select('id')
+        .eq('clinic_id', clinicId)
+        .eq('username', 'treasurer1')
+        .maybeSingle(),
+      adminClient
+        .from('services')
+        .select('id, name, price')
+        .eq('clinic_id', clinicId)
+        .not('price', 'is', null)
+        .limit(2),
+    ])
+
+  if (accRow?.id) {
+    const { data: nlSeqRow } = await adminClient
+      .from('clinics')
+      .select('last_seq')
+      .eq('id', clinicId)
+      .single()
+    let nlSeq = Number(nlSeqRow?.last_seq ?? 1) + 1
+    const twoHoursAgo = new Date(Date.now() - 120 * 60_000).toISOString()
+    const ninetyMinAgo = new Date(Date.now() - 90 * 60_000).toISOString()
+    const fiftyMinAgo = new Date(Date.now() - 50 * 60_000).toISOString()
+
+    if (firstSvcs && firstSvcs.length > 0) {
+      await adminClient.from('price_lists').insert({
+        id: randomUUID(),
+        clinic_id: clinicId,
+        kind: 'prices',
+        status: 'waiting',
+        note: 'Agreed in the weekly meeting',
+        items: firstSvcs.map((svc) => ({
+          target_type: 'service',
+          target_id: svc.id,
+          name: svc.name,
+          old_price: svc.price,
+          new_price: Number(svc.price) + 500,
+        })),
+        entered_by: accRow.id,
+        entered_at: twoHoursAgo,
+        created_by: accRow.id,
+        created_at: twoHoursAgo,
+        seq: nlSeq,
+      })
+      nlSeq += 1
+    }
+
+    const reqRows = [
+      {
+        id: randomUUID(),
+        clinic_id: clinicId,
+        action: 'add',
+        target_staff_id: null,
+        full_name: 'Linda Kome',
+        username: 'linda.kome',
+        roles: ['cashier'],
+        status: 'waiting',
+        asked_by: accRow.id,
+        asked_at: ninetyMinAgo,
+        created_by: accRow.id,
+        created_at: ninetyMinAgo,
+        seq: nlSeq,
+      },
+      {
+        id: randomUUID(),
+        clinic_id: clinicId,
+        action: 'add',
+        target_staff_id: null,
+        full_name: 'Samuel Mbarga',
+        username: 'samuel.mbarga',
+        roles: ['pharmacist'],
+        status: 'approved_away',
+        asked_by: trRow?.id ?? accRow.id,
+        asked_at: fiftyMinAgo,
+        created_by: trRow?.id ?? accRow.id,
+        created_at: fiftyMinAgo,
+        seq: nlSeq + 1,
+      },
+    ]
+    await adminClient.from('staff_requests').insert(reqRows)
+    nlSeq += 2
+
+    if (unpaidVisitRows && unpaidVisitRows.length > 0) {
+      await adminClient.from('bill_items').insert({
+        id: randomUUID(),
+        clinic_id: clinicId,
+        visit_id: unpaidVisitRows[0].id,
+        kind: 'service',
+        name: 'Special dressing (price needed)',
+        unit_name: 'each',
+        quantity: 1,
+        unit_price: null,
+        amount: null,
+        created_by: accRow.id,
+        created_at: fiftyMinAgo,
+        seq: nlSeq,
+      })
+      nlSeq += 1
+    }
+
+    await adminClient
+      .from('clinics')
+      .update({ last_seq: nlSeq })
+      .eq('id', clinicId)
+  }
+
   return {
     patients: patients.length,
     visits: 404,

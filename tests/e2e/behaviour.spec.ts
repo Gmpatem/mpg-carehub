@@ -78,14 +78,23 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
       'Close shift',
       'Pharmacy',
       'Stock',
-      'Reports',
-      'Settings',
+      'Home',
+      'Hospital',
       'Cashier',
     ]
 
     for (const label of navLinks) {
-      await page.getByRole('link', { name: label }).click()
-      const expectedHeading = label === 'Pharmacy' ? 'Waiting for drugs' : label
+      await page
+        .getByRole('navigation', { name: 'Main menu' })
+        .getByRole('link', { name: label, exact: true })
+        .first()
+        .click()
+      const expectedHeading =
+        label === 'Pharmacy'
+          ? 'Waiting for drugs'
+          : label === 'Hospital'
+            ? 'Settings'
+            : label
       await expect(
         page.getByRole('heading', { name: expectedHeading, level: 1 }),
       ).toBeVisible()
@@ -109,10 +118,20 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
 
     for (let i = 0; i < 50; i++) {
       const label = navLinks[i % navLinks.length]
-      await page.getByRole('link', { name: label }).click()
+      await page
+        .getByRole('navigation', { name: 'Main menu' })
+        .getByRole('link', { name: label, exact: true })
+        .first()
+        .click()
     }
-    await page.getByRole('link', { name: 'Cashier' }).click()
-    await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+    await page
+      .getByRole('navigation', { name: 'Main menu' })
+      .getByRole('link', { name: 'Cashier', exact: true })
+      .first()
+      .click()
+    await expect(
+      page.getByRole('heading', { name: 'Cashier', level: 1 }),
+    ).toBeVisible()
 
     const after = await page.evaluate(() => {
       const win = window as unknown as {
@@ -161,22 +180,25 @@ test('switching language changes every visible word and matches French shell des
     })
 
     await page.setViewportSize({ width: 1366, height: 768 })
-    await expect(
-      page.getByText('TEST DATA. Do not enter real patients.'),
-    ).toBeVisible()
+    await expect(page.getByText('TEST DATA', { exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Cashier' })).toBeVisible()
 
+    // Switch language via the person menu dialog (moved from sidebar footer in 1.16)
+    await page.getByRole('button', { name: /Grace Ndi/i }).click()
     await page.getByRole('radio', { name: 'Français' }).click()
+    await page.keyboard.press('Escape')
     await expect(
-      page.getByText("DONNÉES DE TEST. N'entrez pas de vrais patients."),
+      page.getByText('DONNÉES DE TEST', { exact: true }),
     ).toBeVisible()
     await expect(
       page.getByRole('link', { name: 'Caisse', exact: true }),
     ).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Caisse' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Caisse', level: 1 }),
+    ).toBeVisible()
 
-    const stripBox = await page.locator('header').first().boundingBox()
-    expect(stripBox?.height).toBe(28)
+    const headerBox = await page.locator('header').first().boundingBox()
+    expect(headerBox?.height).toBe(64)
 
     const closeDayTruncated = await page
       .getByRole('link', { name: 'Clôturer la caisse' })
@@ -185,7 +207,7 @@ test('switching language changes every visible word and matches French shell des
 
     await page.setViewportSize({ width: 1024, height: 700 })
     const lockFits = await page
-      .getByRole('button', { name: 'Verrouiller' })
+      .getByRole('button', { name: 'Se déconnecter' })
       .evaluate((el) => {
         const aside = el.closest('aside')
         if (!aside) return false
@@ -201,12 +223,12 @@ test('switching language changes every visible word and matches French shell des
     await page.getByRole('button', { name: 'Menu' }).click()
     const drawer = page.locator('[data-slot="mobile-menu-drawer"]')
     await expect(drawer.getByText('Grace Ndi')).toBeVisible()
-    await expect(drawer.getByText('Caisse 1')).toBeVisible()
+    await expect(drawer.getByText(/Caisse 1/)).toBeVisible()
     await expect(
-      drawer.getByRole('button', { name: 'Verrouiller' }),
+      drawer.getByRole('button', { name: 'Se déconnecter' }),
     ).toBeVisible()
 
-    // Short window drawer scrollability & 2px gap
+    // Short window drawer scrollability & 4px gap (gap-1 in SideMenu 1.16)
     for (const vp of [
       { width: 768, height: 650 },
       { width: 390, height: 700 },
@@ -215,14 +237,14 @@ test('switching language changes every visible word and matches French shell des
       const navGap = await drawer
         .locator('nav')
         .evaluate((el) => getComputedStyle(el).rowGap)
-      expect(navGap).toBe('2px')
-      const frBox = await drawer
-        .getByRole('radio', { name: 'Français' })
+      expect(navGap).toBe('4px')
+      const signOutBox = await drawer
+        .getByRole('button', { name: 'Se déconnecter' })
         .boundingBox()
-      expect(frBox).not.toBeNull()
-      expect((frBox?.y ?? 0) + (frBox?.height ?? 0)).toBeLessThanOrEqual(
-        vp.height,
-      )
+      expect(signOutBox).not.toBeNull()
+      expect(
+        (signOutBox?.y ?? 0) + (signOutBox?.height ?? 0),
+      ).toBeLessThanOrEqual(vp.height)
     }
 
     // French gallery checks
@@ -272,13 +294,13 @@ test('gallery 50-row stillness, headers, ScanResult, floating FeedbackViewport, 
     .locator('[data-slot="data-table"] thead tr')
     .first()
     .evaluate((el) => el.getBoundingClientRect().height)
-  expect(dataHeaderHeight).toBe(40)
+  expect(dataHeaderHeight).toBe(34)
 
   const entryHeaderHeight = await page
     .locator('[data-slot="entry-table"] thead tr')
     .first()
     .evaluate((el) => el.getBoundingClientRect().height)
-  expect(entryHeaderHeight).toBe(40)
+  expect(entryHeaderHeight).toBe(34)
 
   const pinGap = await page
     .locator('[data-slot="pin-field"] > div')

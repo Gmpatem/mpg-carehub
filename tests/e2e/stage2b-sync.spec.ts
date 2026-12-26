@@ -748,14 +748,14 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       ).toHaveCount(0, { timeout: 15_000 })
 
       // Register Grace on the same computer while online
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
       await page.getByRole('button', { name: 'Someone else' }).click()
       await page.getByLabel('Username').fill(hosp.staff[1].username)
       await page.getByLabel('Password').fill(hosp.staff[1].password)
       await page.getByRole('button', { name: 'Log in' }).click()
       await typePin(page, '2222')
       await page.locator('[data-slot="pin-field"] input').nth(1).fill('2222')
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Switch back to Daniel, go offline, rename to Daniel Older Edit
       await page.getByRole('button', { name: /Daniel Fon/ }).click()
@@ -772,7 +772,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         returnToList: true,
       })
       await expect(page.getByText('Daniel Older Edit')).toBeVisible()
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Unlock as Grace, roll computer clock back 2 hours, and rename to Grace Final Edit
       await page.getByRole('button', { name: /Grace Ndi/ }).click()
@@ -1010,7 +1010,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       })
       for (let cycle = 0; cycle < 4; cycle++) {
         await page.evaluate(() => window.dispatchEvent(new Event('online')))
-        await page.getByRole('button', { name: 'Lock' }).click()
+        await page.getByRole('button', { name: 'Sign out' }).click()
         await page.getByRole('button', { name: /Grace Ndi/ }).click()
         await typePin(page, '1111')
       }

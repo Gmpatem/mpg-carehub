@@ -9,6 +9,7 @@ import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { ShiftReportCard } from '@/components/shared/ShiftReportCard'
+import { ShiftSteps } from '@/components/shared/ShiftSteps'
 import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
@@ -37,7 +38,7 @@ import { formatMoney } from '@/lib/money'
 import { paymentMethodLabel } from '@/lib/paymentMethod'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { comparePaymentsOrder } from '@/rules/cashier'
-import { canReceiveCashForClinic } from '@/rules/permissions'
+import { canReceiveCashWithFallback } from '@/rules/permissions'
 import { receiveCashOp } from '@/sync/cashierOps'
 
 export function ToReceiveSection({
@@ -62,10 +63,6 @@ export function ToReceiveSection({
   const activeStaffId = outletCtx?.activeStaffId ?? ''
   const activeRoles = outletCtx?.activeStaffRoles ?? []
   const cashHandoverEnabled = clinic.cash_handover_enabled !== false
-  const canReceiveCash = canReceiveCashForClinic(
-    activeRoles,
-    clinic.cash_handover_receiver ?? 'both',
-  )
   const currency = clinic.currency
   const timeZone = clinic.time_zone
   const methods = useMemo(
@@ -74,6 +71,17 @@ export function ToReceiveSection({
   )
 
   const { data, loading } = useToReceiveData(hospitalCode, clinic, todayDateKey)
+  const activeStaffList = useMemo(
+    () => (data ? Array.from(data.staffById.values()) : []),
+    [data],
+  )
+  const canReceiveForClosing = (closingCashierId: string) =>
+    canReceiveCashWithFallback(
+      activeRoles,
+      clinic.cash_handover_receiver ?? 'accountant',
+      activeStaffList,
+      closingCashierId,
+    )
   const [selectedClosing, setSelectedClosing] =
     useState<CashClosingRecord | null>(null)
   const [receiveTarget, setReceiveTarget] = useState<CashClosingRecord | null>(
@@ -186,7 +194,7 @@ export function ToReceiveSection({
         render: (row) =>
           row.cashier_id === activeStaffId ? (
             <HelpText>{t('reports:closings.ownClosingNote')}</HelpText>
-          ) : canReceiveCash ? (
+          ) : canReceiveForClosing(row.cashier_id) ? (
             <Button
               type="button"
               variant="main"
@@ -201,7 +209,17 @@ export function ToReceiveSection({
           ) : null,
       },
     ],
-    [activeStaffId, canReceiveCash, currency, data, lang, t, timeZone],
+    [
+      activeStaffId,
+      activeRoles,
+      activeStaffList,
+      clinic.cash_handover_receiver,
+      currency,
+      data,
+      lang,
+      t,
+      timeZone,
+    ],
   )
 
   const dayColumns = useMemo<readonly DataTableColumn<DayReportSummaryRow>[]>(
@@ -337,9 +355,26 @@ export function ToReceiveSection({
                     </HelpText>
                     {s.note ? <BodyText>{s.note}</BodyText> : null}
                   </div>
-                  <HelpText>
-                    {data.deviceById.get(s.device_id)?.label ?? ''}
-                  </HelpText>
+                  <div className="flex items-center gap-2">
+                    <HelpText>
+                      {data.deviceById.get(s.device_id)?.label ?? ''}
+                    </HelpText>
+                    <Button
+                      type="button"
+                      variant="other"
+                      size="sm"
+                      onClick={() =>
+                        void navigate(
+                          hospitalPath(
+                            hospitalCode,
+                            `reports/closings?pharmacyShift=${s.id}`,
+                          ),
+                        )
+                      }
+                    >
+                      {t('reports:toReceive.openPharmacyShift')}
+                    </Button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -365,6 +400,19 @@ export function ToReceiveSection({
                   })}
                 </DialogTitle>
               </DialogHeader>
+              <ShiftSteps
+                steps={[
+                  { label: t('cashier:closeDay.stepClosed'), state: 'done' },
+                  {
+                    label: t('cashier:closeDay.stepBringCash'),
+                    state: 'current',
+                  },
+                  {
+                    label: t('cashier:closeDay.stepReceived'),
+                    state: 'waiting',
+                  },
+                ]}
+              />
               <ShiftReportCard
                 cashierName={
                   data.staffById.get(selectedClosing.cashier_id)?.full_name ??
@@ -458,7 +506,7 @@ export function ToReceiveSection({
                 }}
               />
               <DialogFooter>
-                {canReceiveCash &&
+                {canReceiveForClosing(selectedClosing.cashier_id) &&
                 selectedClosing.cashier_id !== activeStaffId ? (
                   <Button
                     type="button"
@@ -605,6 +653,13 @@ export function ToReceiveSection({
                   })}
                 </DialogDescription>
               </DialogHeader>
+              <ShiftSteps
+                steps={[
+                  { label: t('cashier:closeDay.stepClosed'), state: 'done' },
+                  { label: t('cashier:closeDay.stepBringCash'), state: 'done' },
+                  { label: t('cashier:closeDay.stepReceived'), state: 'done' },
+                ]}
+              />
               <DialogFooter>
                 <Button
                   type="button"

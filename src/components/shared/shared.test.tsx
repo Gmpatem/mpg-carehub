@@ -249,26 +249,35 @@ describe('Shared components review requirements', () => {
     expect(oscStart).toHaveBeenCalledTimes(4)
   })
 
-  it('shows only the latest of Toast or ScanResult in FeedbackViewport', () => {
+  it('stacks up to 3 toasts, keeps failure toast until closed, and displays ScanResult independently', () => {
     const store = createFeedbackStore()
     render(<FeedbackViewport store={store} />)
 
     act(() => {
-      store.showToast({ message: 'Bill saved.' })
+      store.showToast({ message: 'One' })
+      store.showToast({ message: 'Two' })
+      store.showToast({ message: 'Three' })
+      store.showToast({ message: 'Four' })
     })
-    expect(screen.getByText('Bill saved.')).toBeInTheDocument()
+    expect(screen.queryByText('One')).toBeNull()
+    expect(screen.getByText('Two')).toBeInTheDocument()
+    expect(screen.getByText('Three')).toBeInTheDocument()
+    expect(screen.getByText('Four')).toBeInTheDocument()
 
     act(() => {
       store.showScan({ kind: 'ok', title: 'Paracetamol checked.' })
     })
-    expect(screen.queryByText('Bill saved.')).toBeNull()
+    expect(screen.getByText('Four')).toBeInTheDocument()
     expect(screen.getByText('Paracetamol checked.')).toBeInTheDocument()
 
     act(() => {
-      store.showToast({ message: 'Updated.' })
+      store.showToast({
+        tone: 'bad',
+        message: 'Failed to save',
+        detail: 'Not enough money',
+      })
     })
-    expect(screen.queryByText('Paracetamol checked.')).toBeNull()
-    expect(screen.getByText('Updated.')).toBeInTheDocument()
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed to save')
   })
 
   it('returns focus to the hospital code field after empty submit and renders product name once', () => {

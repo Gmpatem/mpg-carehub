@@ -99,6 +99,18 @@ function EntryRowInner<T extends { id: string }>({
 }: MemoEntryRowProps<T>) {
   const state = getRowState(row)
   const [focusedColKey, setFocusedColKey] = useState<string | null>(null)
+  const pendingSelectColRef = useRef<string | null>(null)
+  const inputRefs = useRef<Map<string, HTMLInputElement>>(new Map())
+
+  useEffect(() => {
+    const colKey = pendingSelectColRef.current
+    if (!colKey || focusedColKey !== colKey) return
+    pendingSelectColRef.current = null
+    const node = inputRefs.current.get(colKey)
+    if (node && document.activeElement === node) {
+      node.select()
+    }
+  }, [focusedColKey])
 
   return (
     <TableRow
@@ -175,14 +187,32 @@ function EntryRowInner<T extends { id: string }>({
           <TableCell key={col.key} className="py-2 align-top">
             <div className="flex flex-col gap-1">
               <input
-                ref={(node) => registerCellRef(cellKey, node)}
+                ref={(node) => {
+                  registerCellRef(cellKey, node)
+                  if (node) inputRefs.current.set(col.key, node)
+                  else inputRefs.current.delete(col.key)
+                }}
                 type="text"
                 inputMode={col.inputMode}
                 aria-label={`${col.header} ${rowIndex + 1}`}
                 aria-invalid={error ? true : undefined}
                 value={displayedValue}
                 placeholder={col.placeholder}
-                onFocus={() => setFocusedColKey(col.key)}
+                onFocus={(event) => {
+                  if (col.displayValue) {
+                    pendingSelectColRef.current = col.key
+                    setFocusedColKey(col.key)
+                  } else {
+                    setFocusedColKey(col.key)
+                    event.currentTarget.select()
+                  }
+                }}
+                onMouseUp={(event) => {
+                  // Prevent the mouseup after initial focus from collapsing selection
+                  if (pendingSelectColRef.current === col.key) {
+                    event.preventDefault()
+                  }
+                }}
                 onBlur={() =>
                   setFocusedColKey((cur) => (cur === col.key ? null : cur))
                 }

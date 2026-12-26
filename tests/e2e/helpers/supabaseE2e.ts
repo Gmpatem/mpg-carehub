@@ -471,7 +471,12 @@ export async function completeBrowserOnboarding(
     .getByRole('button', { name: 'Continue without installing' })
     .click()
 
-  await expect(page.getByRole('button', { name: 'Lock' })).toBeVisible({
+  await expect(
+    page
+      .getByRole('button', { name: 'Sign out' })
+      .or(page.getByRole('button', { name: 'Menu' }))
+      .first(),
+  ).toBeVisible({
     timeout: 20_000,
   })
 }

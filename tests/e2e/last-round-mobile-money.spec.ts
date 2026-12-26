@@ -318,8 +318,7 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
         timeout: 10_000,
       })
       await cashierPage.keyboard.press('Escape')
-      await cashierPage.getByRole('link', { name: 'Reports' }).click()
-      await cashierPage.getByRole('radio', { name: /Issues/i }).click()
+      await cashierPage.getByRole('link', { name: /To check/i }).click()
       await expect(
         cashierPage.getByText(
           /mobile money payment arrived after the bill was already paid/i,

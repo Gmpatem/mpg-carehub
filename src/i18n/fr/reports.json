@@ -142,7 +142,31 @@
     "colNotClosed": "Non clôturés",
     "incompleteDevice": "Peut être incomplet : {{device}} dernière synchro {{time}}.",
     "pharmacyShiftsHeading": "Services pharmacie",
-    "nonePharmacyShifts": "Aucun service pharmacie pour l'instant."
+    "nonePharmacyShifts": "Aucun service pharmacie pour l'instant.",
+    "openPharmacyShift": "Ouvrir le rapport",
+    "pharmacyShiftReportTitle": "Service pharmacie de {{name}}",
+    "pharmacyShiftGiven": "Délivré",
+    "pharmacyShiftReturned": "Repris",
+    "pharmacyShiftWaiting": "Encore en attente",
+    "pharmacyShiftColProduct": "Produit",
+    "pharmacyShiftNoDispenses": "Aucun médicament délivré ni repris pendant ce service.",
+    "pharmacyShiftNoWaiting": "Aucun médicament en attente pour l'instant.",
+    "units": {
+      "tablet": "comprimé",
+      "capsule": "gélule",
+      "vial": "flacon",
+      "bottle": "flacon",
+      "sachet": "sachet",
+      "ampoule": "ampoule",
+      "tube": "tube",
+      "syringe": "seringue",
+      "drop": "goutte",
+      "box": "boîte",
+      "pack": "paquet",
+      "strip": "plaquette",
+      "piece": "unité",
+      "night": "nuit"
+    }
   },
   "overview": {
     "title": "Aperçu",

@@ -266,7 +266,11 @@ export function ConnectionDialog({
               <FactRow
                 label={t('common:shell.connectionInternet')}
                 value={
-                  snap.online
+                  snap.online ||
+                  (snap.needsLogin &&
+                    (typeof navigator === 'undefined'
+                      ? true
+                      : navigator.onLine))
                     ? t('common:shell.connectionConnected')
                     : t('common:shell.connectionOffline')
                 }

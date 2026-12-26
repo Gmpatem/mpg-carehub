@@ -44,7 +44,7 @@ export function SidePanel({
     <aside
       data-slot="side-panel"
       className={cn(
-        'flex h-full w-full shrink-0 flex-col gap-4 rounded-md border border-line bg-surface p-4 md:w-panel',
+        'flex h-full w-full shrink-0 flex-col gap-4 border-t border-line bg-page p-4 md:w-panel md:border-t-0 md:border-l',
         className,
       )}
     >

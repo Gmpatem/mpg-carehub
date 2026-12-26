@@ -24,7 +24,10 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { getHospitalDb } from '@/db/database'
-import { useClosingsReportData } from '@/db/reports'
+import {
+  useClosingsReportData,
+  usePharmacyShiftReportDetail,
+} from '@/db/reports'
 import type {
   CashClosingRecord,
   CashHandoverRecord,
@@ -37,7 +40,7 @@ import type { ExcelSheetSpec } from '@/lib/exportExcel'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import { canReceiveCashForClinic } from '@/rules/permissions'
+import { canReceiveCashWithFallback } from '@/rules/permissions'
 import { comparePaymentsOrder } from '@/rules/cashier'
 import {
   isNoCashClosing,
@@ -69,6 +72,7 @@ export function ClosingsSection({
     activeDeviceId?: string
   }>()
   const [searchParams, setSearchParams] = useSearchParams()
+  const pharmacyShiftId = searchParams.get('pharmacyShift')
   const { setExportSpec, setHeading } = useReportsLayoutContext()
 
   const defaultFrom = `${monthKeyFromDateKey(todayDateKey)}-01`
@@ -139,10 +143,6 @@ export function ClosingsSection({
 
   const activeStaffId = outletCtx?.activeStaffId || fallbackStaff?.id || ''
   const activeRoles = outletCtx?.activeStaffRoles ?? fallbackStaff?.roles ?? []
-  const canReceiveCash = canReceiveCashForClinic(
-    activeRoles,
-    clinic.cash_handover_receiver ?? 'both',
-  )
   const cashHandoverEnabled = clinic.cash_handover_enabled !== false
 
   const currency = clinic.currency
@@ -159,6 +159,20 @@ export function ClosingsSection({
     toDate,
     diffOnly,
   )
+  const { data: pharmShiftDetail, loading: pharmShiftLoading } =
+    usePharmacyShiftReportDetail(hospitalCode, clinic.id, pharmacyShiftId)
+  const activeStaffList = useMemo(
+    () => (data ? Array.from(data.staffById.values()) : []),
+    [data],
+  )
+  const canReceiveCash = selected
+    ? canReceiveCashWithFallback(
+        activeRoles,
+        clinic.cash_handover_receiver ?? 'accountant',
+        activeStaffList,
+        selected.cashier_id,
+      )
+    : false
 
   useEffect(() => {
     setHeading(t('reports:closings.title'))
@@ -1027,6 +1041,157 @@ export function ClosingsSection({
           />
         ) : null}
       </PrintPortal>
+
+      <Dialog
+        open={Boolean(pharmacyShiftId)}
+        onOpenChange={(open) => {
+          if (!open) {
+            const next = new URLSearchParams(searchParams)
+            next.delete('pharmacyShift')
+            setSearchParams(next)
+          }
+        }}
+      >
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>
+              {t('reports:toReceive.pharmacyShiftReportTitle', {
+                name: pharmShiftDetail?.pharmacistName ?? '—',
+              })}
+            </DialogTitle>
+            {pharmShiftDetail ? (
+              <DialogDescription>
+                {pharmShiftDetail.periodFrom
+                  ? t('cashier:closeDay.periodLabel', {
+                      from: formatDateTime(
+                        pharmShiftDetail.periodFrom,
+                        lang,
+                        timeZone,
+                      ),
+                      to: formatDateTime(
+                        pharmShiftDetail.closedAt,
+                        lang,
+                        timeZone,
+                      ),
+                    })
+                  : formatDateTime(pharmShiftDetail.closedAt, lang, timeZone)}
+                {pharmShiftDetail.computerLabel
+                  ? ` · ${pharmShiftDetail.computerLabel}`
+                  : ''}
+              </DialogDescription>
+            ) : null}
+          </DialogHeader>
+          {pharmShiftLoading ? (
+            <LoadingRows rows={4} />
+          ) : pharmShiftDetail ? (
+            <div className="flex flex-col gap-4">
+              {pharmShiftDetail.note ? (
+                <BodyText>{pharmShiftDetail.note}</BodyText>
+              ) : null}
+              <SectionCard
+                title={`${t('reports:toReceive.pharmacyShiftGiven')} (${pharmShiftDetail.totalGiven}) / ${t('reports:toReceive.pharmacyShiftReturned')} (${pharmShiftDetail.totalReturned})`}
+              >
+                {pharmShiftDetail.products.length === 0 ? (
+                  <HelpText>
+                    {t('reports:toReceive.pharmacyShiftNoDispenses')}
+                  </HelpText>
+                ) : (
+                  <DataTable
+                    compact
+                    columns={[
+                      {
+                        key: 'name',
+                        header: t('reports:toReceive.pharmacyShiftColProduct'),
+                        render: (r) => r.productName,
+                      },
+                      {
+                        key: 'given',
+                        header: t('reports:toReceive.pharmacyShiftGiven'),
+                        align: 'right',
+                        render: (r) => {
+                          const unit = r.unitName
+                            ? t(
+                                `reports:toReceive.units.${r.unitName.toLowerCase()}`,
+                                {
+                                  defaultValue: r.unitName,
+                                },
+                              )
+                            : ''
+                          return `${r.givenOut}${unit ? ` ${unit}` : ''}`
+                        },
+                      },
+                      {
+                        key: 'returned',
+                        header: t('reports:toReceive.pharmacyShiftReturned'),
+                        align: 'right',
+                        render: (r) => {
+                          const unit = r.unitName
+                            ? t(
+                                `reports:toReceive.units.${r.unitName.toLowerCase()}`,
+                                {
+                                  defaultValue: r.unitName,
+                                },
+                              )
+                            : ''
+                          return `${r.takenBack}${unit ? ` ${unit}` : ''}`
+                        },
+                      },
+                    ]}
+                    rows={pharmShiftDetail.products}
+                  />
+                )}
+              </SectionCard>
+              <SectionCard
+                title={`${t('reports:toReceive.pharmacyShiftWaiting')} (${pharmShiftDetail.waiting.length})`}
+              >
+                {pharmShiftDetail.waiting.length === 0 ? (
+                  <HelpText>
+                    {t('reports:toReceive.pharmacyShiftNoWaiting')}
+                  </HelpText>
+                ) : (
+                  <DataTable
+                    compact
+                    columns={[
+                      {
+                        key: 'patient',
+                        header: t('reports:overview.colPatient'),
+                        render: (r) => r.patientName,
+                      },
+                      {
+                        key: 'visit',
+                        header: t('reports:debts.detailVisit'),
+                        render: (r) => r.visitNumber,
+                      },
+                      {
+                        key: 'count',
+                        header: t('reports:toReceive.pharmacyShiftWaiting'),
+                        align: 'right',
+                        render: (r) => String(r.drugsToGive),
+                      },
+                    ]}
+                    rows={pharmShiftDetail.waiting}
+                  />
+                )}
+              </SectionCard>
+            </div>
+          ) : (
+            <HelpText>{t('reports:toReceive.nonePharmacyShifts')}</HelpText>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="main"
+              onClick={() => {
+                const next = new URLSearchParams(searchParams)
+                next.delete('pharmacyShift')
+                setSearchParams(next)
+              }}
+            >
+              {t('reports:closings.close')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

@@ -1,6 +1,7 @@
 import {
   Suspense,
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -19,6 +20,8 @@ import { Choice, type ChoiceOption } from '@/components/shared/Choice'
 import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
+import { Tabs } from '@/components/shared/Tabs'
+import { useAppHeader } from '@/lib/appHeaderContext'
 import {
   hospitalPath,
   moduleListToSettings,
@@ -101,6 +104,7 @@ function SettingsPageContent() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const { t } = useTranslation(['settings', 'common'])
+  const { hasAppHeader, setHeader } = useAppHeader()
   const location = useLocation()
   const navigate = useNavigate()
   const clinic = useHospitalRecord(normalizedCode)
@@ -254,22 +258,49 @@ function SettingsPageContent() {
     </PanelErrorBoundary>
   )
 
+  const isCatalogTab = activeTab === 'services' || activeTab === 'drugs'
+  const headerTitle = hasAppHeader
+    ? isCatalogTab
+      ? t('common:menu.servicesAndDrugs')
+      : t(`settings:tabs.${activeTab}`)
+    : t('settings:title')
+
+  useEffect(() => {
+    if (!hasAppHeader || isProductDetail) return
+    setHeader({ title: headerTitle })
+  }, [hasAppHeader, isProductDetail, headerTitle, setHeader])
+
   return (
     <SettingsSectionProvider value={contextValue}>
       {isProductDetail ? (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{routesNode}</div>
       ) : (
         <ListPage
-          title={t('settings:title')}
+          title={headerTitle}
           action={headerAction}
           scrollBody={false}
           controls={
-            <Choice<SettingsTab>
-              ariaLabel={t('settings:title')}
-              options={tabOptions}
-              value={activeTab}
-              onChange={handleSelectTab}
-            />
+            hasAppHeader ? (
+              isCatalogTab && hasPharmacy ? (
+                <Tabs<'services' | 'drugs'>
+                  ariaLabel={t('common:menu.servicesAndDrugs')}
+                  equalWidth={false}
+                  options={[
+                    { value: 'services', label: t('settings:tabs.services') },
+                    { value: 'drugs', label: t('settings:tabs.drugs') },
+                  ]}
+                  value={activeTab}
+                  onChange={(next) => handleSelectTab(next)}
+                />
+              ) : undefined
+            ) : (
+              <Choice<SettingsTab>
+                ariaLabel={t('settings:title')}
+                options={tabOptions}
+                value={activeTab}
+                onChange={handleSelectTab}
+              />
+            )
           }
         >
           {routesNode}

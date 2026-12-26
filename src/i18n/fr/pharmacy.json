@@ -57,6 +57,23 @@
   "printBlankFormsHelp": "Pour écrire sur papier en cas de coupure de courant.",
   "unknownPatient": "Patient inconnu",
   "walkIn": "Vente directe",
+  "queue": {
+    "tabPatients": "Patients",
+    "tabStore": "Du magasin",
+    "groupReady": "Prêts à donner",
+    "groupUnpaid": "Pas encore payés",
+    "groupDeliveries": "Livraisons à confirmer",
+    "groupRequests": "Demandes au magasin",
+    "nothingWaits": "Rien n'attend. Le nouveau travail arrive ici automatiquement.",
+    "backToList": "Retour à la liste",
+    "drugsCount_one": "{{count}} médicament",
+    "drugsCount_other": "{{count}} médicaments",
+    "noStoreItems": "Aucune livraison ni demande du magasin.",
+    "statusWaiting": "En attente",
+    "statusSent": "Envoyé",
+    "statusClosed": "Fermée",
+    "statusToConfirm": "À confirmer"
+  },
   "status": {
     "paid": "Payé",
     "part_paid": "Payé en partie",

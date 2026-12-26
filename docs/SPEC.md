@@ -1,5 +1,7 @@
 # MPG Care Hub engineering spec
 
+> **Newer rules, 26 December 2026:** `docs/rules-office.md` decides about notifications, the end of a shift, the workspaces of accountant, treasurer and director, and who changes prices and staff. Where this file differs, that one counts.
+
 
 This defines what the coding agent must build for the test version. Every rule in it is decided, and changes wait on a list until the current build stage is merged. “MPG Care Hub” is a working name.
 

@@ -1,12 +1,14 @@
 /* All movement in CareHub. Times live in tokens.css.
    Use as classes: animate-page, animate-dialog, animate-veil, animate-glow,
-   animate-tick, animate-ring, animate-breathe. */
+   animate-tick, animate-ring, animate-breathe, animate-notes, animate-toast. */
 @theme inline {
   --animate-page: fade-in var(--time-page) ease-out;
   --animate-veil: fade-in var(--time-page) ease-out;
   --animate-dialog: rise-in var(--time-dialog) ease-out;
   --animate-glow: row-glow var(--time-glow) ease-out;
   --animate-tick: tick-in var(--time-tick) ease-out;
+  --animate-notes: slide-in var(--time-notes) ease-out;
+  --animate-toast: toast-in var(--time-toast) ease-out;
   --animate-ring: ring-turn var(--time-ring) linear infinite;
   --animate-breathe: breathe var(--time-breathe) ease-in-out infinite;
 
@@ -30,6 +32,18 @@
     from {
       opacity: 0;
       transform: scale(0.7);
+    }
+  }
+  @keyframes slide-in {
+    from {
+      opacity: 0;
+      transform: translateX(40px);
+    }
+  }
+  @keyframes toast-in {
+    from {
+      opacity: 0;
+      transform: translateY(16px);
     }
   }
   @keyframes ring-turn {

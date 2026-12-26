@@ -52,6 +52,13 @@ export const OP_REASONS = [
   'document_not_found',
   'reason_required',
   'product_already_exists',
+  'already_decided',
+  'not_owner',
+  'too_early',
+  'simple_roles_only',
+  'request_already_answered',
+  'cannot_change_own_roles',
+  'cannot_reset_office_password',
 ] as const
 
 export type OpReasonCode = (typeof OP_REASONS)[number]

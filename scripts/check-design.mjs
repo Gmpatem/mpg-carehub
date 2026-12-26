@@ -240,9 +240,9 @@ if (existsSync(join(root, TOKENS))) {
         .map((m) => m[1])
         .sort()
         .join()
-      if (names !== 'field-ring,main,main-dark,main-glow,main-soft')
+      if (names !== 'field-ring,main,main-dark,main-glow,main-soft,side')
         problems.push(
-          `${TOKENS}  the "${code}" colour must set exactly main, main-dark, main-soft, main-glow and field-ring`,
+          `${TOKENS}  the "${code}" colour must set exactly main, main-dark, main-soft, main-glow, field-ring and side`,
         )
     }
   }
@@ -287,6 +287,19 @@ if (existsSync(join(root, TOKENS))) {
     ['focus', 'surface', 3],
     ['focus', 'page', 3],
     ['danger', 'surface', 3],
+    ['on-main', 'side', 4.5],
+    ['main-soft', 'side', 4.5],
+    ['field-ring', 'side', 4.5],
+    ['badge', 'side', 3],
+    ['online', 'side', 3],
+    ['badge-ink', 'badge', 4.5],
+    ['warn-ink', 'main-soft', 4.5],
+    ['bad-ink', 'page', 4.5],
+    ['warn-ink', 'page', 4.5],
+    ['ok-ink', 'page', 4.5],
+    ['chart-cash', 'surface', 3],
+    ['chart-mtn', 'surface', 3],
+    ['chart-orange', 'surface', 3],
   ]
   for (const [code, values] of brands) {
     const all = { ...token, ...values }

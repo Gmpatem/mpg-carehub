@@ -307,6 +307,8 @@ async function finishDeviceRegistration(
         db.cash_handovers,
         db.pharmacy_shifts,
         db.payment_requests,
+        db.price_lists,
+        db.staff_requests,
         db.visit_totals,
         db.device_settings,
         db.devices,
@@ -325,6 +327,8 @@ async function finishDeviceRegistration(
           db.cash_handovers.clear(),
           db.pharmacy_shifts.clear(),
           db.payment_requests.clear(),
+          db.price_lists.clear(),
+          db.staff_requests.clear(),
           db.visit_totals.clear(),
         ])
         await db.device_settings.put({

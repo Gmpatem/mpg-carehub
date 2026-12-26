@@ -24,6 +24,8 @@ export const SYNCED_TABLES = [
   'stock_movements',
   'stock_levels',
   'issues',
+  'price_lists',
+  'staff_requests',
 ] as const
 
 export type SyncedTableName = (typeof SYNCED_TABLES)[number]
@@ -76,6 +78,7 @@ export interface StaffRecord {
   roles: string[]
   active: boolean
   must_change_password: boolean
+  undone_by_director?: boolean
   created_by: string | null
   created_at: string
   seq: number
@@ -607,6 +610,13 @@ export interface LocalStaffAuthRecord {
   session_storage_key: string
 }
 
+export interface NotificationReadRecord {
+  key: string
+  staff_id: string
+  notification_id: string
+  read_at: string
+}
+
 export interface LocalAppErrorRecord {
   id: string
   hospital_code: string
@@ -630,4 +640,69 @@ export interface VisitTotalsRecord {
   missing_prices: number
   drugs_to_give?: number
   last_activity_at: string
+}
+
+export interface PriceListItem {
+  target_type: 'service' | 'product_unit' | 'cash_receiver'
+  target_id: string | null
+  name?: string
+  old_price?: number | null
+  new_price?: number | null
+  old_value?: unknown
+  new_value?: unknown
+}
+
+export type PriceListStatus =
+  | 'waiting'
+  | 'confirmed'
+  | 'refused'
+  | 'taken_back'
+  | 'unconfirmed'
+  | 'one_person'
+
+export interface PriceListRecord {
+  id: string
+  clinic_id: string
+  kind: 'prices' | 'cash_receiver'
+  status: PriceListStatus
+  items: PriceListItem[]
+  note: string | null
+  entered_by: string
+  entered_at: string
+  server_entered_at?: string
+  decided_by: string | null
+  decided_at: string | null
+  decision_reason: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export type StaffRequestStatus =
+  | 'waiting'
+  | 'approved_away'
+  | 'approved'
+  | 'refused'
+  | 'kept'
+  | 'undone'
+  | 'used'
+  | 'done'
+
+export interface StaffRequestRecord {
+  id: string
+  clinic_id: string
+  action: 'add' | 'set_roles' | 'deactivate' | 'activate' | 'reset_password'
+  target_staff_id: string | null
+  full_name: string
+  username: string
+  roles: string[]
+  status: StaffRequestStatus
+  asked_by: string
+  asked_at: string
+  decided_by: string | null
+  decided_at: string | null
+  decision_reason: string | null
+  created_by: string
+  created_at: string
+  seq: number
 }

@@ -129,8 +129,18 @@ interface DispenseTableRow {
   allocations: ReturnType<typeof selectBatchesForOutflow>['allocations']
 }
 
-export function DispenseView() {
-  const { code = '', visitId = '' } = useParams()
+export interface DispenseViewProps {
+  visitIdOverride?: string
+  embedded?: boolean
+}
+
+export function DispenseView({
+  visitIdOverride,
+  embedded = false,
+}: DispenseViewProps = {}) {
+  const params = useParams()
+  const code = params.code ?? ''
+  const visitId = visitIdOverride ?? params.visitId ?? ''
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['pharmacy', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
@@ -1625,16 +1635,18 @@ export function DispenseView() {
                 >
                   {primaryButtonLabel}
                 </Button>
-                <Button
-                  type="button"
-                  variant="other"
-                  shortcut="Esc"
-                  onClick={() =>
-                    navigate(hospitalPath(normalizedCode, 'pharmacy'))
-                  }
-                >
-                  {t('pharmacy:dispense.backToList')}
-                </Button>
+                {!embedded ? (
+                  <Button
+                    type="button"
+                    variant="other"
+                    shortcut="Esc"
+                    onClick={() =>
+                      navigate(hospitalPath(normalizedCode, 'pharmacy'))
+                    }
+                  >
+                    {t('pharmacy:dispense.backToList')}
+                  </Button>
+                ) : null}
               </div>
             }
           >

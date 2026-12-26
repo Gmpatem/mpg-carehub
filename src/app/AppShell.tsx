@@ -7,15 +7,11 @@ import {
   useState,
 } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MenuIcon, XIcon } from 'lucide-react'
+import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import {
-  NavLink,
-  Outlet,
-  useLocation,
-  useNavigate,
-  useParams,
-} from 'react-router'
-import { cn } from 'cn'
+  AppHeaderContext,
+  type AppHeaderOverride,
+} from '@/lib/appHeaderContext'
 import {
   getEnabledMenuItems,
   isSubPathAllowedForMenu,
@@ -23,17 +19,25 @@ import {
   preloadMenuRoute,
   type ModuleSettings,
 } from '@/app/modules'
+import {
+  buildOfficeMenuEntries,
+  hasOfficeRole,
+  readStoredMenuCollapsed,
+  writeStoredMenuCollapsed,
+} from '@/app/officeMenu'
 import { CenteredCard } from '@/components/shared/CenteredCard'
-import { Choice } from '@/components/shared/Choice'
 import { ErrorState } from '@/components/shared/ErrorState'
 import { appFeedback, FeedbackViewport } from '@/components/shared/FeedbackHost'
 import { createBarcodeScannerListener } from '@/lib/scanner'
 import { HospitalMark } from '@/components/shared/HospitalMark'
 import { Notice } from '@/components/shared/Notice'
+import { NotificationBell } from '@/components/shared/NotificationBell'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
-import { SyncStatus } from '@/components/shared/SyncStatus'
+import { SideMenu, type SideMenuEntry } from '@/components/shared/SideMenu'
 import { BodyText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
+import { deriveHospitalInitials } from '@/lib/brandIcons'
 import { applyBrandColour, BRAND } from '@/config/brand'
 import {
   hospitalPath,
@@ -47,9 +51,12 @@ import { countUnsentOpsForStaff, useAuthOverview } from '@/db/authStore'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import {
   resolveHospitalSettings,
+  useActiveReceiverRoles,
   useHospitalRecord,
+  useOpenIssuesBadgeCount,
   useWaitingCashBadgeCount,
 } from '@/db/hospital'
+import { useNotifications } from '@/db/notifications'
 import { canReceiveCashForClinic } from '@/rules/permissions'
 import { startWaitingRequestsPoller } from '@/sync/mobileMoney'
 import { requestPersistentStorage } from '@/db/persistence'
@@ -59,6 +66,12 @@ import { LockScreen } from '@/features/auth/LockScreen'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { retryableLazy } from '@/lib/lazyWithRetry'
 import { formatTime } from '@/lib/format'
+
+const LazyNotificationPanel = retryableLazy(() =>
+  import('@/features/notifications/NotificationsDrawer').then((m) => ({
+    default: m.NotificationsDrawer,
+  })),
+).Component
 
 const choosePinHandle = retryableLazy(() =>
   import('@/features/auth/ChoosePinPage').then((m) => ({
@@ -97,7 +110,7 @@ const LazyPersonMenuDialog = personMenuHandle.Component
 const LazyFirstDownloadPage = firstDownloadHandle.Component
 const LazyComputerSetupPage = computerSetupHandle.Component
 const LazyConnectionDialog = connectionDialogHandle.Component
-import { setAppLanguage, type AppLanguage } from '@/i18n'
+import { hasI18nNamespaces, type AppLanguage } from '@/i18n'
 import {
   resolveLandingSubPath,
   type ComputerDepartment,
@@ -168,15 +181,51 @@ export function AppShell({
 
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
+  const activeReceiverRoles = useActiveReceiverRoles(
+    normalizedCode,
+    clinicRecord?.id ?? '',
+  )
   const waitingCashBadge = useWaitingCashBadgeCount(
     normalizedCode,
     clinicRecord,
     Boolean(unlockedStaff) &&
-      canReceiveCashForClinic(
+      (canReceiveCashForClinic(
         unlockedStaff?.roles ?? [],
-        clinicRecord?.cash_handover_receiver ?? 'both',
-      ),
+        clinicRecord?.cash_handover_receiver ?? 'accountant',
+      ) ||
+        Boolean(unlockedStaff?.roles?.includes('admin')) ||
+        (clinicRecord?.cash_handover_receiver === 'accountant' &&
+          !activeReceiverRoles?.hasAccountant &&
+          Boolean(unlockedStaff?.roles?.includes('treasurer'))) ||
+        (clinicRecord?.cash_handover_receiver === 'treasurer' &&
+          !activeReceiverRoles?.hasTreasurer &&
+          Boolean(unlockedStaff?.roles?.includes('accountant')))),
   )
+  const openIssuesBadge = useOpenIssuesBadgeCount(
+    normalizedCode,
+    clinicRecord?.id ?? '',
+    Boolean(unlockedStaff) && hasOfficeRole(unlockedStaff?.roles ?? []),
+  )
+  const [collapsedGroups, setCollapsedGroups] = useState<
+    Record<string, boolean>
+  >({})
+  const prevMenuOwnerRef = useRef<string>('')
+  useEffect(() => {
+    const owner = unlockedStaff
+      ? `${normalizedCode}:${unlockedStaff.staff_id}`
+      : ''
+    if (owner === prevMenuOwnerRef.current) return
+    prevMenuOwnerRef.current = owner
+    if (unlockedStaff) {
+      setCollapsedGroups(
+        readStoredMenuCollapsed(
+          normalizedCode,
+          unlockedStaff.staff_id,
+          unlockedStaff.roles,
+        ),
+      )
+    }
+  }, [normalizedCode, unlockedStaff])
   const [setupOpen, setSetupOpen] = useState(false)
   const [savedComputerConfig, setSavedComputerConfig] = useState<{
     code: string
@@ -223,7 +272,128 @@ export function AppShell({
   const [staffDialogLoaded, setStaffDialogLoaded] = useState(false)
   const [unsentForStaff, setUnsentForStaff] = useState(0)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
+  const [bellOpen, setBellOpen] = useState(false)
+  const [bellLoaded, setBellLoaded] = useState(false)
+  const [offlineSinceIso, setOfflineSinceIso] = useState<string | null>(() =>
+    typeof navigator !== 'undefined' && !navigator.onLine
+      ? new Date().toISOString()
+      : null,
+  )
+  const [headerState, setHeaderState] = useState<{
+    pathname: string
+    value: AppHeaderOverride
+  } | null>(null)
+  const setHeaderOverride = useCallback(
+    (value: AppHeaderOverride | null) => {
+      const p = location.pathname
+      if (!value) {
+        setHeaderState((prev) => (prev && prev.pathname === p ? null : prev))
+        return
+      }
+      setHeaderState({ pathname: p, value })
+    },
+    [location.pathname],
+  )
+  const headerOverride =
+    headerState?.pathname === location.pathname ? headerState.value : null
   const [retryCount, setRetryCount] = useState(0)
+  const prevUnreadRef = useRef<number | null>(null)
+  const wasOfflineRef = useRef(false)
+  const offlineSinceMsRef = useRef<number | null>(null)
+
+  const currentLangTop: AppLanguage = i18n.language.startsWith('fr')
+    ? 'fr'
+    : 'en'
+  const [notificationsNsVersion, setNotificationsNsVersion] = useState(() =>
+    hasI18nNamespaces(['notifications']) ? 1 : 0,
+  )
+  useEffect(() => {
+    if (notificationsNsVersion > 0) return
+    const onAdded = (_lng: string, ns: string) => {
+      if (ns === 'notifications' && hasI18nNamespaces(['notifications'])) {
+        setNotificationsNsVersion((v) => v + 1)
+      }
+    }
+    i18n.store?.on('added', onAdded)
+    return () => {
+      i18n.store?.off('added', onAdded)
+    }
+  }, [i18n, notificationsNsVersion])
+  const notificationsReady = Boolean(
+    unlockedStaff &&
+    (authOverview?.initialDownloadDone || syncSnap.initialDownloadDone),
+  )
+  const notificationsState = useNotifications(
+    normalizedCode,
+    clinicRecord,
+    notificationsReady && unlockedStaff
+      ? { staffId: unlockedStaff.staff_id, roles: unlockedStaff.roles }
+      : null,
+    authOverview?.computer?.device_kind === 'store_phone',
+    {
+      t: (key, opts) =>
+        t(`notifications:${key}`, { defaultValue: key, ...opts }),
+      lang: currentLangTop,
+      nsVersion: notificationsNsVersion,
+    },
+  )
+
+  const effectiveOnlineTop = syncSnap.online || browserOnline
+  useEffect(() => {
+    if (effectiveOnlineTop) {
+      setOfflineSinceIso(null)
+    } else {
+      setOfflineSinceIso((prev) => prev ?? new Date().toISOString())
+      if (offlineSinceMsRef.current === null) {
+        offlineSinceMsRef.current = Date.now()
+      }
+    }
+  }, [effectiveOnlineTop])
+
+  // Show one summary toast when returning online AFTER the first sync completes (never before).
+  useEffect(() => {
+    const count = notificationsState.unreadCount
+    if (!effectiveOnlineTop) {
+      wasOfflineRef.current = true
+      if (prevUnreadRef.current === null) prevUnreadRef.current = count
+      return
+    }
+    if (wasOfflineRef.current) {
+      const offlineAt = offlineSinceMsRef.current ?? 0
+      const syncMs = syncSnap.lastSyncAt ? Date.parse(syncSnap.lastSyncAt) : 0
+      const firstSyncAfterReconnectDone =
+        syncSnap.phase === 'idle' &&
+        Number.isFinite(syncMs) &&
+        syncMs >= offlineAt
+      if (!firstSyncAfterReconnectDone) {
+        return
+      }
+      if (prevUnreadRef.current !== null && count > prevUnreadRef.current) {
+        const added = count - prevUnreadRef.current
+        appFeedback.showToast({
+          tone: 'info',
+          message: t('shell.newNotificationsToast', { count: added }),
+          actionLabel: t('shell.openNotifications'),
+          onAction: () => {
+            setBellLoaded(true)
+            setBellOpen(true)
+          },
+        })
+      }
+      wasOfflineRef.current = false
+      offlineSinceMsRef.current = null
+      prevUnreadRef.current = count
+      return
+    }
+    prevUnreadRef.current = count
+  }, [
+    effectiveOnlineTop,
+    notificationsState.unreadCount,
+    syncSnap.phase,
+    syncSnap.lastSyncAt,
+    t,
+  ])
+
   const routeLeaveGuardRef = useRef<(() => Promise<boolean> | boolean) | null>(
     null,
   )
@@ -235,6 +405,8 @@ export function AppShell({
   )
 
   const lockNow = useCallback(() => {
+    appFeedback.clear()
+    setBellOpen(false)
     setStaffDialogOpen(false)
     setMobileMenuOpen(false)
     setSyncDialogOpen(false)
@@ -927,26 +1099,36 @@ export function AppShell({
   const currentLang: AppLanguage = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const effectiveOnline = syncSnap.online || browserOnline
 
+  const testDataLabel = clinicRecord?.is_sample
+    ? t('shell.testDataLabel')
+    : undefined
+
   const renderTopStripWrapper = (
     content: React.ReactNode,
     boundaryKey = 'auth',
   ) => (
-    <div className="flex min-h-screen flex-col bg-page text-ink">
-      <header className="flex h-strip shrink-0 items-center justify-between border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink">
-        <span>{t('shell.testDataBanner')}</span>
-        {updateReady ? (
-          <Button
-            type="button"
-            variant="main"
-            size="sm"
-            onClick={() => {
-              void applyPwaUpdate()
-            }}
-          >
-            {t('shell.updateNow')}
-          </Button>
-        ) : null}
-      </header>
+    <div className="relative flex min-h-screen flex-col bg-side text-ink">
+      {testDataLabel || updateReady ? (
+        <div className="fixed top-3 right-3 z-20 flex items-center gap-2">
+          {testDataLabel ? (
+            <span className="inline-flex shrink-0 items-center rounded-sm bg-warn-bg px-2 py-0.5 text-xs font-bold text-warn-ink">
+              {testDataLabel}
+            </span>
+          ) : null}
+          {updateReady ? (
+            <Button
+              type="button"
+              variant="main"
+              size="sm"
+              onClick={() => {
+                void applyPwaUpdate()
+              }}
+            >
+              {t('shell.updateNow')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
       <PanelErrorBoundary
         resetKey={`${normalizedCode}:${boundaryKey}`}
         centered
@@ -1248,7 +1430,16 @@ export function AppShell({
     ? formatTime(syncSnap.lastSyncAt, currentLang, clinicRecord?.time_zone)
     : t('shell.connectionNever')
 
-  const syncLabel =
+  const activeStaffRoles = unlockedStaff?.roles ?? []
+  const _hasReceiverRole = canReceiveCashForClinic(
+    activeStaffRoles,
+    clinicRecord?.cash_handover_receiver ?? 'both',
+  )
+  void _hasReceiverRole
+
+  const menuConnectionOk =
+    attentionCount === 0 && !syncSnap.needsLogin && effectiveOnline
+  const menuConnectionLabel =
     attentionCount > 0
       ? t('shell.statusProblem', { count: attentionCount })
       : syncSnap.needsLogin
@@ -1257,438 +1448,493 @@ export function AppShell({
           ? t('shell.statusSending', {
               count: Math.max(1, syncSnap.waitingCount),
             })
-          : syncStatusState === 'online'
-            ? t('shell.statusOnline')
-            : t('shell.statusOffline')
+          : effectiveOnline
+            ? t('shell.menuOnline', { time: formattedLastSync })
+            : t('shell.menuOffline')
 
-  const syncDetail =
-    syncStatusState === 'online'
-      ? t('shell.statusOnlineDetail', { time: formattedLastSync })
-      : syncStatusState === 'offline'
-        ? t('shell.statusOfflineDetail')
-        : undefined
+  const personRoleSummary = activeStaffRoles
+    .map((r) => t(`auth:roles.${r}`, { defaultValue: r }))
+    .join(', ')
+  const personDetail = [personRoleSummary, deviceLabel]
+    .filter(Boolean)
+    .join(', ')
+  const personInitials = deriveHospitalInitials(unlockedStaff.full_name)
 
-  const syncTrailing =
-    (syncStatusState === 'online' ||
-      syncStatusState === 'offline' ||
-      syncSnap.needsLogin) &&
-    syncSnap.waitingCount > 0
-      ? t('shell.statusOfflineWaiting', { count: syncSnap.waitingCount })
+  const handleMenuNavigate = (to: string) => {
+    const guard = routeLeaveGuardRef.current
+    if (guard) {
+      void Promise.resolve(guard()).then((allowed) => {
+        if (allowed) {
+          setMobileMenuOpen(false)
+          void navigate(to)
+        }
+      })
+      return
+    }
+    setMobileMenuOpen(false)
+    void navigate(to)
+  }
+
+  const isOfficeUser = hasOfficeRole(activeStaffRoles)
+  const handleToggleMenuGroup = (groupId: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [groupId]: !prev[groupId] }
+      if (unlockedStaff) {
+        writeStoredMenuCollapsed(normalizedCode, unlockedStaff.staff_id, next)
+      }
+      return next
+    })
+  }
+
+  const frontlineMenuEntries: SideMenuEntry[] = enabledModules
+    .filter((mod) => {
+      if (!isOfficeUser) return true
+      // For office users, Reports and Settings expand into grouped items below.
+      return mod.id !== 'reports' && mod.id !== 'settings'
+    })
+    .map((mod) => {
+      const Icon = mod.Icon
+      const to = hospitalPath(normalizedCode, mod.path)
+      const cleanLoc = location.pathname.replace(/\/+$/, '')
+      const cleanTo = to.replace(/\/+$/, '')
+      const active = mod.hasNestedRoutes
+        ? cleanLoc === cleanTo || cleanLoc.startsWith(`${cleanTo}/`)
+        : cleanLoc === cleanTo
+      const label =
+        mod.id === 'close-day' &&
+        activeStaffRoles.includes('pharmacist') &&
+        !activeStaffRoles.includes('cashier')
+          ? t('common:menu.endShift')
+          : t(mod.labelKey)
+      return {
+        kind: 'item' as const,
+        item: {
+          id: mod.id,
+          label,
+          icon: <Icon />,
+          active,
+          href: to,
+          onSelect: () => handleMenuNavigate(to),
+        },
+      }
+    })
+
+  const officeMenuEntries: SideMenuEntry[] = isOfficeUser
+    ? buildOfficeMenuEntries({
+        roles: activeStaffRoles,
+        hasPharmacy: effectiveModules.pharmacy,
+        cashHandoverEnabled: clinicRecord?.cash_handover_enabled !== false,
+        cashHandoverReceiver:
+          clinicRecord?.cash_handover_receiver ?? 'accountant',
+        hasActiveAccountant: activeReceiverRoles?.hasAccountant ?? false,
+        hasActiveTreasurer: activeReceiverRoles?.hasTreasurer ?? false,
+        waitingCashCount: waitingCashBadge,
+        openIssuesCount: openIssuesBadge,
+        collapsedGroups,
+        onToggleGroup: handleToggleMenuGroup,
+        currentPath: location.pathname,
+        toHref: (sub) => hospitalPath(normalizedCode, sub),
+        onNavigate: (sub) =>
+          handleMenuNavigate(hospitalPath(normalizedCode, sub)),
+        t,
+      })
+    : []
+
+  const menuEntries: SideMenuEntry[] = [
+    ...frontlineMenuEntries,
+    ...officeMenuEntries,
+  ]
+
+  const activeModule = enabledModules.find((mod) => {
+    const to = hospitalPath(normalizedCode, mod.path).replace(/\/+$/, '')
+    const cleanLoc = location.pathname.replace(/\/+$/, '')
+    return mod.hasNestedRoutes
+      ? cleanLoc === to || cleanLoc.startsWith(`${to}/`)
+      : cleanLoc === to
+  })
+  const fallbackHeaderTitle = activeModule
+    ? activeModule.id === 'close-day' &&
+      activeStaffRoles.includes('pharmacist') &&
+      !activeStaffRoles.includes('cashier')
+      ? t('common:menu.endShift')
+      : t(activeModule.labelKey)
+    : brand.shortName
+
+  const offlineLabel =
+    !effectiveOnline && offlineSinceIso
+      ? t('shell.offlineSince', {
+          time: formatTime(
+            offlineSinceIso,
+            currentLang,
+            clinicRecord?.time_zone,
+          ),
+        })
       : undefined
 
-  const activeStaffRoles = unlockedStaff?.roles ?? []
-  const _hasReceiverRole = canReceiveCashForClinic(
-    activeStaffRoles,
-    clinicRecord?.cash_handover_receiver ?? 'both',
-  )
-  void _hasReceiverRole
-
-  const renderNavLinks = (compact: boolean) => (
-    <nav
-      aria-label={t('menu.navigationLabel')}
-      className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
-    >
-      {enabledModules.map((mod) => {
-        const Icon = mod.Icon
-        const to = hospitalPath(normalizedCode, mod.path)
-        return (
-          <NavLink
-            key={mod.id}
-            to={to}
-            onClick={(event) => {
-              const guard = routeLeaveGuardRef.current
-              if (
-                guard &&
-                event.button === 0 &&
-                !event.metaKey &&
-                !event.ctrlKey &&
-                !event.shiftKey &&
-                !event.altKey
-              ) {
-                event.preventDefault()
-                void Promise.resolve(guard()).then((allowed) => {
-                  if (allowed) {
-                    setMobileMenuOpen(false)
-                    void navigate(to)
-                  }
-                })
-                return
-              }
-              setMobileMenuOpen(false)
-            }}
-            className={({ isActive }) =>
-              cn(
-                'flex shrink-0 items-center rounded-md outline-none transition-colors duration-100 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
-                compact
-                  ? 'min-h-control-lg flex-col justify-center gap-1 px-1 py-1.5 text-center text-sm leading-tight'
-                  : 'min-h-control gap-3 px-3 py-1.5 text-left text-base leading-tight',
-                isActive
-                  ? 'bg-main-soft font-bold text-main-dark'
-                  : 'font-normal text-ink-menu hover:bg-page',
-              )
-            }
-          >
-            <Icon className="size-5 shrink-0" />
-            <span>
-              {mod.id === 'close-day' &&
-              activeStaffRoles.includes('pharmacist') &&
-              !activeStaffRoles.includes('cashier')
-                ? t('common:menu.endShift')
-                : t(mod.labelKey)}
-            </span>
-            {mod.id === 'reports' && waitingCashBadge > 0 ? (
-              <span
-                aria-label={String(waitingCashBadge)}
-                className={cn(
-                  'rounded-full bg-warn-bg px-1.5 py-0.5 text-xs font-bold text-warn-text tabular-nums',
-                  !compact && 'ml-auto',
-                )}
-              >
-                {waitingCashBadge}
-              </span>
-            ) : null}
-          </NavLink>
-        )
-      })}
-    </nav>
-  )
+  const headerContextValue = {
+    hasAppHeader: true,
+    setHeader: setHeaderOverride,
+    openNotifications: () => {
+      setBellLoaded(true)
+      setBellOpen(true)
+    },
+    unreadCount: notificationsState.unreadCount,
+  }
 
   return (
-    <div className="flex h-screen overflow-hidden bg-page text-ink">
-      {/* Desktop & compact tablet side menu */}
-      <aside className="hidden h-full shrink-0 flex-col justify-between overflow-hidden border-r border-line bg-surface md:flex md:w-menu-sm md:px-1.5 md:py-3 lg:w-menu lg:p-3">
-        <div className="flex min-h-0 flex-1 flex-col gap-4">
-          <div className="hidden shrink-0 lg:block">
-            <HospitalMark
-              shortName={brand.shortName}
-              fullName={brand.name}
-              logoUrl={brand.logo}
-              variant="menu"
-            />
-          </div>
-          <div className="block shrink-0 lg:hidden">
-            <HospitalMark
-              shortName={brand.shortName}
-              fullName={brand.name}
-              logoUrl={brand.logo}
-              variant="menu-compact"
-            />
-          </div>
-
-          <div className="hidden min-h-0 flex-1 flex-col lg:flex">
-            {renderNavLinks(false)}
-          </div>
-          <div className="flex min-h-0 flex-1 flex-col lg:hidden">
-            {renderNavLinks(true)}
-          </div>
-        </div>
-
-        <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft pt-3">
-          <button
-            type="button"
-            onClick={() => {
-              setStaffDialogLoaded(true)
-              setStaffDialogOpen(true)
-            }}
-            className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
-          >
-            <span className="text-base font-semibold text-ink">
-              {unlockedStaff.full_name}
-            </span>
-            <span className="text-sm text-ink-quiet">{deviceLabel}</span>
-          </button>
-
-          <Button
-            type="button"
-            variant="other"
-            size="sm"
-            onClick={lockNow}
-            className="w-full md:px-1.5 lg:px-3"
-          >
-            {t('shell.lock')}
-          </Button>
-
-          <div className="hidden lg:flex">
-            <Choice<AppLanguage>
-              ariaLabel={t('shell.languageLabel')}
-              value={currentLang}
-              equalWidth
-              onChange={(lang) => {
-                void setAppLanguage(lang)
-              }}
-              options={[
-                { value: 'en', label: t('shell.english') },
-                { value: 'fr', label: t('shell.french') },
-              ]}
-              className="w-full"
-            />
-          </div>
-        </div>
-      </aside>
-
-      {/* Main area */}
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Top strip (28 px high on tablet/desktop) */}
-        <header className="flex min-h-strip shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink md:h-strip">
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 md:hidden">
-              <Button
-                type="button"
-                variant="other"
-                size="sm"
-                aria-label={
-                  mobileMenuOpen ? t('menu.closeMenu') : t('menu.openMenu')
-                }
-                onClick={() => setMobileMenuOpen((prev) => !prev)}
-              >
-                {mobileMenuOpen ? <XIcon /> : <MenuIcon />}
-                <span>{t('menu.openMenu')}</span>
-              </Button>
-              <HospitalMark shortName={brand.shortName} variant="header" />
-            </div>
-            <span>{t('shell.testDataBanner')}</span>
-          </div>
-
-          <SyncStatus
-            state={syncStatusState}
-            label={syncLabel}
-            detail={syncDetail}
-            trailing={syncTrailing}
-            onClick={() => {
+    <AppHeaderContext.Provider value={headerContextValue}>
+      <div className="flex h-screen overflow-hidden bg-page text-ink">
+        {/* Desktop & tablet landscape dark side menu */}
+        <div className="hidden h-full shrink-0 md:flex">
+          <SideMenu
+            brand={
+              <HospitalMark
+                shortName={brand.shortName}
+                fullName={brand.name}
+                logoUrl={brand.logo}
+                variant="side"
+              />
+            }
+            entries={menuEntries}
+            ariaLabel={t('menu.navigationLabel')}
+            connectionLabel={menuConnectionLabel}
+            connectionOk={menuConnectionOk}
+            onConnectionClick={() => {
               setSyncDialogLoaded(true)
               setSyncDialogOpen(true)
             }}
-          />
-        </header>
-
-        {/* Scrollable page area + floating drawer & feedback overlay */}
-        <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-          {mobileMenuOpen ? (
-            <div
-              data-slot="mobile-menu-drawer"
-              className="absolute inset-x-0 top-0 z-30 flex max-h-full flex-col gap-3 overflow-hidden border-b border-line bg-surface p-3 shadow-lg md:hidden"
-            >
-              {renderNavLinks(false)}
-              <div className="flex shrink-0 flex-col gap-2 border-t border-line-soft pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setStaffDialogLoaded(true)
-                    setStaffDialogOpen(true)
-                  }}
-                  className="flex flex-col items-start rounded-md px-2 py-2 text-left outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
-                >
-                  <span className="text-base font-semibold text-ink">
-                    {unlockedStaff.full_name}
-                  </span>
-                  <span className="text-sm text-ink-quiet">{deviceLabel}</span>
-                </button>
-
-                <Button
-                  type="button"
-                  variant="other"
-                  size="sm"
-                  onClick={lockNow}
-                  className="w-full"
-                >
-                  {t('shell.lock')}
-                </Button>
-
-                <Choice<AppLanguage>
-                  ariaLabel={t('shell.languageLabel')}
-                  value={currentLang}
-                  equalWidth
-                  onChange={(lang) => {
-                    void setAppLanguage(lang)
-                  }}
-                  options={[
-                    { value: 'en', label: t('shell.english') },
-                    { value: 'fr', label: t('shell.french') },
-                  ]}
-                />
-              </div>
-            </div>
-          ) : null}
-
-          <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <div className="flex min-h-0 flex-1 flex-col gap-4 p-6">
-              {updateReady ? (
-                <Notice
-                  tone="info"
-                  title={t('shell.updateReady')}
-                  action={
-                    <Button
-                      type="button"
-                      variant="main"
-                      size="sm"
-                      onClick={() => {
-                        void applyPwaUpdate()
-                      }}
-                    >
-                      {t('shell.updateNow')}
-                    </Button>
-                  }
-                />
-              ) : null}
-
-              {syncSnap.staleOver4HoursCount > 0 ? (
-                <Notice
-                  tone="warn"
-                  title={t('shell.staleOpsWarnTitle', {
-                    count: syncSnap.staleOver4HoursCount,
-                  })}
-                  body={t('shell.staleOpsWarnBody')}
-                />
-              ) : null}
-
-              {syncSnap.clockWrong ? (
-                <Notice
-                  tone="warn"
-                  title={t('shell.clockWrongWarnTitle')}
-                  body={t('shell.clockWrongWarnBody')}
-                />
-              ) : null}
-
-              {restoringRoute ? null : isStorePhone &&
-                enabledModules.length === 0 ? (
-                <Notice tone="info" title={t('auth:storePhoneWrongRole')} />
-              ) : (
-                <PanelErrorBoundary
-                  resetKey={location.pathname}
-                  title={t('shell.panelErrorTitle')}
-                  body={t('shell.panelErrorBody')}
-                  retryLabel={t('actions.tryAgain')}
-                  onErrorCapture={(errorCode) => {
-                    void recordLocalAppError({
-                      hospitalCode: normalizedCode,
-                      deviceNumber:
-                        authOverview?.computer?.device_number ?? null,
-                      screen: location.pathname,
-                      errorCode,
-                    })
-                  }}
-                >
-                  <Outlet context={outletContext} />
-                </PanelErrorBoundary>
-              )}
-            </div>
-          </main>
-
-          <FeedbackViewport
-            soundEnabled={authOverview?.computer?.sound_enabled ?? true}
+            personInitials={personInitials}
+            personName={unlockedStaff.full_name}
+            personDetail={personDetail}
+            onPersonClick={() => {
+              setStaffDialogLoaded(true)
+              setStaffDialogOpen(true)
+            }}
+            signOutLabel={t('shell.lock')}
+            onSignOut={lockNow}
           />
         </div>
-      </div>
 
-      {/* Connection details & Needs attention dialog */}
-      {syncDialogLoaded || syncDialogOpen ? (
-        <PanelErrorBoundary
-          resetKey={`sync-dialog:${syncDialogOpen ? 'open' : 'closed'}`}
-          asDialog
-          dialogOpen={syncDialogOpen}
-          onDialogOpenChange={setSyncDialogOpen}
-          title={t('shell.panelErrorTitle')}
-          body={t('shell.panelErrorBody')}
-          retryLabel={t('actions.tryAgain')}
-          closeLabel={t('actions.close')}
-          onErrorCapture={(errorCode) => {
-            void recordLocalAppError({
-              hospitalCode: normalizedCode,
-              deviceNumber: authOverview?.computer?.device_number ?? null,
-              screen: `${location.pathname}#connection`,
-              errorCode,
-            })
-          }}
-        >
+        {/* Main area */}
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <PageHeader
+            title={headerOverride?.title ?? fallbackHeaderTitle}
+            detail={headerOverride?.detail}
+            testDataLabel={testDataLabel}
+            offlineLabel={
+              syncSnap.needsLogin ? t('shell.loginNeededHeader') : offlineLabel
+            }
+            onOpenMobileMenu={() => setMobileMenuOpen((prev) => !prev)}
+            openMobileMenuLabel={
+              mobileMenuOpen ? t('menu.closeMenu') : t('menu.openMenu')
+            }
+            actions={
+              <>
+                {syncSnap.needsLogin ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    size="sm"
+                    onClick={() => {
+                      setAuthSubFlow({
+                        kind: 'login',
+                        prefillUsername: unlockedStaff.username,
+                      })
+                    }}
+                  >
+                    {t('shell.logInAgain')}
+                  </Button>
+                ) : null}
+                {updateReady || syncSnap.updateNeeded ? (
+                  <Button
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() => {
+                      void applyPwaUpdate()
+                    }}
+                  >
+                    {t('shell.updateNow')}
+                  </Button>
+                ) : null}
+                {headerOverride?.actions}
+              </>
+            }
+            bell={
+              <NotificationBell
+                unreadCount={notificationsState.unreadCount}
+                open={bellOpen}
+                onClick={() => {
+                  setBellLoaded(true)
+                  setBellOpen((prev) => !prev)
+                }}
+                ariaLabel={t('shell.notifications')}
+              />
+            }
+          />
+
+          {/* Scrollable page area + floating drawer & feedback overlay */}
+          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+            <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div
+                className={
+                  headerOverride?.flush
+                    ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+                    : 'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6'
+                }
+              >
+                {syncSnap.needsLogin ? (
+                  <Notice
+                    tone="warn"
+                    title={t('shell.loginNeededHeader')}
+                    body={t('shell.loginNeededBannerBody')}
+                    action={
+                      <Button
+                        type="button"
+                        variant="main"
+                        size="sm"
+                        onClick={() => {
+                          setAuthSubFlow({
+                            kind: 'login',
+                            prefillUsername: unlockedStaff.username,
+                          })
+                        }}
+                      >
+                        {t('shell.logInAgain')}
+                      </Button>
+                    }
+                  />
+                ) : null}
+                {syncSnap.staleOver4HoursCount > 0 ? (
+                  <Notice
+                    tone="warn"
+                    title={t('shell.staleOpsWarnTitle', {
+                      count: syncSnap.staleOver4HoursCount,
+                    })}
+                    body={t('shell.staleOpsWarnBody')}
+                  />
+                ) : null}
+
+                {syncSnap.clockWrong ? (
+                  <Notice
+                    tone="warn"
+                    title={t('shell.clockWrongWarnTitle')}
+                    body={t('shell.clockWrongWarnBody')}
+                  />
+                ) : null}
+
+                {restoringRoute ? null : isStorePhone &&
+                  enabledModules.length === 0 ? (
+                  <Notice tone="info" title={t('auth:storePhoneWrongRole')} />
+                ) : (
+                  <PanelErrorBoundary
+                    resetKey={location.pathname}
+                    title={t('shell.panelErrorTitle')}
+                    body={t('shell.panelErrorBody')}
+                    retryLabel={t('actions.tryAgain')}
+                    onErrorCapture={(errorCode) => {
+                      void recordLocalAppError({
+                        hospitalCode: normalizedCode,
+                        deviceNumber:
+                          authOverview?.computer?.device_number ?? null,
+                        screen: location.pathname,
+                        errorCode,
+                      })
+                    }}
+                  >
+                    <Outlet context={outletContext} />
+                  </PanelErrorBoundary>
+                )}
+              </div>
+            </main>
+
+            <FeedbackViewport
+              soundEnabled={authOverview?.computer?.sound_enabled ?? true}
+            />
+          </div>
+        </div>
+
+        {/* Mobile menu drawer (270 px over backdrop below 900 px) */}
+        {mobileMenuOpen ? (
+          <div
+            data-slot="mobile-menu-drawer"
+            className="fixed inset-0 z-40 flex md:hidden"
+          >
+            <div className="h-full w-72 max-w-full shadow-lg">
+              <SideMenu
+                brand={
+                  <HospitalMark
+                    shortName={brand.shortName}
+                    fullName={brand.name}
+                    logoUrl={brand.logo}
+                    variant="side"
+                  />
+                }
+                entries={menuEntries}
+                ariaLabel={t('menu.navigationLabel')}
+                connectionLabel={menuConnectionLabel}
+                connectionOk={menuConnectionOk}
+                onConnectionClick={() => {
+                  setMobileMenuOpen(false)
+                  setSyncDialogLoaded(true)
+                  setSyncDialogOpen(true)
+                }}
+                personInitials={personInitials}
+                personName={unlockedStaff.full_name}
+                personDetail={personDetail}
+                onPersonClick={() => {
+                  setMobileMenuOpen(false)
+                  setStaffDialogLoaded(true)
+                  setStaffDialogOpen(true)
+                }}
+                signOutLabel={t('shell.lock')}
+                onSignOut={() => {
+                  setMobileMenuOpen(false)
+                  lockNow()
+                }}
+                className="w-full"
+              />
+            </div>
+            <button
+              type="button"
+              aria-label={t('menu.closeMenu')}
+              onClick={() => setMobileMenuOpen(false)}
+              className="flex-1 bg-veil"
+            />
+          </div>
+        ) : null}
+
+        {bellLoaded || bellOpen ? (
           <Suspense fallback={null}>
-            <LazyConnectionDialog
-              open={syncDialogOpen}
-              onOpenChange={setSyncDialogOpen}
+            <LazyNotificationPanel
+              open={bellOpen}
               hospitalCode={normalizedCode}
-              clinicId={clinicId}
-              clinicTimeZone={clinicRecord?.time_zone}
-              deviceId={deviceId}
-              currentStaff={{
-                staffId: unlockedStaff.staff_id,
-                username: unlockedStaff.username,
-                fullName: unlockedStaff.full_name,
-                roles: unlockedStaff.roles,
-              }}
-              onReauthRequested={(_staffId, username) => {
-                setUnlockedStaff(null)
-                setAuthSubFlow({ kind: 'login', prefillUsername: username })
+              staffId={unlockedStaff.staff_id}
+              timeZone={clinicRecord?.time_zone}
+              offlineTitle={offlineLabel}
+              offlineBody={
+                offlineLabel ? t('shell.statusOfflineDetail') : undefined
+              }
+              items={notificationsState.items}
+              onClose={() => setBellOpen(false)}
+              onOpenConnection={() => {
+                setSyncDialogLoaded(true)
+                setSyncDialogOpen(true)
               }}
             />
           </Suspense>
-        </PanelErrorBoundary>
-      ) : null}
+        ) : null}
 
-      {/* Person menu dialog */}
-      {staffDialogLoaded || staffDialogOpen ? (
-        <PanelErrorBoundary
-          resetKey={`person-dialog:${staffDialogOpen ? 'open' : 'closed'}`}
-          asDialog
-          dialogOpen={staffDialogOpen}
-          onDialogOpenChange={setStaffDialogOpen}
-          title={t('shell.panelErrorTitle')}
-          body={t('shell.panelErrorBody')}
-          retryLabel={t('actions.tryAgain')}
-          closeLabel={t('actions.close')}
-          onErrorCapture={(errorCode) => {
-            void recordLocalAppError({
-              hospitalCode: normalizedCode,
-              deviceNumber: authOverview?.computer?.device_number ?? null,
-              screen: `${location.pathname}#person`,
-              errorCode,
-            })
-          }}
-        >
-          <Suspense fallback={null}>
-            <LazyPersonMenuDialog
-              open={staffDialogOpen}
-              onOpenChange={setStaffDialogOpen}
-              hospitalCode={normalizedCode}
-              staff={{
-                staffId: unlockedStaff.staff_id,
-                username: unlockedStaff.username,
-                fullName: unlockedStaff.full_name,
-                roles: unlockedStaff.roles,
-              }}
-              deviceName={deviceLabel}
-              unsentCount={unsentForStaff}
-              online={effectiveOnline}
-              onChangePin={() =>
-                setAuthSubFlow({
-                  kind: 'choose_pin',
+        {/* Connection details & Needs attention dialog */}
+        {syncDialogLoaded || syncDialogOpen ? (
+          <PanelErrorBoundary
+            resetKey={`sync-dialog:${syncDialogOpen ? 'open' : 'closed'}`}
+            asDialog
+            dialogOpen={syncDialogOpen}
+            onDialogOpenChange={setSyncDialogOpen}
+            title={t('shell.panelErrorTitle')}
+            body={t('shell.panelErrorBody')}
+            retryLabel={t('actions.tryAgain')}
+            closeLabel={t('actions.close')}
+            onErrorCapture={(errorCode) => {
+              void recordLocalAppError({
+                hospitalCode: normalizedCode,
+                deviceNumber: authOverview?.computer?.device_number ?? null,
+                screen: `${location.pathname}#connection`,
+                errorCode,
+              })
+            }}
+          >
+            <Suspense fallback={null}>
+              <LazyConnectionDialog
+                open={syncDialogOpen}
+                onOpenChange={setSyncDialogOpen}
+                hospitalCode={normalizedCode}
+                clinicId={clinicId}
+                clinicTimeZone={clinicRecord?.time_zone}
+                deviceId={deviceId}
+                currentStaff={{
                   staffId: unlockedStaff.staff_id,
-                  fromMenu: true,
-                })
-              }
-              onChangePassword={() =>
-                setAuthSubFlow({
-                  kind: 'set_password',
                   username: unlockedStaff.username,
-                  staffId: unlockedStaff.staff_id,
-                  isForcedFirstLogin: false,
-                })
-              }
-              onLock={lockNow}
-              onSignedOut={() => {
-                void clearPersonDraft(
-                  normalizedCode,
-                  unlockedStaff.staff_id,
-                  '__route__',
-                )
-                lockNow()
-              }}
-            />
-          </Suspense>
-        </PanelErrorBoundary>
-      ) : null}
+                  fullName: unlockedStaff.full_name,
+                  roles: unlockedStaff.roles,
+                }}
+                onReauthRequested={(_staffId, username) => {
+                  setUnlockedStaff(null)
+                  setAuthSubFlow({ kind: 'login', prefillUsername: username })
+                }}
+              />
+            </Suspense>
+          </PanelErrorBoundary>
+        ) : null}
 
-      <BodyText className="hidden" aria-hidden="true">
-        {brand.shortName}
-      </BodyText>
-    </div>
+        {/* Person menu dialog */}
+        {staffDialogLoaded || staffDialogOpen ? (
+          <PanelErrorBoundary
+            resetKey={`person-dialog:${staffDialogOpen ? 'open' : 'closed'}`}
+            asDialog
+            dialogOpen={staffDialogOpen}
+            onDialogOpenChange={setStaffDialogOpen}
+            title={t('shell.panelErrorTitle')}
+            body={t('shell.panelErrorBody')}
+            retryLabel={t('actions.tryAgain')}
+            closeLabel={t('actions.close')}
+            onErrorCapture={(errorCode) => {
+              void recordLocalAppError({
+                hospitalCode: normalizedCode,
+                deviceNumber: authOverview?.computer?.device_number ?? null,
+                screen: `${location.pathname}#person`,
+                errorCode,
+              })
+            }}
+          >
+            <Suspense fallback={null}>
+              <LazyPersonMenuDialog
+                open={staffDialogOpen}
+                onOpenChange={setStaffDialogOpen}
+                hospitalCode={normalizedCode}
+                staff={{
+                  staffId: unlockedStaff.staff_id,
+                  username: unlockedStaff.username,
+                  fullName: unlockedStaff.full_name,
+                  roles: unlockedStaff.roles,
+                }}
+                deviceName={deviceLabel}
+                unsentCount={unsentForStaff}
+                online={effectiveOnline}
+                onChangePin={() =>
+                  setAuthSubFlow({
+                    kind: 'choose_pin',
+                    staffId: unlockedStaff.staff_id,
+                    fromMenu: true,
+                  })
+                }
+                onChangePassword={() =>
+                  setAuthSubFlow({
+                    kind: 'set_password',
+                    username: unlockedStaff.username,
+                    staffId: unlockedStaff.staff_id,
+                    isForcedFirstLogin: false,
+                  })
+                }
+                onLock={lockNow}
+                onSignedOut={() => {
+                  void clearPersonDraft(
+                    normalizedCode,
+                    unlockedStaff.staff_id,
+                    '__route__',
+                  )
+                  lockNow()
+                }}
+              />
+            </Suspense>
+          </PanelErrorBoundary>
+        ) : null}
+
+        <BodyText className="hidden" aria-hidden="true">
+          {brand.shortName}
+        </BodyText>
+      </div>
+    </AppHeaderContext.Provider>
   )
 }

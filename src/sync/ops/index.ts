@@ -9,6 +9,18 @@ import { clinicSavePayloadSchema } from '@/sync/ops/clinic.save'
 import { dispenseRecordPayloadSchema } from '@/sync/ops/dispense.record'
 import { dispenseReturnPayloadSchema } from '@/sync/ops/dispense.return'
 import { issueResolvePayloadSchema } from '@/sync/ops/issue.resolve'
+import {
+  priceListConfirmPayloadSchema,
+  priceListEnterPayloadSchema,
+  priceListLetCountPayloadSchema,
+  priceListRefusePayloadSchema,
+  priceListTakeBackPayloadSchema,
+  staffRequestApprovePayloadSchema,
+  staffRequestAskPayloadSchema,
+  staffRequestKeepPayloadSchema,
+  staffRequestRefusePayloadSchema,
+  staffRequestUndoPayloadSchema,
+} from '@/sync/ops/officeDecisions'
 import { opSetAsidePayloadSchema } from '@/sync/ops/op.set_aside'
 import { patientCreatePayloadSchema } from '@/sync/ops/patient.create'
 import { patientUpdatePayloadSchema } from '@/sync/ops/patient.update'
@@ -78,6 +90,16 @@ export const OP_PAYLOAD_SCHEMAS = {
   'clinic.save': clinicSavePayloadSchema,
   'issue.resolve': issueResolvePayloadSchema,
   'op.set_aside': opSetAsidePayloadSchema,
+  'price_list.enter': priceListEnterPayloadSchema,
+  'price_list.confirm': priceListConfirmPayloadSchema,
+  'price_list.refuse': priceListRefusePayloadSchema,
+  'price_list.take_back': priceListTakeBackPayloadSchema,
+  'price_list.let_count': priceListLetCountPayloadSchema,
+  'staff_request.ask': staffRequestAskPayloadSchema,
+  'staff_request.approve': staffRequestApprovePayloadSchema,
+  'staff_request.refuse': staffRequestRefusePayloadSchema,
+  'staff_request.keep': staffRequestKeepPayloadSchema,
+  'staff_request.undo': staffRequestUndoPayloadSchema,
 } as const
 
 export type SupportedOpType = keyof typeof OP_PAYLOAD_SCHEMAS

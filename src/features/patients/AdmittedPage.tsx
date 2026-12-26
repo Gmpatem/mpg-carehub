@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
 import { Choice } from '@/components/shared/Choice'
@@ -18,6 +18,7 @@ import {
   type AdmittedListRow,
 } from '@/db/admission'
 import { useHospitalRecord } from '@/db/hospital'
+import { useAppHeader } from '@/lib/appHeaderContext'
 import { useI18nNamespaces } from '@/i18n'
 import { formatDate } from '@/lib/format'
 import type { RoomChargeRule } from '@/rules/admission'
@@ -36,6 +37,7 @@ function AdmittedPageContent() {
   const { t, i18n } = useTranslation(['patients'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
+  const { hasAppHeader, setHeader } = useAppHeader()
   const outletCtx = useOutletContext<
     { activeStaffRoles?: readonly string[] } | undefined
   >()
@@ -238,10 +240,21 @@ function AdmittedPageContent() {
     )
   }
 
+  const activeCountDetail = t('patients:admission.countPatients', {
+    count: activeCount,
+  })
+  useEffect(() => {
+    setHeader({
+      title: t('patients:admittedTitle'),
+      detail: activeCountDetail,
+    })
+  }, [setHeader, t, activeCountDetail])
+
   return (
     <ListPage
       title={t('patients:admittedTitle')}
-      subtitle={t('patients:admission.countPatients', { count: activeCount })}
+      subtitle={activeCountDetail}
+      hideHeader={hasAppHeader}
       controls={
         <div className="flex flex-col gap-3">
           <SearchBox

@@ -29,6 +29,7 @@ import {
 } from '@/features/reports/reportsContext'
 import { Button } from '@/components/ui/button'
 import { useI18nNamespaces } from '@/i18n'
+import { useAppHeader } from '@/lib/appHeaderContext'
 import { exportReportToExcel } from '@/lib/exportExcel'
 import {
   formatLastSyncRelative,
@@ -63,6 +64,11 @@ const ToReceiveLazy = retryableLazy(() =>
 const OverviewLazy = retryableLazy(() =>
   import('@/features/reports/OverviewSection').then((m) => ({
     default: m.OverviewSection,
+  })),
+)
+const OfficeHomeLazy = retryableLazy(() =>
+  import('@/features/reports/OfficeHomeView').then((m) => ({
+    default: m.OfficeHomeView,
   })),
 )
 const LiveLazy = retryableLazy(() =>
@@ -113,6 +119,7 @@ const MissingPricesLazy = retryableLazy(() =>
 
 const ToReceiveSection = ToReceiveLazy.Component
 const OverviewSection = OverviewLazy.Component
+const OfficeHomeView = OfficeHomeLazy.Component
 const LiveSection = LiveLazy.Component
 const MoneySection = MoneyLazy.Component
 const DebtsSection = DebtsLazy.Component
@@ -139,6 +146,7 @@ function ReportsPageContent() {
   const location = useLocation()
   const navigate = useNavigate()
   const outletCtx = useOutletContext<ReportsOutletContext | undefined>()
+  const { hasAppHeader, setHeader } = useAppHeader()
 
   const clinic = useHospitalRecord(normalizedCode)
   const clinicId = clinic?.id ?? ''
@@ -150,6 +158,16 @@ function ReportsPageContent() {
   const meta = useReportsStaffAndSyncMeta(normalizedCode, clinicId)
 
   const [heading, setHeading] = useState(t('reports:title'))
+  const basePath = hospitalPath(normalizedCode, 'reports')
+  const subPath = location.pathname.startsWith(basePath)
+    ? location.pathname.slice(basePath.length).replace(/^\/+|\/+$/g, '')
+    : ''
+  const firstSegment = subPath.split('/')[0] ?? ''
+  const isHomeRouteCheck = firstSegment === '' || firstSegment === 'overview'
+  useEffect(() => {
+    if (!hasAppHeader || isHomeRouteCheck) return
+    setHeader({ title: heading })
+  }, [hasAppHeader, heading, isHomeRouteCheck, setHeader])
   const [exportSpec, setExportSpec] = useState<ReportsExportSpec | null>(null)
   const [exporting, setExporting] = useState(false)
   const [browserOnline, setBrowserOnline] = useState(() =>
@@ -170,6 +188,10 @@ function ReportsPageContent() {
   const isOnline = outletCtx?.isOnline ?? browserOnline
   const activeRoles = outletCtx?.activeStaffRoles ?? []
   const isAdmin = Boolean(activeRoles.includes('admin'))
+  const canSetMissingPrice =
+    isAdmin ||
+    Boolean(activeRoles.includes('accountant')) ||
+    Boolean(activeRoles.includes('treasurer'))
   const isReceiver = canReceiveCashForClinic(
     activeRoles,
     clinic?.cash_handover_receiver ?? 'both',
@@ -177,12 +199,6 @@ function ReportsPageContent() {
   const activeStaffId = outletCtx?.activeStaffId ?? ''
 
   const contextValue = useMemo(() => ({ setHeading, setExportSpec }), [])
-
-  const basePath = hospitalPath(normalizedCode, 'reports')
-  const subPath = location.pathname.startsWith(basePath)
-    ? location.pathname.slice(basePath.length).replace(/^\/+|\/+$/g, '')
-    : ''
-  const firstSegment = subPath.split('/')[0] ?? ''
 
   const activeTab: ReportsTab =
     firstSegment === 'to-receive' ||
@@ -265,6 +281,186 @@ function ReportsPageContent() {
     return ageMs > 12 * 60 * 60 * 1000
   })
 
+  const isHomeRoute =
+    hasAppHeader && (firstSegment === '' || firstSegment === 'overview')
+
+  const innerRoutes = (
+    <PanelErrorBoundary
+      resetKey={`${normalizedCode}:reports:${subPath}`}
+      title={t('common:shell.panelErrorTitle')}
+      body={t('common:shell.panelErrorBody')}
+      retryLabel={t('common:actions.tryAgain')}
+    >
+      <Suspense fallback={<LoadingRows rows={6} />}>
+        <Routes>
+          <Route
+            index
+            element={
+              hasAppHeader ? (
+                <OfficeHomeView
+                  hospitalCode={normalizedCode}
+                  clinic={clinic}
+                  todayDateKey={todayDateKey}
+                  roles={activeRoles}
+                />
+              ) : (
+                <Navigate
+                  to={hospitalPath(
+                    normalizedCode,
+                    isReceiver ? 'reports/to-receive' : 'reports/overview',
+                  )}
+                  replace
+                />
+              )
+            }
+          />
+          <Route
+            path="to-receive"
+            element={
+              <ToReceiveSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                todayDateKey={todayDateKey}
+              />
+            }
+          />
+          <Route
+            path="overview"
+            element={
+              hasAppHeader ? (
+                <OfficeHomeView
+                  hospitalCode={normalizedCode}
+                  clinic={clinic}
+                  todayDateKey={todayDateKey}
+                  roles={activeRoles}
+                />
+              ) : (
+                <OverviewSection
+                  hospitalCode={normalizedCode}
+                  clinic={clinic}
+                  todayDateKey={todayDateKey}
+                />
+              )
+            }
+          />
+          <Route
+            path="live"
+            element={
+              <LiveSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                activeStaffId={activeStaffId}
+                todayDateKey={todayDateKey}
+                isOnline={outletCtx?.isOnline ?? true}
+              />
+            }
+          />
+          <Route
+            path="money"
+            element={
+              <MoneySection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                todayDateKey={todayDateKey}
+              />
+            }
+          />
+          <Route
+            path="debts"
+            element={
+              <DebtsSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                todayDateKey={todayDateKey}
+              />
+            }
+          />
+          <Route
+            path="closings"
+            element={
+              <ClosingsSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                todayDateKey={todayDateKey}
+              />
+            }
+          />
+          <Route
+            path="stock"
+            element={
+              <StockReportSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                todayDateKey={todayDateKey}
+              />
+            }
+          />
+          <Route
+            path="stock-checks"
+            element={
+              <StockChecksSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                staffId={activeStaffId}
+                staffRoles={outletCtx?.activeStaffRoles ?? []}
+              />
+            }
+          />
+          <Route
+            path="activity"
+            element={
+              <ActivityLogSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                activeStaffId={activeStaffId}
+                todayDateKey={todayDateKey}
+              />
+            }
+          />
+          <Route
+            path="issues"
+            element={
+              <IssuesSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                activeStaffId={activeStaffId}
+                isAdmin={isAdmin}
+              />
+            }
+          />
+          <Route
+            path="missing-prices"
+            element={
+              <MissingPricesSection
+                hospitalCode={normalizedCode}
+                clinic={clinic}
+                activeStaffId={activeStaffId}
+                isAdmin={canSetMissingPrice}
+              />
+            }
+          />
+          <Route
+            path="*"
+            element={
+              <Navigate
+                to={hospitalPath(normalizedCode, 'reports/overview')}
+                replace
+              />
+            }
+          />
+        </Routes>
+      </Suspense>
+    </PanelErrorBoundary>
+  )
+
+  if (isHomeRoute) {
+    return (
+      <ReportsLayoutProvider value={contextValue}>
+        {innerRoutes}
+      </ReportsLayoutProvider>
+    )
+  }
+
   return (
     <ReportsLayoutProvider value={contextValue}>
       <ReportPage
@@ -288,14 +484,16 @@ function ReportsPageContent() {
           ) : undefined
         }
         controls={
-          <Choice<ReportsTab>
-            ariaLabel={t('reports:title')}
-            options={tabOptions}
-            value={activeTab}
-            onChange={(next) =>
-              void navigate(hospitalPath(normalizedCode, `reports/${next}`))
-            }
-          />
+          hasAppHeader ? undefined : (
+            <Choice<ReportsTab>
+              ariaLabel={t('reports:title')}
+              options={tabOptions}
+              value={activeTab}
+              onChange={(next) =>
+                void navigate(hospitalPath(normalizedCode, `reports/${next}`))
+              }
+            />
+          )
         }
       >
         {!isOnline ? (
@@ -325,154 +523,7 @@ function ReportsPageContent() {
           />
         ) : null}
 
-        <PanelErrorBoundary
-          resetKey={`${normalizedCode}:reports:${subPath}`}
-          title={t('common:shell.panelErrorTitle')}
-          body={t('common:shell.panelErrorBody')}
-          retryLabel={t('common:actions.tryAgain')}
-        >
-          <Suspense fallback={<LoadingRows rows={6} />}>
-            <Routes>
-              <Route
-                index
-                element={
-                  <Navigate
-                    to={hospitalPath(
-                      normalizedCode,
-                      isReceiver ? 'reports/to-receive' : 'reports/overview',
-                    )}
-                    replace
-                  />
-                }
-              />
-              <Route
-                path="to-receive"
-                element={
-                  <ToReceiveSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    todayDateKey={todayDateKey}
-                  />
-                }
-              />
-              <Route
-                path="overview"
-                element={
-                  <OverviewSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    todayDateKey={todayDateKey}
-                  />
-                }
-              />
-              <Route
-                path="live"
-                element={
-                  <LiveSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    activeStaffId={activeStaffId}
-                    todayDateKey={todayDateKey}
-                    isOnline={outletCtx?.isOnline ?? true}
-                  />
-                }
-              />
-              <Route
-                path="money"
-                element={
-                  <MoneySection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    todayDateKey={todayDateKey}
-                  />
-                }
-              />
-              <Route
-                path="debts"
-                element={
-                  <DebtsSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    todayDateKey={todayDateKey}
-                  />
-                }
-              />
-              <Route
-                path="closings"
-                element={
-                  <ClosingsSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    todayDateKey={todayDateKey}
-                  />
-                }
-              />
-              <Route
-                path="stock"
-                element={
-                  <StockReportSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    todayDateKey={todayDateKey}
-                  />
-                }
-              />
-              <Route
-                path="stock-checks"
-                element={
-                  <StockChecksSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    staffId={activeStaffId}
-                    staffRoles={outletCtx?.activeStaffRoles ?? []}
-                  />
-                }
-              />
-              <Route
-                path="activity"
-                element={
-                  <ActivityLogSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    activeStaffId={activeStaffId}
-                    todayDateKey={todayDateKey}
-                  />
-                }
-              />
-              <Route
-                path="issues"
-                element={
-                  <IssuesSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    activeStaffId={activeStaffId}
-                    isAdmin={isAdmin}
-                  />
-                }
-              />
-              <Route
-                path="missing-prices"
-                element={
-                  <MissingPricesSection
-                    hospitalCode={normalizedCode}
-                    clinic={clinic}
-                    activeStaffId={activeStaffId}
-                    isAdmin={isAdmin}
-                  />
-                }
-              />
-              <Route
-                path="*"
-                element={
-                  <Navigate
-                    to={hospitalPath(normalizedCode, 'reports/overview')}
-                    replace
-                  />
-                }
-              />
-            </Routes>
-          </Suspense>
-        </PanelErrorBoundary>
+        {innerRoutes}
       </ReportPage>
     </ReportsLayoutProvider>
   )

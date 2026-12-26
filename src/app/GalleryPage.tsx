@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Activity, Home, Package, Tag, UserPlus, Wallet } from 'lucide-react'
+import { ActionBar } from '@/components/shared/ActionBar'
 import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { DayColumns } from '@/components/shared/DayColumns'
 import { EmptyState } from '@/components/shared/EmptyState'
 import {
   EntryTable,
@@ -14,19 +17,31 @@ import {
   FeedbackViewport,
 } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
+import { HomePage } from '@/components/shared/HomePage'
 import { HospitalMark } from '@/components/shared/HospitalMark'
 import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
+import { MoneyBar } from '@/components/shared/MoneyBar'
 import { Notice } from '@/components/shared/Notice'
+import { NotificationBell } from '@/components/shared/NotificationBell'
+import { NotificationPanel } from '@/components/shared/NotificationPanel'
+import { PageHeader } from '@/components/shared/PageHeader'
 import { PinField } from '@/components/shared/PinField'
 import { Quantity } from '@/components/shared/Quantity'
+import { QueueList } from '@/components/shared/QueueList'
+import { QueuePage } from '@/components/shared/QueuePage'
+import { Rail, RailCard, RailSection } from '@/components/shared/Rail'
 import { ReportPage } from '@/components/shared/ReportPage'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
+import { ShiftSteps } from '@/components/shared/ShiftSteps'
+import { SideMenu } from '@/components/shared/SideMenu'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
 import { SyncStatus } from '@/components/shared/SyncStatus'
+import { Tabs as SegmentedTabs } from '@/components/shared/Tabs'
 import { WorkPage } from '@/components/shared/WorkPage'
+import { YesCard } from '@/components/shared/YesCard'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -173,6 +188,11 @@ export function GalleryPage() {
   const [galleryFeedback] = useState(createFeedbackStore)
 
   const [nameValue, setNameValue] = useState('')
+  const [gBellOpen, setGBellOpen] = useState(false)
+  const [gGroupCollapsed, setGGroupCollapsed] = useState(true)
+  const [gQueueTab, setGQueueTab] = useState<'patients' | 'store'>('patients')
+  const [gQueueId, setGQueueId] = useState('q1')
+  const [gQueueQuery, setGQueueQuery] = useState('')
   const [phoneValue, setPhoneValue] = useState('')
   const [amountValue, setAmountValue] = useState('11250')
   const [notesValue, setNotesValue] = useState('')
@@ -1167,7 +1187,398 @@ export function GalleryPage() {
               />
             </ReportPage>
           </section>
+
+          {/* 11. New layout (1.16) shared components */}
+          <section className="flex flex-col gap-6 rounded-md border border-line bg-surface p-6">
+            <h2 className="text-lg font-bold">
+              {t('gallery:v116.sectionTitle')}
+            </h2>
+
+            <PageHeader
+              title={t('gallery:v116.headerTitle')}
+              detail={t('gallery:v116.headerDetail')}
+              testDataLabel={t('gallery:v116.testData')}
+              offlineLabel={t('gallery:v116.offline')}
+              actions={
+                <Button type="button" variant="main" shortcut="F2">
+                  {t('gallery:v116.newList')}
+                </Button>
+              }
+              bell={
+                <NotificationBell
+                  unreadCount={3}
+                  open={gBellOpen}
+                  onClick={() => setGBellOpen((v) => !v)}
+                  ariaLabel={t('gallery:v116.openBell')}
+                />
+              }
+            />
+
+            <div className="flex min-h-96 overflow-hidden rounded-md border border-line">
+              <SideMenu
+                brand={
+                  <HospitalMark
+                    variant="side"
+                    shortName={t('gallery:states.hospitalWithLogo')}
+                  />
+                }
+                ariaLabel={t('gallery:v116.navAria')}
+                entries={[
+                  {
+                    kind: 'item',
+                    item: {
+                      id: 'home',
+                      label: t('gallery:v116.navHome'),
+                      icon: <Home />,
+                      active: true,
+                      onSelect: () => {},
+                    },
+                  },
+                  {
+                    kind: 'item',
+                    item: {
+                      id: 'live',
+                      label: t('gallery:v116.navLive'),
+                      icon: <Activity />,
+                      onSelect: () => {},
+                    },
+                  },
+                  {
+                    kind: 'group',
+                    group: {
+                      id: 'cash',
+                      label: t('gallery:v116.navCash'),
+                      collapsed: gGroupCollapsed,
+                      onToggle: () => setGGroupCollapsed((v) => !v),
+                      items: [
+                        {
+                          id: 'receive',
+                          label: t('gallery:v116.navReceive'),
+                          icon: <Wallet />,
+                          badge: 2,
+                          onSelect: () => {},
+                        },
+                        {
+                          id: 'money',
+                          label: t('gallery:v116.navReports'),
+                          icon: <Wallet />,
+                          onSelect: () => {},
+                        },
+                      ],
+                    },
+                  },
+                  {
+                    kind: 'group',
+                    group: {
+                      id: 'admin',
+                      label: t('gallery:v116.navAdmin'),
+                      collapsed: false,
+                      onToggle: () => {},
+                      items: [
+                        {
+                          id: 'prices',
+                          label: t('gallery:v116.navPrices'),
+                          icon: <Tag />,
+                          badge: 1,
+                          onSelect: () => {},
+                        },
+                      ],
+                    },
+                  },
+                ]}
+                connectionLabel={t('gallery:v116.connOk')}
+                connectionOk
+                onConnectionClick={() => {}}
+                personInitials="CM"
+                personName={t('gallery:v116.personName')}
+                personDetail={t('gallery:v116.personDetail')}
+                onPersonClick={() => {}}
+                signOutLabel={t('gallery:v116.signOut')}
+                onSignOut={() => {}}
+              />
+
+              <QueuePage
+                hasSelection={Boolean(gQueueId)}
+                backLabel={t('gallery:v116.backToList')}
+                onBack={() => setGQueueId('')}
+                queue={
+                  <QueueList
+                    tabs={
+                      <SegmentedTabs
+                        ariaLabel={t('gallery:v116.navAria')}
+                        value={gQueueTab}
+                        onChange={setGQueueTab}
+                        options={[
+                          {
+                            value: 'patients',
+                            label: t('gallery:v116.tabPatients'),
+                          },
+                          {
+                            value: 'store',
+                            label: t('gallery:v116.tabStore'),
+                            badge: 2,
+                          },
+                        ]}
+                      />
+                    }
+                    search={
+                      <SearchBox
+                        label={t('gallery:v116.queueSearch')}
+                        placeholder={t('gallery:v116.queueSearch')}
+                        value={gQueueQuery}
+                        onChange={setGQueueQuery}
+                        results={[]}
+                        emptyText=""
+                        autoFocus={false}
+                        onSelect={() => {}}
+                      />
+                    }
+                    selectedId={gQueueId}
+                    onSelect={setGQueueId}
+                    groups={[
+                      {
+                        id: 'ready',
+                        label: t('gallery:v116.groupReady'),
+                        count: 2,
+                        items: [
+                          {
+                            id: 'q1',
+                            name: 'Paul Mbarga',
+                            time: '05:58',
+                            subtitle: 'P-0090',
+                            statusLabel: t('gallery:v116.statusEmergency'),
+                            statusTone: 'bad',
+                          },
+                          {
+                            id: 'q2',
+                            name: 'Peter Che',
+                            time: '08:18',
+                            subtitle: 'C1-00199',
+                            statusLabel: t('gallery:v116.statusPaid'),
+                            statusTone: 'ok',
+                          },
+                        ],
+                      },
+                      {
+                        id: 'unpaid',
+                        label: t('gallery:v116.groupUnpaid'),
+                        count: 1,
+                        items: [
+                          {
+                            id: 'q3',
+                            name: 'Esther Mpondo',
+                            time: '06:30',
+                            subtitle: 'P-0097',
+                            statusLabel: t('gallery:v116.statusUnpaid'),
+                            statusTone: 'warn',
+                          },
+                        ],
+                      },
+                    ]}
+                  />
+                }
+                actionBar={
+                  <ActionBar
+                    help={t('gallery:v116.queueHelp')}
+                    actions={
+                      <Button
+                        type="button"
+                        variant="main"
+                        size="lg"
+                        shortcut="Enter"
+                      >
+                        {t('gallery:v116.giveOut')}
+                      </Button>
+                    }
+                  />
+                }
+              >
+                <EmptyState
+                  title={t('gallery:states.emptyTitle')}
+                  body={t('gallery:states.emptyBody')}
+                />
+              </QueuePage>
+            </div>
+
+            <div className="overflow-hidden rounded-md border border-line">
+              <HomePage
+                rail={
+                  <Rail>
+                    <RailSection title={t('gallery:v116.waitingForYou')}>
+                      <RailCard
+                        icon={<Wallet />}
+                        title={t('gallery:v116.cashToReceive')}
+                        subtitle={t('gallery:v116.cashToReceiveSub')}
+                        badge={2}
+                        onClick={() => {}}
+                      />
+                      <RailCard
+                        icon={<Package />}
+                        title={t('gallery:v116.stockChecks')}
+                        badge={3}
+                        onClick={() => {}}
+                      />
+                    </RailSection>
+                  </Rail>
+                }
+              >
+                <ShiftSteps
+                  steps={[
+                    { label: t('gallery:v116.shiftClosed'), state: 'done' },
+                    { label: t('gallery:v116.reportSent'), state: 'done' },
+                    { label: t('gallery:v116.cashWaiting'), state: 'current' },
+                  ]}
+                />
+
+                <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+                  <MoneyBar
+                    title={t('gallery:v116.receivedToday')}
+                    totalText="155,600"
+                    currency="XAF"
+                    comparisonText={t('gallery:v116.moreThanYesterday')}
+                    parts={[
+                      {
+                        kind: 'cash',
+                        label: t('gallery:v116.cash'),
+                        amount: 101200,
+                        formattedAmount: '101,200',
+                      },
+                      {
+                        kind: 'mtn',
+                        label: t('gallery:v116.mtn'),
+                        amount: 38000,
+                        formattedAmount: '38,000',
+                      },
+                      {
+                        kind: 'orange',
+                        label: t('gallery:v116.orange'),
+                        amount: 16400,
+                        formattedAmount: '16,400',
+                      },
+                    ]}
+                  />
+                  <DayColumns
+                    title={t('gallery:v116.last7Days')}
+                    days={[
+                      {
+                        key: 'd1',
+                        dayLabel: 'Sun',
+                        amount: 80,
+                        formattedAmount: '80,000',
+                      },
+                      {
+                        key: 'd2',
+                        dayLabel: 'Mon',
+                        amount: 65,
+                        formattedAmount: '65,000',
+                      },
+                      {
+                        key: 'd3',
+                        dayLabel: 'Tue',
+                        amount: 110,
+                        formattedAmount: '110,000',
+                      },
+                      {
+                        key: 'd4',
+                        dayLabel: 'Wed',
+                        amount: 75,
+                        formattedAmount: '75,000',
+                      },
+                      {
+                        key: 'd5',
+                        dayLabel: 'Thu',
+                        amount: 130,
+                        formattedAmount: '130,000',
+                      },
+                      {
+                        key: 'd6',
+                        dayLabel: 'Fri',
+                        amount: 120,
+                        formattedAmount: '120,000',
+                      },
+                      {
+                        key: 'd7',
+                        dayLabel: 'Today',
+                        amount: 155,
+                        formattedAmount: '155,600',
+                        isToday: true,
+                      },
+                    ]}
+                  />
+                </div>
+
+                <div>
+                  <YesCard
+                    icon={<Tag />}
+                    title={t('gallery:v116.yesPriceTitle')}
+                    meta={t('gallery:v116.yesPriceMeta')}
+                    priceChanges={[
+                      {
+                        id: 'p1',
+                        name: 'Paracetamol 500 mg',
+                        oldPrice: '50',
+                        newPrice: '75',
+                      },
+                    ]}
+                    yesLabel={t('gallery:v116.yesBtn')}
+                    noLabel={t('gallery:v116.noBtn')}
+                    onYes={() => {}}
+                    onNo={() => {}}
+                  />
+                  <YesCard
+                    icon={<UserPlus />}
+                    iconTone="warn"
+                    title={t('gallery:v116.yesStaffTitle')}
+                    meta={t('gallery:v116.yesStaffMeta')}
+                    yesLabel={t('gallery:v116.keepBtn')}
+                    noLabel={t('gallery:v116.undoBtn')}
+                    large
+                    onYes={() => {}}
+                    onNo={() => {}}
+                  />
+                </div>
+              </HomePage>
+            </div>
+          </section>
         </div>
+
+        <NotificationPanel
+          open={gBellOpen}
+          title={t('gallery:v116.openBell')}
+          markAllLabel={t('gallery:v116.markAllRead')}
+          closeLabel={t('gallery:v116.closeBell')}
+          onMarkAllRead={() => setGBellOpen(false)}
+          onClose={() => setGBellOpen(false)}
+          hasUnread
+          emptyText={t('gallery:v116.emptyNotes')}
+          groups={[
+            {
+              id: 'today',
+              label: t('gallery:v116.today'),
+              items: [
+                {
+                  id: 'n1',
+                  icon: <Package />,
+                  iconTone: 'main',
+                  title: t('gallery:v116.noteOneTitle'),
+                  detail: t('gallery:v116.noteOneDetail'),
+                  time: '09:22',
+                  unread: true,
+                  actionLabel: t('gallery:v116.noteOneAction'),
+                  onAction: () => setGBellOpen(false),
+                },
+                {
+                  id: 'n2',
+                  icon: <Wallet />,
+                  title: t('gallery:v116.noteTwoTitle'),
+                  detail: t('gallery:v116.noteTwoDetail'),
+                  time: '08:20',
+                  done: true,
+                },
+              ],
+            },
+          ]}
+        />
 
         <FeedbackViewport
           store={galleryFeedback}
