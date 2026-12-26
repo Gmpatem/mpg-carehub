@@ -817,7 +817,7 @@ export function DispenseView() {
         key: 'drug',
         header: t('pharmacy:dispense.columns.drug'),
         render: (row) => (
-          <div className="flex flex-col gap-0.5">
+          <div className="flex max-w-44 min-w-0 flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <BodyText weight="semibold">{row.name}</BodyText>
               {row.isNew ? (
@@ -892,6 +892,7 @@ export function DispenseView() {
                     >
                       <SelectTrigger
                         size="sm"
+                        className="max-w-32 [&>span]:truncate"
                         aria-label={`${row.name} ${t('pharmacy:newList.columns.unit')}`}
                       >
                         <SelectValue />
@@ -990,6 +991,7 @@ export function DispenseView() {
             >
               <SelectTrigger
                 size="sm"
+                className="max-w-40 [&>span]:truncate"
                 aria-label={`${row.name} ${t('pharmacy:dispense.columns.batch')}`}
               >
                 <SelectValue placeholder={row.batchText} />
@@ -1038,7 +1040,7 @@ export function DispenseView() {
         header: t('pharmacy:dispense.columns.giveNow'),
         align: 'right',
         render: (row) => (
-          <div className="flex items-center justify-end gap-2">
+          <div className="flex shrink-0 items-center justify-end gap-1">
             <div className="flex flex-col items-end gap-0.5">
               <Quantity
                 value={
@@ -1205,7 +1207,7 @@ export function DispenseView() {
         key: 'drug',
         header: t('pharmacy:dispense.columns.drug'),
         render: (row) => (
-          <div className="flex flex-col gap-0.5">
+          <div className="flex max-w-44 min-w-0 flex-col gap-0.5">
             <BodyText weight="semibold">{row.drugName}</BodyText>
             {row.returnedForItem > 0 ? (
               <HelpText>
@@ -1542,6 +1544,7 @@ export function DispenseView() {
           {rows.length > 0 ? (
             <SectionCard>
               <DataTable
+                compact
                 columns={columns}
                 rows={rows}
                 empty={
