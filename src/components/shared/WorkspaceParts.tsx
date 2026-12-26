@@ -652,11 +652,14 @@ export const WsMoneyInput = forwardRef<
   const [focused, setFocused] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   useImperativeHandle(ref, () => inputRef.current!, [])
-  // The separators leave the field on focus and that drops the selection, so
-  // the amount is marked after the new text is in: typing always replaces it.
+  /** True from the first digit typed since the field got the focus. */
+  const typedRef = useRef(false)
+  // The separators leave the field on focus, and a balance can still move while
+  // nobody has typed. Both drop the selection, so the amount is marked after the
+  // new text is in: typing always replaces it.
   useLayoutEffect(() => {
-    if (focused) inputRef.current?.select()
-  }, [focused])
+    if (focused && !typedRef.current) inputRef.current?.select()
+  }, [focused, value])
   return (
     <div className={cn('relative flex items-center', className)}>
       <input
@@ -667,9 +670,15 @@ export const WsMoneyInput = forwardRef<
         value={focused ? value : formatThousands(value, locale)}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        onFocus={() => setFocused(true)}
+        onFocus={() => {
+          typedRef.current = false
+          setFocused(true)
+        }}
         onBlur={() => setFocused(false)}
-        onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, ''))}
+        onChange={(e) => {
+          typedRef.current = true
+          onChange(e.target.value.replace(/[^\d]/g, ''))
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             if (e.repeat) {

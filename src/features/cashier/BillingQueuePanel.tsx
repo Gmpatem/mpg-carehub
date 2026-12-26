@@ -20,7 +20,7 @@ import type {
   CashierSearchReceiptHit,
   CashierTodayBillRow,
 } from '@/db/cashier'
-import { formatDate, formatTime } from '@/lib/format'
+import { formatDayMonthRecent, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 
 export type QueueTab = 'to_pay' | 'recent'
@@ -346,8 +346,12 @@ export function BillingQueuePanel({
                         </WsText>
                         <WsText size="label" tone="quiet" truncate>
                           {hit.visit.visit_number} ·{' '}
-                          {formatDate(hit.visit.opened_at, lang, timeZone)} ·{' '}
-                          {statusLabel}
+                          {formatDayMonthRecent(
+                            hit.visit.opened_at,
+                            lang,
+                            timeZone,
+                          )}{' '}
+                          · {statusLabel}
                         </WsText>
                       </div>
                       <WsText weight="bold" numeric>
@@ -426,7 +430,7 @@ export function BillingQueuePanel({
                           ? hit.visit.buyer_name || t('cashier:status.walk_in')
                           : hit.patient?.full_name ||
                             hit.visit.visit_number}{' '}
-                        · {formatDate(pay.taken_at, lang, timeZone)}
+                        · {formatDayMonthRecent(pay.taken_at, lang, timeZone)}
                       </WsText>
                     </div>
                     <WsText weight="bold" numeric>

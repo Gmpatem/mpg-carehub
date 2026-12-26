@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { cn } from '@/lib/utils'
 import { formatMoney } from '@/lib/money'
 
 export interface PaperHeaderInfo {
@@ -70,6 +71,8 @@ export interface ReceiptPaperProps {
     methodLabel: string
     amount: number
   }>
+  /** All methods together, refunds taken off. */
+  netCollections?: number
   countedCash?: number
   expectedCash?: number
   difference?: number
@@ -108,6 +111,7 @@ export function ReceiptPaper({
   notFinalNote,
   closingRows,
   correctionsRows,
+  netCollections,
   countedCash,
   expectedCash,
   difference,
@@ -126,6 +130,11 @@ export function ReceiptPaper({
     header.isCopy && !isClosingSummary && !isRefundSlip && !items,
   )
 
+  // Money handed over, without the payments of the shift.
+  const isHandoverSlip = Boolean(
+    isClosingSummary && !closingRows && typeof receivedAmount === 'number',
+  )
+
   return (
     <div className="paper-receipt" data-testid="paper-receipt">
       {header.isTestData ? (
@@ -137,7 +146,12 @@ export function ReceiptPaper({
         {header.phone ? <div>{header.phone}</div> : null}
       </div>
       <hr className="paper-receipt-rule" />
-      <div className="paper-receipt-center font-semibold">
+      <div
+        className={cn(
+          'paper-receipt-center font-semibold',
+          isClosingSummary && 'uppercase',
+        )}
+      >
         {receiptNumber && !isClosingSummary && !isRefundSlip
           ? `${title} ${receiptNumber}`
           : receiptNumber && isRefundSlip
@@ -381,10 +395,16 @@ export function ReceiptPaper({
           <table className="paper-receipt-items">
             <thead>
               <tr>
-                <th>{t('columns.method')}</th>
+                <th>
+                  {t(
+                    closingRows[0].paymentCount !== undefined
+                      ? 'paper.methodCounts'
+                      : 'columns.method',
+                  )}
+                </th>
                 <th className="paper-num">{t('columns.received')}</th>
                 <th className="paper-num">{t('columns.refunds')}</th>
-                <th className="paper-num">{t('columns.expected')}</th>
+                <th className="paper-num">{t('paper.net')}</th>
               </tr>
             </thead>
             <tbody>
@@ -392,16 +412,8 @@ export function ReceiptPaper({
                 <tr key={row.methodLabel}>
                   <td>
                     {row.methodLabel}
-                    {typeof row.paymentCount === 'number' ||
-                    typeof row.refundCount === 'number'
-                      ? (() => {
-                          const pc = row.paymentCount ?? 0
-                          const rc = row.refundCount ?? 0
-                          const isFr = lang === 'fr'
-                          return isFr
-                            ? ` (${pc} ${pc === 1 ? 'paiement' : 'paiements'}, ${rc} ${rc === 1 ? 'remboursement' : 'remboursements'})`
-                            : ` (${pc} ${pc === 1 ? 'payment' : 'payments'}, ${rc} ${rc === 1 ? 'refund' : 'refunds'})`
-                        })()
+                    {row.paymentCount !== undefined
+                      ? ` (${row.paymentCount} / ${row.refundCount ?? 0})`
                       : ''}
                   </td>
                   <td className="paper-num">{fmt(row.received)}</td>
@@ -412,6 +424,12 @@ export function ReceiptPaper({
             </tbody>
           </table>
           <hr className="paper-receipt-rule" />
+          {netCollections !== undefined ? (
+            <div className="paper-receipt-row">
+              <span>{t('paper.netCollections')}</span>
+              <span>{fmt(netCollections)}</span>
+            </div>
+          ) : null}
           {typeof expectedCash === 'number' ? (
             <div className="paper-receipt-row">
               <span>{t('paper.expectedCash')}</span>
@@ -433,6 +451,24 @@ export function ReceiptPaper({
         </>
       ) : null}
 
+      {isHandoverSlip ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <div className="paper-receipt-row">
+            <span>{t('paper.cashierCounted')}</span>
+            <span>{fmt(countedCash ?? 0)}</span>
+          </div>
+          <div className="paper-receipt-row">
+            <span>{t('paper.amountReceived')}</span>
+            <span>{fmt(receivedAmount ?? 0)}</span>
+          </div>
+          <div className="paper-receipt-total">
+            <span>{t('paper.handoverDifference')}</span>
+            <span>{fmt(difference ?? 0)}</span>
+          </div>
+        </>
+      ) : null}
+
       {correctionsRows && correctionsRows.length > 0 ? (
         <>
           <hr className="paper-receipt-rule" />
@@ -449,6 +485,7 @@ export function ReceiptPaper({
       {note ? (
         <>
           <hr className="paper-receipt-rule" />
+          {isHandoverSlip ? <div>{t('paper.reason')}</div> : null}
           <div>{note}</div>
         </>
       ) : null}
@@ -457,7 +494,7 @@ export function ReceiptPaper({
         <>
           <hr className="paper-receipt-rule" />
           <div className="space-y-2">
-            {typeof receivedAmount === 'number' ? (
+            {!isHandoverSlip && typeof receivedAmount === 'number' ? (
               <div className="paper-receipt-row">
                 <span>{t('paper.amountReceived')}</span>
                 <span>{fmt(receivedAmount)}</span>

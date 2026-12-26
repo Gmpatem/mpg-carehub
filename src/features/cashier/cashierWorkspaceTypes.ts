@@ -22,6 +22,8 @@ export interface BillTableRow {
   returnedNotTakenOffUnits: number
   isPending: boolean
   isRejected: boolean
+  /** Room of a patient who is still in the bed: it goes on counting. */
+  isAccrued: boolean
   /** Batches handed over by the pharmacy, as one line of text. */
   givenBatches: string | null
 }

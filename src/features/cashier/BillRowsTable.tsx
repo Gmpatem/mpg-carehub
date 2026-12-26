@@ -46,7 +46,7 @@ export function BillRowsTable({
   timeZone: string | null
   actions: BillRowActions
 }) {
-  const { t, i18n } = useTranslation('cashier')
+  const { t, i18n } = useTranslation(['cashier', 'patients'])
   const lang = i18n.language
   const plain = (value: number) => formatMoney(value, currency, lang, false)
   const dayOf = (iso: string | null | undefined) =>
@@ -133,7 +133,9 @@ export function BillRowsTable({
         <WsTableCell first={!byDay}>
           <div className="flex items-center gap-1.5">
             <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <WsText>{row.name}</WsText>
+              <WsText weight={row.isAccrued ? 'bold' : 'normal'}>
+                {row.name}
+              </WsText>
               {units.length > 1 && row.unitId ? (
                 <WsPlainSelect
                   inRow
@@ -176,6 +178,11 @@ export function BillRowsTable({
               items={menuOf(row)}
             />
           </div>
+          {row.isAccrued ? (
+            <WsText size="label" tone="quiet">
+              {t('patients:admittedWs.accrued')}
+            </WsText>
+          ) : null}
           {row.takesBackItemId && row.givenAt ? (
             <WsText size="label" tone="quiet">
               {t('cashier:returns.lineDate', {
@@ -200,7 +207,14 @@ export function BillRowsTable({
             />
           ) : (
             <WsText tone="quiet" numeric>
-              {row.quantity}
+              {row.isAccrued
+                ? t(
+                    row.unitName === 'night'
+                      ? 'cashier:bill.nights'
+                      : 'cashier:bill.days',
+                    { count: row.quantity },
+                  )
+                : row.quantity}
               {row.unitName && row.kind === 'product' && row.unitSize > 1
                 ? ` ${row.unitName}`
                 : ''}

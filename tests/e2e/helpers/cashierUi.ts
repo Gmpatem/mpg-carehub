@@ -83,7 +83,11 @@ export async function goToPayment(page: Page): Promise<void> {
 /** Cash for the whole amount due. Returns when the payment is saved. */
 export async function takeCash(page: Page, given: string): Promise<void> {
   await page.getByLabel('Cash received').fill(given)
-  await page.getByRole('button', { name: /Take payment & print/ }).click()
+  await page
+    .getByRole('button', {
+      name: /Take payment & print|Record deposit & print/,
+    })
+    .click()
   await expect(page.getByText('Payment saved')).toBeVisible({
     timeout: 10_000,
   })

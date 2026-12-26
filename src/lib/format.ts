@@ -138,6 +138,19 @@ export function formatDayMonth(
   return formatDateInWords(iso, locale, timeZone, false)
 }
 
+/** "26 Dec" within this year, "26 Dec 2025" before it. */
+export function formatDayMonthRecent(
+  iso: string | null | undefined,
+  locale = 'en',
+  timeZone?: string | null,
+): string {
+  if (!iso) return ''
+  const thisYear =
+    datePartsInTimeZone(new Date(iso), timeZone).year ===
+    datePartsInTimeZone(new Date(), timeZone).year
+  return formatDateInWords(iso, locale, timeZone, !thisYear)
+}
+
 /** "26 Dec 2026", the date of the approved cashier pages. */
 export function formatDayMonthYear(
   iso: string | null | undefined,

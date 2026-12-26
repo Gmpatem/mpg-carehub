@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import type { CatalogBillItemOption } from '@/db/cashier'
@@ -42,6 +42,19 @@ export function useBillLineEditing({
     change: Change
   } | null>(null)
 
+  // The stock is read before a drug is added. Whoever saves in that moment
+  // waits for the answer, or the drug would be left off the bill.
+  const checkingRef = useRef(0)
+  const [checked, setChecked] = useState(0)
+  const waitingRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    const save = waitingRef.current
+    if (!save || checkingRef.current > 0) return
+    waitingRef.current = null
+    // A question on the screen is answered first.
+    if (!question) queueMicrotask(save)
+  }, [checked, question])
+
   const apply = async (change: Change, productId: string | null) => {
     if (!productId || agreedRef.current.has(productId)) {
       onChange(change)
@@ -50,7 +63,14 @@ export function useBillLineEditing({
     const next = change(lines)
     const line = next.find((l) => l.product_id === productId)
     const requested = billDraftSmallestCount(next, productId)
-    const available = await readPharmacyStock(hospitalCode, productId)
+    checkingRef.current += 1
+    let available: number
+    try {
+      available = await readPharmacyStock(hospitalCode, productId)
+    } finally {
+      checkingRef.current -= 1
+      setChecked((n) => n + 1)
+    }
     if (!line || requested <= available) {
       onChange(change)
       return
@@ -68,6 +88,12 @@ export function useBillLineEditing({
   }
 
   return {
+    /** True when the save has to wait; it then runs by itself. */
+    waitForStock: (save: () => void): boolean => {
+      if (checkingRef.current === 0) return false
+      waitingRef.current = save
+      return true
+    },
     add: (
       opt: CatalogBillItemOption & { givenAt?: string | null },
       /** A scanned box is in the hand: no question about the stock. */

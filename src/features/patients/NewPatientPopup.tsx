@@ -208,7 +208,8 @@ export function NewPatientPopup({
     let cancelled = false
     const timer = window.setTimeout(() => {
       void Promise.all([
-        findDuplicateCandidates(hospitalCode, fullName, phone),
+        // Families share a phone, so the number alone is only a remark.
+        findDuplicateCandidates(hospitalCode, fullName, ''),
         findSharedPhonePatient(hospitalCode, phone),
       ]).then(([dups, hasSharedPhone]) => {
         if (cancelled) return

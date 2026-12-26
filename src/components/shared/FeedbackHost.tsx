@@ -111,7 +111,7 @@ export function FeedbackViewport({
     <div
       data-slot="feedback-viewport"
       className={cn(
-        'pointer-events-none fixed inset-x-0 bottom-20 z-50 flex flex-col gap-3 px-4 md:px-6',
+        'pointer-events-none fixed inset-x-0 bottom-32 z-50 flex flex-col gap-3 px-4 md:px-6',
         className,
       )}
     >

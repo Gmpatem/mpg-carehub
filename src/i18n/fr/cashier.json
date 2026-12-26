@@ -197,7 +197,6 @@
     "undoTitle": "Annuler la sortie",
     "undoBody": "Cela rétablit l'hospitalisation et rouvre le séjour dans le lit.",
     "undoReason": "Motif",
-    "byItem": "Par article",
     "dayByDay": "Jour par jour",
     "undoBodyHint": "Les frais de chambre définitifs seront annulés et recalculés.",
     "previousRoom": "Chambre précédente : {{place}}"
@@ -282,7 +281,7 @@
     "correctionsEarlier": "Corrections de clôtures précédentes",
     "handedOverBy": "Remis par",
     "receivedBy": "Reçu par",
-    "amountReceived": "Montant reçu",
+    "amountReceived": "Espèces reçues",
     "receivedAt": "Reçu le",
     "signature": "Signature",
     "thankYou": "Merci",
@@ -301,7 +300,12 @@
     "blankRef": "Reference / Référence",
     "blankPaid": "Amount paid / Montant payé",
     "blankChange": "Change / Monnaie rendue",
-    "blankCashierSig": "Cashier / Caissier"
+    "blankCashierSig": "Cashier / Caissier",
+    "methodCounts": "Mode (paie./remb.)",
+    "net": "Net",
+    "netCollections": "Encaissements nets",
+    "cashierCounted": "Compté par le caissier",
+    "handoverDifference": "Différence à la remise"
   },
   "ws": {
     "billingQueue": "File de facturation",
@@ -446,7 +450,12 @@
     "newBillKey": "Nouvelle facture · F2",
     "confirmedMethod": "Confirmé · {{method}}",
     "phoneMissing": "Entrez le numéro du téléphone qui paie.",
-    "itemTimes": "{{name}} · {{count}}"
+    "itemTimes": "{{name}} · Quantité {{count}}",
+    "inpatientNotFinal": "Les frais d’hospitalisation ne sont pas définitifs.",
+    "bedStayHistory": "Historique des lits",
+    "recordDepositAndPrint": "Enregistrer la caution et imprimer",
+    "sinceStart": "Depuis le {{date}}",
+    "fromTo": "{{start}} au {{end}}"
   },
   "closeWs": {
     "currentShift": "Service en cours",

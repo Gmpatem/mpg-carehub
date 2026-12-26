@@ -136,6 +136,8 @@ type OpenPopup =
 
 /** What the page around the bill may ask of it. */
 export interface CashierBillHandle {
+  /** The bill was chosen again: the message about the last payment makes room. */
+  showPayment: () => void
   /** Saves typed rows before the page shows something else. */
   saveTyped: () => Promise<void>
   /** Adds a scanned product when the cursor is in the search of this bill. */
@@ -269,7 +271,7 @@ export function CashierBill({
     timeZone,
     dayTick,
   ])
-  const { nameOfItem, nameOfStay } = useRoomLineName(timeZone)
+  const { nameOfItem } = useRoomLineName(timeZone)
   const bedLabel = (stay: { room_service_id: string; bed_label: string }) =>
     [beds?.roomNames.get(stay.room_service_id), stay.bed_label]
       .filter(Boolean)
@@ -282,7 +284,6 @@ export function CashierBill({
     draftLines: draft.lines,
     roomLines: isAdmitted ? (roomCharges?.lines ?? []) : [],
     nameOfItem: (item) => nameOfItem(item, roomCharges?.lines ?? []),
-    nameOfStay,
   })
   const typed = billDraftSums(draft.lines)
   const totals = computeBillTotalsWithRoom({
@@ -307,23 +308,28 @@ export function CashierBill({
   const status =
     missingPrices > 0
       ? { tone: 'warn' as const, label: t('cashier:status.price_needed') }
-      : rows.length === 0 && totals.paid === 0
-        ? { tone: 'info' as const, label: t('cashier:status.no_items') }
-        : isWalkIn && (!visit || isUnpaidWalkIn(visit, totals.paid))
-          ? {
-              tone: 'warn' as const,
-              label: t('cashier:status.waitingForPayment'),
-            }
-          : totals.balance < 0
-            ? { tone: 'info' as const, label: t('cashier:status.credit') }
-            : totals.balance === 0
-              ? { tone: 'ok' as const, label: t('cashier:status.paid') }
-              : totals.paid > 0
-                ? {
-                    tone: 'warn' as const,
-                    label: t('cashier:status.part_paid'),
-                  }
-                : { tone: 'unpaid' as const, label: t('cashier:status.unpaid') }
+      : isAdmitted
+        ? { tone: 'ok' as const, label: t('cashier:admission.admitted') }
+        : rows.length === 0 && totals.paid === 0
+          ? { tone: 'info' as const, label: t('cashier:status.no_items') }
+          : isWalkIn && (!visit || isUnpaidWalkIn(visit, totals.paid))
+            ? {
+                tone: 'warn' as const,
+                label: t('cashier:status.waitingForPayment'),
+              }
+            : totals.balance < 0
+              ? { tone: 'info' as const, label: t('cashier:status.credit') }
+              : totals.balance === 0
+                ? { tone: 'ok' as const, label: t('cashier:status.paid') }
+                : totals.paid > 0
+                  ? {
+                      tone: 'warn' as const,
+                      label: t('cashier:status.part_paid'),
+                    }
+                  : {
+                      tone: 'unpaid' as const,
+                      label: t('cashier:status.unpaid'),
+                    }
 
   const [popup, setPopup] = useState<OpenPopup | null>(null)
   const [saved, setSaved] = useState<SavedPaymentInfo | null>(null)
@@ -417,6 +423,7 @@ export function CashierBill({
   }
 
   useImperativeHandle(ref, () => ({
+    showPayment: () => setSaved(null),
     saveTyped,
     addScanned: (opt) =>
       canEdit &&
@@ -429,6 +436,8 @@ export function CashierBill({
     // At once, so that no digit is lost; again when a pop-up has closed.
     cashInputRef.current?.focus()
     const timer = window.setTimeout(() => {
+      // Somebody who already went to another field keeps it.
+      if (document.activeElement instanceof HTMLInputElement) return
       cashInputRef.current?.focus()
     }, FOCUS_DELAY_MS)
     return () => window.clearTimeout(timer)
@@ -627,7 +636,29 @@ export function CashierBill({
         status={status}
         isWalkIn={isWalkIn}
         isEmergency={isEmergency}
-        roomLabel={currentStay ? bedLabel(currentStay) : null}
+        admission={
+          isAdmitted && currentStay && beds
+            ? {
+                place: bedLabel(currentStay),
+                stays: beds.stays
+                  .filter((s) => s.ended_at !== s.started_at)
+                  .map((s) => ({
+                    id: s.id,
+                    place: bedLabel(s),
+                    startedAt: s.started_at,
+                    endedAt: s.ended_at,
+                  })),
+                onChangeBed:
+                  canAdmit && !readOnly
+                    ? () => setPopup({ kind: 'bed' })
+                    : undefined,
+                onDischarge:
+                  canAdmit && !readOnly
+                    ? () => openAddressPopup('discharge')
+                    : undefined,
+              }
+            : null
+        }
         rows={rows}
         rowActions={{
           ...(canEdit

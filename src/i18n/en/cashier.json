@@ -197,7 +197,6 @@
     "undoTitle": "Undo discharge",
     "undoBody": "This restores the admission and reopens the bed stay.",
     "undoReason": "Reason",
-    "byItem": "By item",
     "dayByDay": "Day by day",
     "undoBodyHint": "Final room charges will be reversed and recalculated.",
     "previousRoom": "Previous room: {{place}}"
@@ -254,7 +253,7 @@
     "correctionTitle": "Correction slip",
     "billTitle": "Bill",
     "notFinalBill": "Not final — admitted patient",
-    "closingTitle": "Cash closing summary",
+    "closingTitle": "Shift closing summary",
     "patient": "Patient",
     "patientNumber": "Number",
     "visit": "Bill",
@@ -282,7 +281,7 @@
     "correctionsEarlier": "Corrections of earlier closings",
     "handedOverBy": "Handed over by",
     "receivedBy": "Received by",
-    "amountReceived": "Amount received",
+    "amountReceived": "Cash received",
     "receivedAt": "Received at",
     "signature": "Signature",
     "thankYou": "Thank you",
@@ -301,7 +300,12 @@
     "blankRef": "Reference / Référence",
     "blankPaid": "Amount paid / Montant payé",
     "blankChange": "Change / Monnaie rendue",
-    "blankCashierSig": "Cashier / Caissier"
+    "blankCashierSig": "Cashier / Caissier",
+    "methodCounts": "Method (pay/refund)",
+    "net": "Net",
+    "netCollections": "Net collections",
+    "cashierCounted": "Cashier counted",
+    "handoverDifference": "Handover difference"
   },
   "ws": {
     "billingQueue": "Billing queue",
@@ -446,7 +450,12 @@
     "newBillKey": "New bill · F2",
     "confirmedMethod": "Confirmed · {{method}}",
     "phoneMissing": "Enter the phone number that pays.",
-    "itemTimes": "{{name}} · {{count}}"
+    "itemTimes": "{{name}} · Quantity {{count}}",
+    "inpatientNotFinal": "Inpatient charges are not final.",
+    "bedStayHistory": "Bed stay history",
+    "recordDepositAndPrint": "Record deposit & print",
+    "sinceStart": "Since {{date}}",
+    "fromTo": "{{start}} to {{end}}"
   },
   "closeWs": {
     "currentShift": "Current shift",

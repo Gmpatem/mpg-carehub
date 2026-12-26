@@ -15,6 +15,7 @@ const PLAIN_ROW = {
   returnedNotTakenOffUnits: 0,
   isPending: false,
   isRejected: false,
+  isAccrued: false,
   givenBatches: null,
 }
 
@@ -36,14 +37,12 @@ export function billTableRows({
   draftLines,
   roomLines,
   nameOfItem,
-  nameOfStay,
 }: {
   detail: BillDetailData | null | undefined
   draftLines: readonly BillDraftLine[]
   /** Room of a patient who is still in a bed. */
   roomLines: readonly RoomChargeLine[]
   nameOfItem: (item: BillItemRecord) => string
-  nameOfStay: (line: RoomChargeLine) => string
 }): BillTableRow[] {
   const savedItems = detail?.billItems ?? []
   const dispenses = detail?.dispenses ?? []
@@ -118,8 +117,9 @@ export function billTableRows({
   const rooms = roomLines.map((line): BillTableRow => ({
     ...PLAIN_ROW,
     id: `room-so-far:${line.bed_stay_id}`,
+    isAccrued: true,
     kind: 'room',
-    name: nameOfStay(line),
+    name: [line.room_name, line.bed_label].filter(Boolean).join(' · '),
     unitName: line.unit_name,
     unitSize: 1,
     quantity: line.quantity,

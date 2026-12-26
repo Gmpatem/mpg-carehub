@@ -37,7 +37,7 @@ import {
 import { billStatusTone } from '@/features/cashier/cashierFormat'
 import type { BillTableRow } from '@/features/cashier/cashierWorkspaceTypes'
 import { usePatientLines } from '@/i18n/usePatientLines'
-import { formatDate } from '@/lib/format'
+import { formatDate, formatDateTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 
 export interface BillDetailsPanelProps {
@@ -57,7 +57,18 @@ export interface BillDetailsPanelProps {
   }
   isWalkIn: boolean
   isEmergency: boolean
-  roomLabel: string | null
+  /** For a patient who is in a bed now. */
+  admission: {
+    place: string
+    stays: readonly {
+      id: string
+      place: string
+      startedAt: string
+      endedAt: string | null
+    }[]
+    onChangeBed?: () => void
+    onDischarge?: () => void
+  } | null
   rows: readonly BillTableRow[]
   rowActions: BillRowActions
   /** Set where rows can be added. */
@@ -105,7 +116,7 @@ export function BillDetailsPanel({
   status,
   isWalkIn,
   isEmergency,
-  roomLabel,
+  admission,
   rows,
   rowActions,
   onAddItem,
@@ -154,8 +165,8 @@ export function BillDetailsPanel({
     ? t('cashier:status.walk_in')
     : [
         patient ? numberSexAgeLine(patient) : null,
-        inBed
-          ? roomLabel || t('cashier:admission.admitted')
+        inBed && visit
+          ? t('cashier:bill.title', { number: visit.visit_number })
           : visit?.discharged_at
             ? t('cashier:admission.discharged', {
                 date: formatDate(visit.discharged_at, lang, timeZone),
@@ -207,14 +218,36 @@ export function BillDetailsPanel({
             <WsMoreMenu
               ariaLabel={t('cashier:ws.moreActions')}
               bordered={false}
-              items={menu}
+              items={
+                admission?.onChangeBed && onOpenPatient
+                  ? [
+                      {
+                        label: t('cashier:ws.patientDetails'),
+                        onSelect: onOpenPatient,
+                      },
+                      ...menu,
+                    ]
+                  : menu
+              }
             />
           </div>
         </>
       }
       foot={
-        olderDebt || onGoToPayment ? (
+        olderDebt || onGoToPayment || admission ? (
           <>
+            {admission ? (
+              <div className="flex items-center justify-between gap-2">
+                <WsText size="label" tone="quiet">
+                  {t('cashier:ws.inpatientNotFinal')}
+                </WsText>
+                {admission.onDischarge ? (
+                  <ActionLink onClick={admission.onDischarge}>
+                    {t('cashier:admission.discharge')}
+                  </ActionLink>
+                ) : null}
+              </div>
+            ) : null}
             {olderDebt ? (
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5">
@@ -266,11 +299,17 @@ export function BillDetailsPanel({
         <WsText tone="quiet">{whoLine}</WsText>
         <div className="flex items-center justify-between gap-2 pt-1">
           <WsText weight="semibold" numeric>
-            {visit
-              ? t('cashier:bill.title', { number: visit.visit_number })
-              : t('cashier:newBill')}
+            {admission
+              ? admission.place
+              : visit
+                ? t('cashier:bill.title', { number: visit.visit_number })
+                : t('cashier:newBill')}
           </WsText>
-          {onOpenPatient ? (
+          {admission?.onChangeBed ? (
+            <ActionLink onClick={admission.onChangeBed}>
+              {t('cashier:admission.changeBed')}
+            </ActionLink>
+          ) : onOpenPatient ? (
             <ActionLink trailingChevron onClick={onOpenPatient}>
               {t('cashier:ws.patientDetails')}
             </ActionLink>
@@ -310,17 +349,18 @@ export function BillDetailsPanel({
 
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <SubHeading>{t('cashier:ws.billItems')}</SubHeading>
-            {wasAdmitted ? (
+            {!wasAdmitted ? (
+              <SubHeading>{t('cashier:ws.billItems')}</SubHeading>
+            ) : (
               <WsMiniToggle<'item' | 'day'>
                 value={viewMode}
                 onChange={setViewMode}
                 options={[
-                  { value: 'item', label: t('cashier:admission.byItem') },
+                  { value: 'item', label: t('cashier:ws.billItems') },
                   { value: 'day', label: t('cashier:admission.dayByDay') },
                 ]}
               />
-            ) : null}
+            )}
           </div>
           {onAddItem ? (
             <AddItemSearch
@@ -383,9 +423,20 @@ export function BillDetailsPanel({
         ) : null}
 
         <div className="flex flex-col items-end gap-3 pr-2.5 pb-6">
-          <TotalLine label={t('cashier:ws.billTotal')} value={fmt(total)} />
           <TotalLine
-            label={t('cashier:ws.alreadyPaid')}
+            label={
+              inBed
+                ? t('patients:admittedWs.chargesToDate')
+                : t('cashier:ws.billTotal')
+            }
+            value={fmt(total)}
+          />
+          <TotalLine
+            label={
+              inBed
+                ? t('patients:admittedWs.depositsPaid')
+                : t('cashier:ws.alreadyPaid')
+            }
             value={fmt(paid)}
             tone={paid > 0 ? 'ok' : 'ink'}
           />
@@ -423,6 +474,34 @@ export function BillDetailsPanel({
           onRefund={onRefundPayment}
           onCorrect={onCorrectPayment}
         />
+
+        {admission ? (
+          <Fold
+            title={t('cashier:ws.bedStayHistory')}
+            icon={<SharedIcon name="bed" />}
+          >
+            <WsDividerList>
+              {admission.stays.map((stay) => (
+                <div
+                  key={stay.id}
+                  className="flex items-center justify-between gap-2 py-2"
+                >
+                  <WsText weight="semibold">{stay.place}</WsText>
+                  <WsText size="label" tone="quiet" numeric>
+                    {stay.endedAt
+                      ? t('cashier:ws.fromTo', {
+                          start: formatDateTime(stay.startedAt, lang, timeZone),
+                          end: formatDateTime(stay.endedAt, lang, timeZone),
+                        })
+                      : t('cashier:ws.sinceStart', {
+                          date: formatDateTime(stay.startedAt, lang, timeZone),
+                        })}
+                  </WsText>
+                </div>
+              ))}
+            </WsDividerList>
+          </Fold>
+        ) : null}
 
         {!isWalkIn && earlierVisits.length > 0 ? (
           <Fold

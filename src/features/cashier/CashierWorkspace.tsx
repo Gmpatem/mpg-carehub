@@ -187,7 +187,8 @@ export function CashierWorkspace({
   /** Typed rows are saved before another bill takes their place. */
   const openBill = (visitId: string) => {
     void runLocked(async () => {
-      if (visitId !== selectedId) await billRef.current?.saveTyped()
+      if (visitId === selectedId) billRef.current?.showPayment()
+      else await billRef.current?.saveTyped()
       setPhoneStep('bill')
       goTo(`cashier/bill/${visitId}`)
     })

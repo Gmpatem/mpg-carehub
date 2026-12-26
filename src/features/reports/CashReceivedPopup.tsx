@@ -152,9 +152,9 @@ export function CashReceivedPopup({
             isClosingSummary
             dateLabel={formatDateTime(closing.closed_at, lang, timeZone)}
             cashierName={cashierName}
+            computerLabel={computerLabel}
             currency={clinic.currency}
             countedCash={closing.counted_cash}
-            expectedCash={closing.expected_by_method.cash ?? 0}
             difference={handover.difference}
             note={handover.reason}
             showHandoverLines

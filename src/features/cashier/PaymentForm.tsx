@@ -90,7 +90,7 @@ export function PaymentForm({
   onReturnToAdmitted,
   ...frame
 }: PaymentFormProps) {
-  const { t, i18n } = useTranslation('cashier')
+  const { t, i18n } = useTranslation(['cashier', 'patients'])
   const lang = i18n.language
   const due = Math.max(0, balance)
   const deposit = depositMode || (isAdmitted && due === 0)
@@ -205,7 +205,13 @@ export function PaymentForm({
         className="w-full"
       >
         <SharedIcon name="check" className="mr-auto ml-5" />
-        <span>{t('cashier:ws.takePaymentAndPrint')}</span>
+        <span>
+          {t(
+            deposit
+              ? 'cashier:ws.recordDepositAndPrint'
+              : 'cashier:ws.takePaymentAndPrint',
+          )}
+        </span>
       </Button>
     ) : requesting ? (
       <Button
@@ -340,7 +346,9 @@ export function PaymentForm({
         label={
           ownAmount
             ? t('cashier:ws.outstandingBalance')
-            : t('cashier:ws.amountDue')
+            : deposit
+              ? t('patients:admittedWs.currentBalance')
+              : t('cashier:ws.amountDue')
         }
       >
         <div className="flex items-baseline gap-4">

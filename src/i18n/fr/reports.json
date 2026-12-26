@@ -319,7 +319,7 @@
     "amountRequired": "Saisissez le montant reçu.",
     "confirmReceive": "Confirmer les espèces reçues",
     "correct": "Corriger",
-    "slipTitle": "Reçu de remise d'espèces",
+    "slipTitle": "Reçu de remise des espèces",
     "printSlip": "Imprimer le reçu",
     "overviewCashToReceive_one": "Espèces à recevoir : {{count}} clôture, {{amount}}",
     "overviewCashToReceive_other": "Espèces à recevoir : {{count}} clôtures, {{amount}}",

@@ -181,7 +181,9 @@ export function EmergencyBillPopup({
     })
 
   const formRef = useRef<HTMLDivElement>(null)
+  const pressSaveRef = useRef<() => void>(() => undefined)
   const pressSave = () => {
+    if (editing.waitForStock(() => pressSaveRef.current())) return
     if (draft.mode === 'find' && !patient) {
       setProblem(t('cashier:ws.choosePatientFirst'))
       return
@@ -192,6 +194,9 @@ export function EmergencyBillPopup({
     }
     void save(draft.mode === 'find' ? (patient?.id ?? null) : null)
   }
+  useEffect(() => {
+    pressSaveRef.current = pressSave
+  })
 
   const { total } = billDraftSums(draft.lines)
   const drugNames = draft.lines

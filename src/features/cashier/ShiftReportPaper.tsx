@@ -4,6 +4,7 @@ import type { ClinicRecord } from '@/db/types'
 import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
 import type { ShiftPrintJob } from '@/features/cashier/closeShift'
 import { formatDateTime } from '@/lib/format'
+import { shiftTotals } from '@/rules/cashier'
 
 export function ShiftReportPaper({
   job,
@@ -50,6 +51,7 @@ export function ShiftReportPaper({
         ...row,
         methodLabel: paymentMethodLabel(t, method),
       }))}
+      netCollections={shiftTotals(job.rows).net}
       correctionsRows={Object.entries(closing.corrections_by_method ?? {}).map(
         ([method, amount]) => ({
           methodLabel: paymentMethodLabel(t, method),

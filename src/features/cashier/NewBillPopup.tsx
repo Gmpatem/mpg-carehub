@@ -245,6 +245,7 @@ export function NewBillPopup({
     (lines.length > 0 || (visit !== null && savedItems.length > 0))
 
   const finish = (takePayment: boolean) => {
+    if (editing.waitForStock(() => finishRef.current(takePayment))) return
     if (!target || !canFinish) return
     void runLocked(async () => {
       const pendingVisit =

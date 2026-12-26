@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Segment } from '@/components/shared/Segment'
 import { ToneArea } from '@/components/shared/ToneArea'
@@ -13,6 +13,8 @@ import { formatDayMonthYear } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { birthDateFromAge, checkNewPatient } from '@/rules/patients'
 import { saveNewPatientOp } from '@/sync/patientOps'
+
+const QUESTION_DELAY_MS = 600
 
 export interface QuickPatientFormProps {
   /** Lets a button in the footer of the pop-up send this form. */
@@ -74,6 +76,17 @@ export function QuickPatientForm({
   }, [hospitalCode, fullName, phone])
 
   const askSame = candidate !== null && candidate.patient.id !== notSameId
+  const questionRef = useRef<HTMLDivElement>(null)
+  // The question can start below the edge of the pop-up. It comes into view when
+  // the person stops typing.
+  useEffect(() => {
+    if (!askSame) return
+    const timer = window.setTimeout(
+      () => questionRef.current?.scrollIntoView({ block: 'nearest' }),
+      QUESTION_DELAY_MS,
+    )
+    return () => window.clearTimeout(timer)
+  }, [askSame, fullName, phone])
   const problems = pressed ? checkNewPatient({ fullName, sex, age }) : {}
 
   const save = () => {
@@ -185,7 +198,7 @@ export function QuickPatientForm({
       ) : null}
 
       {askSame && candidate ? (
-        <div className="flex flex-col gap-3">
+        <div ref={questionRef} className="flex flex-col gap-3">
           <ToneArea tone="warn" label={t('cashier:ws.possibleDuplicate')}>
             <div className="flex flex-col gap-1">
               <WsText size="item" weight="bold">
