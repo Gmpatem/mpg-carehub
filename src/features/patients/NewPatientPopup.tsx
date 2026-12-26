@@ -20,11 +20,11 @@ import {
 import type { PatientRecord } from '@/db/types'
 import { usePatientLines } from '@/i18n/usePatientLines'
 import { SharedPhoneRemark } from '@/features/patients/SharedPhoneRemark'
-import { saveNewPatientOp } from '@/features/patients/patientOps'
+import { saveNewPatientOp } from '@/sync/patientOps'
 import { formatDayMonthYear } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import { birthDateFromAge } from '@/rules/patients'
+import { birthDateFromAge, checkNewPatient } from '@/rules/patients'
 
 const NEW_PATIENT_DRAFT_SCREEN = 'patients_new'
 /** A press this soon after the question appeared was meant for something else. */
@@ -270,14 +270,15 @@ export function NewPatientPopup({
   const handleSave = useCallback(() => {
     const trimmedName = fullName.trim()
     const cleanAge = age.replace(/\s+/g, '').trim()
+    const problems = checkNewPatient({ fullName, sex, age })
     const nextErrors: typeof errors = {}
-
-    if (!trimmedName) nextErrors.fullName = t('patients:fullNameRequired')
-    if (!sex) nextErrors.sex = t('patients:sexRequired')
-    if (!cleanAge) {
-      nextErrors.age = t('patients:ageRequired')
-    } else if (!/^\d+$/.test(cleanAge) || Number(cleanAge) > 120) {
-      nextErrors.age = t('patients:ageInvalid')
+    if (problems.fullName) nextErrors.fullName = t('patients:fullNameRequired')
+    if (problems.sex) nextErrors.sex = t('patients:sexRequired')
+    if (problems.age) {
+      nextErrors.age =
+        problems.age === 'missing'
+          ? t('patients:ageRequired')
+          : t('patients:ageInvalid')
     }
 
     if (Object.keys(nextErrors).length > 0) {

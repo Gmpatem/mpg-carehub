@@ -1,18 +1,20 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popup } from '@/components/shared/Popup'
-import { WsFieldLabel, WsTextInput } from '@/components/shared/WorkspaceParts'
+import { ToneArea } from '@/components/shared/ToneArea'
+import { WsField, WsText } from '@/components/shared/WorkspaceParts'
 import { Button } from '@/components/ui/button'
 
 export interface CancelItemPopupProps {
-  itemName: string | null
+  /** Name and amount of the row. */
+  itemLine: string
   submitting: boolean
   onClose: () => void
   onConfirm: (reason: string) => void
 }
 
 export function CancelItemPopup({
-  itemName,
+  itemLine,
   submitting,
   onClose,
   onConfirm,
@@ -20,15 +22,12 @@ export function CancelItemPopup({
   const { t } = useTranslation(['cashier', 'common'])
   const [reason, setReason] = useState('')
 
-  useEffect(() => {
-    if (itemName) setReason('')
-  }, [itemName])
-
   return (
     <Popup
-      open={itemName !== null}
+      open
       size="md"
-      title={t('cashier:bill.cancelItemTitle', { name: itemName ?? '' })}
+      title={t('cashier:bill.cancelItemTitle')}
+      subtitle={itemLine}
       closeLabel={t('common:actions.close')}
       onClose={onClose}
       footer={
@@ -48,13 +47,20 @@ export function CancelItemPopup({
         </>
       }
     >
-      <div className="flex flex-col gap-1.5">
-        <WsFieldLabel>{t('cashier:bill.cancelItemReasonLabel')}</WsFieldLabel>
-        <WsTextInput
-          ariaLabel={t('cashier:bill.cancelItemReasonLabel')}
+      <div className="flex flex-col gap-6">
+        <ToneArea tone="warn">
+          <div className="flex flex-col gap-1">
+            <WsText weight="bold" tone="warn">
+              {t('cashier:bill.cancelStaysVisible')}
+            </WsText>
+            <WsText tone="warn">{t('cashier:bill.cancelRecalculates')}</WsText>
+          </div>
+        </ToneArea>
+        <WsField
+          label={t('cashier:bill.cancelItemReasonLabel')}
           placeholder={t('cashier:bill.cancelItemReasonPlaceholder')}
           maxLength={240}
-          focusedBorder
+          autoFocus
           value={reason}
           onChange={setReason}
         />

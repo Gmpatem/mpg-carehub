@@ -7,9 +7,8 @@ import type { CatalogBillItemOption } from '@/db/cashier'
 import { formatMoney } from '@/lib/money'
 
 export interface StartWalkInScanPopupProps {
-  option: CatalogBillItemOption | null
+  option: CatalogBillItemOption
   currency: string
-  submitting: boolean
   onClose: () => void
   onConfirm: () => void
 }
@@ -17,20 +16,17 @@ export interface StartWalkInScanPopupProps {
 export function StartWalkInScanPopup({
   option,
   currency,
-  submitting,
   onClose,
   onConfirm,
 }: StartWalkInScanPopupProps) {
   const { t, i18n } = useTranslation(['cashier', 'common'])
-  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
 
   return (
     <Popup
-      open={option !== null}
+      open
       size="md"
-      title={t('cashier:scan.startWalkInTitle', {
-        name: option?.displayLabel ?? '',
-      })}
+      title={t('cashier:scan.startWalkInTitle')}
+      subtitle={t('cashier:scan.barcodeScan')}
       closeLabel={t('common:actions.close')}
       onClose={onClose}
       footer={
@@ -38,33 +34,27 @@ export function StartWalkInScanPopup({
           <Button type="button" variant="other" onClick={onClose}>
             {t('common:actions.cancel')}
           </Button>
-          <Button
-            type="button"
-            variant="main"
-            loading={submitting}
-            onClick={onConfirm}
-          >
+          <Button type="button" variant="main" onClick={onConfirm}>
             {t('cashier:scan.startWalkInConfirm')}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        {option ? (
-          <ToneArea tone="main">
-            <div className="flex flex-col gap-0.5">
-              <WsText size="item" weight="semibold">
-                {option.displayLabel}
-              </WsText>
-              <WsText size="label" tone="quiet">
-                {option.price !== null
-                  ? formatMoney(option.price, currency, lang, true)
-                  : t('cashier:status.price_needed')}
-              </WsText>
-            </div>
-          </ToneArea>
-        ) : null}
-        <WsText tone="quiet">{t('cashier:scan.startWalkInBody')}</WsText>
+      <div className="flex flex-col gap-6">
+        <ToneArea tone="main">
+          <div className="flex flex-col gap-2.5">
+            <WsText size="item" weight="bold">
+              {option.displayLabel}
+            </WsText>
+            <WsText tone="quiet" numeric>
+              {t('cashier:ws.quantityLine', { count: 1 })} ·{' '}
+              {option.price !== null
+                ? formatMoney(option.price, currency, i18n.language, true)
+                : t('cashier:status.price_needed')}
+            </WsText>
+          </div>
+        </ToneArea>
+        <WsText>{t('cashier:scan.startWalkInBody')}</WsText>
       </div>
     </Popup>
   )

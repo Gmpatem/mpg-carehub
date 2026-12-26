@@ -36,13 +36,18 @@ export function ToneArea({
       data-tone={tone}
       className={cn(
         'rounded-md border',
-        compact ? 'px-3 py-2' : 'px-4 py-3',
+        compact ? 'px-4 py-2.5' : 'px-4 py-3.5',
         TONE_CLASSES[tone],
         className,
       )}
     >
       {label ? (
-        <div className="mb-1 text-table font-semibold text-ink-quiet">
+        <div
+          className={cn(
+            'mb-1.5 text-table font-semibold',
+            tone === 'main' && 'text-ink-quiet',
+          )}
+        >
           {label}
         </div>
       ) : null}

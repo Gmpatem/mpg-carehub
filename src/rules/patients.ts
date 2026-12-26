@@ -279,3 +279,22 @@ export function isPotentialDuplicatePatient(
 
   return shorter.length >= 2 && shorter.every((w) => longerSet.has(w))
 }
+
+export type NewPatientProblem = 'missing' | 'invalid'
+
+/** What still has to be filled in before a new patient can be saved. */
+export function checkNewPatient(input: {
+  fullName: string
+  sex: string
+  age: string
+}): Partial<Record<'fullName' | 'sex' | 'age', NewPatientProblem>> {
+  const problems: Partial<
+    Record<'fullName' | 'sex' | 'age', NewPatientProblem>
+  > = {}
+  const age = input.age.replace(/\s+/g, '')
+  if (!input.fullName.trim()) problems.fullName = 'missing'
+  if (input.sex !== 'female' && input.sex !== 'male') problems.sex = 'missing'
+  if (!age) problems.age = 'missing'
+  else if (!/^\d+$/.test(age) || Number(age) > 120) problems.age = 'invalid'
+  return problems
+}

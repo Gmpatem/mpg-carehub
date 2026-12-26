@@ -10,6 +10,9 @@ import {
   formatVisitNumber,
   isVisitOpenForBilling,
   maxCorrectableAmount,
+  compareReceivedCash,
+  paymentRequestAge,
+  planPayment,
 } from '@/rules/cashier'
 
 describe('cashier rules', () => {
@@ -506,5 +509,90 @@ describe('cashier rules', () => {
     expect(maxCorrectableAmount(5000, 0)).toBe(5000)
     // Bill 5,000, paid 6,000, balance -1,000 (credit) -> max old amount (3,000)
     expect(maxCorrectableAmount(3000, -1000)).toBe(3000)
+  })
+})
+
+describe('compareReceivedCash', () => {
+  it('asks for a reason only when the cash differs or is corrected', () => {
+    const base = { countedCash: 10_000, isCorrection: false }
+    expect(compareReceivedCash({ ...base, received: null })).toEqual({
+      difference: null,
+      needsReason: false,
+    })
+    expect(compareReceivedCash({ ...base, received: 10_000 })).toEqual({
+      difference: 0,
+      needsReason: false,
+    })
+    expect(compareReceivedCash({ ...base, received: 9_500 })).toEqual({
+      difference: -500,
+      needsReason: true,
+    })
+    expect(
+      compareReceivedCash({
+        countedCash: 10_000,
+        received: 10_000,
+        isCorrection: true,
+      }).needsReason,
+    ).toBe(true)
+  })
+})
+
+describe('planPayment', () => {
+  const base = {
+    balance: 10_000,
+    typedAmount: null,
+    cashReceived: null,
+    mayPayAhead: false,
+  }
+
+  it('pays the whole balance unless another amount is typed', () => {
+    expect(planPayment(base)).toEqual({
+      amount: 10_000,
+      problem: null,
+      change: null,
+      balanceAfter: 0,
+    })
+    expect(
+      planPayment({ ...base, typedAmount: 4_000, cashReceived: 5_000 }),
+    ).toEqual({
+      amount: 4_000,
+      problem: null,
+      change: 1_000,
+      balanceAfter: 6_000,
+    })
+  })
+
+  it('shows what is still short', () => {
+    expect(planPayment({ ...base, cashReceived: 8_000 }).change).toBe(-2_000)
+  })
+
+  it('refuses nothing, and more than the balance', () => {
+    expect(planPayment({ ...base, typedAmount: 0 }).problem).toBe('no_amount')
+    expect(planPayment({ ...base, balance: 0 }).problem).toBe('no_amount')
+    expect(planPayment({ ...base, typedAmount: 10_001 }).problem).toBe(
+      'above_balance',
+    )
+  })
+
+  it('lets an admitted patient pay ahead', () => {
+    const plan = planPayment({
+      ...base,
+      typedAmount: 15_000,
+      mayPayAhead: true,
+    })
+    expect(plan.problem).toBeNull()
+    expect(plan.balanceAfter).toBe(-5_000)
+  })
+})
+
+describe('paymentRequestAge', () => {
+  const asked = '2026-12-26T10:00:00.000Z'
+  const after = (minutes: number) =>
+    paymentRequestAge(asked, new Date(Date.parse(asked) + minutes * 60_000))
+
+  it('asks to wait 5 minutes and allows another request after 10', () => {
+    expect(after(4)).toEqual({ justSent: true, mayReplace: false })
+    expect(after(6)).toEqual({ justSent: false, mayReplace: false })
+    expect(after(10)).toEqual({ justSent: false, mayReplace: true })
   })
 })

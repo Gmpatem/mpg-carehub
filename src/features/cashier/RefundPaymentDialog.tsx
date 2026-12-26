@@ -4,7 +4,6 @@ import { MethodTiles } from '@/components/shared/MethodTiles'
 import { Popup } from '@/components/shared/Popup'
 import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  SharedIcon,
   WsFieldLabel,
   WsMoneyInput,
   WsText,
@@ -21,6 +20,7 @@ export function RefundPaymentDialog({
   open,
   onOpenChange,
   payment,
+  patientLabel,
   remainingRefundable,
   visitBalance,
   clinicMethods,
@@ -30,6 +30,7 @@ export function RefundPaymentDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
   payment: PaymentRecord
+  patientLabel: string
   remainingRefundable: number
   visitBalance: number
   clinicMethods: readonly string[]
@@ -57,7 +58,6 @@ export function RefundPaymentDialog({
       clinicMethods.map((m) => ({
         value: m,
         label: paymentMethodLabel(t, m),
-        icon: <SharedIcon name={m === 'cash' ? 'banknote' : 'smartphone'} />,
       })),
     [clinicMethods, t],
   )
@@ -88,10 +88,13 @@ export function RefundPaymentDialog({
     <Popup
       open={open}
       size="md"
-      title={t('cashier:refund.title', { receipt: payment.receipt_number })}
-      subtitle={t('cashier:refund.originalAmountLabel', {
-        amount: fmt(payment.amount),
-      })}
+      title={t('cashier:refund.title')}
+      subtitle={[
+        t('cashier:payment.receiptLabel', { number: payment.receipt_number }),
+        patientLabel,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
       closeLabel={t('common:actions.close')}
       onClose={() => onOpenChange(false)}
       footer={

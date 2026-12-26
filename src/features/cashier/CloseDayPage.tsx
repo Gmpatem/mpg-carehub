@@ -25,10 +25,10 @@ import {
 } from '@/components/shared/WorkspaceParts'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { useUnfinishedBillDrafts } from '@/db/billDrafts'
 import {
   useCashClosingData,
   useCashierRecentClosings,
-  useUnfinishedBillDrafts,
   useWaitingPaymentRequestsCount,
   type CashierRecentClosingRow,
 } from '@/db/cashier'

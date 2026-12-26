@@ -31,13 +31,13 @@ export function Pager({
       <span className="truncate text-label text-ink-quiet tabular-nums">
         {summary}
       </span>
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
           aria-label={prevLabel}
           disabled={!hasPrev}
           onClick={onPrev}
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-ink outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-disabled-bg disabled:text-disabled-ink"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-ink outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:text-disabled-ink"
         >
           <ChevronLeft className="h-4 w-4" aria-hidden />
         </button>
@@ -46,7 +46,7 @@ export function Pager({
           aria-label={nextLabel}
           disabled={!hasNext}
           onClick={onNext}
-          className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-ink outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-disabled-bg disabled:text-disabled-ink"
+          className="flex h-8 w-8 items-center justify-center rounded-md border border-line bg-surface text-ink outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:text-disabled-ink"
         >
           <ChevronRight className="h-4 w-4" aria-hidden />
         </button>

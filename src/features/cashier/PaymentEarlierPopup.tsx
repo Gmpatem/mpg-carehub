@@ -4,7 +4,6 @@ import { MethodTiles } from '@/components/shared/MethodTiles'
 import { Popup } from '@/components/shared/Popup'
 import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  SharedIcon,
   WsFieldLabel,
   WsMoneyInput,
   WsText,
@@ -142,9 +141,6 @@ export function PaymentEarlierPopup({
             options={clinicMethods.map((m) => ({
               value: m,
               label: paymentMethodLabel(t, m),
-              icon: (
-                <SharedIcon name={m === 'cash' ? 'banknote' : 'smartphone'} />
-              ),
             }))}
           />
         </div>

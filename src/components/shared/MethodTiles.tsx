@@ -81,10 +81,11 @@ export function MethodTiles<T extends string = string>({
               }
             }}
             className={cn(
-              'flex min-h-control-lg min-w-0 flex-col justify-center rounded-md border transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-disabled-bg disabled:text-disabled-ink',
+              'flex min-h-control min-w-0 flex-col justify-center rounded-md border transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-disabled-bg disabled:text-disabled-ink',
               align === 'start'
                 ? 'items-start gap-2 px-3 py-3 text-left'
-                : 'items-center gap-0.5 px-2 py-2 text-center',
+                : 'items-center gap-2 px-1.5 text-center',
+              opt.icon && 'min-h-method',
               selected
                 ? 'border-main bg-main-chosen-bg font-semibold text-main-dark'
                 : 'border-field-edge bg-surface font-medium text-ink hover:bg-page',
@@ -98,7 +99,9 @@ export function MethodTiles<T extends string = string>({
             <span
               className={cn(
                 'w-full truncate',
-                align === 'start' ? 'text-item font-bold' : 'text-table',
+                align === 'start'
+                  ? 'text-item font-bold'
+                  : 'text-table font-semibold',
               )}
             >
               {opt.label}

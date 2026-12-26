@@ -52,7 +52,7 @@ export function HospitalMark({
         data-slot="hospital-mark"
         className={cn('flex items-center gap-2.5', className)}
       >
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-md bg-surface">
+        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-md bg-main-soft">
           {logoUrl ? (
             <img
               src={logoUrl}
@@ -60,10 +60,12 @@ export function HospitalMark({
               className="max-h-full max-w-full object-contain"
             />
           ) : (
-            <span className="text-sm font-bold text-main">{initials}</span>
+            <span className="text-base font-bold text-main-dark">
+              {initials}
+            </span>
           )}
         </div>
-        <span className="line-clamp-2 min-w-0 text-base font-bold text-surface">
+        <span className="line-clamp-2 min-w-0 text-item font-bold text-surface">
           {shortName}
         </span>
       </div>

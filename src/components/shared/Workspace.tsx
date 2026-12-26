@@ -59,6 +59,8 @@ export function Workspace({
 export interface WorkspacePanelProps {
   /** Fixed top section of the panel (title, search, tabs). */
   head?: React.ReactNode
+  /** Fixed tools under the head, such as search and tabs. */
+  bar?: React.ReactNode
   /** Scrolling body section (scrolls independently of sibling panels). */
   children: React.ReactNode
   /** Fixed bottom section of the panel (pager, totals, main action). */
@@ -80,6 +82,7 @@ export interface WorkspacePanelProps {
 
 export function WorkspacePanel({
   head,
+  bar,
   children,
   foot,
   dividerRight = false,
@@ -112,6 +115,7 @@ export function WorkspacePanel({
           {head}
         </div>
       ) : null}
+      {bar ? <div className="shrink-0">{bar}</div> : null}
       <div
         ref={bodyRef}
         onScroll={onBodyScroll}

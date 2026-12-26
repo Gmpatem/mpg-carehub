@@ -1,58 +1,60 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popup } from '@/components/shared/Popup'
-import { RowList, RowListItem } from '@/components/shared/RowList'
 import { Segment } from '@/components/shared/Segment'
 import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  WsEmptyBox,
+  ActionLink,
+  SharedIcon,
+  WsField,
+  WsFieldBox,
   WsFieldLabel,
-  WsIconButton,
-  WsInlineQty,
-  WsQuickChip,
-  WsSearchInput,
+  WsPlainSelect,
   WsSplitPopupBody,
-  WsTable,
-  WsTableCell,
-  WsTableRow,
   WsText,
   WsTextInput,
 } from '@/components/shared/WorkspaceParts'
 import { Button } from '@/components/ui/button'
-import {
-  findProductOptionByBarcode,
-  useCatalogSearchForBill,
-  useQuickAddItems,
-  type CatalogBillItemOption,
-} from '@/db/cashier'
-import { searchPatients } from '@/db/patients'
-import type { PatientRecord } from '@/db/types'
+import { usePendingBillPatientInfo } from '@/db/cashier'
+import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
+import { BillLinesEditor } from '@/features/cashier/BillLinesEditor'
+import { PatientFinder } from '@/features/cashier/PatientFinder'
+import { QuickPatientForm } from '@/features/cashier/QuickPatientForm'
+import { useBillLineEditing } from '@/features/cashier/useBillLineEditing'
+import { useBillScan } from '@/features/cashier/useBillScan'
+import { usePatientLines } from '@/i18n/usePatientLines'
 import {
   dateTimeInputPartsInTimeZone,
   localHospitalDateTimeToIso,
 } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import {
+  billDraftPayload,
+  billDraftSums,
+  type BillDraftLine,
+} from '@/rules/billDraft'
 import { openVisitOp } from '@/sync/cashierOps'
+import { saveNewPatientOp } from '@/sync/patientOps'
 
-interface EmergencyLine {
-  id: string
-  kind: 'service' | 'product'
-  service_id: string | null
-  product_id: string | null
+const DRAFT_SCREEN = 'emergency_bill'
+const NEW_PATIENT_FORM = 'emergency-patient'
+
+interface EmergencyDraft {
+  mode: 'unknown' | 'find' | 'new'
   name: string
-  unit_name: string
-  unit_size: number
-  quantity: number
-  unit_price: number | null
+  patientId: string
+  given: 'now' | 'earlier'
+  date: string
+  time: string
+  lines: BillDraftLine[]
 }
 
 export interface EmergencyBillPopupProps {
-  open: boolean
   hospitalCode: string
   clinicId: string
   currency: string
-  timeZone?: string | null
+  timeZone: string | null
   staffId: string
   deviceId?: string
   onClose: () => void
@@ -60,7 +62,6 @@ export interface EmergencyBillPopupProps {
 }
 
 export function EmergencyBillPopup({
-  open,
   hospitalCode,
   clinicId,
   currency,
@@ -71,405 +72,328 @@ export function EmergencyBillPopup({
   onSaved,
 }: EmergencyBillPopupProps) {
   const { t, i18n } = useTranslation(['cashier', 'common'])
-  const lang: 'en' | 'fr' = i18n.language.startsWith('fr') ? 'fr' : 'en'
-  const [mode, setMode] = useState<'unknown' | 'find' | 'new'>('unknown')
-  const [tempName, setTempName] = useState('')
-  const [givenMode, setGivenMode] = useState<'now' | 'earlier'>('now')
-  const initialParts = dateTimeInputPartsInTimeZone(new Date(), timeZone)
-  const [givenDate, setGivenDate] = useState(initialParts.date)
-  const [givenTime, setGivenTime] = useState(initialParts.time)
-  const [patientQuery, setPatientQuery] = useState('')
-  const [patientHits, setPatientHits] = useState<PatientRecord[]>([])
-  const [selectedPatient, setSelectedPatient] = useState<PatientRecord | null>(
-    null,
-  )
-  const [itemQuery, setItemQuery] = useState('')
-  const [lines, setLines] = useState<EmergencyLine[]>([])
+  const { nameOf, numberSexAgeLine } = usePatientLines(timeZone)
+  const [draft, setDraft] = useState<EmergencyDraft>(() => ({
+    mode: 'unknown',
+    name: '',
+    patientId: '',
+    given: 'now',
+    ...dateTimeInputPartsInTimeZone(new Date(), timeZone),
+    lines: [],
+  }))
+  const [problem, setProblem] = useState('')
   const { submitting, runLocked } = useSubmitLock()
-
-  const quickItems = useQuickAddItems(hospitalCode, clinicId, 4, true)
-  const { options: catalogOptions } = useCatalogSearchForBill(
-    hospitalCode,
-    clinicId,
-    itemQuery,
-  )
+  const patient =
+    usePendingBillPatientInfo(hospitalCode, clinicId, draft.patientId || null)
+      ?.patient ?? null
 
   useEffect(() => {
-    if (!open || mode !== 'find') return
     let cancelled = false
-    const timer = window.setTimeout(() => {
-      void searchPatients(hospitalCode, patientQuery, 8).then((rows) => {
-        if (!cancelled) {
-          setPatientHits(rows.filter((r) => !r.is_unknown_patient))
-        }
-      })
-    }, 60)
+    void readPersonDraft(hospitalCode, staffId, DRAFT_SCREEN).then((found) => {
+      if (!cancelled && found) {
+        setDraft((prev) => ({ ...prev, ...(found.data as object) }))
+      }
+    })
     return () => {
       cancelled = true
-      window.clearTimeout(timer)
     }
-  }, [open, mode, hospitalCode, patientQuery])
+  }, [hospitalCode, staffId])
 
-  const fmt = (v: number) => formatMoney(v, currency, lang, true)
-  const fmtPlain = (v: number) => formatMoney(v, currency, lang, false)
-  const total = lines.reduce(
-    (s, l) => s + (l.unit_price !== null ? l.unit_price * l.quantity : 0),
-    0,
-  )
-  const hasDrugLine = lines.some((l) => l.kind === 'product')
+  const change = (step: (prev: EmergencyDraft) => EmergencyDraft) => {
+    setProblem('')
+    setDraft((prev) => {
+      const next = step(prev)
+      void savePersonDraft(hospitalCode, staffId, DRAFT_SCREEN, { ...next })
+      return next
+    })
+  }
+  const set = (part: Partial<EmergencyDraft>) =>
+    change((prev) => ({ ...prev, ...part }))
 
-  const addOption = (opt: CatalogBillItemOption) => {
-    setLines((prev) => {
-      const idx = prev.findIndex(
-        (l) =>
-          l.kind === opt.kind &&
-          (opt.kind === 'service'
-            ? l.service_id === opt.serviceId
-            : l.product_id === opt.productId && l.unit_name === opt.unitName),
-      )
-      if (idx >= 0) {
-        return prev.map((l, i) =>
-          i === idx ? { ...l, quantity: l.quantity + 1 } : l,
+  const editing = useBillLineEditing({
+    hospitalCode,
+    lines: draft.lines,
+    allowUnpriced: true,
+    onChange: (step) =>
+      change((prev) => ({ ...prev, lines: step(prev.lines) })),
+  })
+  const onScan = useBillScan({
+    hospitalCode,
+    clinicId,
+    ready: true,
+    onAdd: editing.add,
+  })
+
+  const save = (knownPatientId: string | null) =>
+    runLocked(async () => {
+      const givenAt =
+        draft.given === 'earlier'
+          ? localHospitalDateTimeToIso(draft.date, draft.time, timeZone)
+          : null
+      if (draft.given === 'earlier' && !givenAt) {
+        setProblem(t('cashier:payment.errorDate'))
+        return
+      }
+      if (givenAt && Date.parse(givenAt) > Date.now() + 60_000) {
+        setProblem(t('cashier:ws.timeNotYet'))
+        return
+      }
+      try {
+        let patientId = knownPatientId
+        if (!patientId) {
+          const name = draft.name.trim()
+          const created = await saveNewPatientOp({
+            hospitalCode,
+            clinicId,
+            staffId,
+            deviceId,
+            expectNewRecord: true,
+            payload: {
+              id: crypto.randomUUID(),
+              full_name: name || t('cashier:newPatient.unknownPatient'),
+              phone: null,
+              sex: 'unknown',
+              birth_date: null,
+              birth_date_is_estimated: false,
+              is_unknown_patient: !name,
+            },
+          })
+          patientId = created.id
+        }
+        const opened = await openVisitOp({
+          hospitalCode,
+          clinicId,
+          staffId,
+          deviceId,
+          patientId,
+          isEmergency: true,
+          items: billDraftPayload(draft.lines, givenAt),
+        })
+        await clearPersonDraft(hospitalCode, staffId, DRAFT_SCREEN)
+        onSaved(opened.visitId)
+      } catch (err) {
+        setProblem(
+          err instanceof Error && err.message === 'no_reserved_patient_numbers'
+            ? t('patients:noReservedPatientNumbers')
+            : t('patients:saveFailed'),
         )
       }
-      return [
-        ...prev,
-        {
-          id: crypto.randomUUID(),
-          kind: opt.kind,
-          service_id: opt.serviceId,
-          product_id: opt.productId,
-          name: opt.name,
-          unit_name: opt.unitName,
-          unit_size: opt.unitSize,
-          quantity: 1,
-          unit_price: opt.price,
-        },
-      ]
     })
+
+  const formRef = useRef<HTMLDivElement>(null)
+  const pressSave = () => {
+    if (draft.mode === 'find' && !patient) {
+      setProblem(t('cashier:ws.choosePatientFirst'))
+      return
+    }
+    if (draft.mode === 'new') {
+      formRef.current?.querySelector('form')?.requestSubmit()
+      return
+    }
+    void save(draft.mode === 'find' ? (patient?.id ?? null) : null)
   }
 
-  const handleSave = () => {
-    void runLocked(async () => {
-      const givenAt =
-        givenMode === 'earlier'
-          ? localHospitalDateTimeToIso(givenDate, givenTime, timeZone)
-          : null
-      const opened = await openVisitOp({
-        hospitalCode,
-        clinicId,
-        staffId,
-        deviceId,
-        patientId: mode === 'find' ? (selectedPatient?.id ?? null) : null,
-        isWalkIn: false,
-        buyerName:
-          mode === 'unknown' || mode === 'new' ? tempName.trim() || null : null,
-        isEmergency: true,
-        items: lines.map((l) => ({
-          id: l.id,
-          kind: l.kind,
-          service_id: l.service_id,
-          product_id: l.product_id,
-          name: l.name,
-          unit_name: l.unit_name,
-          unit_size: l.unit_size,
-          quantity: l.quantity,
-          unit_price: l.unit_price,
-          amount: l.unit_price !== null ? l.unit_price * l.quantity : null,
-          given_at: givenAt,
-        })),
-      })
-      setLines([])
-      setTempName('')
-      setSelectedPatient(null)
-      onSaved(opened.visitId)
-    })
-  }
+  const { total } = billDraftSums(draft.lines)
+  const drugNames = draft.lines
+    .filter((l) => l.kind === 'product')
+    .map((l) => l.name)
+  const who =
+    draft.mode === 'find' && patient
+      ? nameOf(patient)
+      : (draft.mode === 'unknown' && draft.name.trim()) ||
+        t('cashier:newPatient.unknownPatient')
 
   return (
-    <Popup
-      open={open}
-      size="lg"
-      bodyScroll={false}
-      title={t('cashier:ws.emergencyBillTitle')}
-      subtitle={t('cashier:ws.emergencySubtitle')}
-      closeLabel={t('common:actions.close')}
-      onClose={onClose}
-      onScan={(ev) => {
-        if (!ev.ok) return
-        void findProductOptionByBarcode(hospitalCode, clinicId, ev.code).then(
-          (opt) => {
-            if (opt) addOption(opt)
-          },
-        )
-      }}
-      footerStart={
-        <div className="flex flex-col">
-          <WsText size="label" tone="quiet">
-            {mode === 'find' && selectedPatient
-              ? selectedPatient.full_name
-              : t('cashier:newPatient.unknownPatient')}
-          </WsText>
-          <WsText size="section" weight="bold" numeric>
-            {fmt(total)}
-          </WsText>
-        </div>
-      }
-      footer={
-        <>
-          <Button type="button" variant="other" onClick={onClose}>
-            {t('common:actions.cancel')}
-          </Button>
-          <Button
-            type="button"
-            variant="main"
-            loading={submitting}
-            onClick={handleSave}
-          >
-            {t('cashier:ws.saveEmergencyPayLater')}
-          </Button>
-        </>
-      }
-    >
-      <WsSplitPopupBody
-        left={
+    <>
+      <Popup
+        open
+        size="lg"
+        bodyScroll={false}
+        title={t('cashier:ws.emergencyBillTitle')}
+        subtitle={t('cashier:ws.emergencySubtitle')}
+        closeLabel={t('common:actions.close')}
+        onClose={onClose}
+        onScan={onScan}
+        footerStart={
+          <div className="flex min-w-0 flex-col">
+            <WsText tone="quiet" truncate>
+              {who}
+            </WsText>
+            <WsText size="sum" weight="bold" numeric>
+              {formatMoney(total, currency, i18n.language, true)}
+            </WsText>
+          </div>
+        }
+        footer={
           <>
-            <Segment<'unknown' | 'find' | 'new'>
-              ariaLabel={t('cashier:ws.emergencyBillTitle')}
-              value={mode}
-              onChange={setMode}
-              options={[
-                { value: 'unknown', label: t('cashier:ws.segUnknown') },
-                { value: 'find', label: t('cashier:ws.segFindPatient') },
-                { value: 'new', label: t('cashier:ws.segNew') },
-              ]}
-            />
-
-            {mode === 'find' ? (
-              <>
-                <WsSearchInput
-                  value={patientQuery}
-                  ariaLabel={t('cashier:bill.searchPatientPlaceholder')}
-                  placeholder={t('cashier:bill.searchPatientPlaceholder')}
-                  onChange={setPatientQuery}
-                  onClear={() => setPatientQuery('')}
-                />
-                <RowList ariaLabel={t('cashier:columns.patient')}>
-                  {patientHits.map((p) => (
-                    <RowListItem
-                      key={p.id}
-                      selected={selectedPatient?.id === p.id}
-                      onClick={() => setSelectedPatient(p)}
-                    >
-                      <div className="min-w-0 flex-1 flex flex-col">
-                        <WsText size="item" weight="semibold" truncate>
-                          {p.full_name}
-                        </WsText>
-                        <WsText size="label" tone="quiet">
-                          {p.patient_number}
-                        </WsText>
-                      </div>
-                    </RowListItem>
-                  ))}
-                </RowList>
-              </>
-            ) : (
-              <div className="flex flex-col gap-1">
-                <WsFieldLabel>{t('cashier:ws.nameIfKnown')}</WsFieldLabel>
-                <WsTextInput
-                  ariaLabel={t('cashier:ws.nameIfKnown')}
-                  placeholder={t('cashier:ws.optional')}
-                  value={tempName}
-                  onChange={setTempName}
-                />
-              </div>
-            )}
-
-            <div className="flex flex-col gap-1.5">
-              <WsFieldLabel>{t('cashier:ws.itemsGiven')}</WsFieldLabel>
-              <Segment<'now' | 'earlier'>
-                ariaLabel={t('cashier:ws.itemsGiven')}
-                value={givenMode}
-                onChange={setGivenMode}
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => {
+                void clearPersonDraft(hospitalCode, staffId, DRAFT_SCREEN)
+                onClose()
+              }}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              loading={submitting}
+              onClick={pressSave}
+            >
+              {t('cashier:ws.saveEmergencyPayLater')}
+            </Button>
+          </>
+        }
+      >
+        <WsSplitPopupBody
+          left={
+            <>
+              <Segment<'unknown' | 'find' | 'new'>
+                ariaLabel={t('cashier:ws.whoIsItFor')}
+                value={draft.mode}
+                onChange={(mode) => set({ mode })}
                 options={[
-                  { value: 'now', label: t('cashier:ws.now') },
-                  {
-                    value: 'earlier',
-                    label: t('cashier:ws.chooseDateAndTime'),
-                  },
+                  { value: 'unknown', label: t('cashier:ws.segUnknown') },
+                  { value: 'find', label: t('cashier:ws.segFindPatient') },
+                  { value: 'new', label: t('cashier:ws.segNew') },
                 ]}
               />
-              {givenMode === 'earlier' ? (
-                <div className="grid grid-cols-2 gap-2">
+
+              {draft.mode === 'unknown' ? (
+                <WsField
+                  label={t('cashier:ws.nameIfKnown')}
+                  placeholder={t('cashier:ws.optional')}
+                  maxLength={200}
+                  value={draft.name}
+                  onChange={(name) => set({ name })}
+                />
+              ) : draft.mode === 'new' ? (
+                <div ref={formRef}>
+                  <QuickPatientForm
+                    formId={NEW_PATIENT_FORM}
+                    hospitalCode={hospitalCode}
+                    clinicId={clinicId}
+                    timeZone={timeZone}
+                    staffId={staffId}
+                    deviceId={deviceId}
+                    initialName={draft.name}
+                    onReady={(patientId) => {
+                      // Registered already: a second press must not repeat it.
+                      set({ mode: 'find', patientId })
+                      void save(patientId)
+                    }}
+                    onUseExisting={(patientId) =>
+                      set({ mode: 'find', patientId })
+                    }
+                  />
+                </div>
+              ) : patient ? (
+                <ToneArea tone="main">
+                  <div className="flex flex-col items-start gap-1.5">
+                    <WsText size="item" weight="bold">
+                      {nameOf(patient)}
+                    </WsText>
+                    <WsText tone="quiet">{numberSexAgeLine(patient)}</WsText>
+                    <ActionLink onClick={() => set({ patientId: '' })}>
+                      {t('cashier:ws.changePatient')}
+                    </ActionLink>
+                  </div>
+                </ToneArea>
+              ) : (
+                <PatientFinder
+                  hospitalCode={hospitalCode}
+                  timeZone={timeZone}
+                  currency={currency}
+                  limit={4}
+                  onPick={(p) => set({ patientId: p.id })}
+                />
+              )}
+
+              <WsFieldBox label={t('cashier:ws.itemsGiven')}>
+                <WsPlainSelect<'now' | 'earlier'>
+                  boxed
+                  ariaLabel={t('cashier:ws.itemsGiven')}
+                  value={draft.given}
+                  onChange={(given) => set({ given })}
+                  options={[
+                    { value: 'now', label: t('cashier:ws.now') },
+                    {
+                      value: 'earlier',
+                      label: t('cashier:ws.chooseDateAndTime'),
+                    },
+                  ]}
+                />
+              </WsFieldBox>
+              {draft.given === 'earlier' ? (
+                <div className="flex flex-col gap-1.5">
+                  <WsFieldLabel>{t('cashier:ws.givenOn')}</WsFieldLabel>
                   <WsTextInput
                     type="date"
                     ariaLabel={t('cashier:bill.givenAtDateLabel')}
-                    value={givenDate}
-                    onChange={setGivenDate}
+                    value={draft.date}
+                    onChange={(date) => set({ date })}
                   />
                   <WsTextInput
                     type="time"
                     ariaLabel={t('cashier:bill.givenAtTimeLabel')}
-                    value={givenTime}
-                    onChange={setGivenTime}
+                    value={draft.time}
+                    onChange={(time) => set({ time })}
                   />
                 </div>
               ) : null}
-            </div>
 
-            <ToneArea tone="warn" compact>
-              <WsText size="label" tone="warn">
-                {t('cashier:ws.detailsCanBeAddedLater')}
-              </WsText>
-            </ToneArea>
+              {problem ? (
+                <ToneArea tone="bad" compact>
+                  <WsText tone="bad">{problem}</WsText>
+                </ToneArea>
+              ) : null}
 
-            {hasDrugLine ? (
-              <ToneArea tone="warn" compact>
-                <WsText size="label" tone="warn">
-                  {t('cashier:bill.emergencyPharmacyNotice')}
-                </WsText>
-              </ToneArea>
-            ) : null}
-          </>
-        }
-        right={
-          <>
-            <WsSearchInput
-              value={itemQuery}
-              ariaLabel={t('cashier:bill.searchItemsLabel')}
-              placeholder={t('cashier:bill.searchItemsPlaceholder')}
-              onChange={setItemQuery}
-              onClear={() => setItemQuery('')}
-              onEnter={() => {
-                if (catalogOptions.length > 0) {
-                  addOption(catalogOptions[0]!)
-                  setItemQuery('')
-                }
-              }}
-              results={catalogOptions.slice(0, 10).map((opt) => ({
-                key: opt.key,
-                label: opt.displayLabel,
-                trailing:
-                  opt.price !== null
-                    ? fmtPlain(opt.price)
-                    : t('cashier:status.price_needed'),
-              }))}
-              emptyText={t('cashier:bill.noItemsMatch', { query: itemQuery })}
-              onSelectResult={(k) => {
-                const opt = catalogOptions.find((o) => o.key === k)
-                if (opt) {
-                  addOption(opt)
-                  setItemQuery('')
-                }
-              }}
-              active
-            />
-
-            {quickItems.length > 0 ? (
-              <div className="flex flex-wrap items-center gap-2">
-                <WsText size="label" tone="quiet">
-                  {t('cashier:ws.quickAdd')}
-                </WsText>
-                {quickItems.map((opt) => (
-                  <WsQuickChip
-                    key={opt.key}
-                    label={opt.displayLabel}
-                    onClick={() => addOption(opt)}
-                  />
-                ))}
-              </div>
-            ) : null}
-
-            {lines.length === 0 ? (
-              <WsEmptyBox>{t('cashier:bill.noItems')}</WsEmptyBox>
-            ) : (
-              <WsTable
-                columns={[
-                  { key: 'item', label: t('cashier:columns.item') },
-                  {
-                    key: 'price',
-                    label: t('cashier:columns.unitPrice'),
-                    align: 'right',
-                  },
-                  {
-                    key: 'qty',
-                    label: t('cashier:columns.qty'),
-                    align: 'center',
-                  },
-                  {
-                    key: 'amount',
-                    label: t('cashier:columns.amount'),
-                    align: 'right',
-                  },
-                ]}
-              >
-                {lines.map((line) => (
-                  <WsTableRow key={line.id}>
-                    <WsTableCell first>
-                      <WsText weight="semibold">{line.name}</WsText>
-                    </WsTableCell>
-                    <WsTableCell align="right">
-                      <WsText numeric>
-                        {line.unit_price !== null
-                          ? fmtPlain(line.unit_price)
-                          : t('cashier:status.price_needed')}
+              {draft.mode === 'unknown' ? (
+                <ToneArea tone="warn">
+                  <div className="flex items-start gap-2.5">
+                    <SharedIcon name="alert-circle" />
+                    <div className="flex min-w-0 flex-col">
+                      <WsText weight="bold" tone="warn">
+                        {t('cashier:ws.detailsLaterTitle')}
                       </WsText>
-                    </WsTableCell>
-                    <WsTableCell align="center">
-                      <WsInlineQty
-                        value={line.quantity}
-                        decreaseLabel={t('cashier:bill.decreaseQty')}
-                        increaseLabel={t('cashier:bill.increaseQty')}
-                        onDecrease={() =>
-                          setLines((prev) =>
-                            line.quantity <= 1
-                              ? prev.filter((l) => l.id !== line.id)
-                              : prev.map((l) =>
-                                  l.id === line.id
-                                    ? { ...l, quantity: l.quantity - 1 }
-                                    : l,
-                                ),
-                          )
-                        }
-                        onIncrease={() =>
-                          setLines((prev) =>
-                            prev.map((l) =>
-                              l.id === line.id
-                                ? { ...l, quantity: l.quantity + 1 }
-                                : l,
-                            ),
-                          )
-                        }
-                      />
-                    </WsTableCell>
-                    <WsTableCell align="right" last>
-                      <div className="flex items-center justify-end gap-1.5">
-                        <WsText weight="semibold" numeric>
-                          {line.unit_price !== null
-                            ? fmtPlain(line.unit_price * line.quantity)
-                            : '—'}
-                        </WsText>
-                        <WsIconButton
-                          icon="x"
-                          size="xs"
-                          bordered={false}
-                          danger
-                          ariaLabel={t('cashier:ws.removeRow')}
-                          onClick={() =>
-                            setLines((prev) =>
-                              prev.filter((l) => l.id !== line.id),
-                            )
-                          }
-                        />
-                      </div>
-                    </WsTableCell>
-                  </WsTableRow>
-                ))}
-              </WsTable>
-            )}
-          </>
-        }
-      />
-    </Popup>
+                      <WsText tone="warn">
+                        {t('cashier:ws.detailsLaterBody')}
+                      </WsText>
+                    </div>
+                  </div>
+                </ToneArea>
+              ) : null}
+
+              {drugNames.length > 0 ? (
+                <ToneArea tone="warn" compact>
+                  <WsText size="label" tone="warn">
+                    {t('cashier:bill.emergencyPharmacyNotice')}
+                  </WsText>
+                </ToneArea>
+              ) : null}
+            </>
+          }
+          right={
+            <BillLinesEditor
+              hospitalCode={hospitalCode}
+              clinicId={clinicId}
+              currency={currency}
+              searchLabel={t('cashier:ws.scanOrSearchItem')}
+              emptyText={t('cashier:ws.emergencyNoItems')}
+              lines={draft.lines}
+              quickAddCount={4}
+              quickAddProducts
+              onAdd={editing.add}
+              onQuantity={editing.setQuantity}
+              onUnit={editing.setUnit}
+              onRemove={editing.remove}
+            />
+          }
+        />
+      </Popup>
+      {editing.stockQuestion}
+    </>
   )
 }

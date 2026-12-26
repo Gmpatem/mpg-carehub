@@ -6,6 +6,7 @@ import {
   computeStockValue,
   formatBoxesAndPieces,
   formatSmallestAsPacks,
+  listUndispensedItems,
   mergeProductDraftRow,
   packsToSmallest,
   parseExpiryMonthYear,
@@ -393,5 +394,32 @@ describe('stock rules', () => {
       price: null,
       fromPiece: false,
     })
+  })
+})
+
+describe('listUndispensedItems', () => {
+  const line = {
+    id: 'a',
+    kind: 'product',
+    quantity: 10,
+    unit_size: 1,
+    cancelled_at: null,
+    takes_back_item_id: null,
+  }
+
+  it('lists drugs that were not, or not all, handed over', () => {
+    const given = [{ bill_item_id: 'a', kind: 'dispense', quantity: 4 }]
+    expect(listUndispensedItems([line], [])[0].left.leftSmallest).toBe(10)
+    expect(listUndispensedItems([line], given)[0].left.leftSmallest).toBe(6)
+  })
+
+  it('leaves out services, cancelled rows and what was taken off', () => {
+    const rows = [
+      line,
+      { ...line, id: 'off', quantity: -10, takes_back_item_id: 'a' },
+      { ...line, id: 'gone', cancelled_at: '2026-12-26T08:00:00.000Z' },
+      { ...line, id: 'svc', kind: 'service' },
+    ]
+    expect(listUndispensedItems(rows, [])).toEqual([])
   })
 })

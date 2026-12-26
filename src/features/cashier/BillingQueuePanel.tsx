@@ -9,21 +9,15 @@ import {
   PanelTitle,
   SharedIcon,
   UnderlineTabs,
+  WsPlainSelect,
   WsSearchInput,
   WsText,
 } from '@/components/shared/WorkspaceParts'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import type { UnfinishedBillDraftInfo } from '@/db/billDrafts'
 import type {
   CashierSearchPatientHit,
   CashierSearchReceiptHit,
   CashierTodayBillRow,
-  UnfinishedBillDraftInfo,
 } from '@/db/cashier'
 import { formatDate, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
@@ -34,7 +28,6 @@ export type SearchTab = 'bills' | 'patients' | 'receipts'
 
 export interface BillingQueuePanelProps {
   currency: string
-  lang: 'en' | 'fr'
   timeZone?: string | null
   toPayRows: readonly CashierTodayBillRow[]
   recentRows: readonly CashierTodayBillRow[]
@@ -56,11 +49,11 @@ export interface BillingQueuePanelProps {
   className?: string
 }
 
-const ESTIMATED_ROW_HEIGHT = 68
+/** Used until the first row is on the page and can be measured. */
+const QUEUE_ROW_HEIGHT = 86
 
 export function BillingQueuePanel({
   currency,
-  lang,
   timeZone,
   toPayRows,
   recentRows,
@@ -81,7 +74,8 @@ export function BillingQueuePanel({
   onSelectPatient,
   className,
 }: BillingQueuePanelProps) {
-  const { t } = useTranslation(['cashier', 'common'])
+  const { t, i18n } = useTranslation(['cashier', 'common'])
+  const lang = i18n.language
   const [page, setPage] = useState(0)
   const [searchTab, setSearchTab] = useState<SearchTab>('bills')
   const [rowsPerPage, setRowsPerPage] = useState(6)
@@ -94,7 +88,9 @@ export function BillingQueuePanel({
     const update = () => {
       const h = el.clientHeight
       if (h <= 0) return
-      setRowsPerPage(Math.max(3, Math.floor(h / ESTIMATED_ROW_HEIGHT)))
+      const row = el.querySelector<HTMLElement>('[role="listitem"]')
+      const rowHeight = row?.offsetHeight || QUEUE_ROW_HEIGHT
+      setRowsPerPage(Math.max(3, Math.floor(h / rowHeight)))
     }
     update()
     const ro = new ResizeObserver(update)
@@ -103,14 +99,16 @@ export function BillingQueuePanel({
   }, [])
 
   const sortedToPay = useMemo(() => {
-    const list = [...toPayRows]
+    // A bill with typed rows stands at the top as not finished.
+    const unfinished = new Set(unfinishedDrafts.map((d) => d.visitId))
+    const list = toPayRows.filter((r) => !unfinished.has(r.visit_id))
     list.sort((a, b) =>
       sort === 'newest'
         ? b.totals.last_activity_at.localeCompare(a.totals.last_activity_at)
         : a.totals.last_activity_at.localeCompare(b.totals.last_activity_at),
     )
     return list
-  }, [toPayRows, sort])
+  }, [toPayRows, unfinishedDrafts, sort])
 
   const sortedRecent = useMemo(() => {
     const list = [...recentRows]
@@ -189,16 +187,17 @@ export function BillingQueuePanel({
       dividerRight
       ariaLabel={t('cashier:ws.billingQueue')}
       className={className}
-      headClassName="flex flex-col gap-3 px-4 pt-3.5 pb-2.5"
+      headClassName="flex min-h-panel-head items-center justify-between gap-2 px-5"
       bodyClassName="overflow-hidden"
-      footClassName="px-4 py-2.5"
+      footClassName="flex min-h-panel-foot flex-col justify-center px-5 py-2"
       head={
         <>
-          <div className="flex items-baseline justify-between gap-2">
-            <PanelTitle>{t('cashier:ws.billingQueue')}</PanelTitle>
-            <WsText tone="quiet">{t('cashier:ws.today')}</WsText>
-          </div>
-
+          <PanelTitle>{t('cashier:ws.billingQueue')}</PanelTitle>
+          <WsText tone="quiet">{t('cashier:ws.today')}</WsText>
+        </>
+      }
+      bar={
+        <div className="flex flex-col gap-2.5 px-4 pt-4 pb-1">
           <WsSearchInput
             ref={searchInputRef}
             value={query}
@@ -253,7 +252,7 @@ export function BillingQueuePanel({
                   {
                     value: 'to_pay',
                     label: t('cashier:ws.tabToPay'),
-                    badge: toPayRows.length + unfinishedDrafts.length,
+                    badge: sortedToPay.length + unfinishedDrafts.length,
                   },
                   {
                     value: 'recent',
@@ -262,28 +261,24 @@ export function BillingQueuePanel({
                 ]}
               />
 
-              <Select
+              <WsPlainSelect<QueueSort>
+                ariaLabel={t('cashier:ws.sortLabel')}
                 value={sort}
-                onValueChange={(v) => {
-                  onSortChange(v as QueueSort)
+                onChange={(next) => {
+                  onSortChange(next)
                   setPage(0)
                 }}
-              >
-                <SelectTrigger aria-label={t('cashier:ws.sortLabel')}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="newest">
-                    {t('cashier:ws.mostRecentFirst')}
-                  </SelectItem>
-                  <SelectItem value="oldest">
-                    {t('cashier:ws.oldestFirst')}
-                  </SelectItem>
-                </SelectContent>
-              </Select>
+                options={[
+                  {
+                    value: 'newest',
+                    label: t('cashier:ws.mostRecentFirst'),
+                  },
+                  { value: 'oldest', label: t('cashier:ws.oldestFirst') },
+                ]}
+              />
             </>
           )}
-        </>
+        </div>
       }
       foot={
         isSearching ? (
@@ -320,7 +315,7 @@ export function BillingQueuePanel({
                 </WsText>
               </div>
             ) : (
-              <RowList ariaLabel={t('cashier:ws.tabBills')}>
+              <RowList inset ariaLabel={t('cashier:ws.tabBills')}>
                 {searchBills.map((hit) => {
                   const balance = hit.totals?.balance ?? 0
                   const statusTone =
@@ -337,12 +332,13 @@ export function BillingQueuePanel({
                         : t('cashier:status.unpaid')
                   return (
                     <RowListItem
+                      card
                       key={hit.visit.id}
                       selected={selectedVisitId === hit.visit.id}
                       onClick={() => onSelectBill(hit.visit.id)}
                     >
-                      <div className="min-w-0 flex-1 flex flex-col">
-                        <WsText size="item" weight="semibold" truncate>
+                      <div className="min-w-0 flex-1 flex flex-col gap-2">
+                        <WsText size="item" weight="bold" truncate>
                           {hit.visit.is_walk_in
                             ? hit.visit.buyer_name ||
                               t('cashier:status.walk_in')
@@ -354,8 +350,8 @@ export function BillingQueuePanel({
                           {statusLabel}
                         </WsText>
                       </div>
-                      <div className="flex shrink-0 flex-col items-end gap-1">
-                        <WsText weight="semibold" numeric>
+                      <div className="flex shrink-0 flex-col items-end gap-1.5">
+                        <WsText weight="bold" numeric>
                           {formatMoney(
                             balance > 0 ? balance : (hit.totals?.total ?? 0),
                             currency,
@@ -379,14 +375,15 @@ export function BillingQueuePanel({
                 </WsText>
               </div>
             ) : (
-              <RowList ariaLabel={t('cashier:ws.tabPatients')}>
+              <RowList inset ariaLabel={t('cashier:ws.tabPatients')}>
                 {searchPatients.map((hit) => (
                   <RowListItem
+                    card
                     key={hit.patient.id}
                     onClick={() => onSelectPatient(hit.patient.id)}
                   >
-                    <div className="min-w-0 flex-1 flex flex-col">
-                      <WsText size="item" weight="semibold" truncate>
+                    <div className="min-w-0 flex-1 flex flex-col gap-2">
+                      <WsText size="item" weight="bold" truncate>
                         {hit.patient.full_name}
                       </WsText>
                       <WsText size="label" tone="quiet" truncate>
@@ -395,7 +392,7 @@ export function BillingQueuePanel({
                       </WsText>
                     </div>
                     <WsText
-                      weight="semibold"
+                      weight="bold"
                       numeric
                       tone={hit.balance > 0 ? 'debt' : 'quiet'}
                     >
@@ -413,17 +410,18 @@ export function BillingQueuePanel({
               </WsText>
             </div>
           ) : (
-            <RowList ariaLabel={t('cashier:ws.tabReceipts')}>
+            <RowList inset ariaLabel={t('cashier:ws.tabReceipts')}>
               {searchReceiptsOnly.map((hit) => {
                 const pay = hit.payment!
                 return (
                   <RowListItem
+                    card
                     key={pay.id}
                     selected={selectedVisitId === hit.visit.id}
                     onClick={() => onSelectBill(hit.visit.id)}
                   >
-                    <div className="min-w-0 flex-1 flex flex-col">
-                      <WsText size="item" weight="semibold" truncate>
+                    <div className="min-w-0 flex-1 flex flex-col gap-2">
+                      <WsText size="item" weight="bold" truncate>
                         {pay.receipt_number}
                       </WsText>
                       <WsText size="label" tone="quiet" truncate>
@@ -434,7 +432,7 @@ export function BillingQueuePanel({
                         · {formatDate(pay.taken_at, lang, timeZone)}
                       </WsText>
                     </div>
-                    <WsText weight="semibold" numeric>
+                    <WsText weight="bold" numeric>
                       {formatMoney(pay.amount, currency, lang, true)}
                     </WsText>
                   </RowListItem>
@@ -453,18 +451,18 @@ export function BillingQueuePanel({
             </WsText>
           </div>
         ) : (
-          <RowList ariaLabel={t('cashier:ws.billingQueue')}>
+          <RowList inset ariaLabel={t('cashier:ws.billingQueue')}>
             {visibleEntries.map((entry) => {
               if (entry.kind === 'draft') {
                 const d = entry.draft
                 return (
                   <RowListItem
+                    card
                     key={d.draftKey}
                     onClick={() => onSelectDraft(d.visitId)}
-                    className="py-3"
                   >
-                    <div className="min-w-0 flex-1 flex flex-col">
-                      <WsText size="item" weight="semibold" truncate>
+                    <div className="min-w-0 flex-1 flex flex-col gap-2">
+                      <WsText size="item" weight="bold" truncate>
                         {d.isWalkIn
                           ? d.label || t('cashier:status.walk_in')
                           : d.label || t('cashier:newBill')}
@@ -494,13 +492,13 @@ export function BillingQueuePanel({
                 row.totals.balance > 0 ? row.totals.balance : row.totals.total
               return (
                 <RowListItem
+                  card
                   key={row.visit_id}
                   selected={selectedVisitId === row.visit_id}
                   onClick={() => onSelectBill(row.visit_id)}
-                  className="py-3"
                 >
-                  <div className="min-w-0 flex-1 flex flex-col">
-                    <WsText size="item" weight="semibold" truncate>
+                  <div className="min-w-0 flex-1 flex flex-col gap-2">
+                    <WsText size="item" weight="bold" truncate>
                       {name}
                     </WsText>
                     <WsText size="label" tone="quiet" numeric truncate>
@@ -508,8 +506,8 @@ export function BillingQueuePanel({
                       {formatTime(row.totals.last_activity_at, lang, timeZone)}
                     </WsText>
                   </div>
-                  <div className="flex shrink-0 flex-col items-end gap-1">
-                    <WsText size="item" weight="semibold" numeric>
+                  <div className="flex shrink-0 flex-col items-end gap-1.5">
+                    <WsText size="item" weight="bold" numeric>
                       {formatMoney(displayAmount, currency, lang, true)}
                     </WsText>
                     <Status tone={badge.tone} label={badge.label} />

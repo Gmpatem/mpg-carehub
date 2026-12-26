@@ -4,13 +4,13 @@ import { cn } from '@/lib/cn'
 import { Slot } from 'radix-ui'
 
 const buttonVariants = cva(
-  'inline-flex shrink-0 items-center justify-center gap-2 rounded-md border whitespace-nowrap transition-colors duration-100 active:translate-y-px outline-none select-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:active:translate-y-0 disabled:not-data-[loading=true]:bg-info-bg disabled:not-data-[loading=true]:text-ink-quiet disabled:not-data-[loading=true]:border-line [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-5',
+  'inline-flex shrink-0 items-center justify-center gap-2 rounded-md border whitespace-nowrap transition-colors duration-100 active:translate-y-px outline-none select-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:active:translate-y-0 disabled:not-data-[loading=true]:bg-info-bg disabled:not-data-[loading=true]:text-ink-quiet disabled:not-data-[loading=true]:border-line [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*="size-"])]:size-4',
   {
     variants: {
       variant: {
         main: 'border-transparent bg-main font-bold text-on-main hover:bg-main-dark active:bg-main-dark',
         other:
-          'border-control bg-surface font-semibold text-ink hover:bg-page active:bg-page',
+          'border-line-strong bg-surface font-semibold text-ink hover:bg-page active:bg-page',
         danger:
           'border-transparent bg-danger font-bold text-on-main hover:bg-bad-ink active:bg-bad-ink',
         ghost:
@@ -18,9 +18,9 @@ const buttonVariants = cva(
         link: 'border-transparent bg-transparent font-semibold text-main-dark underline-offset-4 hover:underline',
       },
       size: {
-        default: 'h-control px-4 text-base',
-        sm: 'h-control-sm px-3 text-base',
-        lg: 'h-control-lg px-6 text-lg',
+        default: 'h-control px-4 text-table',
+        sm: 'h-control-sm px-3 text-table',
+        lg: 'h-control-lg px-4 text-item',
         icon: 'size-control',
         'icon-sm': 'size-control-sm',
       },
@@ -87,7 +87,12 @@ function Button({
     <>
       {children}
       {shortcut ? (
-        <kbd className="shrink-0 rounded-sm border border-current/40 px-1.5 py-0.5 text-sm leading-none font-semibold">
+        <kbd
+          className={cn(
+            size === 'lg' && 'ml-auto',
+            'shrink-0 rounded-sm bg-current/15 px-2 py-1 text-label leading-none font-semibold',
+          )}
+        >
           {shortcut}
         </kbd>
       ) : null}

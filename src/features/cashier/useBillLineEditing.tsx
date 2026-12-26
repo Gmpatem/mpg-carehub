@@ -1,0 +1,130 @@
+import { useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { appFeedback } from '@/components/shared/FeedbackHost'
+import type { CatalogBillItemOption } from '@/db/cashier'
+import { readPharmacyStock } from '@/db/stock'
+import { InsufficientStockPopup } from '@/features/cashier/InsufficientStockPopup'
+import {
+  addToBillDraft,
+  billDraftSmallestCount,
+  setBillDraftQuantity,
+  setBillDraftUnit,
+  type BillDraftLine,
+} from '@/rules/billDraft'
+
+type Change = (lines: readonly BillDraftLine[]) => BillDraftLine[]
+
+/**
+ * Adding, counting and removing the unsaved rows of a bill, the same way on
+ * the bill itself, in New bill and in Emergency. Asks once for each drug when
+ * more is wanted than the pharmacy holds.
+ */
+export function useBillLineEditing({
+  hospitalCode,
+  lines,
+  allowUnpriced,
+  onChange,
+}: {
+  hospitalCode: string
+  lines: readonly BillDraftLine[]
+  /** Emergencies and admitted patients get care before the price is known. */
+  allowUnpriced: boolean
+  onChange: (change: Change) => void
+}) {
+  const { t } = useTranslation('cashier')
+  const agreedRef = useRef(new Set<string>())
+  const [question, setQuestion] = useState<{
+    productId: string
+    name: string
+    unit: string
+    requested: number
+    available: number
+    change: Change
+  } | null>(null)
+
+  const apply = async (change: Change, productId: string | null) => {
+    if (!productId || agreedRef.current.has(productId)) {
+      onChange(change)
+      return
+    }
+    const next = change(lines)
+    const line = next.find((l) => l.product_id === productId)
+    const requested = billDraftSmallestCount(next, productId)
+    const available = await readPharmacyStock(hospitalCode, productId)
+    if (!line || requested <= available) {
+      onChange(change)
+      return
+    }
+    setQuestion({
+      productId,
+      name: line.name,
+      unit:
+        line.units?.find((u) => u.size === 1)?.name ??
+        (line.unit_size === 1 ? line.unit_name : ''),
+      requested,
+      available,
+      change,
+    })
+  }
+
+  return {
+    add: (
+      opt: CatalogBillItemOption & { givenAt?: string | null },
+    ): boolean => {
+      if (opt.price === null && !allowUnpriced) {
+        appFeedback.showToast({
+          tone: 'warn',
+          message: t('cashier:bill.cannotAddUnpriced'),
+        })
+        return false
+      }
+      const newId = crypto.randomUUID()
+      void apply((prev) => addToBillDraft(prev, opt, newId), opt.productId)
+      return true
+    },
+    setQuantity: (lineId: string, quantity: number) => {
+      const line = lines.find((l) => l.id === lineId)
+      if (!line || quantity === line.quantity) return
+      void apply(
+        (prev) => setBillDraftQuantity(prev, lineId, quantity),
+        quantity > line.quantity ? line.product_id : null,
+      )
+    },
+    setUnit: (lineId: string, unitId: string) => {
+      const line = lines.find((l) => l.id === lineId)
+      if (!line) return
+      void apply(
+        (prev) => setBillDraftUnit(prev, lineId, unitId),
+        line.product_id,
+      )
+    },
+    remove: (lineId: string) => {
+      const at = lines.findIndex((l) => l.id === lineId)
+      const line = lines[at]
+      if (!line) return
+      onChange((prev) => prev.filter((l) => l.id !== lineId))
+      appFeedback.showToast({
+        message: t('cashier:bill.undoRemoved', { name: line.name }),
+        undoLabel: t('cashier:bill.undo'),
+        onUndo: () =>
+          onChange((prev) =>
+            prev.some((l) => l.id === lineId)
+              ? [...prev]
+              : [...prev.slice(0, at), line, ...prev.slice(at)],
+          ),
+      })
+    },
+    stockQuestion: (
+      <InsufficientStockPopup
+        question={question}
+        onClose={() => setQuestion(null)}
+        onAddAnyway={() => {
+          if (!question) return
+          agreedRef.current.add(question.productId)
+          onChange(question.change)
+          setQuestion(null)
+        }}
+      />
+    ),
+  }
+}

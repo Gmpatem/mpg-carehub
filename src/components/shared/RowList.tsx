@@ -4,16 +4,27 @@ import { cn } from '@/lib/cn'
 export interface RowListProps {
   children: React.ReactNode
   ariaLabel?: string
+  /** Rows stand as rounded cards inside the edges of the panel. */
+  inset?: boolean
   className?: string
 }
 
-export function RowList({ children, ariaLabel, className }: RowListProps) {
+export function RowList({
+  children,
+  ariaLabel,
+  inset = false,
+  className,
+}: RowListProps) {
   return (
     <div
       role="list"
       aria-label={ariaLabel}
       data-slot="row-list"
-      className={cn('divide-y divide-line-soft', className)}
+      data-inset={inset || undefined}
+      className={cn(
+        inset ? 'group/list px-3' : 'divide-y divide-line-soft',
+        className,
+      )}
     >
       {children}
     </div>
@@ -26,6 +37,8 @@ export interface RowListItemProps {
   highlighted?: boolean
   /** Tall 51 px variant for patient rows. */
   tall?: boolean
+  /** Rounded card with room around two lines, for RowList inset. */
+  card?: boolean
   onClick?: () => void
   href?: string
   children: React.ReactNode
@@ -36,6 +49,7 @@ export function RowListItem({
   selected = false,
   highlighted = false,
   tall = false,
+  card = false,
   onClick,
   href,
   children,
@@ -43,9 +57,10 @@ export function RowListItem({
 }: RowListItemProps) {
   const classes = cn(
     'relative flex w-full items-center gap-3 px-4 py-2.5 text-left transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-[-3px]',
-    tall ? 'min-h-row-patient' : 'min-h-row',
+    tall ? 'min-h-row-patient' : card ? 'min-h-row-queue' : 'min-h-row',
+    card && 'items-start rounded-md border border-transparent px-3 pt-4 pb-3',
     selected
-      ? 'bg-main-chosen-bg text-ink'
+      ? cn('bg-main-chosen-bg text-ink', card && 'border-main-chosen-line')
       : 'bg-surface text-ink hover:bg-page',
     highlighted && 'animate-glow',
     className,
@@ -55,7 +70,16 @@ export function RowListItem({
       {selected ? (
         <span
           aria-hidden
-          className="absolute inset-y-0 left-0 w-active-bar bg-main"
+          className={cn(
+            'absolute left-0 w-active-bar bg-main',
+            card ? 'inset-y-3 rounded-r-sm' : 'inset-y-0',
+          )}
+        />
+      ) : null}
+      {card && !selected ? (
+        <span
+          aria-hidden
+          className="absolute inset-x-2 bottom-0 border-b border-line"
         />
       ) : null}
       {children}

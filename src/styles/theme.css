@@ -63,6 +63,18 @@
   --spacing-heading: var(--high-heading);
   --spacing-menu-item: var(--high-menu);
   --spacing-menu-frontline: var(--high-menu-frontline);
+  --spacing-menu-icon: var(--size-menu-icon);
+  --spacing-panel-head: var(--high-panel-head);
+  --spacing-method: var(--high-method);
+  --spacing-search: var(--high-search);
+  --spacing-qty: var(--high-qty);
+  --spacing-qty-w: var(--wide-qty);
+  --grid-template-columns-qty: var(--cols-qty);
+  --spacing-cash: var(--high-cash);
+  --spacing-panel-foot: var(--high-panel-foot);
+  --spacing-bill-search: var(--wide-bill-search);
+  --spacing-fold: var(--high-fold);
+  --spacing-row-queue: var(--high-row-queue);
   --spacing-header: var(--high-header);
   --spacing-scan-h: var(--high-scan);
   --spacing-head-compact: var(--high-head-compact);

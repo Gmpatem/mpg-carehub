@@ -1834,3 +1834,13 @@ export function usePendingTransfersForPharmacy(
       .filter((t) => t.lines.length > 0)
   }, [normalized, valid, clinicId, currentStaffId])
 }
+
+/** What the pharmacy holds of one drug now, in its smallest unit. */
+export async function readPharmacyStock(
+  code: string,
+  productId: string,
+): Promise<number> {
+  const db = getHospitalDb(normalizeHospitalCode(code))
+  const live = await computeLiveStockByProduct(db, [productId])
+  return live.get(productId)?.pharmacy ?? 0
+}

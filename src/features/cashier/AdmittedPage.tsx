@@ -25,7 +25,7 @@ import {
 import { useHospitalRecord } from '@/db/hospital'
 import { AdmittedListPanel } from '@/features/cashier/AdmittedListPanel'
 import { AdmittedRecordPanel } from '@/features/cashier/AdmittedRecordPanel'
-import { FinalBillPaper } from '@/features/cashier/FinalBillPaper'
+import { BillPaper } from '@/features/cashier/BillPaper'
 import { useActiveStaff } from '@/features/cashier/useActiveStaff'
 import { useI18nNamespaces } from '@/i18n'
 import { useAppHeader } from '@/lib/appHeaderContext'
@@ -137,7 +137,6 @@ function AdmittedWorkspace() {
         <Button
           type="button"
           variant="main"
-          size="sm"
           onClick={() => setPopup({ kind: 'select' })}
         >
           <SharedIcon name="plus" />
@@ -418,9 +417,9 @@ function AdmittedWorkspace() {
         onAfterPrint={() => setPrintJob(null)}
       >
         {printJob && clinic ? (
-          <FinalBillPaper
+          <BillPaper
             clinic={clinic}
-            snapshot={printJob.snapshot}
+            job={{ kind: 'final', ...printJob }}
             staffName={staffName}
           />
         ) : null}

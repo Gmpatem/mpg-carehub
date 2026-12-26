@@ -3,6 +3,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import {
   getHospitalDb,
+  type CareHubDatabase,
   subscribeHospitalDbChanges,
   subscribePatientsChanges,
 } from '@/db/database'
@@ -831,8 +832,26 @@ export async function findDuplicateCandidates(
 
   if (matched.length === 0) return []
 
-  const pIds = matched.map((m) => m.id)
-  const visits = await db.visits.where('patient_id').anyOf(pIds).toArray()
+  const standing = await loadPatientStanding(
+    db,
+    matched.map((m) => m.id),
+  )
+  return matched.map((patient) => ({
+    patient,
+    lastVisitAt: standing.get(patient.id)?.lastVisitAt ?? null,
+    balance: standing.get(patient.id)?.balance ?? 0,
+  }))
+}
+
+/** Last visit and balance over all visits, for the few patients on screen. */
+async function loadPatientStanding(
+  db: CareHubDatabase,
+  patientIds: readonly string[],
+): Promise<Map<string, { lastVisitAt: string | null; balance: number }>> {
+  const visits = await db.visits
+    .where('patient_id')
+    .anyOf([...patientIds])
+    .toArray()
   const vIds = visits.map((v) => v.id)
   const totalsRows = vIds.length > 0 ? await db.visit_totals.bulkGet(vIds) : []
   const missingIds = vIds.filter((_, idx) => !totalsRows[idx])
@@ -857,18 +876,70 @@ export async function findDuplicateCandidates(
   }
 
   const roomSoFar = await loadRoomSoFar(db, visits)
-  return matched.map((patient) => {
-    const pVisits = visits.filter((v) => v.patient_id === patient.id)
-    let lastVisitAt: string | null = null
-    let balance = 0
-    for (const v of pVisits) {
-      if (!lastVisitAt || v.opened_at > lastVisitAt) lastVisitAt = v.opened_at
-      const summary = totalsMap.get(v.id)
-      if (summary)
-        balance += withRoomSoFar(summary, roomSoFar.get(v.id)).balance
+  const result = new Map<
+    string,
+    { lastVisitAt: string | null; balance: number }
+  >()
+  for (const v of visits) {
+    if (!v.patient_id) continue
+    const entry = result.get(v.patient_id) ?? { lastVisitAt: null, balance: 0 }
+    if (!entry.lastVisitAt || v.opened_at > entry.lastVisitAt) {
+      entry.lastVisitAt = v.opened_at
     }
-    return { patient, lastVisitAt, balance }
-  })
+    const summary = totalsMap.get(v.id)
+    if (summary) {
+      entry.balance += withRoomSoFar(summary, roomSoFar.get(v.id)).balance
+    }
+    result.set(v.patient_id, entry)
+  }
+  return result
+}
+
+export interface PatientChoice {
+  patient: PatientRecord
+  balance: number
+}
+
+/**
+ * Patients to choose from in a pop-up: the newest while nothing is typed, the
+ * matches afterwards. Unknown patients are left out.
+ */
+export function usePatientChoices(
+  code: string,
+  rawQuery: string,
+  limit: number,
+  excludeId?: string | null,
+): PatientChoice[] | undefined {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  const query = rawQuery.trim()
+  const last = useRef<PatientChoice[] | undefined>(undefined)
+  const found = useLiveQuery(async (): Promise<PatientChoice[]> => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const wanted = (p: PatientRecord) =>
+      !p.is_unknown_patient && p.id !== excludeId
+    const patients = query
+      ? (await searchPatients(normalized, query, limit + 1)).filter(wanted)
+      : await db.patients
+          .orderBy('created_at')
+          .reverse()
+          .filter(wanted)
+          .limit(limit)
+          .toArray()
+    const shown = patients.slice(0, limit)
+    const standing = await loadPatientStanding(
+      db,
+      shown.map((p) => p.id),
+    )
+    return shown.map((patient) => ({
+      patient,
+      balance: standing.get(patient.id)?.balance ?? 0,
+    }))
+  }, [normalized, valid, query, limit, excludeId])
+  // The last answer stays until the next one is there, so the list never blinks.
+  if (found) last.current = found
+  return found ?? last.current
 }
 
 export async function findSharedPhonePatient(

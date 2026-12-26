@@ -28,6 +28,13 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 
 export type SharedIconName =
   | 'check'
@@ -183,7 +190,7 @@ export function WsText({
   children,
   className,
 }: {
-  size?: 'label' | 'table' | 'item' | 'section' | 'cash' | 'amount'
+  size?: 'label' | 'table' | 'item' | 'section' | 'sum' | 'cash' | 'amount'
   weight?: 'normal' | 'medium' | 'semibold' | 'bold'
   tone?: ToneTextVariant
   numeric?: boolean
@@ -198,6 +205,7 @@ export function WsText({
     table: 'text-table',
     item: 'text-item',
     section: 'text-lg',
+    sum: 'text-dialog',
     cash: 'text-cash',
     amount: 'text-amount',
   }[size]
@@ -313,7 +321,7 @@ export function UnderlineTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'flex items-center gap-5 border-b border-line-soft overflow-x-auto',
+        'flex items-center gap-7 border-b border-line px-1 overflow-x-auto',
         className,
       )}
     >
@@ -327,7 +335,7 @@ export function UnderlineTabs<T extends string = string>({
             aria-selected={selected}
             onClick={() => onChange(opt.value)}
             className={cn(
-              '-mb-px inline-flex shrink-0 items-center gap-2 border-b-2 pb-2 text-item whitespace-nowrap outline-none focus-visible:outline-3 focus-visible:outline-focus',
+              'inline-flex min-h-9 shrink-0 items-center gap-2.5 border-b-3 pb-2 text-table whitespace-nowrap outline-none focus-visible:outline-3 focus-visible:outline-focus',
               selected
                 ? 'border-main font-semibold text-main-dark'
                 : 'border-transparent font-medium text-ink-quiet hover:text-ink',
@@ -337,10 +345,7 @@ export function UnderlineTabs<T extends string = string>({
             {typeof opt.badge === 'number' && opt.badge > 0 ? (
               <span
                 className={cn(
-                  'inline-flex min-w-5 items-center justify-center rounded-label px-1.5 py-0.5 text-label font-bold tabular-nums',
-                  selected
-                    ? 'bg-main-chosen-bg text-main-dark'
-                    : 'bg-line-soft text-ink-quiet',
+                  'inline-flex h-6 min-w-6 items-center justify-center rounded-label bg-main-chosen-bg px-1.5 text-label font-bold text-main-dark tabular-nums',
                 )}
               >
                 {opt.badge > 99 ? '99+' : opt.badge}
@@ -350,6 +355,45 @@ export function UnderlineTabs<T extends string = string>({
         )
       })}
     </div>
+  )
+}
+
+/** Quiet line of text that opens a choice, such as the order of a list. */
+export function WsPlainSelect<T extends string = string>({
+  ariaLabel,
+  value,
+  options,
+  boxed = false,
+  onChange,
+}: {
+  ariaLabel: string
+  value: T
+  options: readonly { value: T; label: string }[]
+  /** A field of a form instead of a quiet line. */
+  boxed?: boolean
+  onChange: (value: T) => void
+}) {
+  return (
+    <Select value={value} onValueChange={(next) => onChange(next as T)}>
+      <SelectTrigger
+        aria-label={ariaLabel}
+        size="sm"
+        className={
+          boxed
+            ? 'min-h-11 w-full border-field-edge bg-surface px-3 text-item text-ink'
+            : 'border-transparent bg-transparent px-1 text-table text-ink-quiet'
+        }
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {options.map((opt) => (
+          <SelectItem key={opt.value} value={opt.value}>
+            {opt.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   )
 }
 
@@ -374,7 +418,9 @@ export const WsSearchInput = forwardRef<
     results?: readonly InlineSearchResult[]
     emptyText?: string
     onSelectResult?: (key: string) => void
-    compact?: boolean
+    /** 'large' is the first thing to use in a pop-up. */
+    size?: 'compact' | 'normal' | 'large'
+    disabled?: boolean
     active?: boolean
     autoFocus?: boolean
     className?: string
@@ -392,7 +438,8 @@ export const WsSearchInput = forwardRef<
     results,
     emptyText,
     onSelectResult,
-    compact = false,
+    size = 'normal',
+    disabled = false,
     active = false,
     autoFocus = false,
     className,
@@ -411,8 +458,13 @@ export const WsSearchInput = forwardRef<
       <Search
         aria-hidden
         className={cn(
-          'pointer-events-none absolute left-3 text-ink-quiet',
-          compact ? 'h-3.5 w-3.5 left-2.5' : 'h-4 w-4',
+          'pointer-events-none absolute',
+          size === 'compact'
+            ? 'left-2.5 h-3.5 w-3.5 text-ink-quiet'
+            : size === 'large'
+              ? 'right-3.5 h-4 w-4 text-main'
+              : 'left-3.5 h-4 w-4 text-ink-quiet',
+          size === 'large' && value && 'hidden',
         )}
       />
       <input
@@ -422,6 +474,7 @@ export const WsSearchInput = forwardRef<
         aria-label={ariaLabel}
         placeholder={placeholder}
         autoFocus={autoFocus}
+        disabled={disabled}
         onFocus={() => setFocused(true)}
         onBlur={() => window.setTimeout(() => setFocused(false), 160)}
         onChange={(e) => onChange(e.target.value)}
@@ -442,8 +495,12 @@ export const WsSearchInput = forwardRef<
           }
         }}
         className={cn(
-          'w-full rounded-md border bg-surface text-table text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
-          compact ? 'h-control-sm pr-7 pl-8' : 'h-control pr-8 pl-9',
+          'w-full rounded-md border bg-surface text-table text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring disabled:bg-page',
+          size === 'compact'
+            ? 'h-control-sm pr-7 pl-8'
+            : size === 'large'
+              ? 'h-control-lg pr-10 pl-3'
+              : 'h-search pr-8 pl-10',
           active || value.trim().length > 0
             ? 'border-main'
             : 'border-field-edge',
@@ -460,7 +517,12 @@ export const WsSearchInput = forwardRef<
         </button>
       ) : null}
       {hasDropdown ? (
-        <div className="absolute top-full right-0 z-20 mt-1 max-h-60 w-72 max-w-full overflow-y-auto rounded-md border border-line bg-surface shadow-lg">
+        <div
+          className={cn(
+            'absolute top-full right-0 z-20 mt-1 max-h-60 overflow-y-auto rounded-md border border-line bg-surface shadow-lg',
+            size === 'compact' ? 'w-72' : 'w-full',
+          )}
+        >
           {results!.length === 0 ? (
             <div className="px-3 py-2 text-table text-ink-quiet">
               {emptyText}
@@ -560,13 +622,13 @@ export const WsMoneyInput = forwardRef<
           }
         }}
         className={cn(
-          'h-control-lg w-full rounded-md border border-main bg-surface px-3 font-bold text-ink tabular-nums outline-none focus:ring-2 focus:ring-field-ring',
+          'w-full rounded-md border border-main bg-surface px-3.5 font-bold text-ink tabular-nums outline-none focus:ring-2 focus:ring-field-ring',
           suffix ? 'pr-14' : 'pr-3',
-          size === 'cash' ? 'text-cash' : 'text-item',
+          size === 'cash' ? 'h-cash text-cash' : 'h-control-lg text-item',
         )}
       />
       {suffix ? (
-        <span className="pointer-events-none absolute right-3 text-table text-ink-quiet">
+        <span className="pointer-events-none absolute right-3.5 text-table font-medium text-ink-quiet">
           {suffix}
         </span>
       ) : null}
@@ -915,41 +977,59 @@ export function WsMoreMenu({
   )
 }
 
+const QTY_BUTTON =
+  'flex h-full items-center justify-center text-main-dark outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:-outline-offset-2'
+
+/** Minus, the number to type over, plus: one box inside a table row. */
 export function WsInlineQty({
   value,
+  label,
   decreaseLabel,
   increaseLabel,
-  onDecrease,
-  onIncrease,
+  onChange,
 }: {
   value: number
+  label: string
   decreaseLabel: string
   increaseLabel: string
-  onDecrease: () => void
-  onIncrease: () => void
+  onChange: (next: number) => void
 }) {
+  const [typed, setTyped] = useState<string | null>(null)
   return (
-    <div className="inline-flex items-center gap-1">
+    <span className="inline-grid h-qty w-qty-w grid-cols-qty overflow-hidden rounded-md border border-line bg-surface align-middle">
       <button
         type="button"
         aria-label={decreaseLabel}
-        onClick={onDecrease}
-        className="flex h-6 w-6 items-center justify-center rounded-sm border border-line bg-surface text-ink hover:bg-page"
+        disabled={value <= 1}
+        onClick={() => onChange(value - 1)}
+        className={cn(QTY_BUTTON, 'disabled:text-disabled-ink')}
       >
-        <Minus className="h-3 w-3" aria-hidden />
+        <Minus className="h-3 w-3" strokeWidth={3} aria-hidden />
       </button>
-      <span className="min-w-5 text-center text-table font-semibold text-ink tabular-nums">
-        {value}
-      </span>
+      <input
+        type="text"
+        inputMode="numeric"
+        aria-label={label}
+        maxLength={4}
+        value={typed ?? String(value)}
+        onFocus={(e) => e.currentTarget.select()}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D+/g, '')
+          setTyped(digits)
+          if (Number(digits) >= 1) onChange(Number(digits))
+        }}
+        onBlur={() => setTyped(null)}
+        className="w-full min-w-0 border-x border-line bg-transparent text-center text-table font-bold text-ink tabular-nums outline-none focus:bg-main-chosen-bg"
+      />
       <button
         type="button"
         aria-label={increaseLabel}
-        onClick={onIncrease}
-        className="flex h-6 w-6 items-center justify-center rounded-sm border border-line bg-surface text-ink hover:bg-page"
+        onClick={() => onChange(value + 1)}
+        className={QTY_BUTTON}
       >
-        <Plus className="h-3 w-3" aria-hidden />
+        <Plus className="h-3 w-3" strokeWidth={3} aria-hidden />
       </button>
-    </div>
+    </span>
   )
 }
 
@@ -979,7 +1059,7 @@ export function WsTable({
           <tr
             className={cn(
               'text-label font-semibold text-ink-quiet',
-              list ? 'border-b border-line' : 'bg-line-soft',
+              list ? 'border-b border-line' : 'bg-page',
             )}
           >
             {columns.map((col, idx) => (
@@ -987,7 +1067,7 @@ export function WsTable({
                 key={col.key}
                 className={cn(
                   'px-2 whitespace-nowrap',
-                  list ? 'py-3' : 'py-2.5',
+                  list ? 'py-3' : 'py-2',
                   idx === 0 && 'rounded-l-sm pl-2.5',
                   idx === columns.length - 1 && 'rounded-r-sm pr-2.5',
                   col.align === 'right'
@@ -1013,6 +1093,8 @@ export function WsTableRow({
   cancelled = false,
   tall = false,
   roomy = false,
+  controls = false,
+  quiet = false,
   striped = false,
   selected = false,
   highlighted = false,
@@ -1027,6 +1109,10 @@ export function WsTableRow({
   selected?: boolean
   /** Two lines with room around them, as in the record of a patient. */
   roomy?: boolean
+  /** Holds a quantity box, so the cells give it their room. */
+  controls?: boolean
+  /** Already saved, shown before the rows that can still change. */
+  quiet?: boolean
   /** Lights up for a moment after a change from another computer. */
   highlighted?: boolean
   /** Press anywhere on the row; the first cell holds the button for the keyboard. */
@@ -1038,10 +1124,12 @@ export function WsTableRow({
       onClick={onClick}
       data-selected={selected || undefined}
       className={cn(
-        'group border-b border-line-soft last:border-b-0',
+        'group border-b border-line',
         cancelled && 'opacity-50 line-through',
         tall && 'h-row-patient',
         roomy && '[&>td]:py-4',
+        controls && '[&>td]:py-1.75',
+        quiet && 'bg-page text-ink-quiet',
         onClick && 'cursor-pointer',
         selected
           ? 'bg-main-chosen-bg shadow-row-bar'
@@ -1096,7 +1184,7 @@ export function WsTableCell({
   return (
     <td
       className={cn(
-        'py-1.5 px-2 text-table text-ink',
+        'px-2 py-3.5 text-table text-ink',
         first && 'pl-2.5',
         last && 'pr-2.5',
         align === 'right'
@@ -1130,7 +1218,10 @@ export function WsButtonSurface({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        'flex w-full items-center justify-between gap-2 px-2 py-2 text-left hover:bg-page',
+        'flex w-full items-center justify-between gap-2 px-2 py-2 text-left outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:-outline-offset-2',
+        pressed
+          ? 'rounded-md border border-main-chosen-line bg-main-chosen-bg'
+          : 'hover:bg-page',
         className,
       )}
     >
@@ -1262,7 +1353,7 @@ export function WsQuickChip({
       type="button"
       disabled={disabled}
       onClick={onClick}
-      className="inline-flex min-h-7 shrink-0 items-center rounded-full border border-line bg-surface px-3 py-1 text-label font-semibold text-main-dark transition-colors duration-[var(--time-press)] outline-none hover:border-main hover:bg-main-chosen-bg focus-visible:outline-3 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50"
+      className="inline-flex min-h-7.5 shrink-0 items-center rounded-full border border-line bg-surface px-3.5 text-table font-bold text-main-dark transition-colors duration-[var(--time-press)] outline-none hover:border-main hover:bg-main-chosen-bg focus-visible:outline-3 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50"
     >
       {label}
     </button>

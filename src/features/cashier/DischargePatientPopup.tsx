@@ -23,7 +23,7 @@ import {
 import type { BillItemRecord } from '@/db/types'
 import { useHospitalRecord } from '@/db/hospital'
 import { AdmissionBillTable } from '@/features/cashier/AdmissionBillTable'
-import { FinalBillPaper } from '@/features/cashier/FinalBillPaper'
+import { BillPaper } from '@/features/cashier/BillPaper'
 import { useActiveStaff } from '@/features/cashier/useActiveStaff'
 import { useI18nNamespaces } from '@/i18n'
 import {
@@ -209,9 +209,9 @@ function DischargePatientForm({
   if (printJob) {
     return (
       <PrintPortal triggerKey={printJob.key} onAfterPrint={onDischarged}>
-        <FinalBillPaper
+        <BillPaper
           clinic={clinic}
-          snapshot={printJob.snapshot}
+          job={{ kind: 'final', ...printJob }}
           staffName={staffName}
         />
       </PrintPortal>

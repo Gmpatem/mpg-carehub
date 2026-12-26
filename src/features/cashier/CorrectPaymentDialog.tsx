@@ -4,7 +4,6 @@ import { MethodTiles } from '@/components/shared/MethodTiles'
 import { Popup } from '@/components/shared/Popup'
 import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  SharedIcon,
   WsFieldLabel,
   WsMoneyInput,
   WsText,
@@ -55,7 +54,6 @@ export function CorrectPaymentDialog({
       clinicMethods.map((m) => ({
         value: m,
         label: paymentMethodLabel(t, m),
-        icon: <SharedIcon name={m === 'cash' ? 'banknote' : 'smartphone'} />,
       })),
     [clinicMethods, t],
   )
@@ -95,8 +93,9 @@ export function CorrectPaymentDialog({
     <Popup
       open={open}
       size="md"
-      title={t('cashier:correct.title', { receipt: payment.receipt_number })}
+      title={t('cashier:correct.title')}
       subtitle={t('cashier:correct.writtenLabel', {
+        receipt: payment.receipt_number,
         amount: fmt(payment.amount),
         method: paymentMethodLabel(t, payment.method),
       })}
@@ -151,6 +150,9 @@ export function CorrectPaymentDialog({
               if (error) setError(null)
             }}
           />
+          <WsText size="label" tone="quiet">
+            {t('cashier:correct.newAmountHelp')}
+          </WsText>
         </div>
 
         {parsedAmount > 0 ? (
@@ -172,6 +174,7 @@ export function CorrectPaymentDialog({
                 <WsTextInput
                   ariaLabel={t('cashier:correct.newReferenceLabel')}
                   maxLength={120}
+                  placeholder={t('cashier:correct.referencePlaceholder')}
                   value={newReference}
                   onChange={setNewReference}
                 />

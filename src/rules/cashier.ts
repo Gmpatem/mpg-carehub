@@ -309,6 +309,59 @@ export function computeChangeDue(
   return amountGiven - amountToApply
 }
 
+export interface PaymentPlan {
+  /** What will be saved. */
+  amount: number
+  problem: 'no_amount' | 'above_balance' | null
+  /** Cash received minus the amount; below zero is still short. */
+  change: number | null
+  balanceAfter: number
+}
+
+/**
+ * What a payment does to a bill before it is saved. Only someone in a bed may
+ * pay more than the balance, as a deposit.
+ */
+export function planPayment(input: {
+  balance: number
+  /** Null pays the whole balance. */
+  typedAmount: number | null
+  cashReceived: number | null
+  mayPayAhead: boolean
+}): PaymentPlan {
+  const amount = input.typedAmount ?? Math.max(0, input.balance)
+  return {
+    amount,
+    problem:
+      amount <= 0
+        ? 'no_amount'
+        : !input.mayPayAhead && amount > input.balance
+          ? 'above_balance'
+          : null,
+    change:
+      input.cashReceived === null
+        ? null
+        : computeChangeDue(amount, input.cashReceived),
+    balanceAfter: input.balance - amount,
+  }
+}
+
+const MINUTE_MS = 60_000
+
+/** How long a request to a phone has been waiting, and what that allows. */
+export function paymentRequestAge(
+  askedAt: string,
+  now: Date,
+): {
+  /** Under 5 minutes: wait before paying another way. */
+  justSent: boolean
+  /** After 10 minutes a second request may be sent. */
+  mayReplace: boolean
+} {
+  const age = now.getTime() - Date.parse(askedAt)
+  return { justSent: age < 5 * MINUTE_MS, mayReplace: age >= 10 * MINUTE_MS }
+}
+
 export interface ClosingCandidatePayment {
   id: string
   kind: 'payment' | 'deposit' | 'refund' | 'correction'

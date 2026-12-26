@@ -10,7 +10,7 @@ import { readPersonDraft, savePersonDraft } from '@/db/drafts'
 import type { PatientRecord } from '@/db/types'
 import { findSharedPhonePatient } from '@/db/patients'
 import { SharedPhoneRemark } from '@/features/patients/SharedPhoneRemark'
-import { updatePatientOp } from '@/features/patients/patientOps'
+import { updatePatientOp } from '@/sync/patientOps'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { ageFromBirthDate, birthDateFromAge } from '@/rules/patients'
 

@@ -23,6 +23,8 @@ export interface PopupProps {
   footer?: React.ReactNode
   /** Optional left footer content (e.g. Discard draft link or total summary). */
   footerStart?: React.ReactNode
+  /** A quiet link between the two, such as Discard draft. */
+  footerCenter?: React.ReactNode
   /** The main button fills the footer beside one small button (slips). */
   wideMain?: boolean
   /** Scroll body or let custom split layout manage its own scroll areas. */
@@ -44,6 +46,11 @@ const SIZE_CLASSES: Record<PopupSize, string> = {
 }
 
 const popupStack: string[] = []
+
+/** True while a pop-up is on top, so the page behind leaves its keys alone. */
+export function isPopupOpen(): boolean {
+  return popupStack.length > 0
+}
 
 function getFocusable(root: HTMLElement): HTMLElement[] {
   const selector = [
@@ -77,6 +84,7 @@ export function Popup({
   onScan,
   footer,
   footerStart,
+  footerCenter,
   wideMain = false,
   bodyScroll = true,
   bodyClassName,
@@ -233,6 +241,7 @@ export function Popup({
         {footer || footerStart ? (
           <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4 [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:px-6">
             <div className="flex min-w-0 items-center gap-2">{footerStart}</div>
+            {footerCenter}
             <div
               className={cn(
                 'flex flex-wrap items-center justify-end gap-2',

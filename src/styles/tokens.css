@@ -163,6 +163,18 @@
   /* Spacing & Workspace layout */
   --gap-workspace: 18px;
   --high-menu-frontline: 45px;
+  --size-menu-icon: 18px;
+  --high-panel-head: 70px;
+  --high-fold: 54px;
+  --wide-bill-search: 214px;
+  --high-panel-foot: 57px;
+  --high-search: 43px;
+  --high-qty: 34px;
+  --wide-qty: 84px;
+  --cols-qty: 26px 1fr 26px;
+  --high-cash: 62px;
+  --high-method: 67px;
+  --high-row-queue: 86px;
   --high-row-patient: 51px;
   --wide-bell-panel: 380px;
   --high-bell-panel: 480px;

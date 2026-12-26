@@ -191,7 +191,6 @@ export function PatientsWorkspace({
         <Button
           type="button"
           variant="main"
-          size="sm"
           shortcut="F2"
           onClick={() => openNewPatient()}
         >
@@ -223,16 +222,7 @@ export function PatientsWorkspace({
         goTo(`cashier/bill/${existing.id}`)
         return
       }
-      goTo(`cashier/bill/${crypto.randomUUID()}`, {
-        state: {
-          pendingVisit: {
-            patient_id: patient.id,
-            is_walk_in: false,
-            buyer_name: null,
-            is_emergency: false,
-          },
-        },
-      })
+      goTo('cashier/new', { state: { newBillPatientId: patient.id } })
     })
   }
 

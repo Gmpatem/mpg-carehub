@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type * as React from 'react'
-import { ChevronDown, ChevronRight } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { cn } from '@/lib/cn'
 
 export interface FoldProps {
   title: string
-  /** Optional quiet summary or count aligned right before the chevron. */
+  /** Small picture before the title. */
+  icon?: React.ReactNode
+  /** Quiet count beside the title. */
   summary?: React.ReactNode
   defaultOpen?: boolean
   open?: boolean
@@ -17,6 +19,7 @@ export interface FoldProps {
 
 export function Fold({
   title,
+  icon,
   summary,
   defaultOpen = false,
   open: controlledOpen,
@@ -38,33 +41,28 @@ export function Fold({
     <div
       data-slot="fold"
       data-open={isOpen ? 'true' : 'false'}
-      className={cn('border-t border-line-soft', className)}
+      className={cn('border-t border-line', className)}
     >
       <button
         type="button"
         aria-expanded={isOpen}
         onClick={toggle}
-        className="flex min-h-control w-full items-center justify-between gap-2 px-1 py-2 text-left text-table font-semibold text-ink outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-[-2px]"
+        className="flex min-h-fold w-full items-center gap-2 text-left text-table font-semibold text-main-dark outline-none hover:bg-page focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-[-2px]"
       >
-        <span className="flex min-w-0 items-center gap-1.5">
-          {isOpen ? (
-            <ChevronDown
-              className="h-4 w-4 shrink-0 text-ink-quiet"
-              aria-hidden
-            />
-          ) : (
-            <ChevronRight
-              className="h-4 w-4 shrink-0 text-ink-quiet"
-              aria-hidden
-            />
-          )}
-          <span className="truncate">{title}</span>
-        </span>
+        {icon}
+        <span className="truncate">{title}</span>
         {summary ? (
-          <span className="shrink-0 text-label font-normal text-ink-quiet tabular-nums">
+          <span className="ml-3 shrink-0 font-normal text-ink-quiet tabular-nums">
             {summary}
           </span>
         ) : null}
+        <ChevronDown
+          className={cn(
+            'mr-1 ml-auto h-4 w-4 shrink-0 text-ink-quiet',
+            isOpen && 'rotate-180',
+          )}
+          aria-hidden
+        />
       </button>
       {isOpen ? (
         <div className={cn('pb-3', contentClassName)}>{children}</div>

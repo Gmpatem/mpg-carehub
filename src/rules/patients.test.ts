@@ -10,6 +10,7 @@ import {
   normalizePatientSearchText,
   normalizePhoneDigits,
   tokenizePatientSearchQuery,
+  checkNewPatient,
 } from '@/rules/patients'
 
 describe('patient rules (Stage 3 Step 9)', () => {
@@ -149,5 +150,22 @@ describe('patient rules (Stage 3 Step 9)', () => {
         { fullName: 'Someone Else', phone: '670000142' },
       ),
     ).toBe(true)
+  })
+})
+
+describe('checkNewPatient', () => {
+  it('asks for name, sex and age', () => {
+    expect(checkNewPatient({ fullName: ' ', sex: '', age: '' })).toEqual({
+      fullName: 'missing',
+      sex: 'missing',
+      age: 'missing',
+    })
+  })
+
+  it('refuses an age that is not a whole number up to 120', () => {
+    const base = { fullName: 'Ana Tabi', sex: 'female' }
+    expect(checkNewPatient({ ...base, age: '3a' }).age).toBe('invalid')
+    expect(checkNewPatient({ ...base, age: '121' }).age).toBe('invalid')
+    expect(checkNewPatient({ ...base, age: ' 29 ' })).toEqual({})
   })
 })
