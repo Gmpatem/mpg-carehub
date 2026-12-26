@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import {
+  chooseLanguage,
   completeBrowserOnboarding,
   createE2eHospital,
   createSolidPngDataUrl,
@@ -69,7 +70,8 @@ test('gallery and app shell match baseline screenshots', async ({ page }) => {
       })
     }
 
-    await page.getByRole('radio', { name: 'Français' }).click()
+    await chooseLanguage(page, 'Français')
+    await page.keyboard.press('Escape')
     await expect(page.getByRole('heading', { name: 'Caisse' })).toBeVisible()
     if (process.env.CI) {
       await expect(page).toHaveScreenshot('shell-palm-valley-fr-1366.png', {

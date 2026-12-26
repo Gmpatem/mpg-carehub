@@ -6,8 +6,6 @@
   "searchPlaceholder": "Rechercher nom, numéro, téléphone ou numéro de reçu...",
   "printBlankForms": "Imprimer formulaires vierges",
   "noSearchMatches": "Aucun patient ni reçu ne correspond à « {{query}} ».",
-  "openBill": "Ouvrir la facture",
-  "discardDraft": "Supprimer",
   "queue": {
     "nothingWaits": "Rien n'attend. Le nouveau travail arrive ici automatiquement.",
     "backToList": "Retour à la liste",
@@ -17,9 +15,6 @@
   },
   "columns": {
     "patient": "Patient",
-    "paid": "Payé",
-    "balance": "Solde",
-    "status": "Statut",
     "item": "Élément",
     "qty": "Qté",
     "unitPrice": "Prix unit.",

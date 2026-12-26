@@ -8,7 +8,7 @@ import {
   type ModuleSettings,
 } from '@/config/hospital'
 import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
-import type { ClinicRecord } from '@/db/types'
+import type { ClinicRecord, VisitTotalsRecord } from '@/db/types'
 import { hospitalDayRangeUtcIso } from '@/lib/format'
 import { isWalkInVisibleInLists } from '@/rules/cashier'
 
@@ -175,6 +175,9 @@ export function useOpenIssuesBadgeCount(
   return count ?? 0
 }
 
+/** How many of the newest bills are read before the badge reads them all. */
+const BADGE_FIRST_LOOK = 200
+
 export function useWaitingBillsBadgeCount(
   code: string,
   clinicId: string,
@@ -192,39 +195,31 @@ export function useWaitingBillsBadgeCount(
       new Date(now.getTime() - 86_400_000),
       timeZone,
     )
-    const totals = await db.visit_totals
-      .where('[clinic_id+last_activity_at]')
-      .between([clinicId, yesterdayStartIso], [clinicId, endIso], true, true)
-      .reverse()
-      .toArray()
-    if (totals.length === 0) return 0
-    const candidateTotals = totals.filter(
-      (t) => t.missing_prices > 0 || t.balance > 0,
-    )
-    if (candidateTotals.length === 0) return 0
-    const visitsRaw = await db.visits.bulkGet(
-      candidateTotals.map((t) => t.visit_id),
-    )
-    let waiting = 0
-    for (let i = 0; i < candidateTotals.length; i += 1) {
-      const t = candidateTotals[i]!
-      const v = visitsRaw[i]
-      if (!v) continue
-      const isToday = t.last_activity_at >= startIso
-      if (!isToday) {
-        if (!(
-          v.is_walk_in &&
-          t.paid <= 0 &&
-          isWalkInVisibleInLists(v, t.paid, now, timeZone)
-        )) {
-          continue
-        }
-      } else if (!isWalkInVisibleInLists(v, t.paid, now, timeZone)) {
-        continue
+    const countWaiting = async (candidates: VisitTotalsRecord[]) => {
+      if (candidates.length === 0) return 0
+      const visits = await db.visits.bulkGet(candidates.map((t) => t.visit_id))
+      let waiting = 0
+      for (let i = 0; i < candidates.length; i += 1) {
+        const t = candidates[i]!
+        const v = visits[i]
+        if (!v || !isWalkInVisibleInLists(v, t.paid, now, timeZone)) continue
+        const isToday = t.last_activity_at >= startIso
+        if (!isToday && !(v.is_walk_in && t.paid <= 0)) continue
+        waiting += 1
       }
-      waiting += 1
+      return waiting
     }
-    return waiting
+    const unpaidNewestFirst = () =>
+      db.visit_totals
+        .where('[clinic_id+last_activity_at]')
+        .between([clinicId, yesterdayStartIso], [clinicId, endIso], true, true)
+        .reverse()
+        .filter((t) => t.missing_prices > 0 || t.balance > 0)
+    // The menu shows "99+" from 100 on, so a busy day needs no exact count.
+    const newest = await unpaidNewestFirst().limit(BADGE_FIRST_LOOK).toArray()
+    const waiting = await countWaiting(newest)
+    if (waiting > 99 || newest.length < BADGE_FIRST_LOOK) return waiting
+    return await countWaiting(await unpaidNewestFirst().toArray())
   }, [normalized, valid, clinicId, timeZone])
   return count ?? 0
 }

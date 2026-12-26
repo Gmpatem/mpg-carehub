@@ -261,3 +261,37 @@ Started from `origin/new-layout` (`8d53547`) with `origin/docs/cashier-look` (`1
   5. `ReceivePaymentPanel.tsx` & `button.tsx`: added `w-full max-w-full overflow-hidden` + `min-w-0 truncate` (and `shrink-0` on `<kbd>`) so long `Next bill: <name>` labels never overflow the button.
   - **Measured timings (`cashier-look.spec.ts`):** select 40-row bill **`98 ms`**, open New bill pop-up **`103 ms`**.
   - **Remaining differences vs. approved pictures:** `PatientNewView`, `EditPatientDialog`, `AdmitView`, `DischargeView`, and the office `To receive` pop-up still keep their existing proven forms inside the new shell/tokens; `Patients` left list shows `visit_totals` balance without live room charges until opening `Admitted`.
+
+## The 23 numbers of the final round (branch `claude/project-thread-3bpru8`)
+
+- **Part A (1 to 15)** done. New migrations only, no old one was changed.
+- **Part B (16 to 20)** done: New patient, Edit patient, Admit, Discharge and Receive cash follow the approved pictures.
+- **21. Where the old functions are now**
+
+| Old page | Old action, warning or check | Where it is now |
+| --- | --- | --- |
+| BillView | Add an item by search or scan, quantity, remove | `BillLinesEditor`, `useBillLineEditing`, `useBillScan` |
+| BillView | Out of stock question | `InsufficientStockPopup` (a scanned box is in the hand, so it is not asked) |
+| BillView | Missing price, set the price | `SetMissingPricePopup`, payment stays blocked until then |
+| BillView | Cancel an item with a reason, returned drugs | `CancelItemPopup` |
+| BillView | Buyer name, walk-in must be paid in full | `NewBillPopup`, `BillDetailsPanel`, `PaymentForm` |
+| BillView | Older debt, open that bill | `BillDetailsPanel` (Older debt, View debt) |
+| BillView | Payments, refund, correct, print again | `BillPaymentHistory`, `RefundPaymentDialog`, `CorrectPaymentDialog` |
+| BillView | Admit, change bed, discharge, undo discharge | `AdmitPatientPopup`, `ChangeBedDialog`, `DischargePatientPopup`, `UndoDischargePopup` |
+| BillView | Unknown patient, add details later | `IdentifyPatientPopup` |
+| BillView | Print bill, pay later | `CashierBill`, `ReceivePaymentPanel` |
+| BillView | Mobile money: request, waiting, answer, pay another way, type by hand | `PaymentWaitingView`, `PaymentForm`, `useMobileRequests` |
+| CashierHomeView | To pay, paid today, search with receipts, earlier visits | `BillingQueuePanel` |
+| CashierHomeView | Unfinished bill, open or discard | `UnfinishedBillPopup`, `DiscardDraftPopup` |
+| CashierHomeView | Waiting, Late, Not saved, Price needed, Emergency, Walk-in labels | `BillingQueuePanel`, `CashierBill` |
+| TakePaymentDialog | Method, amount, part payment, cash given, change, still short, reference | `PaymentForm` |
+| TakePaymentDialog | Taken earlier, on paper | `PaymentEarlierPopup` |
+| PaymentSavedDialog | Print again, new bill, next bill | `PaymentSavedView` |
+| PatientListView | Search, new patients of others, balance, show more | `PatientsListPanel` |
+| PatientDetailView | Details, visits, payments, open bill, new bill, edit, admitted place | `PatientRecordPanel`, `EditPatientDialog` |
+| PatientNewView | Similar name or same phone, open that record, register anyway | `NewPatientPopup` |
+| PatientNewView | Number to write in the hospital book | message after saving, and the record itself |
+| PatientNewView | Emergency, open bill now | Emergency button in Cashier (`EmergencyBillPopup`), no patient is needed first |
+
+- **22.** The balance on the bill, in the queue, in Patients and in Admitted comes from the same calculation, room charges up to now included.
+- **Speed.** On the very large hospital (364,000 rows, processor slowed four times) saving sometimes froze for seconds: the number beside Cashier in the menu read every unpaid bill of two days. It now stops at the newest 200 (the menu shows 99+). `stage2b-perf` now waits for the measured moment instead of searching the whole page by role, because on the slowed processor that search was counted as the app's time. The limits are unchanged. The wait for the first download is longer (300 seconds), it was never a measured limit.

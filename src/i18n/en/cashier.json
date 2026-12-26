@@ -6,8 +6,6 @@
   "searchPlaceholder": "Search patient name, number, phone, or receipt number...",
   "printBlankForms": "Print blank forms",
   "noSearchMatches": "No patients or receipts match \"{{query}}\".",
-  "openBill": "Open bill",
-  "discardDraft": "Discard",
   "queue": {
     "nothingWaits": "Nothing waits. New work comes here by itself.",
     "backToList": "Back to the list",
@@ -17,9 +15,6 @@
   },
   "columns": {
     "patient": "Patient",
-    "paid": "Paid",
-    "balance": "Balance",
-    "status": "Status",
     "item": "Item",
     "qty": "Qty",
     "unitPrice": "Unit price",

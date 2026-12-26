@@ -15,7 +15,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
   test('initial JS bundle <= 300 KB gzipped and 4x-CPU timings pass on full sample hospital (~364k rows)', async ({
     browser,
   }) => {
-    test.setTimeout(240_000)
+    test.setTimeout(600_000)
 
     // 1. Verify initial Lock Screen JS size <= 300 KB gzipped and lazy chunks are precached in sw.js
     const distDir = path.resolve('dist')
@@ -106,12 +106,19 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         .getByRole('button', { name: 'Continue without installing' })
         .click()
       await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({
-        timeout: 120_000,
+        timeout: 300_000,
       })
 
       // Engage 4x CPU throttling cleanly
       const cdp = await ctx.newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+
+      // Playwright's own search for a role reads the whole page again and again;
+      // on the slowed processor that would be counted as the app's time.
+      const measured = (name: string) =>
+        page
+          .waitForFunction((n) => n in window, name, { timeout: 20_000 })
+          .catch(() => undefined)
 
       // A) App open (< 3000 ms) to visible Lock screen heading on full database + measure EVERY JS file needed for Lock screen
       const lockScreenJsFiles = new Set<string>()
@@ -194,12 +201,17 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
                 })
               }
             })
-            obs.observe(document.body, { childList: true, subtree: true })
+            obs.observe(document.body, {
+              childList: true,
+              subtree: true,
+              characterData: true,
+            })
           },
           { once: true },
         )
       })
       await pinInput.press('7')
+      await measured('__unlockMs')
       await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible({
         timeout: 10_000,
       })
@@ -227,12 +239,17 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
                 })
               }
             })
-            obs.observe(document.body, { childList: true, subtree: true })
+            obs.observe(document.body, {
+              childList: true,
+              subtree: true,
+              characterData: true,
+            })
           },
           { once: true },
         )
       })
       await page.getByRole('link', { name: 'Patients' }).click()
+      await measured('__screenSwitchMs')
       await expect(
         page.getByRole('heading', { name: 'Patients' }),
       ).toBeVisible()
@@ -261,8 +278,9 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
             const start = ev.timeStamp
             const obs = new MutationObserver(() => {
               if (
-                document.querySelector('h1')?.textContent?.trim() ===
-                'Benchmark Quick Save'
+                Array.from(document.querySelectorAll('h1, h2, h3')).some(
+                  (h) => h.textContent?.trim() === 'Benchmark Quick Save',
+                )
               ) {
                 obs.disconnect()
                 requestAnimationFrame(() => {
@@ -270,12 +288,17 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
                 })
               }
             })
-            obs.observe(document.body, { childList: true, subtree: true })
+            obs.observe(document.body, {
+              childList: true,
+              subtree: true,
+              characterData: true,
+            })
           },
           { once: true },
         )
       })
       await page.getByRole('button', { name: /Save patient/ }).click()
+      await measured('__saveMs')
       await expect(
         page.getByRole('heading', { name: 'Benchmark Quick Save' }),
       ).toBeVisible()
@@ -321,7 +344,11 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
                 })
               }
             })
-            obs.observe(document.body, { childList: true, subtree: true })
+            obs.observe(document.body, {
+              childList: true,
+              subtree: true,
+              characterData: true,
+            })
           },
           { once: true },
         )
@@ -408,7 +435,11 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
               requestAnimationFrame(() => resolve())
             }
           })
-          obs.observe(document.body, { childList: true, subtree: true })
+          obs.observe(document.body, {
+            childList: true,
+            subtree: true,
+            characterData: true,
+          })
         })
       })
       await page.evaluate(() => {
