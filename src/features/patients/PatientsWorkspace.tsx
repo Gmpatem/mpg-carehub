@@ -295,6 +295,12 @@ export function PatientsWorkspace({
               replace: true,
               state: { initialPatient: saved } satisfies PatientsLocationState,
             })
+            appFeedback.showToast({
+              message: t('patients:savedNewToast', {
+                name: saved.full_name,
+                number: saved.patient_number,
+              }),
+            })
           }}
           onUseExisting={(id) => goTo(`patients/${id}`, { replace: true })}
         />

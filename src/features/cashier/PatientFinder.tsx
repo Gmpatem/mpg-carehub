@@ -38,7 +38,12 @@ export function PatientFinder({
   const { t, i18n } = useTranslation(['cashier', 'patients'])
   const { numberSexAgeLine } = usePatientLines(timeZone)
   const [query, setQuery] = useState('')
-  const choices = usePatientChoices(hospitalCode, query, limit, excludeId)
+  const { choices, resolvedQuery } = usePatientChoices(
+    hospitalCode,
+    query,
+    limit,
+    excludeId,
+  )
 
   return (
     <>
@@ -52,8 +57,9 @@ export function PatientFinder({
         clearLabel={t('cashier:ws.clearSearch')}
         onChange={setQuery}
         onClear={() => setQuery('')}
+        resultsQuery={resolvedQuery === query.trim() ? query : ''}
         onEnter={() => {
-          if (query.trim() && choices?.[0]) onPick(choices[0].patient)
+          if (choices?.[0]) onPick(choices[0].patient)
         }}
       />
       {choices && choices.length === 0 && query.trim() ? (

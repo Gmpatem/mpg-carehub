@@ -2,7 +2,22 @@
   "title": "Design system gallery",
   "subtitle": "Every shared component in every state, language, and hospital colour.",
   "controls": {
-    "colourLabel": "Hospital colour",
+    "selectLabel": "Room category",
+    "selectPlaceholder": "Choose a room",
+    "selectOption1": "General ward",
+    "selectOption2": "Private room",
+    "checkboxLabel": "Emergency visit",
+    "switchLabel": "Sound after a scan",
+    "radioOption1": "Charge per night",
+    "radioOption2": "Charge per day",
+    "progressLabel": "Downloading hospital data",
+    "tabsLabel": "Sections",
+    "tabOne": "Services",
+    "tabTwo": "Drugs",
+    "tabThree": "Prices and stock",
+    "quantityLabel": "Draft quantity",
+    "quantityStaticLabel": "Saved quantity",
+    "colourLabel": "Colour",
     "languageLabel": "Language"
   },
   "sections": {
@@ -54,23 +69,6 @@
     "searchSample2Meta": "Consultation",
     "searchSample3Name": "Amoxicillin 500 mg",
     "searchSample3Meta": "Out of stock"
-  },
-  "controls": {
-    "selectLabel": "Room category",
-    "selectPlaceholder": "Choose a room",
-    "selectOption1": "General ward",
-    "selectOption2": "Private room",
-    "checkboxLabel": "Emergency visit",
-    "switchLabel": "Sound after a scan",
-    "radioOption1": "Charge per night",
-    "radioOption2": "Charge per day",
-    "progressLabel": "Downloading hospital data",
-    "tabsLabel": "Sections",
-    "tabOne": "Services",
-    "tabTwo": "Drugs",
-    "tabThree": "Prices and stock",
-    "quantityLabel": "Draft quantity",
-    "quantityStaticLabel": "Saved quantity"
   },
   "money": {
     "zeroDecimalsLabel": "Whole-unit currency",

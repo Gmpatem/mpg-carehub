@@ -10,6 +10,9 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:4173',
     trace: 'on-first-retry',
+    // A button that is not there fails at once, with a picture of the page.
+    actionTimeout: 15_000,
+    screenshot: 'only-on-failure',
   },
   projects: [
     {

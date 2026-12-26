@@ -281,7 +281,7 @@ test.describe('New Layout end-to-end walkthrough and screenshots', () => {
         .toBe(false)
 
       // 8. Check Director phone notification bell & menu drawer
-      await expect(pDir.getByText(/Approval undone/i)).toBeVisible({
+      await expect(pDir.getByText(/Linda Kome is switched off/i)).toBeVisible({
         timeout: 5_000,
       })
       await pDir.getByRole('button', { name: 'Notifications' }).click()

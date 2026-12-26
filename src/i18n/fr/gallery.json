@@ -2,7 +2,22 @@
   "title": "Galerie du système de design",
   "subtitle": "Chaque composant partagé dans chaque état, langue et couleur d'hôpital.",
   "controls": {
-    "colourLabel": "Couleur de l'hôpital",
+    "selectLabel": "Type de chambre",
+    "selectPlaceholder": "Choisir une chambre",
+    "selectOption1": "Salle commune",
+    "selectOption2": "Chambre privée",
+    "checkboxLabel": "Visite d'urgence",
+    "switchLabel": "Son après un scan",
+    "radioOption1": "Facturer par nuit",
+    "radioOption2": "Facturer par jour",
+    "progressLabel": "Téléchargement des données de l'hôpital",
+    "tabsLabel": "Sections",
+    "tabOne": "Services",
+    "tabTwo": "Médicaments",
+    "tabThree": "Prix et stock",
+    "quantityLabel": "Quantité brouillon",
+    "quantityStaticLabel": "Quantité enregistrée",
+    "colourLabel": "Couleur",
     "languageLabel": "Langue"
   },
   "sections": {
@@ -54,23 +69,6 @@
     "searchSample2Meta": "Consultation",
     "searchSample3Name": "Amoxicilline 500 mg",
     "searchSample3Meta": "Rupture de stock"
-  },
-  "controls": {
-    "selectLabel": "Type de chambre",
-    "selectPlaceholder": "Choisir une chambre",
-    "selectOption1": "Salle commune",
-    "selectOption2": "Chambre privée",
-    "checkboxLabel": "Visite d'urgence",
-    "switchLabel": "Son après un scan",
-    "radioOption1": "Facturer par nuit",
-    "radioOption2": "Facturer par jour",
-    "progressLabel": "Téléchargement des données de l'hôpital",
-    "tabsLabel": "Sections",
-    "tabOne": "Services",
-    "tabTwo": "Médicaments",
-    "tabThree": "Prix et stock",
-    "quantityLabel": "Quantité brouillon",
-    "quantityStaticLabel": "Quantité enregistrée"
   },
   "money": {
     "zeroDecimalsLabel": "Devise sans centimes",

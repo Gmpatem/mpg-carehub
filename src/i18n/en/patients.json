@@ -268,5 +268,6 @@
     "save": "Save changes",
     "remoteApplied": "The new values are in the fields you did not change. Check before saving."
   },
-  "sharedPhoneHint": "Continue if both patients share this number."
+  "sharedPhoneHint": "Continue if both patients share this number.",
+  "savedNewToast": "{{name}} saved. Write {{number}} in the patient's hospital book."
 }

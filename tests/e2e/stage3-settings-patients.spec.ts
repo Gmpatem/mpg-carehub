@@ -2,6 +2,9 @@ import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
 import {
+  chooseLanguage,
+  openSettings,
+  closePatientRecord,
   completeBrowserOnboarding,
   createE2eHospital,
   deleteE2eHospital,
@@ -59,7 +62,7 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       })
 
       // 1. Settings -> Hospital: edit address & colour Blue offline, leave/return keeps draft, Save, reconnect uploads brand-files
-      await p1.getByRole('link', { name: 'Settings' }).click()
+      await openSettings(p1)
       await expect(p1).toHaveURL(new RegExp(`/h/${code}/settings/hospital`))
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '01-settings-hospital-en.png'),
@@ -69,7 +72,7 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       await p1.getByRole('radio', { name: 'Blue' }).click()
 
       // Switch tab triggers unsaved check ("Do not save" stays/leaves cleanly -> go back & confirm draft kept if stayed)
-      await p1.getByRole('radio', { name: 'About' }).click()
+      await p1.getByRole('button', { name: 'About' }).click()
       await expect(p1.getByText('Save your changes?')).toBeVisible()
       await p1.getByRole('button', { name: /Cancel|Go back/ }).click()
       await expect(p1.getByLabel('Address')).toHaveValue('Rue Joffre, Douala')
@@ -80,7 +83,7 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
 
       await ctx1.setOffline(false)
       await p1.evaluate(() => window.dispatchEvent(new Event('online')))
-      await expect(p1.getByRole('button', { name: /^Online\./ })).toBeVisible({
+      await expect(p1.getByRole('button', { name: /^Online/ })).toBeVisible({
         timeout: 20_000,
       })
       await expect
@@ -94,12 +97,12 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       // Reset colour back to teal for clean screenshots
       await p1.getByRole('radio', { name: 'Teal' }).click()
       await p1.getByRole('button', { name: 'Save', exact: true }).click()
-      await expect(p1.getByRole('button', { name: /^Online\./ })).toBeVisible({
+      await expect(p1.getByRole('button', { name: /^Online/ })).toBeVisible({
         timeout: 15_000,
       })
 
       // 2. Staff: single Admin notice, create Daniel Ashu with OTP, deactivate & activate again
-      await p1.getByRole('radio', { name: 'Staff' }).click()
+      await openSettings(p1, 'Staff')
       await expect(p1.getByText(/Add a second Admin/i)).toBeVisible()
       await p1.getByRole('button', { name: 'Add staff member' }).first().click()
       await p1.getByLabel('Full name').fill('Daniel Ashu')
@@ -115,7 +118,7 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '02-settings-staff-otp-en.png'),
       })
-      await p1.getByRole('button', { name: 'Close' }).click()
+      await p1.getByRole('button', { name: 'Close' }).first().click()
 
       // Open Daniel -> Deactivate -> Edit reopened -> Activate again gives fresh OTP
       await p1
@@ -145,13 +148,13 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       await expect(p1.getByText(/^[a-z]+-\d{4}-[a-z]+$/)).toBeVisible({
         timeout: 15_000,
       })
-      await p1.getByRole('button', { name: 'Close' }).click()
+      await p1.getByRole('button', { name: 'Close' }).first().click()
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '03-settings-staff-en.png'),
       })
 
       // 3. Services: empty price shows Price needed, set price, Stop using & Undo
-      await p1.getByRole('radio', { name: 'Services' }).click()
+      await openSettings(p1, 'Services')
       const svcName = p1
         .locator('table tbody tr')
         .last()
@@ -173,7 +176,7 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       })
 
       // 4. Drugs -> tick Paracetamol -> Prices and stock -> Product -> Add barcode via simulated scan
-      await p1.getByRole('radio', { name: 'Drugs' }).click()
+      await openSettings(p1, 'Drugs')
       await p1.getByLabel('Find a drug').fill('Paracetamol')
       const paracetamolRow = p1
         .locator('tr', { hasText: 'Paracetamol' })
@@ -184,7 +187,7 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
         path: path.join(SCREENSHOT_DIR, '05-settings-drugs-en.png'),
       })
 
-      await p1.getByRole('radio', { name: 'Prices and stock' }).click()
+      await openSettings(p1, 'Prices')
       await expect(
         p1.getByRole('columnheader', { name: 'Pack of' }),
       ).toBeVisible({ timeout: 10_000 })
@@ -255,13 +258,12 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
 
       // Wait for product & barcode sync to finish
       await p1.evaluate(() => window.dispatchEvent(new Event('online')))
-      await expect(p1.getByRole('button', { name: /^Online\./ })).toBeVisible({
+      await expect(p1.getByRole('button', { name: /^Online/ })).toBeVisible({
         timeout: 15_000,
       })
 
       // 5. Computers: Change Cashier 1 -> Cashier Desk & confirm p2 follows without reload; Test scanner works & slow/no-enter
-      await p1.getByRole('link', { name: 'Settings' }).click()
-      await p1.getByRole('radio', { name: 'Computers' }).click()
+      await openSettings(p1, 'Computers')
       await expect(p1.getByText('Office 1, this computer')).toBeVisible({
         timeout: 10_000,
       })
@@ -291,13 +293,14 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       })
       await expect(p1.getByText('Your scanner works.')).toBeVisible()
       await expect(p1.getByText(/Paracetamol/)).toBeVisible()
-      await p1.getByRole('button', { name: 'Close' }).click()
+      await p1.getByRole('button', { name: 'Close' }).first().click()
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '08-settings-computers-en.png'),
       })
 
       // 6. About EN & FR
-      await p1.getByRole('radio', { name: 'About' }).click()
+      await openSettings(p1, 'Hospital')
+      await p1.getByRole('button', { name: 'About' }).click()
       await expect(
         p1.getByText('This app is not the medical record'),
       ).toBeVisible()
@@ -306,21 +309,21 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
         path: path.join(SCREENSHOT_DIR, '09-settings-about-en.png'),
       })
 
-      await p1.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(p1, 'Français')
       await expect(
         p1.getByText("Cette application n'est pas le dossier médical"),
       ).toBeVisible()
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '09-settings-about-fr.png'),
       })
-      await p1.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(p1, 'English')
 
       // 7. Patients: list, F2 -> New patient, Anywhere-else scan preserves typing, duplicate check, profile & Edit details + FR screenshots
       await p1.getByRole('link', { name: 'Patients' }).click()
       await expect(p1.getByRole('heading', { name: 'Patients' })).toBeVisible()
 
       // Scan on Patients search keeps typed value and shows ScanResult notice
-      const patientSearch = p1.getByPlaceholder('Number, name or phone')
+      const patientSearch = p1.getByPlaceholder('Name, patient number or phone')
       await patientSearch.fill('Florence')
       await dispatchPageScan(p1, {
         code: '5901234123457',
@@ -363,21 +366,21 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       await expect(p1.getByText('Molyko, Buea')).toBeVisible()
 
       // New patient duplicate match + Patients list screenshots in EN & FR
-      await p1.getByRole('button', { name: 'Back to Patients' }).click()
-      await expect(p1.getByText('Florence Mokube Enanga')).toBeVisible()
+      await closePatientRecord(p1)
+      await expect(p1.getByText('Florence Mokube Enanga').first()).toBeVisible()
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '12-patients-list-en.png'),
       })
-      await p1.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(p1, 'Français')
       await expect(p1.getByRole('heading', { name: 'Patients' })).toBeVisible()
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '12-patients-list-fr.png'),
       })
-      await p1.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(p1, 'English')
 
       await p1.getByRole('button', { name: /New patient/ }).click()
       await p1.getByLabel('Full name').fill('Florence Enanga')
-      await expect(p1.getByText('Is this the same person?')).toBeVisible({
+      await expect(p1.getByText('Possible duplicate found')).toBeVisible({
         timeout: 10_000,
       })
       await p1.screenshot({

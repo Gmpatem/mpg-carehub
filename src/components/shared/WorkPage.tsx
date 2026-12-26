@@ -33,7 +33,7 @@ export function WorkPage({
     <section
       data-slot="work-page"
       className={cn(
-        'flex min-h-0 w-full max-w-content flex-1 flex-col gap-4 animate-page',
+        '@container flex min-h-0 w-full max-w-content flex-1 flex-col gap-4 animate-page',
         className,
       )}
     >
@@ -57,14 +57,17 @@ export function WorkPage({
 
       {notice ? <div className="shrink-0">{notice}</div> : null}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto md:flex-row md:items-stretch md:overflow-visible">
-        <div className="flex min-w-0 flex-col gap-4 md:min-h-0 md:flex-1">
+      {/* Beside a list there is no room for both: the panel goes below. */}
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto @4xl:flex-row @4xl:items-stretch @4xl:overflow-visible">
+        <div className="flex min-w-0 flex-col gap-4 @4xl:min-h-0 @4xl:flex-1">
           {controls ? <div className="shrink-0">{controls}</div> : null}
-          <div className="md:min-h-0 md:flex-1 md:overflow-y-auto">
+          <div className="@4xl:min-h-0 @4xl:flex-1 @4xl:overflow-y-auto">
             {children}
           </div>
         </div>
-        <div className="w-full shrink-0 md:w-panel">{panel}</div>
+        <div className="w-full shrink-0 @max-4xl:*:w-full! @max-4xl:*:border-t! @max-4xl:*:border-l-0! @4xl:w-panel">
+          {panel}
+        </div>
       </div>
     </section>
   )

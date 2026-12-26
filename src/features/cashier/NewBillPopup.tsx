@@ -291,7 +291,7 @@ export function NewBillPopup({
     hospitalCode,
     clinicId,
     ready: target !== null,
-    onAdd: editing.add,
+    onAdd: (opt) => editing.add(opt, true),
   })
 
   const who = isWalkIn

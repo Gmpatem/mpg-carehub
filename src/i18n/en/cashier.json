@@ -124,7 +124,8 @@
         "visit_not_found": "No internet or the bill has not reached the server yet. Try again in a moment.",
         "missing_device": "This computer is not set up yet.",
         "request_failed": "Could not send the payment request. Try again or type it by hand."
-      }
+      },
+      "waitingBadge": "Waiting for the phone"
     },
     "printBill": "Print bill",
     "addPatientDetails": "Add patient details",

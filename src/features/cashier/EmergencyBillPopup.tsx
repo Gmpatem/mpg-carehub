@@ -121,7 +121,7 @@ export function EmergencyBillPopup({
     hospitalCode,
     clinicId,
     ready: true,
-    onAdd: editing.add,
+    onAdd: (opt) => editing.add(opt, true),
   })
 
   const save = (knownPatientId: string | null) =>

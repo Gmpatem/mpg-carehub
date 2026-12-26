@@ -121,14 +121,6 @@ function SettingsPageContent() {
     leaveGuardRef.current = fn
   }, [])
 
-  const contextValue = useMemo(
-    () => ({
-      setHeaderAction,
-      registerLeaveGuard,
-    }),
-    [registerLeaveGuard],
-  )
-
   const settingsBasePath = hospitalPath(normalizedCode, 'settings')
   const subPath = location.pathname.startsWith(settingsBasePath)
     ? location.pathname.slice(settingsBasePath.length).replace(/^\/+|\/+$/g, '')
@@ -184,6 +176,19 @@ function SettingsPageContent() {
       }
     })
   }
+
+  const selectTabRef = useRef(handleSelectTab)
+  useEffect(() => {
+    selectTabRef.current = handleSelectTab
+  })
+  const contextValue = useMemo(
+    () => ({
+      setHeaderAction,
+      registerLeaveGuard,
+      openAbout: () => selectTabRef.current('about'),
+    }),
+    [registerLeaveGuard],
+  )
 
   const routesNode = (
     <PanelErrorBoundary

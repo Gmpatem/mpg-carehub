@@ -54,6 +54,10 @@ export interface BillingQueuePanelProps {
 /** Used until the first row is on the page and can be measured. */
 const QUEUE_ROW_HEIGHT = 86
 
+/** Nothing on the bill and nothing paid is not the same as Paid. */
+const isEmptyBill = ({ totals }: CashierTodayBillRow) =>
+  totals.total === 0 && totals.paid === 0 && totals.missing_prices === 0
+
 export function BillingQueuePanel({
   currency,
   timeZone,
@@ -168,9 +172,10 @@ export function BillingQueuePanel({
     if (row.has_waiting_payment_request) {
       return {
         tone: 'warn' as const,
-        label: t('cashier:mobileMoney.waitingBadge'),
+        label: t('cashier:bill.mobileMoney.waitingBadge'),
       }
     }
+    if (isEmptyBill(row)) return null
     if (row.totals.balance <= 0) {
       return { tone: 'ok' as const, label: t('cashier:status.paid') }
     }
@@ -472,7 +477,7 @@ export function BillingQueuePanel({
               const name = row.visit.is_walk_in
                 ? row.visit.buyer_name || t('cashier:status.walk_in')
                 : row.patient?.is_unknown_patient
-                  ? t('cashier:unknownPatient')
+                  ? t('cashier:newPatient.unknownPatient')
                   : row.patient?.full_name || row.visit.visit_number
               const refNum =
                 activeTab === 'recent' &&
@@ -505,9 +510,13 @@ export function BillingQueuePanel({
                       tone={row.totals.balance > 0 ? 'ink' : 'quiet'}
                       numeric
                     >
-                      {formatMoney(displayAmount, currency, lang, true)}
+                      {isEmptyBill(row)
+                        ? t('cashier:status.no_items')
+                        : formatMoney(displayAmount, currency, lang, true)}
                     </WsText>
-                    <Status tone={badge.tone} label={badge.label} />
+                    {badge ? (
+                      <Status tone={badge.tone} label={badge.label} />
+                    ) : null}
                   </div>
                 </RowListItem>
               )

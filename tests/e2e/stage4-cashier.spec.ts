@@ -6,6 +6,21 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  addBillItem,
+  closeShift,
+  goToPayment,
+  itemSearchIn,
+  linkBillToPatient,
+  newBillForNewPatient,
+  newBillPopup,
+  openEmergency,
+  openQueueBill,
+  refundPayment,
+  saveEmergency,
+  startWalkInSale,
+  takeCash,
+} from './helpers/cashierUi.js'
 
 test.describe('Stage 4: Cashier end-to-end flows', () => {
   test('regular bill, draft reload recovery, walk-in, emergency move, refund/correct, blank form, and offline close day', async ({
@@ -127,28 +142,16 @@ test.describe('Stage 4: Cashier end-to-end flows', () => {
       await page.getByRole('button', { name: 'Print blank forms' }).click()
       await expect(page.getByText('PAPER BILL / FACTURE PAPIER')).toBeAttached()
 
-      // 3. New bill (F2) -> register patient -> Save and open bill
-      await page.keyboard.press('F2')
-      await expect(
-        page.getByRole('button', { name: /Save and open bill/i }),
-      ).toBeVisible()
-      await page.getByLabel('Full name').fill('Mary Enow')
-      await page.getByLabel(/Phone/i).fill('677112233')
-      await page.getByRole('radio', { name: 'Female' }).click()
-      await page.getByRole('textbox', { name: 'Age' }).fill('32')
-      await page.getByRole('button', { name: /Save and open bill/i }).click()
-
-      await expect(
-        page.getByRole('heading', { name: 'Mary Enow' }),
-      ).toBeVisible({
-        timeout: 15_000,
+      // 3. New bill (F2) -> register patient without leaving it
+      const popup = await newBillForNewPatient(page, {
+        name: 'Mary Enow',
+        phone: '677112233',
+        age: '32',
       })
 
-      // 4. Add Consultation service (draft) -> reload to simulate power cut -> reopen via Unfinished notice
-      const itemSearch = page.getByPlaceholder(/Search services or drugs/i)
-      await itemSearch.fill('General Consultation')
-      await page.getByRole('option', { name: /General Consultation/i }).click()
-      await expect(page.getByText('Unsaved', { exact: true })).toBeVisible()
+      // 4. Add Consultation service (draft) -> reload to simulate power cut -> reopen via the unfinished bill
+      await addBillItem(popup, 'General Consultation')
+      await expect(popup.getByText('Draft saved locally')).toBeVisible()
       // Allow async IndexedDB draft write to settle before simulated power-cut reload
       await page.waitForTimeout(150)
 
@@ -157,35 +160,30 @@ test.describe('Stage 4: Cashier end-to-end flows', () => {
       await page.getByText('Grace Ndi').click()
       await typePin(page, '1234')
 
+      const queue = page.locator('[data-slot="ws-queue"]')
+      const unfinished = queue
+        .getByRole('button')
+        .filter({ hasText: 'Mary Enow' })
+      await expect(unfinished).toBeVisible({ timeout: 15_000 })
+      await expect(unfinished).toContainText('Not finished')
+      await page.keyboard.press('F2')
       await expect(
-        page.getByRole('heading', { name: 'Mary Enow' }),
-      ).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByText('General Consultation')).toBeVisible()
-      await page.getByRole('link', { name: 'Cashier' }).click()
-      await expect(
-        page.getByText(/Unfinished bill for Mary Enow/i),
-      ).toBeVisible({ timeout: 15_000 })
-      await page.getByRole('button', { name: 'Open bill' }).click()
-      await expect(page.getByText('General Consultation')).toBeVisible()
-
-      // 5. Take payment (F4) with cash 10,000 for 5,000 -> change due 5,000 -> Payment saved
-      await page.keyboard.press('F4')
-      await expect(
-        page.getByRole('dialog').getByRole('heading', { name: 'Take payment' }),
+        page.getByRole('heading', { name: 'Unfinished bill' }),
       ).toBeVisible()
-      await page.getByLabel('Cash given').fill('10000')
-      await expect(page.getByText('Change due')).toBeVisible()
-      await page.getByRole('button', { name: 'Save and print receipt' }).click()
+      await page.getByRole('button', { name: 'Continue bill' }).click()
+      await expect(
+        newBillPopup(page).getByText('General Consultation').first(),
+      ).toBeVisible()
+      await expect(
+        newBillPopup(page).getByText('Mary Enow').first(),
+      ).toBeVisible()
 
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 10_000,
-      })
+      // 5. Take payment (F4) with cash 10,000 for 5,000 -> change 5,000 -> Payment saved
+      await goToPayment(page)
+      await page.getByLabel('Cash received').fill('10000')
+      await expect(page.getByText('Change to give')).toBeVisible()
+      await takeCash(page, '10000')
       await expect(page.getByText(/Receipt C1-00001/)).toBeVisible()
-
-      // Close Payment saved -> back to Bill -> check Refund works on C1-00001
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await expect(page.getByText('Mary Enow')).toBeVisible()
 
       // Wait for background sync to land on Supabase
       await expect
@@ -202,77 +200,54 @@ test.describe('Stage 4: Cashier end-to-end flows', () => {
         .toBe(1)
 
       // 6. Open Mary's bill and perform partial refund (1,000)
-      await page.getByText('Mary Enow').click()
-      await page.getByRole('button', { name: 'Refund' }).click()
-      await page.getByLabel('Refund amount').fill('1000')
-      await page.getByLabel('Reason').fill('Discount adjustment')
-      await page.getByRole('button', { name: 'Refund and print slip' }).click()
+      await openQueueBill(page, 'Mary Enow')
+      await refundPayment(page, '1000', 'Discount adjustment')
       await expect(page.locator('#root').getByText('C1-00002')).toBeVisible({
         timeout: 10_000,
       })
 
       // 7. Walk-in sale flow (only products)
-      await page.getByRole('link', { name: 'Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await page.keyboard.press('F2')
-      await expect(
-        page.getByRole('button', { name: 'Walk-in sale' }),
-      ).toBeVisible()
-      await page.getByRole('button', { name: 'Walk-in sale' }).click()
-      await expect(
-        page.getByRole('heading', { name: 'Walk-in sale' }),
-      ).toBeVisible()
-      const walkInSearch = page.getByPlaceholder(/Search drugs or stock items/i)
-      await walkInSearch.fill('General Consultation')
+      const walkIn = await startWalkInSale(page)
+      await itemSearchIn(walkIn).fill('General Consultation')
+      await expect(walkIn.getByText(/No service or drug matches/)).toBeVisible()
       await expect(
         page.getByRole('option', { name: /General Consultation/i }),
       ).toHaveCount(0)
-      await walkInSearch.fill('Paracetamol')
-      await page.getByRole('option', { name: /Paracetamol/i }).click()
+      await addBillItem(walkIn, 'Paracetamol')
       await page.getByRole('button', { name: 'Add anyway' }).click()
-      await page.keyboard.press('F4')
-      await page.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(page.getByText('Payment saved')).toBeVisible()
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      // Verify no stale unfinished walk-in notice remains after paying
-      await expect(page.getByText(/Unfinished walk-in sale/i)).toHaveCount(0)
+      await goToPayment(page)
+      await takeCash(page, '500')
+      // Verify no unfinished walk-in remains after paying
+      await expect(queue.getByText('Not finished')).toHaveCount(0)
 
-      // 8. Emergency flow -> open bill now -> add unpriced item -> set price -> attach real patient
-      await page.keyboard.press('F2')
-      await expect(
-        page.getByRole('button', { name: 'Emergency, open bill now' }),
-      ).toBeVisible()
-      await page
-        .getByRole('button', { name: 'Emergency, open bill now' })
-        .click()
-      await expect(page.getByText('Unknown patient').first()).toBeVisible()
-      await expect(
-        page.getByText('Emergency', { exact: true }).first(),
-      ).toBeVisible()
-      const emSearch = page.getByPlaceholder(/Search services or drugs/i)
-      await emSearch.fill('Emergency Sutures')
-      await page.getByRole('option', { name: /Emergency Sutures/i }).click()
-      await page.getByRole('button', { name: 'Pay later' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+      // 8. Emergency flow -> save now, pay later -> set price -> attach real patient
+      const emergency = await openEmergency(page)
+      await addBillItem(emergency, 'Emergency Sutures')
+      await saveEmergency(emergency)
 
       // Reopen Unknown patient emergency bill, Admin sets price, moves bill to Mary Enow
-      await page.getByText('Unknown patient').click()
-      await page.getByRole('button', { name: 'Set price' }).click()
-      await page.getByLabel('Unit price').fill('3500')
+      await openQueueBill(page, 'Unknown patient', 'To pay')
+      await expect(
+        page
+          .locator('[data-slot="ws-bill"]')
+          .getByText('Emergency', { exact: true })
+          .first(),
+      ).toBeVisible()
+      await page
+        .getByRole('row', { name: /Emergency Sutures/ })
+        .getByRole('button', { name: 'Item actions' })
+        .click()
+      await page.getByRole('menuitem', { name: 'Set price' }).click()
+      await page.getByLabel(/Unit price/).fill('3500')
       await page.getByRole('button', { name: 'Save price' }).click()
       await expect(page.getByText('3,500').first()).toBeVisible()
 
-      await page.getByRole('button', { name: 'Add patient details' }).click()
-      await page
-        .getByPlaceholder(/Search by name, number, or phone/i)
-        .fill('Mary Enow')
-      await page.getByRole('button', { name: 'Move bill here' }).click()
+      await linkBillToPatient(page, 'Mary Enow')
       await expect(
-        page.getByRole('heading', { name: 'Mary Enow' }),
-      ).toBeVisible()
-      await expect(
-        page.getByText('Emergency', { exact: true }).first(),
+        page
+          .locator('[data-slot="ws-bill"]')
+          .getByText('Emergency', { exact: true })
+          .first(),
       ).toBeVisible()
 
       // 9. Close shift OFFLINE (expected cash = 5000 - 1000 + 500 = 4500), then reconnect and verify server cash_closings
@@ -283,12 +258,9 @@ test.describe('Stage 4: Cashier end-to-end flows', () => {
       await expect(page.getByText('4,500').first()).toBeVisible()
 
       await ctx.setOffline(true)
-      await page.getByLabel('Cash counted').fill('4500')
-      await expect(page.getByText('Exact match')).toBeVisible()
-      await page.getByRole('button', { name: 'Close shift' }).click()
-      await expect(page.getByText('Your shift is closed')).toBeVisible({
-        timeout: 10_000,
-      })
+      await page.getByLabel('Actual cash counted').fill('4500')
+      await expect(page.getByText('Cash matches')).toBeVisible()
+      await closeShift(page, '4500')
 
       await ctx.setOffline(false)
       await expect

@@ -295,8 +295,9 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
     // Navigates to patient detail page with reserved number & Stage 4 New bill action
     expect(await screen.findByText('Grace Eyong')).toBeInTheDocument()
     expect(
-      screen.getAllByText('P-0143 · Female, 29 years')[0],
+      (await screen.findAllByText('P-0143 · Female, 29 years'))[0],
     ).toBeInTheDocument()
+    expect(screen.getByText(/Write P-0143 in/)).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /New bill/ })).toBeInTheDocument()
 
     const db = getHospitalDb(CODE)

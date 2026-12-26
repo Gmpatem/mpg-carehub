@@ -1463,7 +1463,7 @@ export function DispenseView({
         : paidAmount > 0
           ? t('pharmacy:status.part_paid')
           : isWalkInUnpaid
-            ? t('pharmacy:dispense.waitingForPayment')
+            ? t('pharmacy:newList.waitingForPayment')
             : t('pharmacy:status.unpaid')
 
   const facts: SidePanelFact[] = [

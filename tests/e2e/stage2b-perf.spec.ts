@@ -4,6 +4,7 @@ import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import {
+  closePatientRecord,
   createE2eHospital,
   deleteE2eHospital,
   makeE2eAdminClient,
@@ -286,13 +287,13 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         timeout: 30_000,
       })
 
-      await page.getByRole('button', { name: 'Back to Patients' }).click()
+      await closePatientRecord(page)
       await expect(
         page.getByRole('heading', { name: 'Patients' }),
       ).toBeVisible()
 
       // Search speed on 20k patients (< 100 ms under 4x CPU)
-      const searchBox = page.getByPlaceholder('Number, name or phone')
+      const searchBox = page.getByPlaceholder('Name, patient number or phone')
       await searchBox.fill('1954')
       await expect(
         page.locator('tr', { hasText: 'Sample Patient 19542' }),
@@ -300,7 +301,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       await page.evaluate(() => {
         const win = window as unknown as { __searchMs?: number }
         const input = document.querySelector<HTMLInputElement>(
-          'input[placeholder="Number, name or phone"]',
+          'input[placeholder="Name, patient number or phone"]',
         )
         input?.addEventListener(
           'keydown',
@@ -334,7 +335,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         () => (window as unknown as { __searchMs?: number }).__searchMs ?? 9999,
       )
       await searchBox.fill('')
-      await expect(page.getByText('Benchmark Quick Save')).toBeVisible()
+      await expect(page.getByText('Benchmark Quick Save').first()).toBeVisible()
       await page.waitForTimeout(250)
 
       // E) Receiving 1,000 changes never freezes page > 100 ms under 4x CPU

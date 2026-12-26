@@ -327,7 +327,7 @@ export function CashierWorkspace({
         name: nextRow.visit.is_walk_in
           ? nextRow.visit.buyer_name || t('cashier:status.walk_in')
           : nextRow.patient?.is_unknown_patient
-            ? t('cashier:unknownPatient')
+            ? t('cashier:newPatient.unknownPatient')
             : nextRow.patient?.full_name || nextRow.visit.visit_number,
       }
     : null

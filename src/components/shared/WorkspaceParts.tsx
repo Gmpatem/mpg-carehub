@@ -27,6 +27,7 @@ import {
   Users,
   X,
 } from 'lucide-react'
+import { useResultPicker } from '@/components/shared/useResultPicker'
 import { cn } from '@/lib/cn'
 import { isFullTime, timeTextFrom } from '@/lib/timeText'
 import { formatThousands } from '@/lib/format'
@@ -448,6 +449,8 @@ export const WsSearchInput = forwardRef<
     results?: readonly InlineSearchResult[]
     emptyText?: string
     onSelectResult?: (key: string) => void
+    /** What the results were searched with: Enter waits until they fit. */
+    resultsQuery?: string
     /** 'large' is the first thing to use in a pop-up. */
     size?: 'compact' | 'normal' | 'large'
     disabled?: boolean
@@ -468,6 +471,7 @@ export const WsSearchInput = forwardRef<
     results,
     emptyText,
     onSelectResult,
+    resultsQuery,
     size = 'normal',
     disabled = false,
     active = false,
@@ -482,6 +486,15 @@ export const WsSearchInput = forwardRef<
     value.trim().length > 0 &&
     Array.isArray(results) &&
     Boolean(onSelectResult)
+  const picker = useResultPicker({
+    query: value,
+    resultsQuery,
+    count: results ? results.length : onEnter ? 1 : 0,
+    onTake: (index) => {
+      if (results) onSelectResult?.(results[index]!.key)
+      else onEnter?.()
+    },
+  })
 
   return (
     <div className={cn('relative flex items-center', className)}>
@@ -500,6 +513,14 @@ export const WsSearchInput = forwardRef<
       <input
         ref={ref}
         type="text"
+        role={results ? 'combobox' : undefined}
+        aria-expanded={results ? hasDropdown : undefined}
+        aria-controls={results ? picker.listId : undefined}
+        aria-activedescendant={
+          hasDropdown && results!.length > 0
+            ? picker.optionId(picker.index)
+            : undefined
+        }
         value={value}
         aria-label={ariaLabel}
         placeholder={placeholder}
@@ -519,9 +540,8 @@ export const WsSearchInput = forwardRef<
               e.stopPropagation()
               onChange('')
             }
-          } else if (e.key === 'Enter' && onEnter) {
-            e.preventDefault()
-            onEnter()
+          } else {
+            picker.handleKey(e)
           }
         }}
         className={cn(
@@ -548,6 +568,8 @@ export const WsSearchInput = forwardRef<
       ) : null}
       {hasDropdown ? (
         <div
+          id={picker.listId}
+          role="listbox"
           className={cn(
             'absolute top-full right-0 z-20 mt-1 max-h-60 overflow-y-auto rounded-md border border-line bg-surface shadow-lg',
             size === 'compact' ? 'w-72' : 'w-full',
@@ -558,15 +580,22 @@ export const WsSearchInput = forwardRef<
               {emptyText}
             </div>
           ) : (
-            results!.map((r) => (
+            results!.map((r, at) => (
               <button
                 key={r.key}
+                id={picker.optionId(at)}
                 type="button"
+                role="option"
+                aria-selected={at === picker.index}
+                tabIndex={-1}
                 onMouseDown={(e) => {
                   e.preventDefault()
                   onSelectResult?.(r.key)
                 }}
-                className="flex w-full items-center justify-between gap-2 border-b border-line-soft px-3 py-2 text-left text-table hover:bg-page last:border-b-0"
+                className={cn(
+                  'flex w-full items-center justify-between gap-2 border-b border-line-soft px-3 py-2 text-left text-table hover:bg-page last:border-b-0',
+                  at === picker.index && 'bg-main-chosen-bg',
+                )}
               >
                 <div className="min-w-0 flex-1">
                   <div className="truncate font-semibold text-ink">

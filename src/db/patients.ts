@@ -45,6 +45,8 @@ export interface PatientsListSnapshot {
   rows: readonly PatientListRow[]
   totalCount: number
   hasMore: boolean
+  /** The search these rows answer. */
+  resolvedQuery: string
 }
 
 function intersectPrimaryKeySets(lists: readonly string[][]): string[] {
@@ -319,6 +321,7 @@ export function usePatientsPageList(
         markById: Map<string, 'waiting' | 'rejected'>
         hasMore: boolean
         totalCount: number
+        resolvedQuery: string
       }
     | undefined
   >(undefined)
@@ -330,6 +333,7 @@ export function usePatientsPageList(
         markById: new Map(),
         hasMore: false,
         totalCount: 0,
+        resolvedQuery: query,
       })
       return
     }
@@ -556,6 +560,7 @@ export function usePatientsPageList(
             markById: new Map<string, 'waiting' | 'rejected'>(),
             hasMore,
             totalCount: totalCount ?? lastTotalCountRef.current,
+            resolvedQuery: query,
           })
         }
         return
@@ -584,6 +589,7 @@ export function usePatientsPageList(
           hasMore,
           totalCount:
             totalCount ?? Math.max(lastTotalCountRef.current, patients.length),
+          resolvedQuery: query,
         })
       }
     }
@@ -733,6 +739,7 @@ export function usePatientsPageList(
       rows,
       totalCount: baseSnapshot.totalCount,
       hasMore: baseSnapshot.hasMore,
+      resolvedQuery: baseSnapshot.resolvedQuery,
     }
   }, [baseSnapshot, activeSummaries])
 }
@@ -909,13 +916,17 @@ export function usePatientChoices(
   rawQuery: string,
   limit: number,
   excludeId?: string | null,
-): PatientChoice[] | undefined {
+): { choices: PatientChoice[] | undefined; resolvedQuery: string } {
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized)
   const query = rawQuery.trim()
-  const last = useRef<PatientChoice[] | undefined>(undefined)
-  const found = useLiveQuery(async (): Promise<PatientChoice[]> => {
-    if (!valid) return []
+  // The last answer stays until the next one is there, so the list never
+  // blinks; the query it answers goes along with it.
+  const found = useLiveQuery(async (): Promise<{
+    choices: PatientChoice[]
+    resolvedQuery: string
+  }> => {
+    if (!valid) return { choices: [], resolvedQuery: query }
     const db = getHospitalDb(normalized)
     const wanted = (p: PatientRecord) =>
       !p.is_unknown_patient && p.id !== excludeId
@@ -932,14 +943,15 @@ export function usePatientChoices(
       db,
       shown.map((p) => p.id),
     )
-    return shown.map((patient) => ({
-      patient,
-      balance: standing.get(patient.id)?.balance ?? 0,
-    }))
+    return {
+      choices: shown.map((patient) => ({
+        patient,
+        balance: standing.get(patient.id)?.balance ?? 0,
+      })),
+      resolvedQuery: query,
+    }
   }, [normalized, valid, query, limit, excludeId])
-  // The last answer stays until the next one is there, so the list never blinks.
-  if (found) last.current = found
-  return found ?? last.current
+  return found ?? { choices: undefined, resolvedQuery: '' }
 }
 
 export async function findSharedPhonePatient(

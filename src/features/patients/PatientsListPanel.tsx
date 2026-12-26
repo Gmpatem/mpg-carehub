@@ -200,6 +200,7 @@ export function PatientsListPanel({
             onChange={changeQuery}
             onClear={() => changeQuery('')}
             onEscape={() => changeQuery('')}
+            resultsQuery={snapshot?.resolvedQuery}
             onEnter={() => {
               if (rows?.length === 1) onOpen(rows[0]!.id)
             }}

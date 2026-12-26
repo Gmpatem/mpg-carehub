@@ -211,7 +211,9 @@ test('broken app entry script offers 10s Update now rescue without clearing loca
       name: 'Local Preserved Patient',
       returnToList: true,
     })
-    await expect(page.getByText('Local Preserved Patient')).toBeVisible()
+    await expect(
+      page.getByText('Local Preserved Patient').first(),
+    ).toBeVisible()
 
     // Now break main JS bundle and wait > 10s for rescue script
     await page.route('**/assets/*.js', (route) => route.abort('failed'))
@@ -229,7 +231,9 @@ test('broken app entry script offers 10s Update now rescue without clearing loca
     await page.getByRole('button', { name: /Grace Ndi/ }).click()
     await page.locator('[data-slot="pin-field"] input').first().fill('1357')
     await page.getByRole('link', { name: 'Patients' }).click()
-    await expect(page.getByText('Local Preserved Patient')).toBeVisible()
+    await expect(
+      page.getByText('Local Preserved Patient').first(),
+    ).toBeVisible()
   } finally {
     await context.close()
     await deleteE2eHospital(code)

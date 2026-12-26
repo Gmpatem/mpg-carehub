@@ -505,9 +505,14 @@ function AddItemSearch({
 }) {
   const { t, i18n } = useTranslation('cashier')
   const [query, setQuery] = useState('')
-  const { options } = useCatalogSearchForBill(hospitalCode, clinicId, query, {
-    onlyProducts,
-  })
+  const { options, resolvedQuery } = useCatalogSearchForBill(
+    hospitalCode,
+    clinicId,
+    query,
+    {
+      onlyProducts,
+    },
+  )
   const choose = (opt: CatalogBillItemOption | undefined) => {
     if (opt && onAdd(opt)) setQuery('')
   }
@@ -522,7 +527,7 @@ function AddItemSearch({
       onChange={setQuery}
       onClear={() => setQuery('')}
       onEscape={() => setQuery('')}
-      onEnter={() => choose(options[0])}
+      resultsQuery={resolvedQuery}
       emptyText={t('cashier:bill.noItemsMatch', { query })}
       results={options.slice(0, 12).map((opt) => ({
         key: opt.key,

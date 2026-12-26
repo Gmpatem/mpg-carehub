@@ -268,5 +268,6 @@
     "save": "Enregistrer les modifications",
     "remoteApplied": "Les nouvelles valeurs sont dans les champs que vous n'avez pas modifiés. Vérifiez avant d'enregistrer."
   },
-  "sharedPhoneHint": "Continuez si les deux patients partagent ce numéro."
+  "sharedPhoneHint": "Continuez si les deux patients partagent ce numéro.",
+  "savedNewToast": "Patient enregistré : {{name}}. Écrivez {{number}} dans son carnet d'hôpital."
 }

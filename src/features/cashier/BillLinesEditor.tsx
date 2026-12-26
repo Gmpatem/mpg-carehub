@@ -70,9 +70,14 @@ export function BillLinesEditor({
     quickAddCount,
     quickAddProducts,
   )
-  const { options } = useCatalogSearchForBill(hospitalCode, clinicId, query, {
-    onlyProducts,
-  })
+  const { options, resolvedQuery } = useCatalogSearchForBill(
+    hospitalCode,
+    clinicId,
+    query,
+    {
+      onlyProducts,
+    },
+  )
   const plain = (value: number) =>
     formatMoney(value, currency, i18n.language, false)
   const priceOrNeeded = (value: number | null) =>
@@ -99,7 +104,7 @@ export function BillLinesEditor({
         clearLabel={t('cashier:ws.clearSearch')}
         onChange={setQuery}
         onClear={() => setQuery('')}
-        onEnter={() => choose(options[0])}
+        resultsQuery={resolvedQuery}
         results={options.slice(0, 10).map((opt) => ({
           key: opt.key,
           label: opt.displayLabel,

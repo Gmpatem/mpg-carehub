@@ -265,7 +265,7 @@ export function StockListView() {
       setDrafts((prev) => prev.filter((d) => d.screen !== draft.screen))
       appFeedback.showToast({
         message: t('inventory:discard'),
-        undoLabel: t('common:actions.back'),
+        undoLabel: t('common:actions.undo'),
         onUndo: () => {
           void savePersonDraft(
             normalizedCode,

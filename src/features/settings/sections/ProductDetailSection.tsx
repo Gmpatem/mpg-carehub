@@ -107,6 +107,8 @@ export default function ProductDetailSection() {
       if (
         event.key === 'Escape' &&
         !event.repeat &&
+        // A menu or message that Escape closed is enough for one press.
+        !event.defaultPrevented &&
         !addBarcodeOpen &&
         !editOpen
       ) {

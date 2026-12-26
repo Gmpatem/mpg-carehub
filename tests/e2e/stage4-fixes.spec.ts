@@ -6,6 +6,20 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  addBillItem,
+  closeShift,
+  goToPayment,
+  newBillForNewPatient,
+  openEmergency,
+  openNewBill,
+  openPaymentAction,
+  openQueueBill,
+  saveEmergency,
+  startWalkInSale,
+  takeCash,
+  takePartialCash,
+} from './helpers/cashierUi.js'
 
 async function installPaperCapture(page: Page) {
   await page.addInitScript(() => {
@@ -104,29 +118,17 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       const cdp = await ctx.newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
 
-      await page.keyboard.press('F2')
-      await page.getByLabel('Full name').fill('Receipt Check Patient')
-      await page.getByRole('radio', { name: 'Female' }).click()
-      await page.getByRole('textbox', { name: 'Age' }).fill('31')
-      await page.getByRole('button', { name: /Save and open bill/i }).click()
-
-      await expect(
-        page.getByRole('heading', { name: 'Receipt Check Patient' }),
-      ).toBeVisible({ timeout: 15_000 })
-      await page
-        .getByPlaceholder(/Search services or drugs/i)
-        .fill('Special Lab 2025')
-      await page.getByRole('option', { name: /Special Lab 2025/i }).click()
+      const popup = await newBillForNewPatient(page, {
+        name: 'Receipt Check Patient',
+        age: '31',
+      })
+      await addBillItem(popup, 'Special Lab 2025')
 
       // First payment: 1,000 on 2,025 bill
-      await page.keyboard.press('F4')
-      const dlg = page.getByRole('dialog')
-      await expect(dlg.getByText('The balance is now')).toHaveCount(0)
-      await dlg.getByLabel('Amount').fill('1000')
-      await dlg.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 10_000,
-      })
+      await goToPayment(page)
+      const pay = page.locator('[data-slot="ws-pay"]')
+      await expect(pay.getByText('The balance is now')).toHaveCount(0)
+      await takePartialCash(page, '1000')
 
       await expect
         .poll(() =>
@@ -151,7 +153,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       expect(paper1).toContain('1,025')
 
       // Print again -> short copy format (no item table)
-      await page.getByRole('button', { name: 'Print again' }).click()
+      await page.getByRole('button', { name: 'Print receipt again' }).click()
       await expect
         .poll(() =>
           page.evaluate(
@@ -171,38 +173,35 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       expect(copyPaper).toContain('Total paid')
       expect(copyPaper).not.toContain('Special Lab 2025')
 
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await page.getByText('Receipt Check Patient').click()
-      await expect(
-        page.getByRole('button', { name: /Take payment/i }),
-      ).toBeVisible()
+      await page.getByRole('button', { name: 'Take the rest' }).click()
+      const payBtn = pay.getByRole('button', { name: /Take payment & print/ })
+      await expect(payBtn).toBeVisible()
 
       // Point 2: Validation errors on balance 1,025
       await page.keyboard.press('F4')
-      const dlg2 = page.getByRole('dialog')
-      await dlg2.getByLabel('Amount').fill('90000')
-      await dlg2.getByRole('button', { name: 'Save and print receipt' }).click()
+      await pay.getByRole('button', { name: 'Partial payment' }).click()
+      const amt2 = pay.getByLabel('Amount to pay now')
+      await amt2.fill('90000')
+      await pay.getByLabel('Cash received').fill('90000')
       await expect(
-        dlg2.getByText('The balance is 1,025 XAF. Enter that or less.'),
+        pay.getByText('The balance is 1,025 XAF. Enter that or less.'),
       ).toBeVisible()
+      await expect(payBtn).toBeDisabled()
 
-      const amt2 = dlg2.getByLabel('Amount')
       await amt2.click()
       await amt2.fill('1025')
-      await dlg2.getByLabel('Cash given').click()
-      await dlg2.getByLabel('Cash given').fill('500')
-      await dlg2.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(
-        dlg2.getByText('This is 525 XAF less than the amount to pay.'),
-      ).toBeVisible()
+      await pay.getByLabel('Cash received').click()
+      await pay.getByLabel('Cash received').fill('500')
+      await expect(pay.getByText('Still short')).toBeVisible()
+      await expect(pay.getByText(/\b525\b/).first()).toBeVisible()
+      await expect(payBtn).toBeDisabled()
 
-      // Empty cash given stays allowed -> second payment 1,025 completes bill
-      await dlg2.getByLabel('Cash given').fill('')
-      await dlg2.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 10_000,
-      })
+      // Nothing is saved by accident: without cash received the button waits
+      await pay.getByLabel('Cash received').fill('')
+      await expect(payBtn).toBeDisabled()
+
+      // The exact amount -> second payment 1,025 completes bill
+      await takeCash(page, '1025')
 
       await expect
         .poll(() =>
@@ -226,16 +225,17 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       expect(paper2).toContain('0 XAF')
 
       // Refund slip format check
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await page.getByText('Receipt Check Patient').click()
-      await expect(
-        page.getByRole('button', { name: 'Refund' }).first(),
-      ).toBeVisible()
-      await page.getByRole('button', { name: 'Refund' }).first().click()
-      await page.getByLabel('Refund amount').fill('500')
+      await openQueueBill(page, 'Receipt Check Patient')
+      await page.getByRole('button', { name: /Payment history/ }).click()
+      const firstPayment = page
+        .locator('div')
+        .filter({ hasText: 'C1-00001' })
+        .filter({ has: page.getByRole('button', { name: 'Refund' }) })
+        .last()
+      await firstPayment.getByRole('button', { name: 'Refund' }).click()
+      await page.getByLabel('Amount to refund').fill('500')
       await page.getByLabel('Reason').fill('Test refund slip')
-      await page.getByRole('button', { name: 'Refund and print slip' }).click()
+      await page.getByRole('button', { name: 'Confirm refund' }).click()
       await expect
         .poll(() =>
           page.evaluate(
@@ -257,7 +257,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       // Closing summary paper must NOT contain Visit/Bill or Patient lines, and button must not clip at 1366x768
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
       await page.getByRole('link', { name: 'Close shift' }).click()
-      const closeBtn = page.getByRole('button', { name: 'Close shift' })
+      const closeBtn = page.getByRole('button', { name: /^Close shift &/ })
       await expect(closeBtn).toBeVisible()
       const clipCheck = await closeBtn.evaluate((el) => ({
         scrollW: el.scrollWidth,
@@ -265,9 +265,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       }))
       expect(clipCheck.scrollW).toBeLessThanOrEqual(clipCheck.clientW + 1)
 
-      await page.getByLabel('Cash counted').fill('1525')
-      await closeBtn.click()
-      await expect(page.getByText('Your shift is closed')).toBeVisible()
+      await closeShift(page, '1525')
       await expect
         .poll(() =>
           page.evaluate(
@@ -423,15 +421,9 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       )
 
       // Point 4: Walk-in sale opened and left empty saves NO visit
-      await p1
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await p1.getByRole('button', { name: 'Walk-in sale' }).click()
-      await expect(
-        p1.getByRole('heading', { name: 'Walk-in sale' }),
-      ).toBeVisible()
-      await p1.getByRole('link', { name: 'Cashier' }).click()
+      await startWalkInSale(p1)
+      await p1.keyboard.press('Escape')
+      await expect(p1.getByRole('dialog')).toBeHidden()
       await expect(p1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
       const { count: walkInCount } = await admin
         .from('visits')
@@ -440,41 +432,39 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       expect(walkInCount).toBe(1) // only V-11003
 
       // Point 3: Returning patient with Nov 3 bill -> "Yes, open this record" opens a NEW bill, shows Older debt + "Open that bill"
-      await p1.keyboard.press('F2')
-      await p1.getByLabel('Full name').fill('Martha Returning')
+      const popup1 = await openNewBill(p1)
+      await popup1.getByRole('tab', { name: 'New patient' }).click()
+      await popup1.getByLabel('Full name').fill('Martha Returning')
+      await popup1
+        .getByRole('button', { name: 'Yes, use this patient' })
+        .click()
       await expect(
-        p1.getByRole('button', { name: 'Yes, open this record' }),
-      ).toBeVisible()
-      await p1.waitForTimeout(700)
-      await p1.getByRole('button', { name: 'Yes, open this record' }).click()
-      await expect(
-        p1.getByRole('heading', { name: 'Martha Returning' }),
+        popup1.getByRole('button', { name: 'Change patient' }),
       ).toBeVisible()
       // Must NOT have opened V-11003!
-      await expect(p1.getByText('V-11003')).toHaveCount(0)
+      await expect(popup1.getByText('V-11003')).toHaveCount(0)
+      await expect(popup1.getByText(/Older balance: 6,250/i)).toBeVisible()
+      await addBillItem(popup1, 'Consult PR5')
+      await goToPayment(p1)
       await expect(p1.getByText(/Older debt/i)).toBeVisible()
-      await expect(
-        p1.getByRole('button', { name: 'Open that bill' }),
-      ).toBeVisible()
+      await expect(p1.getByRole('button', { name: 'View debt' })).toBeVisible()
+      // Not kept: the new bill is only a draft of this computer
 
       // Point 4: Walk-in sale with buyer name "Mme Ngo" saves buyer_name in the same visit.open op, amount locked
-      await p1.getByRole('link', { name: 'Cashier' }).click()
-      await expect(p1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await p1
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await p1.getByRole('button', { name: 'Walk-in sale' }).click()
-      await p1.getByLabel(/Buyer name/i).fill('Mme Ngo')
-      await p1
-        .getByPlaceholder(/Search drugs or stock items/i)
-        .fill('Zinc Syrup')
-      await p1.getByRole('option', { name: /Zinc Syrup/i }).click()
+      const walkIn = await startWalkInSale(p1)
+      await walkIn.getByLabel(/Buyer name/i).fill('Mme Ngo')
+      await addBillItem(walkIn, 'Zinc Syrup')
       await p1.getByRole('button', { name: 'Add anyway' }).click()
-      await p1.keyboard.press('F4')
-      await expect(p1.getByRole('dialog').getByLabel('Amount')).toBeDisabled()
-      await p1.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(p1.getByText('Payment saved')).toBeVisible()
+      await goToPayment(p1)
+      const pay1 = p1.locator('[data-slot="ws-pay"]')
+      // A walk-in pays in full: there is no other amount and no "later"
+      await expect(
+        pay1.getByRole('button', { name: 'Partial payment' }),
+      ).toHaveCount(0)
+      await expect(pay1.getByRole('button', { name: 'Pay later' })).toHaveCount(
+        0,
+      )
+      await takeCash(p1, '1500')
 
       await expect
         .poll(
@@ -491,50 +481,51 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
         .toBe('Mme Ngo')
 
       // Point 2: Remote payment while Take payment dialog is open shows "The balance is now ..." + "Use new balance"
-      await p1.getByRole('button', { name: 'Back to Cashier' }).click()
-      await p1.getByPlaceholder(/Search patient name/i).fill('Martha Returning')
-      await p1.getByRole('option', { name: /Martha Returning/i }).click()
-      await p1.getByRole('button', { name: 'Open that bill' }).click()
-      await expect(p1.getByText('V-11003', { exact: true })).toBeVisible()
-      await p1.keyboard.press('F4')
-      const dlg1 = p1.getByRole('dialog')
-      await expect(dlg1.getByLabel('Amount')).toHaveValue('6250')
+      const openOldBill = async (p: Page) => {
+        await p.getByPlaceholder('Name, bill or receipt').fill('V-11003')
+        await p
+          .locator('[data-slot="ws-queue"]')
+          .getByRole('button')
+          .filter({ hasText: 'Martha Returning' })
+          .first()
+          .click()
+        await expect(p.getByText('Bill V-11003')).toBeVisible()
+        await p.keyboard.press('F4')
+        await p
+          .locator('[data-slot="ws-pay"]')
+          .getByRole('button', { name: 'Partial payment' })
+          .click()
+      }
+      await openOldBill(p1)
+      const amt1 = pay1.getByLabel('Amount to pay now')
+      await expect(amt1).toHaveValue(/^6,?250$/)
+      // The cashier types the amount
+      await amt1.fill('6200')
 
       // Second computer pays 3,000 on V-11003 while p1 dialog is open
-      await p2.getByPlaceholder(/Search patient name/i).fill('Martha Returning')
-      await p2.getByRole('option', { name: /Martha Returning/i }).click()
-      await p2.getByRole('button', { name: 'Open that bill' }).click()
-      await expect(
-        p2.getByRole('button', { name: /Take payment/i }),
-      ).toBeVisible()
-      await p2.keyboard.press('F4')
-      const p2Amt = p2.getByRole('dialog').getByLabel('Amount')
+      await openOldBill(p2)
+      const p2Amt = p2.getByLabel('Amount to pay now')
       await p2Amt.click()
       await p2Amt.fill('3000')
-      await p2.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(p2.getByText('Payment saved')).toBeVisible()
+      await takeCash(p2, '3000')
 
-      await expect(dlg1.getByText('The balance is now 3,250 XAF')).toBeVisible({
+      await expect(pay1.getByText('The balance is now 3,250 XAF')).toBeVisible({
         timeout: 20_000,
       })
-      // Typed amount MUST stay 6250 until "Use new balance" is clicked
-      await expect(dlg1.getByLabel('Amount')).toHaveValue('6250')
-      await dlg1.getByRole('button', { name: 'Use new balance' }).click()
-      await expect(dlg1.getByLabel('Amount')).toHaveValue('3,250')
+      // Typed amount MUST stay 6,200 until "Use new balance" is clicked
+      await expect(amt1).toHaveValue(/^6,?200$/)
+      await pay1.getByRole('button', { name: 'Use new balance' }).click()
+      await expect(amt1).toHaveValue(/^3,?250$/)
 
       // Point 4: Emergency bill with 0 items never shows "Paid"
-      await p1.keyboard.press('Escape')
+      await saveEmergency(await openEmergency(p1))
       await p1.getByRole('link', { name: 'Cashier' }).click()
-      await expect(p1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await p1
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await p1.getByRole('button', { name: 'Emergency, open bill now' }).click()
-      await expect(p1.getByText('Unknown patient').first()).toBeVisible()
-      await p1.getByRole('link', { name: 'Cashier' }).click()
-      await expect(p1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      const unknownRow = p1.getByRole('row', { name: /Unknown patient/i })
+      await p1.getByLabel('Name, bill or receipt').fill('')
+      await p1.getByRole('tab', { name: /Recent/ }).click()
+      const unknownRow = p1
+        .locator('[data-slot="ws-queue"]')
+        .getByRole('button')
+        .filter({ hasText: 'Unknown patient' })
       await expect(unknownRow).toContainText('No items')
       await expect(unknownRow).not.toContainText('Paid')
     } finally {
@@ -605,69 +596,55 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       )
 
       // Point 6: Pay 5,000 by MTN MoMo, refund 1,000 in Cash
-      await w1.keyboard.press('F2')
-      await w1.getByLabel('Full name').fill('Momo Refund Patient')
-      await w1.getByRole('radio', { name: 'Female' }).click()
-      await w1.getByRole('textbox', { name: 'Age' }).fill('40')
-      await w1.getByRole('button', { name: /Save and open bill/i }).click()
-      await w1.getByPlaceholder(/Search services or drugs/i).fill('Lab 5k')
-      await w1.getByRole('option', { name: /Lab 5k/i }).click()
-      await w1.keyboard.press('F4')
-      await w1
-        .getByRole('dialog')
-        .getByRole('radio', { name: 'MTN MoMo' })
-        .click()
-      await w1.getByRole('button', { name: 'Save and print receipt' }).click()
+      const momoPopup = await newBillForNewPatient(w1, {
+        name: 'Momo Refund Patient',
+        age: '40',
+      })
+      await addBillItem(momoPopup, 'Lab 5k')
+      await goToPayment(w1)
+      const pay = w1.locator('[data-slot="ws-pay"]')
+      await pay.getByRole('radio', { name: 'MTN MoMo' }).click()
+      await pay.getByLabel('Transaction reference').fill('MM-5000-1')
+      await pay.getByRole('button', { name: /Record verified payment/ }).click()
       await expect(w1.getByText('Payment saved')).toBeVisible()
-      await w1.getByRole('button', { name: 'Back to Cashier' }).click()
 
-      await w1.getByText('Momo Refund Patient').click()
-      await w1.getByRole('button', { name: 'Refund' }).click()
+      await openQueueBill(w1, 'Momo Refund Patient')
+      await openPaymentAction(w1, 'Refund')
       const refDlg = w1.getByRole('dialog')
       await expect(
         refDlg.getByRole('radio', { name: 'MTN MoMo' }),
       ).toHaveAttribute('aria-checked', 'true')
       await refDlg.getByRole('radio', { name: 'Cash' }).click()
-      const refAmtInput = refDlg.getByLabel('Refund amount')
+      const refAmtInput = refDlg.getByLabel('Amount to refund')
       await refAmtInput.click()
       await refAmtInput.fill('1000')
       await refDlg.getByLabel('Reason').fill('Cash refund')
-      await refDlg
-        .getByRole('button', { name: 'Refund and print slip' })
-        .click()
+      await refDlg.getByRole('button', { name: 'Confirm refund' }).click()
       await expect(w1.locator('#root').getByText('C1-00002')).toBeVisible()
 
       // Point 7: Pay 5,000 Cash on another bill and correct to 500 Cash -> Received 500, Refunds 0, Expected 500
-      await w1.getByRole('link', { name: 'Cashier' }).click()
-      await expect(w1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await w1
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await w1.getByLabel('Full name').fill('Correction Net Patient')
-      await w1.getByRole('radio', { name: 'Male', exact: true }).click()
-      await w1.getByRole('textbox', { name: 'Age' }).fill('33')
-      await w1.getByRole('button', { name: /Save and open bill/i }).click()
-      await w1.getByPlaceholder(/Search services or drugs/i).fill('Lab 5k')
-      await w1.getByRole('option', { name: /Lab 5k/i }).click()
-      await w1.keyboard.press('F4')
-      await w1.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(w1.getByText('Payment saved')).toBeVisible()
-      await w1.getByRole('button', { name: 'Back to Cashier' }).click()
+      const corrPopup = await newBillForNewPatient(w1, {
+        name: 'Correction Net Patient',
+        sex: 'Male',
+        age: '33',
+      })
+      await addBillItem(corrPopup, 'Lab 5k')
+      await goToPayment(w1)
+      await takeCash(w1, '5000')
 
-      await w1.getByText('Correction Net Patient').click()
-      await w1.getByRole('button', { name: 'Correct' }).click()
+      await openQueueBill(w1, 'Correction Net Patient')
+      await openPaymentAction(w1, 'Correct')
       const corrDlg = w1.getByRole('dialog')
-      await corrDlg.getByLabel(/Right amount/i).fill('500')
+      await corrDlg.getByLabel('Correct amount').fill('500')
       await corrDlg.getByLabel('Reason').fill('One zero too many')
       await corrDlg.getByRole('button', { name: /Save correction/i }).click()
       await expect(
-        w1.locator('#root').getByText('500', { exact: true }),
+        w1.locator('#root').getByText('500 XAF', { exact: true }).first(),
       ).toBeVisible()
 
       // Check Close the day: Cash = received -500? Wait: 500 (from correction) + 0 (from refund) = received 500, refunds 1000, expected -500! MTN MoMo = 5000 / 0 / 5000
       await w1.getByRole('link', { name: 'Close shift' }).click()
-      const cashRow = w1.getByRole('row', { name: /^Cash/i })
+      const cashRow = w1.getByRole('row', { name: /^Cash \d/ })
       const momoRow = w1.getByRole('row', { name: /MTN MoMo/i })
       await expect(cashRow).toContainText('500')
       await expect(cashRow).toContainText('1,000')
@@ -675,9 +652,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       await expect(momoRow).toContainText('5,000')
       await expect(momoRow).toContainText('0')
 
-      await w1.getByLabel('Cash counted').fill('0')
-      await w1.getByRole('button', { name: 'Close shift' }).click()
-      await expect(w1.getByText('Your shift is closed')).toBeVisible()
+      await closeShift(w1, '0')
 
       await expect
         .poll(
@@ -692,19 +667,19 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
         )
         .toEqual({ cash: -500, mtn_momo: 5000 })
 
-      // Point 8: Two windows on the same draft -> Pay later in window 1 updates window 2 (2,000, not 4,000)
-      await w1.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(w1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+      // Point 8: Two windows on the same draft -> Pay later in window 1 updates window 2 (7,000, not 9,000)
       await w1
-        .getByRole('button', { name: /New bill/i })
-        .first()
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Back to Cashier' })
         .click()
-      await w1.getByLabel('Full name').fill('Shared Draft Patient')
-      await w1.getByRole('radio', { name: 'Female' }).click()
-      await w1.getByRole('textbox', { name: 'Age' }).fill('26')
-      await w1.getByRole('button', { name: /Save and open bill/i }).click()
-      await w1.getByPlaceholder(/Search services or drugs/i).fill('Consult 2k')
-      await w1.getByRole('option', { name: /Consult 2k/i }).click()
+      const draftPopup = await newBillForNewPatient(w1, {
+        name: 'Shared Draft Patient',
+        age: '26',
+      })
+      await addBillItem(draftPopup, 'Lab 5k')
+      await goToPayment(w1)
+      await expect(w1).toHaveURL(/cashier\/bill\//)
+      await addBillItem(w1, 'Consult 2k')
       await expect(w1.getByText('Unsaved', { exact: true })).toBeVisible()
       await w1.waitForTimeout(200)
       const sharedBillUrl = w1.url()
@@ -722,12 +697,12 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       await w1.getByRole('button', { name: 'Pay later' }).click()
       await expect(w1.getByRole('heading', { name: 'Cashier' })).toBeVisible()
 
-      // Window 2 must drop Unsaved copy and keep total at 2,000 (NOT 4,000)
+      // Window 2 must drop Unsaved copy and keep total at 7,000 (NOT 9,000)
       await expect(w2.getByText('Unsaved', { exact: true })).toHaveCount(0, {
         timeout: 10_000,
       })
-      await expect(w2.getByText('2,000 XAF').first()).toBeVisible()
-      await expect(w2.getByText('4,000 XAF')).toHaveCount(0)
+      await expect(w2.getByText('7,000 XAF').first()).toBeVisible()
+      await expect(w2.getByText('9,000 XAF')).toHaveCount(0)
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)
@@ -801,37 +776,30 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
         patientName: string,
         serviceName: string,
       ) => {
-        await page.getByRole('link', { name: 'Cashier' }).click()
+        const popup = await newBillForNewPatient(page, {
+          name: patientName,
+          age: '28',
+        })
+        await addBillItem(popup, serviceName)
         await expect(
-          page.getByRole('heading', { name: 'Cashier' }),
+          popup.locator('table tbody tr').filter({ hasText: serviceName }),
         ).toBeVisible()
-        await page.getByRole('button', { name: /New bill F2/i }).click()
-        await expect(
-          page.getByRole('heading', { name: 'New patient' }),
-        ).toBeVisible()
-        await page.getByLabel('Full name').fill(patientName)
-        await page.getByRole('radio', { name: 'Female' }).click()
-        await page.getByLabel('Age', { exact: true }).fill('28')
-        await page.getByRole('button', { name: /Save and open bill/i }).click()
+        await goToPayment(page)
         await expect(
           page.getByRole('heading', { name: patientName }),
         ).toBeVisible()
-        const searchBox = page.getByPlaceholder(/Search services or drugs/i)
-        await searchBox.fill(serviceName)
-        await page
-          .getByRole('option', { name: new RegExp(serviceName) })
-          .click()
-        await expect(
-          page.locator('table tbody tr').filter({ hasText: serviceName }),
-        ).toBeVisible()
+      }
+      /** Another amount than the whole bill; the field opens focused. */
+      const openAmount = async () => {
+        await page.getByRole('button', { name: 'Partial payment' }).click()
+        const field = page.getByLabel('Amount to pay now')
+        await expect(field).toBeFocused()
+        return field
       }
 
       // --- Point 3: real key presses in Take payment (F4 + Tab back + second click) & Refund ---
       await openNewBillWithService('Typing Test Patient', 'Checkup 5000')
-      await page.keyboard.press('F4')
-      const payDialog = page.getByRole('dialog')
-      const amtInput = payDialog.getByLabel('Amount')
-      await expect(amtInput).toBeFocused()
+      const amtInput = await openAmount()
       await page.keyboard.type('3000')
       await expect(amtInput).toHaveValue('3000')
 
@@ -855,22 +823,12 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       await amtInput.click()
       await page.keyboard.type('3000')
       await expect(amtInput).toHaveValue('3000')
-      await payDialog
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await expect(page.getByText('Payment saved')).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await takeCash(page, '3000')
 
       // Refund amount: click replaces prefilled amount via real key presses
-      await page
-        .locator('table tbody tr')
-        .filter({ hasText: '3,000' })
-        .first()
-        .getByRole('button', { name: 'Refund' })
-        .click()
+      await openPaymentAction(page, 'Refund')
       const refundDialog = page.getByRole('dialog')
-      const refundInput = refundDialog.getByLabel('Refund amount')
+      const refundInput = refundDialog.getByLabel('Amount to refund')
       await expect(refundInput).toBeFocused()
       await page.keyboard.type('500')
       await expect(refundInput).toHaveValue('500')
@@ -884,25 +842,13 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       for (let i = 1; i <= 10; i += 1) {
         const name = `Corr Patient ${i}`
         await openNewBillWithService(name, 'Checkup 5000')
-        await page.keyboard.press('F4')
-        const pd = page.getByRole('dialog')
-        await expect(pd.getByLabel('Amount')).toBeFocused()
+        await openAmount()
         await page.keyboard.type('3000')
-        await pd
-          .getByRole('button', { name: /Save and print receipt/i })
-          .click()
-        await expect(page.getByText('Payment saved')).toBeVisible()
-        await page.keyboard.press('Escape')
-        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await takeCash(page, '3000')
 
-        await page
-          .locator('table tbody tr')
-          .filter({ hasText: '3,000' })
-          .first()
-          .getByRole('button', { name: 'Correct' })
-          .click()
+        await openPaymentAction(page, 'Correct')
         const cd = page.getByRole('dialog')
-        await expect(cd.getByLabel(/Right amount/i)).toBeFocused()
+        await expect(cd.getByLabel('Correct amount')).toBeFocused()
         await page.keyboard.type('500')
         await cd.getByLabel('Reason').fill(`Fix #${i}`)
 
@@ -911,9 +857,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
             (window as unknown as { __printedPapers: string[] }).__printedPapers
               .length,
         )
-        await cd
-          .getByRole('button', { name: /Save correction and print slip/i })
-          .click()
+        await cd.getByRole('button', { name: 'Save correction' }).click()
         await expect
           .poll(async () =>
             page.evaluate(
@@ -942,9 +886,11 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
                 .__printedPapers.length,
           )
           await page
-            .locator('table')
-            .nth(1)
-            .locator('tbody tr')
+            .locator('div')
+            .filter({ hasText: 'Correction of' })
+            .filter({
+              has: page.getByRole('button', { name: 'Print', exact: true }),
+            })
             .last()
             .getByRole('button', { name: 'Print', exact: true })
             .click()
@@ -969,30 +915,16 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
 
       // --- Point 2: Correct caps amount at old + balance (and old amount when bill has credit) ---
       await openNewBillWithService('Cap Test Patient', 'Checkup 6500')
-      await page.keyboard.press('F4')
-      const pd65 = page.getByRole('dialog')
-      await expect(pd65.getByLabel('Amount')).toBeFocused()
+      await openAmount()
       await page.keyboard.type('3000')
-      await pd65
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await expect(page.getByText('Payment saved')).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await takeCash(page, '3000')
 
-      await page
-        .locator('table tbody tr')
-        .filter({ hasText: '3,000' })
-        .first()
-        .getByRole('button', { name: 'Correct' })
-        .click()
+      await openPaymentAction(page, 'Correct')
       const cdCap = page.getByRole('dialog')
-      await expect(cdCap.getByLabel(/Right amount/i)).toBeFocused()
+      await expect(cdCap.getByLabel('Correct amount')).toBeFocused()
       await page.keyboard.type('90000')
       await cdCap.getByLabel('Reason').fill('Too large')
-      await cdCap
-        .getByRole('button', { name: /Save correction and print slip/i })
-        .click()
+      await cdCap.getByRole('button', { name: 'Save correction' }).click()
       await expect(
         cdCap.getByText(
           'The highest amount allowed is 6,500 XAF. Enter that or less.',
@@ -1000,7 +932,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       ).toBeVisible()
       await expect(cdCap).toBeVisible()
       await cdCap.getByRole('button', { name: 'Cancel' }).click()
-      await expect(page.getByText('Credit to give back')).toHaveCount(0)
+      await expect(page.getByText('To give back')).toHaveCount(0)
 
       // Credit bill: insert an extra payment directly on the server so balance < 0 (-1,000)
       await expect
@@ -1053,18 +985,17 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
 
       // Bill is 6,500, paid 3,000 + 4,500 = 7,500 (credit 1,000). Correcting 3,000 allows at most 3,000.
       await page
-        .locator('table tbody tr')
-        .filter({ hasText: '3,000' })
-        .first()
+        .locator('div')
+        .filter({ hasText: '3,000 XAF' })
+        .filter({ has: page.getByRole('button', { name: 'Correct' }) })
+        .last()
         .getByRole('button', { name: 'Correct' })
         .click()
       const cdCredit = page.getByRole('dialog')
-      await expect(cdCredit.getByLabel(/Right amount/i)).toBeFocused()
+      await expect(cdCredit.getByLabel('Correct amount')).toBeFocused()
       await page.keyboard.type('3001')
       await cdCredit.getByLabel('Reason').fill('Above old on credit bill')
-      await cdCredit
-        .getByRole('button', { name: /Save correction and print slip/i })
-        .click()
+      await cdCredit.getByRole('button', { name: 'Save correction' }).click()
       await expect(
         cdCredit.getByText(
           'The highest amount allowed is 3,000 XAF. Enter that or less.',

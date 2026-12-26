@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import { deflateSync } from 'node:zlib'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { expect, type Page } from '@playwright/test'
+import { expect, type Locator, type Page } from '@playwright/test'
 
 function loadEnvFile(filePath: string): Record<string, string> {
   const out: Record<string, string> = {}
@@ -479,6 +479,89 @@ export async function completeBrowserOnboarding(
   ).toBeVisible({
     timeout: 20_000,
   })
+
+  // Every page is on the computer now, so it may go offline.
+  await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) return
+    const wait = new Promise((resolve) => setTimeout(resolve, 10_000))
+    await Promise.race([navigator.serviceWorker.ready, wait])
+  })
+}
+
+/** Language is chosen in the menu behind the person's name. */
+export async function chooseLanguage(
+  page: Page,
+  language: 'English' | 'Français',
+): Promise<void> {
+  const choice = page.getByRole('radio', { name: language })
+  if (await choice.isVisible()) {
+    await choice.click()
+    return
+  }
+  await page
+    .locator('[data-slot="side-menu"] button[data-side-part="footer-btn"]')
+    .nth(1)
+    .click()
+  await choice.click()
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+}
+
+export type SettingsSection =
+  'Hospital' | 'Staff' | 'Services' | 'Drugs' | 'Prices' | 'Computers'
+
+/** Settings are behind Administration in the menu of the Director. */
+export async function openSettings(
+  page: Page,
+  section: SettingsSection = 'Hospital',
+): Promise<void> {
+  const catalog = section === 'Services' || section === 'Drugs'
+  const link = page.getByRole('link', {
+    name: catalog ? 'Services and drugs' : section,
+    exact: true,
+  })
+  if (!(await link.isVisible())) {
+    await page.getByRole('button', { name: 'Administration' }).click()
+  }
+  await link.click()
+  await expect(link).toHaveAttribute('aria-current', 'page')
+  if (catalog) {
+    await page.getByRole('tab', { name: section, exact: true }).click()
+  }
+}
+
+/** The list beside the record takes the whole page again. */
+export async function closePatientRecord(page: Page): Promise<void> {
+  await page.getByRole('link', { name: 'Patients' }).click()
+  await expect(page.getByRole('heading', { name: 'Patients' })).toBeVisible()
+}
+
+/** The pop-up New patient over the Patients page. */
+export async function openNewPatient(page: Page): Promise<Locator> {
+  const popup = page
+    .getByRole('dialog')
+    .filter({ has: page.getByRole('heading', { name: 'New patient' }) })
+  if (!(await popup.isVisible())) {
+    if (!(await page.getByRole('heading', { name: 'Patients' }).isVisible())) {
+      await page.getByRole('link', { name: 'Patients' }).click()
+      await expect(
+        page.getByRole('heading', { name: 'Patients' }),
+      ).toBeVisible()
+    }
+    await page.getByRole('button', { name: /New patient/ }).click()
+    await expect(popup).toBeVisible()
+  }
+  return popup
+}
+
+/** Saves, also when the pop-up first asks about a possible duplicate. */
+export async function savePatientInPopup(popup: Locator): Promise<void> {
+  // The look for duplicates runs 80 ms after the last key.
+  await popup.page().waitForTimeout(150)
+  await popup
+    .getByRole('button', { name: /Save patient|Register new anyway/ })
+    .click()
+  await expect(popup).toBeHidden({ timeout: 15_000 })
 }
 
 export async function registerPatientViaUi(
@@ -491,43 +574,24 @@ export async function registerPatientViaUi(
     returnToList?: boolean
   },
 ): Promise<void> {
-  if (!(await page.getByRole('heading', { name: 'New patient' }).isVisible())) {
-    if (!(await page.getByRole('heading', { name: 'Patients' }).isVisible())) {
-      await page.getByRole('link', { name: 'Patients' }).click()
-      await expect(
-        page.getByRole('heading', { name: 'Patients' }),
-      ).toBeVisible()
-    }
-    await page.getByRole('button', { name: /New patient/ }).click()
-    await expect(
-      page.getByRole('heading', { name: 'New patient' }),
-    ).toBeVisible()
-  }
-  await page.getByLabel('Full name').fill(params.name)
+  const popup = await openNewPatient(page)
+  await popup.getByLabel('Full name').fill(params.name)
   if (params.phone) {
-    await page.getByLabel(/Phone/).fill(params.phone)
+    await popup.getByLabel(/Phone/).fill(params.phone)
   }
-  await page.getByRole('radio', { name: params.sex ?? 'Female' }).click()
-  await page.getByLabel('Age', { exact: true }).fill(params.age ?? '30')
-
-  const saveBtn = page.getByRole('button', { name: /Save patient/ })
-  const dismissDup = page.getByRole('button', {
-    name: 'No, register a new patient',
-  })
-  if (await dismissDup.isVisible().catch(() => false)) {
-    await dismissDup.click()
-  } else {
-    await saveBtn.click()
-    if (await dismissDup.isVisible().catch(() => false)) {
-      await dismissDup.click()
-    }
-  }
+  await popup
+    .getByRole('radio', { name: params.sex ?? 'Female', exact: true })
+    .click()
+  await popup
+    .getByRole('textbox', { name: 'Age', exact: true })
+    .fill(params.age ?? '30')
+  await savePatientInPopup(popup)
   await expect(page.getByRole('heading', { name: params.name })).toBeVisible({
     timeout: 15_000,
   })
 
   if (params.returnToList) {
-    await page.getByRole('button', { name: 'Back to Patients' }).click()
+    await closePatientRecord(page)
     await expect(page.getByRole('heading', { name: 'Patients' })).toBeVisible()
   }
 }
@@ -552,7 +616,9 @@ export async function renamePatientViaUi(
   }
   await page.getByRole('button', { name: 'Edit details' }).click()
   await expect(
-    page.getByRole('dialog').getByRole('heading', { name: 'Edit details' }),
+    page
+      .getByRole('dialog')
+      .getByRole('heading', { name: 'Edit patient details' }),
   ).toBeVisible()
   await page.getByRole('dialog').getByLabel('Full name').fill(params.newName)
   await page.getByRole('dialog').getByRole('button', { name: /Save/ }).click()
@@ -560,7 +626,7 @@ export async function renamePatientViaUi(
     { timeout: 15_000 },
   )
   if (params.returnToList) {
-    await page.getByRole('button', { name: 'Back to Patients' }).click()
+    await closePatientRecord(page)
     await expect(page.getByRole('heading', { name: 'Patients' })).toBeVisible()
   }
 }

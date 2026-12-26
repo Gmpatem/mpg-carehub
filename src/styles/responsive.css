@@ -39,7 +39,7 @@
   }
 }
 
-/* 1100px to 1199px: three panels with minimums beside 84px rail */
+/* 1100px to 1199px: three panels with minimums beside 76px rail */
 @media (min-width: 1100px) and (max-width: 1199px) {
   [data-slot='ws-queue'] {
     width: var(--wide-ws-queue-min);
@@ -75,7 +75,7 @@
   }
 }
 
-/* 900px to 1199px: 84px icon-and-word rail menu */
+/* 900px to 1199px: 76px icon-and-word rail menu */
 @media (min-width: 900px) and (max-width: 1199px) {
   [data-slot='side-menu-desktop'] [data-slot='side-menu'] {
     width: var(--wide-menu-rail);
@@ -97,15 +97,16 @@
   }
 
   [data-slot='side-menu-desktop'] [data-side-part='nav'] {
-    padding-left: 4px;
-    padding-right: 4px;
+    padding-left: 2px;
+    padding-right: 2px;
   }
 
   [data-slot='side-menu-desktop'] [data-side-part='row'] {
     flex-direction: column;
+    flex-shrink: 0;
     justify-content: center;
     gap: 2px;
-    padding: 6px 2px;
+    padding: 6px 0;
     min-height: var(--high-menu-frontline);
     text-align: center;
   }
@@ -134,8 +135,13 @@
     align-items: center;
   }
 
+  /* Not seen, but still the name of the button for a screen reader. */
   [data-slot='side-menu-desktop'] [data-side-part='footer-text'] {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   [data-slot='side-menu-desktop'] [data-side-part='footer-btn'] {

@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import {
+  chooseLanguage,
+  openSettings,
   completeBrowserOnboarding,
   createE2eHospital,
   deleteE2eHospital,
@@ -130,13 +132,13 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
       await expect(p1.getByText('Waiting', { exact: true })).toHaveCount(0, {
         timeout: 15_000,
       })
-      await expect(p1.getByRole('button', { name: /^Online\./ })).toBeVisible({
+      await expect(p1.getByRole('button', { name: /^Online/ })).toBeVisible({
         timeout: 15_000,
       })
 
       await p2.getByRole('link', { name: 'Patients' }).click()
       await p2.evaluate(() => window.dispatchEvent(new Event('online')))
-      await expect(p2.getByText('Mirabel Tabi')).toBeVisible({
+      await expect(p2.getByText('Mirabel Tabi').first()).toBeVisible({
         timeout: 15_000,
       })
 
@@ -150,17 +152,20 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
       // While Desk 1 is locked, Desk 2 changes Mirabel Tabi's phone number on the server
       await p2
         .getByRole('button', { name: /Mirabel Tabi/ })
+        .first()
         .click({ timeout: 10_000 })
       await p2
         .getByRole('button', { name: 'Edit details' })
         .click({ timeout: 10_000 })
       await p2.getByLabel(/Phone/i).fill('699887766', { timeout: 10_000 })
       await p2.getByRole('button', { name: /^Save/ }).click({ timeout: 10_000 })
-      await expect(p2.getByText('699887766')).toBeVisible({ timeout: 15_000 })
+      await expect(p2.getByText('699887766').first()).toBeVisible({
+        timeout: 15_000,
+      })
       await expect(p2.getByText('Waiting', { exact: true })).toHaveCount(0, {
         timeout: 15_000,
       })
-      await expect(p2.getByRole('button', { name: /^Online\./ })).toBeVisible({
+      await expect(p2.getByRole('button', { name: /^Online/ })).toBeVisible({
         timeout: 15_000,
       })
 
@@ -179,7 +184,9 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
         timeout: 15_000,
       })
       await p1.getByRole('button', { name: /^Save/ }).click({ timeout: 10_000 })
-      await expect(p1.getByText('699887766')).toBeVisible({ timeout: 15_000 })
+      await expect(p1.getByText('699887766').first()).toBeVisible({
+        timeout: 15_000,
+      })
       await expect(p1.getByText('New Market Road')).toBeVisible()
 
       // Confirm on server both remote phone and local address survived
@@ -287,10 +294,10 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
         password: hosp.staff[0].password,
         pin: '1111',
       })
-      await page.getByRole('link', { name: 'Settings' }).click()
+      await openSettings(page)
 
       // Services: with 100 existing services, the empty new-service row is ALREADY visible without pressing Show more
-      await page.getByRole('radio', { name: 'Services' }).click()
+      await openSettings(page, 'Services')
       await expect(page.locator('table tbody tr')).toHaveCount(101)
       const blankInput = page
         .locator('table tbody tr')
@@ -322,7 +329,7 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
         .toBe(130)
 
       // Prices and stock: Enter through all 130 drugs (crossing row 100 cleanly) at 80ms/key
-      await page.getByRole('radio', { name: 'Prices and stock' }).click()
+      await openSettings(page, 'Prices')
       await expect(page.getByLabel('Price 1', { exact: true })).toBeVisible()
       await page.getByLabel('Price 1', { exact: true }).focus()
       for (let i = 1; i <= 130; i += 1) {
@@ -463,7 +470,7 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
       })
 
       // Point 6: Top bar last sync time matches Pacific/Honolulu, NOT Europe/Paris — verify Connection dialog matches top bar
-      const topStatusBtn = page.getByRole('button', { name: /^Online\./ })
+      const topStatusBtn = page.getByRole('button', { name: /^Online/ })
       await expect(topStatusBtn).toBeVisible({ timeout: 15_000 })
       const topStatusText = (await topStatusBtn.textContent()) ?? ''
       const topTimeMatch = /(\d{2}:\d{2})/.exec(topStatusText)
@@ -475,20 +482,19 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
       await expect(
         page.getByText(expectedHospitalTime, { exact: true }),
       ).toBeVisible()
-      await page.getByRole('button', { name: 'Close' }).click()
+      await page.getByRole('button', { name: 'Close' }).first().click()
 
       // Point 5: Services refuses > 99,999,999 (17 digits) in EN and FR
-      await page.getByRole('link', { name: 'Settings' }).click()
-      await page.getByRole('radio', { name: 'Services' }).click()
+      await openSettings(page, 'Services')
       await page.getByLabel('Name 1').fill('Overcap Service')
       await page.getByLabel('Price 1').fill('12345678901234567')
       await page.getByLabel('Price 1').blur()
       await expect(page.getByText('Enter 99,999,999 or less.')).toBeVisible()
       await expect(page.getByText('Saved', { exact: true })).toHaveCount(0)
 
-      await page.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(page, 'Français')
       await expect(page.getByText('Entrez 99 999 999 ou moins.')).toBeVisible()
-      await page.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(page, 'English')
       await page.getByLabel('Price 1').fill('2500')
       await page.getByLabel('Price 1').blur()
       await expect(
@@ -511,11 +517,11 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
         )
         .toBe(1)
       await expect(
-        page.getByRole('button', { name: /^Online\. Last sync \d{2}:\d{2}$/ }),
+        page.getByRole('button', { name: /^Online Last sync \d{2}:\d{2}$/ }),
       ).toBeVisible({ timeout: 15_000 })
 
       // Point 5 (server-rejected row never says "Saved"): intercept push_ops to reject Prices row
-      await page.getByRole('radio', { name: 'Prices and stock' }).click()
+      await openSettings(page, 'Prices')
       await page.route('**/rest/v1/rpc/push_ops', async (route) => {
         const body = route.request().postDataJSON() as {
           p_ops?: Array<{ op_id: string }>
@@ -548,12 +554,10 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
       await expect(page.getByText(/Waiting to be sent\s*0/)).toBeVisible({
         timeout: 15_000,
       })
-      await page.getByRole('button', { name: 'Close' }).click()
-      await expect(page.getByRole('button', { name: /^Online\./ })).toBeVisible(
-        {
-          timeout: 15_000,
-        },
-      )
+      await page.getByRole('button', { name: 'Close' }).first().click()
+      await expect(page.getByRole('button', { name: /^Online/ })).toBeVisible({
+        timeout: 15_000,
+      })
 
       // Point 7: Barcode conflict rejected by real server shows barcode-specific hint (NOT "Settings, Staff") in EN & FR
       const { error: b2Err } = await admin.from('product_barcodes').insert({
@@ -601,8 +605,8 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
       ).toBeVisible()
       await expect(page.getByText(/Settings, Staff/)).toHaveCount(0)
 
-      await page.getByRole('button', { name: 'Close' }).click()
-      await page.getByRole('radio', { name: 'Français' }).click()
+      await page.getByRole('button', { name: 'Close' }).first().click()
+      await chooseLanguage(page, 'Français')
       await page.getByRole('button', { name: /à vérifier/i }).click()
       await expect(
         page.getByText(
@@ -623,7 +627,7 @@ test.describe('Stage 3 PR #4 Follow-up Fixes (TDD)', () => {
         .getByRole('button', { name: 'Écarter' })
         .click()
       await page.getByRole('button', { name: 'Fermer' }).click()
-      await page.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(page, 'English')
 
       await page.route('**/rest/v1/rpc/push_ops', async (route) => {
         const body = route.request().postDataJSON() as {

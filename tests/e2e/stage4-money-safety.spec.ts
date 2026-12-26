@@ -6,6 +6,18 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  addBillItem,
+  closeShift,
+  goToPayment,
+  itemSearchIn,
+  newBillForNewPatient,
+  openNewBill,
+  openQueueBill,
+  refundPayment,
+  takeCash,
+  takePartialCash,
+} from './helpers/cashierUi.js'
 
 async function stubPrint(page: Page) {
   await page.addInitScript(() => {
@@ -156,18 +168,19 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
 
       // 1. Double click + held Enter repeat on Save and print receipt -> 1 payment only
       await page1.keyboard.press('F4')
-      const dlg1 = page1.getByRole('dialog')
-      await expect(
-        dlg1.getByRole('heading', { name: 'Take payment' }),
-      ).toBeVisible()
-      await dlg1.getByLabel('Amount').fill('2000')
-      const saveBtn = dlg1.getByRole('button', {
-        name: 'Save and print receipt',
+      const pay1 = page1.locator('[data-slot="ws-pay"]')
+      const cash1 = pay1.getByLabel('Cash received')
+      await expect(cash1).toBeFocused()
+      await pay1.getByRole('button', { name: 'Partial payment' }).click()
+      await pay1.getByLabel('Amount to pay now').fill('2000')
+      await cash1.fill('2000')
+      const saveBtn = pay1.getByRole('button', {
+        name: /Take payment & print/,
       })
 
       // Dispatch a synthetic held-Enter repeat event before clicking twice fast
-      await dlg1.locator('form').evaluate((form) => {
-        form.dispatchEvent(
+      await cash1.evaluate((field) => {
+        field.dispatchEvent(
           new KeyboardEvent('keydown', {
             key: 'Enter',
             repeat: true,
@@ -184,7 +197,6 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
       await expect(page1.getByText('Payment saved')).toBeVisible({
         timeout: 10_000,
       })
-      await page1.getByRole('button', { name: 'Back to Cashier' }).click()
 
       await expect
         .poll(
@@ -225,14 +237,17 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
 
       await page1.keyboard.press('F4')
       await page2.keyboard.press('F4')
-      const d1 = page1.getByRole('dialog')
-      const d2 = page2.getByRole('dialog')
-      await d1.getByLabel('Amount').fill('1500')
-      await d2.getByLabel('Amount').fill('1500')
+      const d1 = page1.locator('[data-slot="ws-pay"]')
+      const d2 = page2.locator('[data-slot="ws-pay"]')
+      for (const d of [d1, d2]) {
+        await d.getByRole('button', { name: 'Partial payment' }).click()
+        await d.getByLabel('Amount to pay now').fill('1500')
+        await d.getByLabel('Cash received').fill('1500')
+      }
 
       await Promise.all([
-        d1.getByRole('button', { name: 'Save and print receipt' }).click(),
-        d2.getByRole('button', { name: 'Save and print receipt' }).click(),
+        d1.getByRole('button', { name: /Take payment & print/ }).click(),
+        d2.getByRole('button', { name: /Take payment & print/ }).click(),
       ])
 
       await expect(page1.getByText('Payment saved')).toBeVisible({
@@ -337,29 +352,25 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
       )
 
       // Make 5,000 cash payment then 1,000 refund => Received 5,000, Refunds 1,000, Expected 4,000
-      await page.getByPlaceholder(/Search patient name/i).fill('Jean Fotso')
-      await page.getByRole('option', { name: /Jean Fotso/i }).click()
+      const popup = await openNewBill(page)
+      await popup
+        .getByPlaceholder(/Search name, patient number/i)
+        .fill('Jean Fotso')
+      await popup
+        .getByRole('button')
+        .filter({ hasText: 'Jean Fotso' })
+        .first()
+        .click()
       await expect(
-        page.getByRole('heading', { name: 'Jean Fotso' }),
-      ).toBeVisible({
-        timeout: 15_000,
-      })
+        popup.getByRole('button', { name: 'Change patient' }),
+      ).toBeVisible({ timeout: 15_000 })
 
-      const itemSearch = page.getByPlaceholder(/Search services or drugs/i)
-      await itemSearch.fill('Lab Malaria')
-      await page.getByRole('option', { name: /Lab Malaria/i }).click()
-      await page.keyboard.press('F4')
-      await page.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 10_000,
-      })
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
+      await addBillItem(popup, 'Lab Malaria')
+      await goToPayment(page)
+      await takeCash(page, '5000')
 
-      await page.getByText('Jean Fotso').first().click()
-      await page.getByRole('button', { name: 'Refund' }).click()
-      await page.getByLabel('Refund amount').fill('1000')
-      await page.getByLabel('Reason').fill('Overcharge fix')
-      await page.getByRole('button', { name: 'Refund and print slip' }).click()
+      await openQueueBill(page, 'Jean Fotso')
+      await refundPayment(page, '1000', 'Overcharge fix')
       await expect(page.locator('#root').getByText('C1-00002')).toBeVisible({
         timeout: 10_000,
       })
@@ -369,16 +380,12 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
       await expect(
         page.getByRole('heading', { name: 'Close shift', level: 1 }),
       ).toBeVisible()
-      const cashRow = page.getByRole('row', { name: /Cash/i })
+      const cashRow = page.getByRole('row', { name: /^Cash \d/ })
       await expect(cashRow).toContainText('5,000')
       await expect(cashRow).toContainText('1,000')
       await expect(cashRow).toContainText('4,000')
 
-      await page.getByLabel('Cash counted').fill('4000')
-      await page.getByRole('button', { name: 'Close shift' }).click()
-      await expect(page.getByText('Your shift is closed')).toBeVisible({
-        timeout: 10_000,
-      })
+      await closeShift(page, '4000')
 
       // Verify printed paper receipt matches screen EXACTLY
       const paperText = await page.evaluate(
@@ -416,29 +423,20 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
       })
 
       // Take a new payment RIGHT after closing -> verify it lands in the next closing
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await page.getByText('Jean Fotso').first().click()
       await page
-        .getByPlaceholder(/Search services or drugs/i)
-        .fill('Lab Malaria')
-      await page.getByRole('option', { name: /Lab Malaria/i }).click()
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Back to Cashier' })
+        .click()
+      await openQueueBill(page, 'Jean Fotso')
+      await addBillItem(page, 'Lab Malaria')
       await page.keyboard.press('F4')
-      await page.getByLabel('Amount').fill('2500')
-      await page.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 10_000,
-      })
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
+      await takePartialCash(page, '2500')
 
       await page.getByRole('link', { name: 'Close shift' }).click()
-      await expect(page.getByRole('row', { name: /Cash/i })).toContainText(
+      await expect(page.getByRole('row', { name: /^Cash \d/ })).toContainText(
         '2,500',
       )
-      await page.getByLabel('Cash counted').fill('2500')
-      await page.getByRole('button', { name: 'Close shift' }).click()
-      await expect(page.getByText('Your shift is closed')).toBeVisible({
-        timeout: 10_000,
-      })
+      await closeShift(page, '2500')
 
       await expect
         .poll(
@@ -584,9 +582,11 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
             await expect(
               page.getByRole('button', { name: /^Admit$/i }),
             ).toHaveCount(0)
+            await expect(itemSearchIn(page)).toHaveCount(0)
             await expect(
-              page.getByPlaceholder(/Search services or drugs/i),
+              page.getByRole('button', { name: /Receive payment/i }),
             ).toHaveCount(0)
+            await expect(page.getByLabel('Cash received')).toHaveCount(0)
           }
         } finally {
           await ctx.close()
@@ -676,18 +676,16 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
         page1.getByRole('heading', { name: 'Crash Patient' }),
       ).toBeVisible({ timeout: 20_000 })
 
-      await page1
-        .getByPlaceholder(/Search services or drugs/i)
-        .fill('X-Ray Chest')
-      await page1.getByRole('option', { name: /X-Ray Chest/i }).click()
+      await addBillItem(page1, 'X-Ray Chest')
       await expect(page1.getByText('Unsaved', { exact: true })).toBeVisible()
       await page1.waitForTimeout(150)
 
       await page1.keyboard.press('F4')
+      await page1.getByRole('button', { name: 'Use exact amount' }).click()
       const saveBtn = page1.getByRole('button', {
-        name: 'Save and print receipt',
+        name: /Take payment & print/,
       })
-      await expect(saveBtn).toBeVisible()
+      await expect(saveBtn).toBeEnabled()
 
       // Press Save and close the tab immediately
       await saveBtn.click({ noWaitAfter: true })
@@ -833,41 +831,28 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
 
       // Computer A goes offline, registers patient, adds item, takes payment
       await ctxA.setOffline(true)
-      await pageA.keyboard.press('F2')
-      await pageA.getByLabel('Full name').fill('Offline Live Patient')
-      await pageA.getByRole('radio', { name: 'Female' }).click()
-      await pageA.getByRole('textbox', { name: 'Age' }).fill('29')
-      await pageA.getByRole('button', { name: /Save and open bill/i }).click()
-
-      await expect(
-        pageA.getByRole('heading', { name: 'Offline Live Patient' }),
-      ).toBeVisible({ timeout: 15_000 })
-      await pageA
-        .getByPlaceholder(/Search services or drugs/i)
-        .fill('Sync Consultation')
-      await pageA.getByRole('option', { name: /Sync Consultation/i }).click()
-      await pageA.keyboard.press('F4')
-      await pageA
-        .getByRole('button', { name: 'Save and print receipt' })
-        .click()
-      await expect(pageA.getByText('Payment saved')).toBeVisible({
-        timeout: 10_000,
+      const popup = await newBillForNewPatient(pageA, {
+        name: 'Offline Live Patient',
+        age: '29',
       })
+      await addBillItem(popup, 'Sync Consultation')
+      await goToPayment(pageA)
+      await takeCash(pageA, '4000')
 
       // Computer B does NOT have it yet
       await expect(pageB.getByText('Offline Live Patient')).toHaveCount(0)
 
       // Computer A comes back online -> Computer B receives via live sync WITHOUT reload!
+      await pageB.getByRole('tab', { name: /Recent/ }).click()
+      await expect(pageB.getByText('Offline Live Patient')).toHaveCount(0)
       await ctxA.setOffline(false)
-      await expect(pageB.getByText('Offline Live Patient')).toBeVisible({
-        timeout: 25_000,
-      })
-      await expect(
-        pageB.getByRole('row', { name: /Offline Live Patient/i }),
-      ).toContainText('4,000')
-      await expect(
-        pageB.getByRole('row', { name: /Offline Live Patient/i }),
-      ).toContainText('Paid')
+      const rowB = pageB
+        .locator('[data-slot="ws-queue"]')
+        .getByRole('button')
+        .filter({ hasText: 'Offline Live Patient' })
+      await expect(rowB).toBeVisible({ timeout: 25_000 })
+      await expect(rowB).toContainText('4,000')
+      await expect(rowB).toContainText('Paid')
     } finally {
       await ctxA.close()
       await ctxB.close()

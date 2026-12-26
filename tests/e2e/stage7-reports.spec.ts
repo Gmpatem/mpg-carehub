@@ -7,6 +7,14 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  addBillItem,
+  closeShift,
+  goToPayment,
+  newBillForNewPatient,
+  openQueueBill,
+  takeCash,
+} from './helpers/cashierUi.js'
 
 const SCREENSHOT_DIR = 'docs/review/stage-7'
 
@@ -245,38 +253,15 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         cashCred.password,
         /Cashier/i,
       )
-      await cashPage
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await cashPage.getByLabel('Full name').fill('Brenda Tanyi')
-      await cashPage.getByRole('textbox', { name: 'Age' }).fill('32')
-      await cashPage.getByRole('radio', { name: 'Female' }).click()
-      await cashPage
-        .getByRole('button', { name: /Save and open bill/i })
-        .click()
-
-      const billSearch = cashPage.getByRole('combobox').first()
-      await expect(billSearch).toBeVisible({ timeout: 15_000 })
-      await billSearch.fill('General consultation')
-      await cashPage
-        .getByRole('option', { name: /General consultation/i })
-        .first()
-        .click()
-      await billSearch.fill('Paracetamol')
-      await cashPage
-        .getByRole('option', { name: /Paracetamol/i })
-        .first()
-        .click()
-      await cashPage.getByRole('button', { name: /Take payment/i }).click()
-      await cashPage.getByRole('radio', { name: 'Cash' }).click()
-      await cashPage
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await expect(cashPage.getByText('Payment saved')).toBeVisible({
-        timeout: 15_000,
+      const popup = await newBillForNewPatient(cashPage, {
+        name: 'Brenda Tanyi',
+        age: '32',
       })
-      await cashPage.getByRole('button', { name: /Back to Cashier/i }).click()
+      await addBillItem(popup, 'General consultation')
+      await addBillItem(popup, 'Paracetamol')
+      await goToPayment(cashPage)
+      await cashPage.getByRole('radio', { name: 'Cash' }).click()
+      await takeCash(cashPage, '2025')
 
       // 3. Pharmacist dispenses the drug
       const pharmCred = hosp.staff.find((s) => s.username === 'pharmacist1')!
@@ -297,30 +282,20 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
       ).toBeVisible({ timeout: 15_000 })
 
       // 4. Cashier opens Brenda Tanyi's bill, admits, takes deposit, discharges, closes the day
+      await openQueueBill(cashPage, 'Brenda Tanyi')
+      await cashPage.getByRole('button', { name: 'More bill actions' }).click()
       await cashPage
-        .getByRole('button', { name: 'Brenda Tanyi' })
-        .first()
+        .getByRole('menuitem', { name: 'Admit', exact: true })
         .click()
-      await cashPage.getByRole('button', { name: 'Admit', exact: true }).click()
       await cashPage.getByRole('radio', { name: /Shared ward/i }).click()
-      await cashPage.getByLabel('Bed').fill('Bed 1')
+      await cashPage.getByLabel('Bed label').fill('Bed 1')
       await cashPage
-        .getByRole('button', { name: /Admit and take a deposit/i })
+        .getByRole('button', { name: 'Admit & take deposit' })
         .click()
-      await expect(
-        cashPage.getByRole('dialog').getByText(/Take payment/i),
-      ).toBeVisible({ timeout: 15_000 })
       await cashPage
-        .getByLabel(/Amount/i)
-        .first()
-        .pressSequentially('10000')
-      await cashPage
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await expect(cashPage.getByText('Payment saved')).toBeVisible({
-        timeout: 15_000,
-      })
-      await cashPage.getByRole('button', { name: /Back to Cashier/i }).click()
+        .getByLabel('Deposit amount')
+        .pressSequentially('10000', { delay: 65 })
+      await takeCash(cashPage, '10000')
 
       await cashPage.getByRole('link', { name: 'Admitted' }).click()
       await cashPage
@@ -331,11 +306,8 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         .getByRole('button', { name: 'Discharge', exact: true })
         .click()
       await cashPage
-        .getByRole('button', { name: /Discharge and print bill/i })
-        .click()
-      await cashPage
         .getByRole('dialog')
-        .getByRole('button', { name: /Discharge and print bill/i })
+        .getByRole('button', { name: 'Discharge & print' })
         .click()
       await expect(
         cashPage.getByRole('button', { name: 'Undo discharge' }),
@@ -346,14 +318,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
       await expect(
         cashPage.getByRole('heading', { name: /Close shift/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
-      await cashPage.getByLabel(/Cash counted/i).pressSequentially('12025')
-      await cashPage
-        .getByRole('button', { name: /Close shift/i })
-        .last()
-        .click()
-      await expect(cashPage.getByText(/Your shift is closed/i)).toBeVisible({
-        timeout: 15_000,
-      })
+      await closeShift(cashPage, '12025')
 
       // Wait for server to have the closing
       await expect
@@ -376,7 +341,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         code,
         'viewer1',
         viewerCred.password,
-        /Overview|Reports/i,
+        /Home/,
       )
       await expect(
         viewerPage.getByRole('link', { name: /^Settings$/i }),
@@ -397,13 +362,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
 
       // 7. Admin opens Reports and captures English screenshots
       const adminCred = hosp.staff.find((s) => s.username === 'admin2')!
-      await loginAndSetup(
-        adminPage,
-        code,
-        'admin2',
-        adminCred.password,
-        /Overview|Reports/i,
-      )
+      await loginAndSetup(adminPage, code, 'admin2', adminCred.password, /Home/)
       await expect(adminPage.getByText(/12,025/).first()).toBeVisible({
         timeout: 20_000,
       })
@@ -412,7 +371,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
 
       await adminPage.getByRole('link', { name: 'Day reports' }).click()
       await expect(
-        adminPage.getByRole('heading', { name: /Money,/i }),
+        adminPage.getByRole('heading', { name: /Money,/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       await expect(adminPage.getByText(/12,025/).first()).toBeVisible()
       await adminPage.waitForTimeout(300)
@@ -427,7 +386,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
 
       await adminPage.getByRole('link', { name: 'Debts' }).click()
       await expect(
-        adminPage.getByRole('heading', { name: /^Debts$/i }),
+        adminPage.getByRole('heading', { name: /^Debts$/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/debts.png` })
@@ -441,14 +400,14 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
 
       await adminPage.getByRole('link', { name: 'Stock', exact: true }).click()
       await expect(
-        adminPage.getByRole('heading', { name: /Stock report/i }),
+        adminPage.getByRole('heading', { name: /^Stock/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/stock-report.png` })
 
       await adminPage.getByRole('link', { name: /Activity log/i }).click()
       await expect(
-        adminPage.getByRole('heading', { name: /Activity log/i }),
+        adminPage.getByRole('heading', { name: /Activity log/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       await expect(adminPage.getByText('Brenda Tanyi').first()).toBeVisible({
         timeout: 15_000,
@@ -458,7 +417,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
 
       await adminPage.getByRole('link', { name: /To check/i }).click()
       await expect(
-        adminPage.getByRole('heading', { name: /^Issues$/i }),
+        adminPage.getByRole('heading', { name: /^Issues$/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/issues.png` })

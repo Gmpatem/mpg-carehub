@@ -70,6 +70,8 @@ export function useBillLineEditing({
   return {
     add: (
       opt: CatalogBillItemOption & { givenAt?: string | null },
+      /** A scanned box is in the hand: no question about the stock. */
+      inHand = false,
     ): boolean => {
       if (opt.price === null && !allowUnpriced) {
         appFeedback.showToast({
@@ -79,7 +81,10 @@ export function useBillLineEditing({
         return false
       }
       const newId = crypto.randomUUID()
-      void apply((prev) => addToBillDraft(prev, opt, newId), opt.productId)
+      void apply(
+        (prev) => addToBillDraft(prev, opt, newId),
+        inHand ? null : opt.productId,
+      )
       return true
     },
     setQuantity: (lineId: string, quantity: number) => {

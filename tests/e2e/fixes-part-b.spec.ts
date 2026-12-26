@@ -8,6 +8,7 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import { takeCash } from './helpers/cashierUi.js'
 
 const SHOTS_DIR = path.resolve('.tmp-screenshots')
 
@@ -352,11 +353,7 @@ test.describe('Part B flows', () => {
         timeout: 15_000,
       })
       await cPage.getByText('Pauline Test').first().click()
-      await cPage.getByRole('button', { name: /Take payment/i }).click()
-      await cPage
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await cPage.keyboard.press('Escape')
+      await takeCash(cPage, '50')
 
       // Pharmacist opens Dispense and captures batch choice screenshot
       await expect(
@@ -550,11 +547,15 @@ test.describe('Part B flows', () => {
       })
 
       await aPage.getByRole('button', { name: /Receive cash/i }).click()
-      await aPage.getByLabel(/Amount received/i).fill('48000')
+      await aPage.getByLabel('Cash actually received').fill('48000')
       await aPage.getByLabel(/Reason/i).fill('Short one 2,000 note')
-      await aPage.getByRole('button', { name: 'Confirm', exact: true }).click()
+      await aPage.getByRole('button', { name: 'Confirm cash received' }).click()
+      const receipt = aPage.getByRole('dialog')
       await expect(
-        aPage.getByRole('heading', { name: /Cash handover slip/i }),
+        receipt.getByRole('heading', { name: 'Receipt recorded' }),
+      ).toBeVisible()
+      await expect(
+        receipt.getByRole('button', { name: 'Print receipt' }),
       ).toBeVisible()
     } finally {
       await aCtx.close()

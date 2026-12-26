@@ -89,12 +89,7 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
         .getByRole('link', { name: label, exact: true })
         .first()
         .click()
-      const expectedHeading =
-        label === 'Pharmacy'
-          ? 'Waiting for drugs'
-          : label === 'Hospital'
-            ? 'Settings'
-            : label
+      const expectedHeading = label === 'Pharmacy' ? 'Waiting for drugs' : label
       await expect(
         page.getByRole('heading', { name: expectedHeading, level: 1 }),
       ).toBeVisible()
@@ -228,7 +223,7 @@ test('switching language changes every visible word and matches French shell des
       drawer.getByRole('button', { name: 'Se déconnecter' }),
     ).toBeVisible()
 
-    // Short window drawer scrollability & 4px gap (gap-1 in SideMenu 1.16)
+    // Short window drawer scrollability & 6px gap (approved cashier pictures)
     for (const vp of [
       { width: 768, height: 650 },
       { width: 390, height: 700 },
@@ -237,7 +232,7 @@ test('switching language changes every visible word and matches French shell des
       const navGap = await drawer
         .locator('nav')
         .evaluate((el) => getComputedStyle(el).rowGap)
-      expect(navGap).toBe('4px')
+      expect(navGap).toBe('6px')
       const signOutBox = await drawer
         .getByRole('button', { name: 'Se déconnecter' })
         .boundingBox()

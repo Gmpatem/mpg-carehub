@@ -7,6 +7,12 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  addBillItem,
+  goToPayment,
+  newBillForNewPatient,
+  takeCash,
+} from './helpers/cashierUi.js'
 
 const SCREENSHOT_DIR = 'docs/review/stage-5'
 
@@ -288,36 +294,15 @@ test.describe('Stage 5: Pharmacy and Stock main paths', () => {
 
       // 3. Cashier bills both drugs and takes payment
       await loginAndSetup(cashierPage, code, 'cashier1', cashierPw, /Cashier/i)
-      await cashierPage
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await cashierPage.getByLabel('Full name').fill('Florence Mokube')
-      await cashierPage.getByRole('radio', { name: 'Female' }).click()
-      await cashierPage.getByRole('textbox', { name: 'Age' }).fill('34')
-      await cashierPage
-        .getByRole('button', { name: /Save and open bill/i })
-        .click()
-      const billSearch = cashierPage.getByRole('combobox').first()
-      await expect(billSearch).toBeVisible({ timeout: 15_000 })
-      await billSearch.fill('Paracetamol')
-      await cashierPage
-        .getByRole('option', { name: /Paracetamol/i })
-        .first()
-        .click()
-      await billSearch.fill('Amoxicillin')
-      await cashierPage
-        .getByRole('option', { name: /Amoxicillin/i })
-        .first()
-        .click()
-      await cashierPage.getByRole('button', { name: /Take payment/i }).click()
-      await cashierPage.getByRole('radio', { name: 'Cash' }).click()
-      await cashierPage
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await expect(cashierPage.getByText('Payment saved')).toBeVisible({
-        timeout: 15_000,
+      const popup = await newBillForNewPatient(cashierPage, {
+        name: 'Florence Mokube',
+        age: '34',
       })
+      await addBillItem(popup, 'Paracetamol')
+      await addBillItem(popup, 'Amoxicillin')
+      await goToPayment(cashierPage)
+      await cashierPage.getByRole('radio', { name: 'Cash' }).click()
+      await takeCash(cashierPage, '75')
 
       // 4. Bill appears on Pharmacist waiting list automatically!
       await expect(pharmPage.getByText('Florence Mokube').first()).toBeVisible({

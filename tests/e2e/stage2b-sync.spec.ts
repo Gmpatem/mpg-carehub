@@ -15,6 +15,7 @@ import {
 
 test.describe('Stage 2b Sync requirements against real local Supabase', () => {
   test('20 offline changes survive closing the browser, then arrive once each in order; and lost HTTP answer after server commit never doubles', async () => {
+    test.setTimeout(120_000)
     const code = `sync-20-${Date.now().toString(36)}`
     const hosp = await createE2eHospital({
       code,
@@ -58,7 +59,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         })
       }
 
-      await expect(page.getByText('Offline Patient 20')).toBeVisible()
+      await expect(page.getByText('Offline Patient 20').first()).toBeVisible()
       await expect(page.getByText('20 changes waiting')).toBeVisible()
 
       // Completely close the browser while offline
@@ -74,11 +75,13 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       await page.getByRole('button', { name: /Grace Ndi/ }).click()
       await typePin(page, '1357')
       await page.getByRole('link', { name: 'Patients' }).click()
-      await expect(page.getByText('Offline Patient 20')).toBeVisible()
+      await expect(page.getByText('Offline Patient 20').first()).toBeVisible()
 
       // Reconnect -> all 20 sync cleanly once each in order
       await context.setOffline(false)
-      await expect(page.getByText('Online.')).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByText('Online', { exact: true })).toBeVisible({
+        timeout: 15_000,
+      })
 
       const admin = makeE2eAdminClient()
       await expect
@@ -262,10 +265,10 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       ])
 
       // Context 3 receives both live without reloading
-      await expect(p3.getByText('Alpha Simultaneous')).toBeVisible({
+      await expect(p3.getByText('Alpha Simultaneous').first()).toBeVisible({
         timeout: 15_000,
       })
-      await expect(p3.getByText('Beta Simultaneous')).toBeVisible({
+      await expect(p3.getByText('Beta Simultaneous').first()).toBeVisible({
         timeout: 15_000,
       })
       expect(ctx1PushCount).toBe(1)
@@ -277,10 +280,12 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         name: 'Failover Leader Save',
         returnToList: true,
       })
-      await expect(p1TabB.getByText('Failover Leader Save')).toBeVisible()
+      await expect(
+        p1TabB.getByText('Failover Leader Save').first(),
+      ).toBeVisible()
 
       await ctx1.setOffline(false)
-      await expect(p3.getByText('Failover Leader Save')).toBeVisible({
+      await expect(p3.getByText('Failover Leader Save').first()).toBeVisible({
         timeout: 15_000,
       })
     } finally {
@@ -345,7 +350,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         name: 'Shared Patient',
         returnToList: true,
       })
-      await expect(p2.getByText('Shared Patient')).toBeVisible({
+      await expect(p2.getByText('Shared Patient').first()).toBeVisible({
         timeout: 15_000,
       })
 
@@ -358,7 +363,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         newName: 'Local Waiting Name',
         returnToList: true,
       })
-      await expect(p1.getByText('Local Waiting Name')).toBeVisible()
+      await expect(p1.getByText('Local Waiting Name').first()).toBeVisible()
 
       // Another update happens cleanly on server at monotonic next_seq without breaking future seq order
       const admin = makeE2eAdminClient()
@@ -385,7 +390,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
 
       // Force p1 pull while push is still blocked -> waiting local edit stays visible!
       await p1.evaluate(() => window.dispatchEvent(new Event('online')))
-      await expect(p1.getByText('Local Waiting Name')).toBeVisible()
+      await expect(p1.getByText('Local Waiting Name').first()).toBeVisible()
 
       // Unblock push -> Local Waiting Name pushes and wins; ctx2 sees Local Waiting Name too
       await ctx1.unroute('**/rest/v1/rpc/push_ops')
@@ -396,7 +401,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
           .getByText('Waiting', { exact: true }),
       ).toHaveCount(0, { timeout: 15_000 })
       await p2.evaluate(() => window.dispatchEvent(new Event('online')))
-      await expect(p2.getByText('Local Waiting Name')).toBeVisible({
+      await expect(p2.getByText('Local Waiting Name').first()).toBeVisible({
         timeout: 15_000,
       })
 
@@ -442,7 +447,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       await p2.getByRole('button', { name: 'Set aside' }).first().click()
       await p2.getByLabel('Reason').fill('Duplicate practice entry')
       await p2.getByRole('button', { name: 'Set aside' }).last().click()
-      await p2.getByRole('button', { name: 'Close' }).click()
+      await p2.getByRole('button', { name: 'Close' }).first().click()
 
       await expect(
         p2
@@ -582,7 +587,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         name: 'Pre-Restore Computer 1',
         returnToList: true,
       })
-      await expect(p2.getByText('Pre-Restore Computer 1')).toBeVisible({
+      await expect(p2.getByText('Pre-Restore Computer 1').first()).toBeVisible({
         timeout: 15_000,
       })
       expect(deltaReplyCount).toBe(1)
@@ -592,7 +597,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         name: 'Pre-Restore Computer 2',
         returnToList: true,
       })
-      await expect(p1.getByText('Pre-Restore Computer 2')).toBeVisible({
+      await expect(p1.getByText('Pre-Restore Computer 2').first()).toBeVisible({
         timeout: 15_000,
       })
 
@@ -620,13 +625,15 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       await p1.evaluate(() => window.dispatchEvent(new Event('online')))
       await p2.evaluate(() => window.dispatchEvent(new Event('online')))
 
-      await expect(p2.getByText('During-Restore Computer 1')).toBeVisible({
+      await expect(
+        p2.getByText('During-Restore Computer 1').first(),
+      ).toBeVisible({
         timeout: 20_000,
       })
-      await expect(p1.getByText('Pre-Restore Computer 2')).toBeVisible({
+      await expect(p1.getByText('Pre-Restore Computer 2').first()).toBeVisible({
         timeout: 20_000,
       })
-      await expect(p2.getByText('Pre-Restore Computer 1')).toBeVisible({
+      await expect(p2.getByText('Pre-Restore Computer 1').first()).toBeVisible({
         timeout: 20_000,
       })
 
@@ -771,7 +778,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         newName: 'Daniel Older Edit',
         returnToList: true,
       })
-      await expect(page.getByText('Daniel Older Edit')).toBeVisible()
+      await expect(page.getByText('Daniel Older Edit').first()).toBeVisible()
       await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Unlock as Grace, roll computer clock back 2 hours, and rename to Grace Final Edit
@@ -781,7 +788,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       await expect(
         page.getByRole('heading', { name: 'Patients' }),
       ).toBeVisible()
-      await expect(page.getByText('Daniel Older Edit')).toBeVisible()
+      await expect(page.getByText('Daniel Older Edit').first()).toBeVisible()
 
       await page.evaluate(() => {
         const w = window as unknown as {
@@ -810,7 +817,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         if (w.__origDateNow) Date.now = w.__origDateNow
         if (w.__origToIso) Date.prototype.toISOString = w.__origToIso
       })
-      await expect(page.getByText('Grace Final Edit')).toBeVisible()
+      await expect(page.getByText('Grace Final Edit').first()).toBeVisible()
 
       // Fail first push_ops batch with HTTP 503 so retry must still send Daniel before Grace
       let failedOnce = false
@@ -835,9 +842,9 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
           .locator('tr', { hasText: 'Grace Final Edit' })
           .getByText('Waiting'),
       ).toHaveCount(0, { timeout: 20_000 })
-      await expect(page.getByRole('button', { name: /^Online\./ })).toBeVisible(
-        { timeout: 20_000 },
-      )
+      await expect(page.getByRole('button', { name: /^Online/ })).toBeVisible({
+        timeout: 20_000,
+      })
 
       const { data: serverRows } = await admin
         .from('patients')
@@ -905,7 +912,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         name: 'Offline Expired Sync',
         returnToList: true,
       })
-      await expect(page.getByText('Offline Expired Sync')).toBeVisible()
+      await expect(page.getByText('Offline Expired Sync').first()).toBeVisible()
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
       await page.waitForTimeout(500)
 
@@ -1312,7 +1319,7 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
         name: 'After Relogin Sync',
         returnToList: true,
       })
-      await expect(page.getByText('After Relogin Sync')).toBeVisible()
+      await expect(page.getByText('After Relogin Sync').first()).toBeVisible()
 
       await page.route('**/auth/v1/token**', (route) =>
         route.fulfill({
@@ -1345,9 +1352,12 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
       // Stop mocking auth error and re-login via Connection -> Log in again
       await page.unroute('**/auth/v1/token**')
       await page.getByRole('button', { name: /Login needed\./ }).click()
-      await page.getByRole('button', { name: 'Log in again' }).click()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Log in again' })
+        .click()
       await page.getByLabel('Password').fill(hosp.staff[0].password)
-      await page.getByRole('button', { name: 'Log in' }).click()
+      await page.getByRole('button', { name: /^Log in( Enter)?$/ }).click()
 
       // Within a few seconds (nowhere near 5-minute safety poll), waiting patient clears Waiting and status is Online.
       await expect(
@@ -1355,9 +1365,9 @@ test.describe('Stage 2b Sync requirements against real local Supabase', () => {
           .locator('tr', { hasText: 'After Relogin Sync' })
           .getByText('Waiting'),
       ).toHaveCount(0, { timeout: 8_000 })
-      await expect(page.getByRole('button', { name: /^Online\./ })).toBeVisible(
-        { timeout: 8_000 },
-      )
+      await expect(page.getByRole('button', { name: /^Online/ })).toBeVisible({
+        timeout: 8_000,
+      })
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)

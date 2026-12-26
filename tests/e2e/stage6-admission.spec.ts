@@ -7,6 +7,12 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  addBillItem,
+  goToPayment,
+  newBillForNewPatient,
+  takeCash,
+} from './helpers/cashierUi.js'
 
 const SCREENSHOT_DIR = 'docs/review/stage-6'
 
@@ -166,58 +172,43 @@ test.describe('Stage 6: Admission main path', () => {
     try {
       // 1. Cashier creates patient, adds consult, admits with deposit
       await loginAndSetup(cashierPage, code, 'cashier1', cashierPw, /Cashier/i)
-      await cashierPage
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await cashierPage.getByLabel('Full name').fill('Peter Njoh Elangwe')
-      await cashierPage
-        .getByRole('radio', { name: 'Male', exact: true })
-        .click()
-      await cashierPage.getByRole('textbox', { name: 'Age' }).fill('62')
-      await cashierPage
-        .getByRole('button', { name: /Save and open bill/i })
-        .click()
-
-      const billSearch = cashierPage.getByRole('combobox').first()
-      await expect(billSearch).toBeVisible({ timeout: 15_000 })
-      await billSearch.fill('General consult')
-      await cashierPage
-        .getByRole('option', { name: /General consult/i })
-        .first()
-        .click()
+      const popup = await newBillForNewPatient(cashierPage, {
+        name: 'Peter Njoh Elangwe',
+        sex: 'Male',
+        age: '62',
+      })
+      await addBillItem(popup, 'General consult')
+      await goToPayment(cashierPage)
 
       await cashierPage
-        .getByRole('button', { name: 'Admit', exact: true })
+        .getByRole('button', { name: 'More bill actions' })
         .click()
+      await cashierPage
+        .getByRole('menuitem', { name: 'Admit', exact: true })
+        .click()
+      const admitPopup = cashierPage.getByRole('dialog')
       await expect(
-        cashierPage.getByRole('heading', { name: /Admit Peter Njoh Elangwe/i }),
+        admitPopup.getByRole('heading', { name: 'Admit patient' }),
       ).toBeVisible({ timeout: 15_000 })
+      await expect(admitPopup.getByText(/Peter Njoh Elangwe/)).toBeVisible()
 
       await cashierPage.getByRole('radio', { name: /Shared ward/i }).click()
-      await cashierPage.getByLabel('Bed').fill('B4')
+      await cashierPage.getByLabel('Bed label').fill('B4')
       const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000)
         .toISOString()
         .slice(0, 10)
-      await cashierPage.getByLabel(/Admitted at, date/i).fill(twoDaysAgo)
+      await cashierPage.getByLabel('Admitted on').fill(twoDaysAgo)
       await cashierPage.waitForTimeout(350)
       await cashierPage.screenshot({ path: `${SCREENSHOT_DIR}/admit.png` })
 
       await cashierPage
-        .getByRole('button', { name: /Admit and take a deposit/i })
+        .getByRole('button', { name: 'Admit & take deposit' })
         .click()
-      await expect(
-        cashierPage.getByRole('dialog').getByText(/Take payment/i),
-      ).toBeVisible({ timeout: 15_000 })
-      await cashierPage
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await expect(cashierPage.getByText('Payment saved')).toBeVisible({
+      await expect(cashierPage.getByLabel('Deposit amount')).toBeVisible({
         timeout: 15_000,
       })
-      await cashierPage
-        .getByRole('button', { name: /Back to Cashier/i })
-        .click()
+      await cashierPage.getByLabel('Deposit amount').fill('2000')
+      await takeCash(cashierPage, '2000')
 
       // Cashier checks Admitted list
       await cashierPage.getByRole('link', { name: 'Admitted' }).click()
@@ -268,7 +259,7 @@ test.describe('Stage 6: Admission main path', () => {
 
       await cashierPage.getByRole('button', { name: 'Change bed' }).click()
       await cashierPage.getByRole('radio', { name: /Private room/i }).click()
-      await cashierPage.getByRole('dialog').getByLabel('Bed').fill('P1')
+      await cashierPage.getByRole('dialog').getByLabel('Bed label').fill('P1')
       await cashierPage.waitForTimeout(250)
       await cashierPage.screenshot({
         path: `${SCREENSHOT_DIR}/change-bed.png`,
@@ -278,26 +269,26 @@ test.describe('Stage 6: Admission main path', () => {
         .getByRole('button', { name: 'Change bed' })
         .click()
       await expect(
-        cashierPage.getByText(/Private room, P1/i).first(),
+        cashierPage.getByText(/Private room.*P1/i).first(),
       ).toBeVisible({
         timeout: 15_000,
       })
 
-      await cashierPage.getByRole('button', { name: 'Discharge' }).click()
+      await cashierPage
+        .getByRole('button', { name: 'Discharge', exact: true })
+        .click()
       await expect(
-        cashierPage.getByRole('heading', {
-          name: /Discharge Peter Njoh Elangwe/i,
-        }),
+        cashierPage.getByRole('heading', { name: 'Discharge patient' }),
       ).toBeVisible({ timeout: 15_000 })
+      await expect(
+        cashierPage.getByRole('dialog').getByText(/Peter Njoh Elangwe/),
+      ).toBeVisible()
       await cashierPage.waitForTimeout(350)
       await cashierPage.screenshot({ path: `${SCREENSHOT_DIR}/discharge.png` })
 
       await cashierPage
-        .getByRole('button', { name: /Discharge and print bill/i })
-        .click()
-      await cashierPage
         .getByRole('dialog')
-        .getByRole('button', { name: /Discharge and print bill/i })
+        .getByRole('button', { name: 'Discharge & print' })
         .click()
       await expect(
         cashierPage.getByRole('button', { name: 'Undo discharge' }),

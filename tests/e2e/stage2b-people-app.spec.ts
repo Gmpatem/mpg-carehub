@@ -3,6 +3,10 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { chromium, expect, test } from '@playwright/test'
 import {
+  chooseLanguage,
+  closePatientRecord,
+  savePatientInPopup,
+  openNewPatient,
   completeBrowserOnboarding,
   createE2eHospital,
   createSolidPngDataUrl,
@@ -54,6 +58,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.getByRole('link', { name: 'Patients' }).click()
       await page.getByRole('button', { name: /New patient/ }).click()
       await page.getByLabel('Full name').fill('Grace Unfinished')
+      await page.keyboard.press('Escape')
       await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Second person logs in cleanly on the same computer
@@ -73,32 +78,24 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         name: 'Daniel Offline Op',
         returnToList: true,
       })
-      await expect(page.getByText('Daniel Offline Op')).toBeVisible()
+      await expect(page.getByText('Daniel Offline Op').first()).toBeVisible()
       await page.getByRole('button', { name: /New patient/ }).click()
       await page.getByLabel('Full name').fill('Daniel Unfinished Draft')
       await expect(page.getByLabel('Full name')).toHaveValue(
         'Daniel Unfinished Draft',
       )
+      await page.keyboard.press('Escape')
       await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Unlock as Grace offline -> finds her exact unfinished draft
       await page.getByRole('button', { name: /Grace Ndi/ }).click()
       await typePin(page, '1111')
+      const gracePopup = await openNewPatient(page)
       await expect(page.getByLabel('Full name')).toHaveValue('Grace Unfinished')
       await page.getByLabel('Full name').fill('Grace Offline Op')
       await page.getByRole('radio', { name: 'Female' }).click()
-      await page.getByLabel('Age', { exact: true }).fill('30')
-      const dismissGraceDup = page.getByRole('button', {
-        name: 'No, register a new patient',
-      })
-      if (await dismissGraceDup.isVisible().catch(() => false)) {
-        await dismissGraceDup.click()
-      } else {
-        await page.getByRole('button', { name: /Save patient/ }).click()
-        if (await dismissGraceDup.isVisible().catch(() => false)) {
-          await dismissGraceDup.click()
-        }
-      }
+      await page.getByRole('textbox', { name: 'Age' }).fill('30')
+      await savePatientInPopup(gracePopup)
       await expect(
         page.getByRole('heading', { name: 'Grace Offline Op' }),
       ).toBeVisible()
@@ -107,6 +104,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       // Unlock as Daniel offline -> finds his exact unfinished draft
       await page.getByRole('button', { name: /Daniel Fon/ }).click()
       await typePin(page, '2222')
+      await openNewPatient(page)
       await expect(page.getByLabel('Full name')).toHaveValue(
         'Daniel Unfinished Draft',
       )
@@ -166,9 +164,10 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       expect(byName.get('Grace Offline Op')).toBe(hosp.staff[0].staffId)
       expect(byName.get('Daniel Offline Op')).toBe(hosp.staff[1].staffId)
 
+      await page.keyboard.press('Escape')
       await page.getByRole('link', { name: 'Patients' }).click()
-      await expect(page.getByText('Grace Offline Op')).toBeVisible()
-      await expect(page.getByText('Daniel Offline Op')).toBeVisible()
+      await expect(page.getByText('Grace Offline Op').first()).toBeVisible()
+      await expect(page.getByText('Daniel Offline Op').first()).toBeVisible()
     } finally {
       await context.close()
       rmSync(userDataDir, { recursive: true, force: true })
@@ -223,7 +222,9 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         name: 'Secret Patient Mbarga',
         returnToList: true,
       })
-      await expect(page.getByText('Secret Patient Mbarga')).toBeVisible()
+      await expect(
+        page.getByText('Secret Patient Mbarga').first(),
+      ).toBeVisible()
       await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Locked screen in EN & FR contains ZERO patient names anywhere in DOM
@@ -456,12 +457,12 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '01-hospital-code-en.png'),
       })
-      await page.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(page, 'Français')
       await expect(page.getByLabel("Code de l'hôpital")).toBeVisible()
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '01-hospital-code-fr.png'),
       })
-      await page.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(page, 'English')
 
       // Cross-hospital refusal: try opening hospB with hospA user's credentials
       await page.goto(`/h/${codeB}/`)
@@ -482,12 +483,12 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '02-login-en.png'),
       })
-      await page.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(page, 'Français')
       await expect(page.getByLabel("Nom d'utilisateur")).toBeVisible()
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '02-login-fr.png'),
       })
-      await page.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(page, 'English')
 
       let releaseDownload!: () => void
       const holdFirstPull = new Promise<void>((res) => {
@@ -577,12 +578,14 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         name: 'Deactivated User Op',
         returnToList: true,
       })
-      await expect(page.getByText('Deactivated User Op')).toBeVisible()
-      await expect(page.getByText('Waiting', { exact: true })).toBeVisible()
+      await expect(page.getByText('Deactivated User Op').first()).toBeVisible()
+      await expect(
+        page.getByText('Waiting', { exact: true }).first(),
+      ).toBeVisible()
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '14-patients-en.png'),
       })
-      await page.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(page, 'Français')
       await expect(page.getByText('En attente', { exact: true })).toBeVisible()
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '14-patients-fr.png'),
@@ -597,7 +600,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         path: path.join(SCREENSHOT_DIR, '11-person-menu-fr.png'),
       })
       await page.keyboard.press('Escape')
-      await page.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(page, 'English')
       await page.getByText('Grace Ndi').first().click()
       await expect(
         page.getByRole('button', { name: 'Change password' }),
@@ -614,14 +617,14 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '10-lock-screen-en.png'),
       })
-      await page.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(page, 'Français')
       await expect(
         page.getByRole('heading', { name: 'Qui travaille ?' }),
       ).toBeVisible()
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '10-lock-screen-fr.png'),
       })
-      await page.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(page, 'English')
 
       // Admin logs in on the same computer (dual roles cashier + admin -> combined menu!)
       await page.getByRole('button', { name: 'Someone else' }).click()
@@ -634,8 +637,12 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
 
       // Both Cashier AND Settings + Reports in one menu (without Pharmacy/Stock)!
       await expect(page.getByRole('link', { name: 'Cashier' })).toBeVisible()
-      await expect(page.getByRole('link', { name: 'Settings' })).toBeVisible()
-      await expect(page.getByRole('link', { name: 'Reports' })).toBeVisible()
+      await expect(
+        page.getByRole('button', { name: 'Administration' }),
+      ).toBeVisible()
+      await expect(
+        page.getByRole('link', { name: 'Day reports' }),
+      ).toBeVisible()
 
       // Deactivate Grace Ndi -> Sync removes her from LockScreen & preserves her unsent op!
       const admin = makeE2eAdminClient()
@@ -655,19 +662,19 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
 
       // Admin can see Grace's unsent change in Connection dialog & Patients list
       await page.getByRole('link', { name: 'Patients' }).click()
-      await expect(page.getByText('Deactivated User Op')).toBeVisible()
+      await expect(page.getByText('Deactivated User Op').first()).toBeVisible()
 
       await page
-        .getByRole('button', { name: /Online\.|Offline\.|attention/i })
+        .getByRole('button', { name: /^Online|^Offline|attention/i })
         .click()
       await expect(page.getByText('Waiting to be sent')).toBeVisible()
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, '12-connection-dialog-en.png'),
       })
       await page.keyboard.press('Escape')
-      await page.getByRole('radio', { name: 'Français' }).click()
+      await chooseLanguage(page, 'Français')
       await page
-        .getByRole('button', { name: /En ligne\.|Hors ligne\.|vérifier/i })
+        .getByRole('button', { name: /^En ligne|^Hors ligne|vérifier/i })
         .click()
       await expect(page.getByText("En attente d'envoi")).toBeVisible()
       await page.screenshot({
@@ -754,7 +761,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.unroute('**/rest/v1/rpc/pull_changes', pullRouteB)
 
       await expect(
-        page.getByRole('button', { name: 'Verrouiller' }),
+        page.getByRole('button', { name: 'Se déconnecter' }),
       ).toBeVisible({ timeout: 20_000 })
       // Revoke Paul's cashier role on the server while browser goes offline so saving triggers "Non enregistré"
       await ctx.setOffline(true)
@@ -775,9 +782,12 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await ctx.setOffline(false)
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
       await expect(
-        page.getByText('Non enregistré', { exact: true }),
+        page.getByText('Non enregistré', { exact: true }).first(),
       ).toBeVisible({ timeout: 15_000 })
-      await page.getByRole('button', { name: /vérifier/i }).click()
+      await page
+        .getByRole('button', { name: /vérifier/i })
+        .first()
+        .click()
       await expect(
         page.getByRole('heading', { name: 'À vérifier' }),
       ).toBeVisible()
@@ -785,7 +795,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         path: path.join(SCREENSHOT_DIR, '13-needs-attention-fr.png'),
       })
       await page.keyboard.press('Escape')
-      await page.getByRole('radio', { name: 'English' }).click()
+      await chooseLanguage(page, 'English')
       await page.getByRole('button', { name: /attention/i }).click()
       await expect(
         page.getByRole('heading', { name: 'Needs attention' }),
@@ -844,7 +854,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.getByRole('button', { name: /New patient/ }).click()
       await page.getByLabel('Full name').fill('Double Click Real')
       await page.getByRole('radio', { name: 'Female' }).click()
-      await page.getByLabel('Age', { exact: true }).fill('30')
+      await page.getByRole('textbox', { name: 'Age' }).fill('30')
       await page.getByRole('button', { name: /Save patient/ }).dblclick()
       await expect(
         page.getByRole('heading', { name: 'Double Click Real' }),
@@ -880,7 +890,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         .click()
 
       // Item 10: Type on /patients/new, reopen root /h/<code>/ as installed PWA, unlock -> restores /patients/new, text & focus
-      await page.getByRole('button', { name: 'Back to Patients' }).click()
+      await closePatientRecord(page)
       await page.getByRole('button', { name: /New patient/ }).click()
       await page.getByLabel('Full name').fill('Draft Back To Patients')
       await page.waitForTimeout(250)
@@ -917,7 +927,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
 
       await page.getByLabel('Full name').fill('Preserve My Name')
       await page.getByRole('radio', { name: 'Female' }).click()
-      await page.getByLabel('Age', { exact: true }).fill('29')
+      await page.getByRole('textbox', { name: 'Age' }).fill('29')
       await page.getByRole('button', { name: /Save patient/ }).click()
       await expect(
         page.getByText(
@@ -981,7 +991,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         name: 'Grace Unsent Patient',
         returnToList: true,
       })
-      await expect(page.getByText('Grace Unsent Patient')).toBeVisible()
+      await expect(page.getByText('Grace Unsent Patient').first()).toBeVisible()
 
       await admin
         .from('staff')

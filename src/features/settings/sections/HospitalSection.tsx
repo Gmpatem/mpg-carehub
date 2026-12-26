@@ -116,7 +116,7 @@ export default function HospitalSection() {
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['settings', 'common'])
   const outletCtx = useOutletContext<HospitalOutletContext | undefined>()
-  const { registerLeaveGuard: registerTabLeaveGuard } =
+  const { registerLeaveGuard: registerTabLeaveGuard, openAbout } =
     useSettingsSectionContext()
   const clinic = useHospitalRecord(normalizedCode)
 
@@ -972,6 +972,14 @@ export default function HospitalSection() {
               />
             </div>
           </SectionCard>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={openAbout}
+            className="self-start"
+          >
+            {t('settings:tabs.about')}
+          </Button>
         </div>
       </WorkPage>
 

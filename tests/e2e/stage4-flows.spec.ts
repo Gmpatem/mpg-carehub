@@ -8,6 +8,19 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  addBillItem,
+  fillNewPatientOnNewBill,
+  goToPayment,
+  itemSearchIn,
+  linkBillToPatient,
+  openEmergency,
+  openPaymentAction,
+  openQueueBill,
+  saveEmergency,
+  startWalkInSale,
+  takeCash,
+} from './helpers/cashierUi.js'
 
 const SHOT_DIR = path.resolve('docs/review/stage-4')
 
@@ -152,124 +165,87 @@ test.describe('Stage 4: Keyboard flows (EN & FR), dedicated cases, and review sc
         hosp.staff[0].password,
       )
 
-      // --- ENGLISH keyboard-only flow ---
-      await page.keyboard.press('F2')
-      await expect(
-        page.getByRole('button', { name: /Save and open bill/i }),
-      ).toBeVisible()
-      await expect(page.getByLabel('Full name')).toBeFocused()
-      await page.keyboard.type('Keyboard English Patient', { delay: 65 })
-      await expect(page.getByLabel('Full name')).toHaveValue(
-        'Keyboard English Patient',
-      )
-      await page.keyboard.press('Tab') // Phone
-      await page.keyboard.type('677001122', { delay: 65 })
-      await expect(page.getByLabel(/Phone/i)).toHaveValue('677001122')
-      await page.keyboard.press('Tab') // Female/Male radio
-      await page.keyboard.press('Space') // Selects Female
-      await page.keyboard.press('Tab') // Age
-      await page.keyboard.type('34', { delay: 65 })
-      await page.keyboard.press('Enter') // Save and open bill
+      // The same steps in both languages, without the mouse.
+      const steps = [
+        {
+          language: 'English',
+          page: 'Cashier',
+          name: 'Keyboard English Patient',
+          fullName: 'Full name',
+          phoneLabel: /Phone/i,
+          phone: '677001122',
+          age: '34',
+          change: 'Change to give',
+          saved: 'Payment saved',
+        },
+        {
+          language: 'Français',
+          page: 'Caisse',
+          name: 'Patient Clavier Francais',
+          fullName: 'Nom complet',
+          phoneLabel: /Téléphone/i,
+          phone: '699001122',
+          age: '41',
+          change: 'Monnaie à rendre',
+          saved: 'Paiement enregistré',
+        },
+      ]
+      for (const step of steps) {
+        await page.getByRole('button', { name: /Grace Ndi/ }).click()
+        await page.getByRole('radio', { name: step.language }).click()
+        await page.keyboard.press('Escape')
+        await expect(page.getByRole('dialog')).toHaveCount(0)
+        await expect(
+          page.getByRole('heading', { name: step.page, exact: true }),
+        ).toBeVisible({ timeout: 10_000 })
 
-      await expect(
-        page.getByRole('heading', { name: 'Keyboard English Patient' }),
-      ).toBeVisible({ timeout: 15_000 })
+        await page.keyboard.press('F2')
+        const popup = page.getByRole('dialog')
+        await expect(popup.getByRole('textbox').first()).toBeFocused()
+        await page.keyboard.press('Shift+Tab') // The tab Find patient
+        await page.keyboard.press('ArrowRight') // New patient
+        const fullName = popup.getByLabel(step.fullName)
+        await expect(fullName).toBeFocused()
+        await page.keyboard.type(step.name, { delay: 65 })
+        await expect(fullName).toHaveValue(step.name)
+        await page.keyboard.press('Tab') // Phone
+        await page.keyboard.type(step.phone, { delay: 65 })
+        await expect(popup.getByLabel(step.phoneLabel)).toHaveValue(step.phone)
+        await page.keyboard.press('Tab') // Female/Male radio
+        await page.keyboard.press('Space') // Selects Female
+        await page.keyboard.press('Tab') // Age
+        await page.keyboard.type(step.age, { delay: 65 })
+        await page.keyboard.press('Enter') // Use patient
+        await expect(popup.getByText(step.name).first()).toBeVisible({
+          timeout: 15_000,
+        })
 
-      const enSearch = page.getByPlaceholder(/Search services or drugs/i)
-      await expect(enSearch).toBeFocused()
-      await page.keyboard.type('General Consultation', { delay: 65 })
-      await expect(
-        page.getByRole('option', { name: /General Consultation/i }),
-      ).toBeVisible()
-      await page.keyboard.press('ArrowDown')
-      await page.keyboard.press('Enter')
+        // The items come next, without touching anything
+        await expect(popup.getByRole('combobox').first()).toBeFocused()
+        for (const item of ['General Consultation', 'Blood Sugar Test']) {
+          await page.keyboard.type(item, { delay: 65 })
+          await expect(
+            popup.getByRole('option', { name: new RegExp(item, 'i') }),
+          ).toBeVisible()
+          await page.keyboard.press('Enter')
+          await expect(popup.getByRole('row', { name: item })).toBeVisible()
+        }
+        await expect(popup.getByText(/7[,\s\u202f]000/).first()).toBeVisible()
 
-      await page.keyboard.type('Blood Sugar Test', { delay: 65 })
-      await expect(
-        page.getByRole('option', { name: /Blood Sugar Test/i }),
-      ).toBeVisible()
-      await page.keyboard.press('ArrowDown')
-      await page.keyboard.press('Enter')
-
-      await expect(page.getByText('7,000').first()).toBeVisible()
-      await page.keyboard.press('F4')
-      await expect(
-        page.getByRole('dialog').getByRole('heading', { name: 'Take payment' }),
-      ).toBeVisible()
-      // Move to Cash given using keyboard: Amount -> Method Choice -> Cash given
-      const cashGiven = page.getByLabel('Cash given')
-      await cashGiven.focus()
-      await page.keyboard.type('10000', { delay: 65 })
-      await expect(page.getByText('Change due')).toBeVisible()
-      await page.keyboard.press('Enter')
-
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 10_000,
-      })
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await expect(page.getByText('Keyboard English Patient')).toBeVisible()
-
-      // --- FRENCH keyboard-only flow ---
-      await page.getByRole('radio', { name: 'Français' }).click()
-      await expect(page.getByRole('heading', { name: 'Caisse' })).toBeVisible({
-        timeout: 10_000,
-      })
-
-      await page.keyboard.press('F2')
-      await expect(
-        page.getByRole('button', { name: /Enregistrer et ouvrir la facture/i }),
-      ).toBeVisible()
-      await expect(page.getByLabel('Nom complet')).toBeFocused()
-      await page.keyboard.type('Patient Clavier Francais', { delay: 65 })
-      await expect(page.getByLabel('Nom complet')).toHaveValue(
-        'Patient Clavier Francais',
-      )
-      await page.keyboard.press('Tab')
-      await page.keyboard.type('699001122', { delay: 65 })
-      await page.keyboard.press('Tab')
-      await page.keyboard.press('Space')
-      await page.keyboard.press('Tab')
-      await page.keyboard.type('41', { delay: 65 })
-      await page.keyboard.press('Enter')
-
-      await expect(
-        page.getByRole('heading', { name: 'Patient Clavier Francais' }),
-      ).toBeVisible({ timeout: 15_000 })
-
-      const frSearch = page.getByPlaceholder(
-        /Rechercher services ou médicaments/i,
-      )
-      await expect(frSearch).toBeFocused()
-      await page.keyboard.type('General Consultation', { delay: 65 })
-      await expect(
-        page.getByRole('option', { name: /General Consultation/i }),
-      ).toBeVisible()
-      await page.keyboard.press('ArrowDown')
-      await page.keyboard.press('Enter')
-
-      await page.keyboard.type('Blood Sugar Test', { delay: 65 })
-      await expect(
-        page.getByRole('option', { name: /Blood Sugar Test/i }),
-      ).toBeVisible()
-      await page.keyboard.press('ArrowDown')
-      await page.keyboard.press('Enter')
-
-      await page.keyboard.press('F4')
-      await expect(
-        page.getByRole('dialog').getByRole('heading', { name: 'Encaisser' }),
-      ).toBeVisible()
-      await page.getByLabel('Espèces reçues').focus()
-      await page.keyboard.type('10000', { delay: 65 })
-      await expect(page.getByText('Monnaie à rendre')).toBeVisible()
-      await page.keyboard.press('Enter')
-
-      await expect(page.getByText('Paiement enregistré')).toBeVisible({
-        timeout: 10_000,
-      })
-      await page.getByRole('button', { name: 'Retour à la caisse' }).click()
-      await expect(page.getByRole('heading', { name: 'Caisse' })).toBeVisible()
-      await expect(page.getByText('Patient Clavier Francais')).toBeVisible()
+        await page.keyboard.press('F4')
+        await expect(popup).toBeHidden()
+        await expect(
+          page.locator('[data-slot="ws-bill"]').getByRole('heading', {
+            name: step.name,
+          }),
+        ).toBeVisible({ timeout: 15_000 })
+        await page.keyboard.type('10000', { delay: 65 })
+        await expect(page.getByText(step.change)).toBeVisible()
+        await page.keyboard.press('Enter')
+        await expect(page.getByText(step.saved)).toBeVisible({
+          timeout: 10_000,
+        })
+      }
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)
@@ -343,47 +319,37 @@ test.describe('Stage 4: Keyboard flows (EN & FR), dedicated cases, and review sc
       )
 
       // 1. Screenshot: New patient (bill mode)
-      await page.keyboard.press('F2')
-      await expect(
-        page.getByRole('button', { name: /Save and open bill/i }),
-      ).toBeVisible()
+      const popup = await fillNewPatientOnNewBill(page, {
+        name: 'Beatrice Ekema',
+        phone: '677889900',
+        age: '28',
+      })
       await page.screenshot({
         path: path.join(SHOT_DIR, '02-new-patient-bill-mode.png'),
         animations: 'disabled',
       })
 
       // 2. Register patient + add item + screenshots for Bill, Take payment, Payment saved
-      await page.getByLabel('Full name').fill('Beatrice Ekema')
-      await page.getByLabel(/Phone/i).fill('677889900')
-      await page.getByRole('radio', { name: 'Female' }).click()
-      await page.getByRole('textbox', { name: 'Age' }).fill('28')
-      await page.getByRole('button', { name: /Save and open bill/i }).click()
-
-      await expect(
-        page.getByRole('heading', { name: 'Beatrice Ekema' }),
-      ).toBeVisible({ timeout: 15_000 })
-      const search = page.getByPlaceholder(/Search services or drugs/i)
-      await search.fill('General Consultation')
-      await page.getByRole('option', { name: /General Consultation/i }).click()
-      await search.fill('Blood Sugar Test')
-      await page.getByRole('option', { name: /Blood Sugar Test/i }).click()
+      await popup.getByRole('button', { name: 'Use patient' }).click()
+      await expect(popup.getByText('Beatrice Ekema').first()).toBeVisible({
+        timeout: 15_000,
+      })
+      await addBillItem(popup, 'General Consultation')
+      await addBillItem(popup, 'Blood Sugar Test')
       await expect(page.getByText('7,000').first()).toBeVisible()
       await page.screenshot({
         path: path.join(SHOT_DIR, '03-bill.png'),
         animations: 'disabled',
       })
 
-      await page.keyboard.press('F4')
-      await expect(
-        page.getByRole('dialog').getByRole('heading', { name: 'Take payment' }),
-      ).toBeVisible()
-      await page.getByLabel('Cash given').fill('10000')
-      await expect(page.getByText('Change due')).toBeVisible()
+      await goToPayment(page)
+      await page.getByLabel('Cash received').fill('10000')
+      await expect(page.getByText('Change to give')).toBeVisible()
       await page.screenshot({
         path: path.join(SHOT_DIR, '04-take-payment.png'),
         animations: 'disabled',
       })
-      await page.getByRole('button', { name: 'Save and print receipt' }).click()
+      await page.getByRole('button', { name: /Take payment & print/ }).click()
       await expect(page.getByText('Payment saved')).toBeVisible({
         timeout: 10_000,
       })
@@ -392,97 +358,55 @@ test.describe('Stage 4: Keyboard flows (EN & FR), dedicated cases, and review sc
         animations: 'disabled',
       })
 
-      // Return to Cashier home -> screenshot
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await expect(page.getByText('Beatrice Ekema')).toBeVisible()
+      // The queue with the bill still open -> screenshot
+      await openQueueBill(page, 'Beatrice Ekema')
       await page.screenshot({
         path: path.join(SHOT_DIR, '01-cashier-home.png'),
         animations: 'disabled',
       })
 
-      // Open Beatrice's bill -> Refund & Correct screenshots + perform partial refund
-      await page.getByText('Beatrice Ekema').click()
-      await page.getByRole('button', { name: 'Correct' }).click()
-      await expect(
-        page
-          .getByRole('dialog')
-          .getByRole('heading', { name: /Correct payment/i }),
-      ).toBeVisible()
+      // Correct and Refund on the bill -> screenshots + a partial refund
+      await openPaymentAction(page, 'Correct')
+      await expect(page.getByLabel('Correct amount')).toBeVisible()
       await page.screenshot({
         path: path.join(SHOT_DIR, '07-correct.png'),
         animations: 'disabled',
       })
-      await page.getByRole('button', { name: 'Cancel' }).click()
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
 
-      await page.getByRole('button', { name: 'Refund' }).click()
-      await expect(
-        page
-          .getByRole('dialog')
-          .getByRole('heading', { name: /Refund payment/i }),
-      ).toBeVisible()
-      await page.getByLabel('Refund amount').fill('1000')
+      await openPaymentAction(page, 'Refund')
+      await page.getByLabel('Amount to refund').fill('1000')
       await page.getByLabel('Reason').fill('Partial lab waiver')
       await page.screenshot({
         path: path.join(SHOT_DIR, '06-refund.png'),
         animations: 'disabled',
       })
-      await page.getByRole('button', { name: 'Refund and print slip' }).click()
-      await expect(page.locator('#root').getByText('C1-00002')).toBeVisible({
+      await page.getByRole('button', { name: 'Confirm refund' }).click()
+      await expect(page.locator('#root').getByText(/C1-00002/)).toBeVisible({
         timeout: 10_000,
       })
 
       // 3. Dedicated walk-in sale test (products only)
-      await page.getByRole('link', { name: 'Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
-      await page.keyboard.press('F2')
+      const walkIn = await startWalkInSale(page)
+      await itemSearchIn(walkIn).fill('General Consultation')
+      await page.waitForTimeout(400)
       await expect(
-        page.getByRole('button', { name: 'Walk-in sale' }),
-      ).toBeVisible()
-      await page.getByRole('button', { name: 'Walk-in sale' }).click()
-      await expect(
-        page.getByRole('heading', { name: 'Walk-in sale' }),
-      ).toBeVisible()
-      const walkSearch = page.getByPlaceholder(/Search drugs or stock items/i)
-      await walkSearch.fill('General Consultation')
-      await expect(
-        page.getByRole('option', { name: /General Consultation/i }),
+        walkIn.getByRole('option', { name: /General Consultation/i }),
       ).toHaveCount(0)
-      await walkSearch.fill('Amoxicillin')
-      await page.getByRole('option', { name: /Amoxicillin/i }).click()
+      await addBillItem(walkIn, 'Amoxicillin')
       await page.getByRole('button', { name: 'Add anyway' }).click()
-      await page.keyboard.press('F4')
-      await page.getByRole('button', { name: 'Save and print receipt' }).click()
-      await expect(page.getByText('Payment saved')).toBeVisible()
-      await page.getByRole('button', { name: 'Back to Cashier' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
+      await goToPayment(page)
+      await takeCash(page, '1000')
 
       // 4. Dedicated emergency unknown patient matched to existing Samuel Tabi
-      await page.keyboard.press('F2')
-      await expect(
-        page.getByRole('button', { name: 'Emergency, open bill now' }),
-      ).toBeVisible()
-      await page
-        .getByRole('button', { name: 'Emergency, open bill now' })
-        .click()
-      await expect(page.getByText('Unknown patient').first()).toBeVisible()
-      await page
-        .getByPlaceholder(/Search services or drugs/i)
-        .fill('Wound Dressing')
-      await page.getByRole('option', { name: /Wound Dressing/i }).click()
-      await page.getByRole('button', { name: 'Add patient details' }).click()
-      await page
-        .getByPlaceholder(/Search by name, number, or phone/i)
-        .fill('Samuel Tabi')
-      await page.getByRole('button', { name: 'Move bill here' }).click()
-      await expect(
-        page.getByRole('heading', { name: 'Samuel Tabi' }),
-      ).toBeVisible({ timeout: 10_000 })
+      const emergency = await openEmergency(page)
+      await addBillItem(emergency, 'Wound Dressing')
+      await saveEmergency(emergency)
+      await openQueueBill(page, 'Unknown patient')
+      await linkBillToPatient(page, 'Samuel Tabi')
       await expect(
         page.getByText('Emergency', { exact: true }).first(),
       ).toBeVisible()
-      await page.getByRole('button', { name: 'Pay later' }).click()
-      await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible()
 
       // 5. Dedicated late item test on older visit V-07001 (navigate via Patients -> Samuel Tabi -> V-07001 to stay unlocked!)
       await page.getByRole('link', { name: 'Patients' }).click()
@@ -502,7 +426,7 @@ test.describe('Stage 4: Keyboard flows (EN & FR), dedicated cases, and review sc
       // Set an earlier hospital day so the item is truly late (Item 26)
       await page.getByLabel('Given date').fill('2026-12-24')
       await page
-        .getByPlaceholder(/Search services or drugs/i)
+        .getByPlaceholder(/Add service or scan/i)
         .fill('Blood Sugar Test')
       await page.getByRole('option', { name: /Blood Sugar Test/i }).click()
       await expect(page.getByText('Late', { exact: true })).toBeVisible()
@@ -526,7 +450,7 @@ test.describe('Stage 4: Keyboard flows (EN & FR), dedicated cases, and review sc
       await expect(
         page.getByRole('heading', { name: 'Close shift', level: 1 }),
       ).toBeVisible()
-      await page.getByLabel('Cash counted').fill('7000')
+      await page.getByLabel('Actual cash counted').fill('7000')
       await page.screenshot({
         path: path.join(SHOT_DIR, '08-close-day.png'),
         animations: 'disabled',

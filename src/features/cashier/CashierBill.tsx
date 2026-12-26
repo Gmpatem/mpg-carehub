@@ -390,8 +390,8 @@ export function CashierBill({
     allowUnpriced: isEmergency || Boolean(visit?.admitted_at),
     onChange: draft.changeLines,
   })
-  const addItem = (opt: CatalogBillItemOption) =>
-    editing.add({ ...opt, givenAt: typedGivenAt })
+  const addItem = (opt: CatalogBillItemOption, inHand = false) =>
+    editing.add({ ...opt, givenAt: typedGivenAt }, inHand)
 
   const pendingToSave = () =>
     visit || !pending
@@ -421,11 +421,13 @@ export function CashierBill({
     addScanned: (opt) =>
       canEdit &&
       document.activeElement === addItemInputRef.current &&
-      addItem(opt),
+      addItem(opt, true),
   }))
 
   useEffect(() => {
     if (cashFocus === 0) return
+    // At once, so that no digit is lost; again when a pop-up has closed.
+    cashInputRef.current?.focus()
     const timer = window.setTimeout(() => {
       cashInputRef.current?.focus()
     }, FOCUS_DELAY_MS)
@@ -645,7 +647,7 @@ export function CashierBill({
             ? takeOffReturn
             : undefined,
         }}
-        onAddItem={canEdit ? addItem : undefined}
+        onAddItem={canEdit ? (opt) => addItem(opt) : undefined}
         addItemInputRef={addItemInputRef}
         givenAt={
           canEdit && isOlderBill
@@ -969,9 +971,11 @@ export function CashierBill({
             hospitalCode={hospitalCode}
             visitId={visitId}
             onClose={() => leaveAddressPopup()}
-            onAdmitted={(takeDeposit) =>
+            onAdmitted={(takeDeposit) => {
+              // The deposit comes next, not the payment saved before it.
+              if (takeDeposit) setSaved(null)
               leaveAddressPopup(takeDeposit ? { depositMode: true } : undefined)
-            }
+            }}
           />
         ) : null}
 

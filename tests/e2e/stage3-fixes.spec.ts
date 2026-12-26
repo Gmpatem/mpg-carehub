@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import {
+  openSettings,
+  closePatientRecord,
+  openNewPatient,
   completeBrowserOnboarding,
   createE2eHospital,
   deleteE2eHospital,
@@ -124,7 +127,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       const cdp = await ctx.newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
 
-      const searchBox = page.getByPlaceholder('Number, name or phone')
+      const searchBox = page.getByPlaceholder('Name, patient number or phone')
 
       // Measure last keystroke on 4x CPU when query narrows from >3,000 "Daniel" matches to 8 "Daniel Ewane Ekema" matches
       await searchBox.fill('Daniel ')
@@ -137,7 +140,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
         const win = window as unknown as { __searchMs?: number }
         win.__searchMs = undefined
         const input = document.querySelector<HTMLInputElement>(
-          'input[placeholder="Number, name or phone"]',
+          'input[placeholder="Name, patient number or phone"]',
         )
         input?.addEventListener(
           'keydown',
@@ -151,7 +154,11 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
                 })
               }
             })
-            obs.observe(document.body, { childList: true, subtree: true })
+            obs.observe(document.body, {
+              childList: true,
+              subtree: true,
+              characterData: true,
+            })
           },
           { once: true },
         )
@@ -227,7 +234,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
           win.__p4SearchMs = undefined
           const re = new RegExp(pattern)
           const input = document.querySelector<HTMLInputElement>(
-            'input[placeholder="Number, name or phone"]',
+            'input[placeholder="Name, patient number or phone"]',
           )
           input?.addEventListener(
             'keydown',
@@ -343,9 +350,9 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       ])
 
       await p1.getByRole('link', { name: 'Patients' }).click()
-      await expect(
-        p1.getByText("Write it in the patient's hospital book."),
-      ).toHaveCount(0)
+      await expect(p1.getByText(/in the patient's hospital book/)).toHaveCount(
+        0,
+      )
 
       await registerPatientViaUi(p1, {
         name: 'Florence Mokube Enanga',
@@ -356,69 +363,71 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       })
 
       // Item 3 + Small: exact duplicate rules & hospital book text & 600ms guard & Enter behavior
-      await p1.getByRole('button', { name: /New patient/ }).click()
       await expect(
-        p1.getByText("Write it in the patient's hospital book."),
+        p1.getByText(/Write P-\d+ in the patient's hospital book/),
       ).toBeVisible()
+      const popup = await openNewPatient(p1)
 
-      // Single prefix word "Flor" does NOT trigger "Is this the same person?"
-      await p1.getByLabel('Full name').fill('Flor')
+      // Single prefix word "Flor" does NOT trigger "Possible duplicate found"
+      await popup.getByLabel('Full name').fill('Flor')
       await p1.waitForTimeout(150)
-      await expect(p1.getByText('Is this the same person?')).toHaveCount(0)
+      await expect(
+        popup.getByRole('button', { name: 'Use existing patient' }),
+      ).toHaveCount(0)
 
       // Different 3rd word "Florence Mokube Tabi" does NOT trigger question
       await p1.getByLabel('Full name').fill('Florence Mokube Tabi')
       await p1.waitForTimeout(150)
-      await expect(p1.getByText('Is this the same person?')).toHaveCount(0)
+      await expect(
+        popup.getByRole('button', { name: 'Use existing patient' }),
+      ).toHaveCount(0)
 
       // All words of shorter name in longer name ("Enanga Florence") triggers question
       await p1.getByLabel('Full name').fill('Enanga Florence')
       await expect(
-        p1.getByRole('button', { name: 'Yes, open this record' }),
+        popup.getByRole('button', { name: 'Use existing patient' }),
       ).toBeVisible()
 
       // Item 3: Click within 600 ms does NOTHING and keeps typed text
-      await p1.getByRole('button', { name: 'Yes, open this record' }).click()
+      await popup.getByRole('button', { name: 'Use existing patient' }).click()
       await expect(
         p1.getByRole('heading', { name: 'New patient' }),
       ).toBeVisible()
       await expect(p1.getByLabel('Full name')).toHaveValue('Enanga Florence')
 
-      // Item 4: Pressing/holding Enter while question is open moves focus to "Yes, open this record" and never answers it
+      // Item 4: Pressing/holding Enter while question is open moves focus to "Use existing patient" and never answers it
       await p1.getByLabel('Full name').click()
       await p1.keyboard.down('Enter')
       await p1.waitForTimeout(200)
       await p1.keyboard.up('Enter')
       await expect(
-        p1.getByRole('button', { name: 'Yes, open this record' }),
+        popup.getByRole('button', { name: 'Use existing patient' }),
       ).toBeFocused()
       await expect(
         p1.getByRole('heading', { name: 'New patient' }),
       ).toBeVisible()
 
-      // Item 3: Clicking "No, register a new patient" saves immediately
-      await p1.getByRole('radio', { name: 'Female' }).click()
-      await p1.getByLabel('Age', { exact: true }).fill('28')
-      await p1
-        .getByRole('button', { name: 'No, register a new patient' })
-        .click()
+      // Item 3: Clicking "Register new anyway" saves immediately
+      await popup.getByRole('radio', { name: 'Female' }).click()
+      await popup.getByRole('textbox', { name: 'Age' }).fill('28')
+      await popup.getByRole('button', { name: 'Register new anyway' }).click()
       await expect(
         p1.getByRole('heading', { name: 'Enanga Florence' }),
       ).toBeVisible()
 
       // Item 4: Held Enter saves new patient ONCE from a form field
-      await p1.getByRole('button', { name: 'Back to Patients' }).click()
+      await closePatientRecord(p1)
       await p1.getByRole('button', { name: /New patient/ }).click()
       await p1.getByLabel('Full name').fill('Enter Saved Patient')
       await p1.getByRole('radio', { name: 'Male', exact: true }).click()
-      await p1.getByLabel('Age', { exact: true }).fill('22')
+      await p1.getByRole('textbox', { name: 'Age' }).fill('22')
       await p1.keyboard.down('Enter')
       await p1.waitForTimeout(200)
       await p1.keyboard.up('Enter')
       await expect(
         p1.getByRole('heading', { name: 'Enter Saved Patient' }),
       ).toBeVisible()
-      await p1.getByRole('button', { name: 'Back to Patients' }).click()
+      await closePatientRecord(p1)
       await expect(
         p1.locator('table tbody tr', { hasText: 'Enter Saved Patient' }),
       ).toHaveCount(1)
@@ -435,7 +444,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       await p1.getByRole('button', { name: /New patient/ }).click()
       await p1.getByLabel('Full name').fill('Mary Edit')
       await p1.getByRole('radio', { name: 'Female' }).click()
-      await p1.getByLabel('Age', { exact: true }).fill('30')
+      await p1.getByRole('textbox', { name: 'Age' }).fill('30')
       await p1.getByRole('button', { name: /Save patient/ }).click()
       await expect(p1.getByRole('heading', { name: 'Mary Edit' })).toBeVisible()
       await p1.getByRole('button', { name: 'Edit details' }).click()
@@ -460,14 +469,19 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
         .fill('Molyko Main Road')
 
       await p2.getByRole('link', { name: 'Patients' }).click()
-      await p2.getByRole('button', { name: 'Mary Edit' }).click()
+      await p2
+        .getByRole('button', { name: /Mary Edit/ })
+        .first()
+        .click()
       await p2.getByRole('button', { name: 'Edit details' }).click()
       await p2
         .getByRole('dialog')
         .getByLabel('Phone (optional)')
         .fill('699112233')
       await p2.getByRole('dialog').getByRole('button', { name: /Save/ }).click()
-      await expect(p2.getByText('699112233')).toBeVisible({ timeout: 15_000 })
+      await expect(p2.getByText('699112233').first()).toBeVisible({
+        timeout: 15_000,
+      })
       await expect
         .poll(
           async () =>
@@ -493,7 +507,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
         p1.getByRole('dialog').getByLabel('Phone (optional)'),
       ).toHaveValue('699112233')
       await p1.getByRole('dialog').getByRole('button', { name: /Save/ }).click()
-      await expect(p1.getByText('699112233')).toBeVisible()
+      await expect(p1.getByText('699112233').first()).toBeVisible()
       await expect(p1.getByText('Molyko Main Road')).toBeVisible()
     } finally {
       await ctx1.close()
@@ -550,8 +564,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       ])
 
       // Item 5: 10 services typed with keyboard ONLY (80 ms/key, no waits), plus formatted "2,000" when blurred
-      await p1.getByRole('link', { name: 'Settings' }).click()
-      await p1.getByRole('radio', { name: 'Services' }).click()
+      await openSettings(p1, 'Services')
       const firstSvcName = p1.getByLabel('Name 1')
       await expect(firstSvcName).toBeVisible()
       await firstSvcName.click()
@@ -593,7 +606,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       await expect(srv2Price).toHaveValue('2,000')
 
       // Item 5 & Small & Item 8: Drugs tick 30 -> Prices and stock type 30 prices with keyboard only
-      await p1.getByRole('radio', { name: 'Drugs' }).click()
+      await openSettings(p1, 'Drugs')
       await expect(p1.getByRole('checkbox').first()).toBeVisible()
       const firstBox = p1.getByRole('checkbox').first()
       await firstBox.focus()
@@ -603,7 +616,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       }
       await expect(p1.getByText('Chosen (30)')).toBeVisible()
 
-      await p1.getByRole('radio', { name: 'Prices and stock' }).click()
+      await openSettings(p1, 'Prices')
       await expect(p1.getByLabel('Price 1', { exact: true })).toBeVisible()
       await p1.getByLabel('Price 1', { exact: true }).focus()
       for (let i = 1; i <= 30; i += 1) {
@@ -612,24 +625,21 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
         await p1.keyboard.type('10', { delay: 80 })
         await p1.keyboard.press('Enter') // saves row & moves to next row's Price
       }
-      await expect(p1.getByText('All 30')).toBeVisible()
+      await expect(p1.getByText('All 30').first()).toBeVisible()
       await expect(p1.getByText('Price needed 0')).toBeVisible({
         timeout: 15_000,
       })
 
       // Item 8: Price same drug's pack on offline p2 -> only 1 pack of 10 in product_units after sync!
-      await p2.getByRole('link', { name: 'Settings' }).click()
-      await p2.getByRole('radio', { name: 'Drugs', exact: true }).click()
-      await p2.getByRole('checkbox').first().click()
+      await openSettings(p2, 'Drugs')
+      await p2.getByRole('checkbox').first().check()
       await ctx2.setOffline(true)
-      await p2
-        .getByRole('radio', { name: 'Prices and stock', exact: true })
-        .click()
+      await openSettings(p2, 'Prices')
       await p2.getByLabel('Pack of 1', { exact: true }).fill('100')
       await p2.getByLabel('Pack of 1', { exact: true }).press('Enter')
       await ctx2.setOffline(false)
       await p2.evaluate(() => window.dispatchEvent(new Event('online')))
-      await expect(p2.getByRole('button', { name: /^Online\./ })).toBeVisible({
+      await expect(p2.getByRole('button', { name: /^Online/ })).toBeVisible({
         timeout: 15_000,
       })
 
@@ -718,14 +728,16 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
 
       // Small: Product page goes back with Esc
       await p1.keyboard.press('Escape')
-      await expect(p1.getByRole('heading', { name: 'Settings' })).toBeVisible()
+      await expect(
+        p1.getByRole('heading', { name: 'Prices and stock' }).first(),
+      ).toBeVisible()
 
       // Small: Computers Last sync says "Today," and 24-hour times
-      await p1.getByRole('radio', { name: 'Computers' }).click()
+      await openSettings(p1, 'Computers')
       await expect(p1.getByText(/^Today, \d{2}:\d{2}$/).first()).toBeVisible()
 
       // Item 11 & Small: Hospital Settings Total "2,000 XAF", 768x1024 stacked layout, and remote field merge
-      await p1.getByRole('radio', { name: 'Hospital' }).click()
+      await openSettings(p1, 'Hospital')
       await expect(p1.getByText('2,000 XAF')).toBeVisible()
 
       await p1.setViewportSize({ width: 768, height: 1024 })
@@ -742,8 +754,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
 
       await p1.getByLabel('Address').fill('Buea Hospital Street')
       // Use real p2 Hospital Settings UI to save a Phone change so Broadcast + push_ops run end-to-end
-      await p2.getByRole('link', { name: 'Settings' }).click()
-      await p2.getByRole('radio', { name: 'Hospital', exact: true }).click()
+      await openSettings(p2, 'Hospital')
       await p2.getByLabel('Phone').fill('655443322')
       await p2.getByRole('button', { name: 'Save', exact: true }).click()
       await expect(p2.getByText('Hospital settings saved')).toBeVisible({
@@ -884,10 +895,10 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       })
       await p1.evaluate(() => window.dispatchEvent(new Event('online')))
 
-      const showNewBtn = p1.getByRole('button', {
-        name: '1 new patient. Show',
+      await expect(p1.getByText('1 new patient', { exact: true })).toBeVisible({
+        timeout: 15_000,
       })
-      await expect(showNewBtn).toBeVisible({ timeout: 15_000 })
+      const showNewBtn = p1.getByRole('button', { name: 'Show', exact: true })
       // List has not shifted while row holds focus
       await expect(firstRowBtn).toBeFocused()
       await expect(
@@ -983,16 +994,16 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       await pCash.getByRole('button', { name: /New patient/ }).click()
       await pCash.getByLabel('Full name').fill('Timezone Baby')
       await pCash.getByRole('radio', { name: 'Female' }).click()
-      await pCash.getByLabel('Age', { exact: true }).fill('7')
+      await pCash.getByRole('textbox', { name: 'Age' }).fill('7')
       await pCash.getByRole('radio', { name: 'Months' }).click()
       await pCash.getByRole('button', { name: /Save patient/ }).click()
       await expect(
         pCash.getByRole('heading', { name: 'Timezone Baby' }),
       ).toBeVisible()
-      await expect(pCash.getByText('7 months')).toBeVisible()
+      await expect(pCash.getByText(/7 months/).first()).toBeVisible()
 
       // Hospital settings: fake PNG refused + brand-files fails twice then succeeds on retry
-      await pAdmin.getByRole('link', { name: 'Settings' }).click()
+      await openSettings(pAdmin)
       const fileChooserPromise = pAdmin.waitForEvent('filechooser')
       await pAdmin.getByRole('button', { name: 'Change logo' }).click()
       const fc = await fileChooserPromise
@@ -1030,7 +1041,7 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
         .toBeGreaterThanOrEqual(3)
 
       // Item 6: Services row committed and immediately closed never leaves lingering blank draft
-      await pAdmin.getByRole('radio', { name: 'Services' }).click()
+      await openSettings(pAdmin, 'Services')
       await pAdmin.getByLabel('Name 1').fill('Atomic Clean Service')
       await pAdmin.getByLabel('Price 1').fill('3500')
       await pAdmin.getByLabel('Price 1').press('Enter')
@@ -1054,11 +1065,12 @@ test.describe('Stage 3 PR #4 Review Fixes (TDD)', () => {
       for (const digit of '2222') {
         await pAdmin.keyboard.press(digit)
       }
-      await expect(pAdmin.getByRole('link', { name: 'Settings' })).toBeVisible({
+      await expect(
+        pAdmin.getByRole('button', { name: 'Administration' }),
+      ).toBeVisible({
         timeout: 15_000,
       })
-      await pAdmin.getByRole('link', { name: 'Settings' }).click()
-      await pAdmin.getByRole('radio', { name: 'Services', exact: true }).click()
+      await openSettings(pAdmin, 'Services')
       await expect(
         pAdmin.locator('table tbody tr').last().locator('input').first(),
       ).toHaveValue('')

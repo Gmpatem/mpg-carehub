@@ -124,7 +124,8 @@
         "visit_not_found": "Pas d'internet ou la facture n'est pas encore sur le serveur. Réessayez dans un instant.",
         "missing_device": "Cet ordinateur n'est pas encore configuré.",
         "request_failed": "Impossible d'envoyer la demande de paiement. Réessayez ou saisissez à la main."
-      }
+      },
+      "waitingBadge": "En attente du téléphone"
     },
     "printBill": "Imprimer la facture",
     "addPatientDetails": "Ajouter les informations du patient",

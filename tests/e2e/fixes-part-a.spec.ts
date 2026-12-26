@@ -6,6 +6,17 @@ import {
   makeE2eAdminClient,
   typePin,
 } from './helpers/supabaseE2e.js'
+import {
+  fillAdmit,
+  takeDeposit,
+  dischargePatient,
+  addBillItem,
+  goToPayment,
+  itemSearchIn,
+  newBillForNewPatient,
+  openQueueBill,
+  startWalkInSale,
+} from './helpers/cashierUi.js'
 
 async function loginAndSetup(
   page: Page,
@@ -267,53 +278,28 @@ test.describe('Part A fixes', () => {
       )!.password
       await loginAndSetup(page, code, 'cashier1', cashierPw, /Cashier/i)
 
-      await page
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await page.getByLabel('Full name').fill('Mary Tabi')
-      await page.getByRole('radio', { name: 'Female', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Age' }).fill('40')
-      await page.getByRole('button', { name: /Save and open bill/i }).click()
+      const popup = await newBillForNewPatient(page, {
+        name: 'Mary Tabi',
+        sex: 'Female',
+        age: '40',
+      })
+      await addBillItem(popup, 'General consult')
+      await goToPayment(page)
 
-      const billSearch = page.getByRole('combobox').first()
-      await expect(billSearch).toBeVisible({ timeout: 15_000 })
-      await billSearch.fill('General consult')
-      await page
-        .getByRole('option', { name: /General consult/i })
-        .first()
-        .click()
-
-      await page.getByRole('button', { name: 'Admit', exact: true }).click()
-      await expect(
-        page.getByRole('heading', { name: /Admit Mary Tabi/i }),
-      ).toBeVisible({ timeout: 15_000 })
-
-      await page.getByRole('radio', { name: /Shared ward/i }).click()
-      await page.getByLabel('Bed').fill('B1')
       const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000)
         .toISOString()
         .slice(0, 10)
-      await page.getByLabel(/Admitted at, date/i).fill(threeDaysAgo)
-      await page.getByLabel('Time', { exact: true }).fill('12:00')
-
-      await page
-        .getByRole('button', { name: /Admit and take a deposit/i })
-        .click()
-      const payDialog = page.getByRole('dialog')
-      await expect(payDialog.getByText(/Take payment/i)).toBeVisible({
-        timeout: 15_000,
+      const admitPopup = await fillAdmit(page, {
+        room: /Shared ward/i,
+        bed: 'B1',
+        date: threeDaysAgo,
+        time: '12:00',
       })
-      const amtInput = payDialog.getByLabel(/Amount/i).first()
-      await amtInput.click()
-      await page.keyboard.press('Control+a')
-      await page.keyboard.type('30000')
-      await payDialog
-        .getByRole('button', { name: /Save and print receipt/i })
+      await expect(admitPopup.getByText(/Mary Tabi/)).toBeVisible()
+      await admitPopup
+        .getByRole('button', { name: 'Admit & take deposit' })
         .click()
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 15_000,
-      })
+      await takeDeposit(page, '30000')
 
       // Screen should show Total 20,000 (5,000 consult + 15,000 room) and Paid 30,000
       await expect(page.getByText('20,000 XAF').first()).toBeVisible({
@@ -340,10 +326,6 @@ test.describe('Part A fixes', () => {
       expect(depositPaper).toContain('30,000')
       expect(depositPaper).toContain('10,000 XAF')
 
-      // Close Payment saved dialog
-      await page.keyboard.press('Escape')
-      await expect(page.getByRole('dialog')).toHaveCount(0)
-
       // Print bill (marked Not final)
       await page.getByRole('button', { name: /Print bill/i }).click()
       await expect
@@ -367,17 +349,7 @@ test.describe('Part A fixes', () => {
       expect(notFinalPaper).toContain('10,000')
 
       // Discharge and print final bill
-      await page.getByRole('button', { name: 'Discharge' }).click()
-      await expect(
-        page.getByRole('heading', { name: /Discharge Mary Tabi/i }),
-      ).toBeVisible({ timeout: 15_000 })
-      await page
-        .getByRole('button', { name: /Discharge and print bill/i })
-        .click()
-      await page
-        .getByRole('dialog')
-        .getByRole('button', { name: /Discharge and print bill/i })
-        .click()
+      await dischargePatient(page, 'Mary Tabi')
       await expect
         .poll(
           () =>
@@ -487,36 +459,25 @@ test.describe('Part A fixes', () => {
       await loginAndSetup(p2, code, 'cashier2', pw2, /Cashier/i)
 
       // Computer 1 creates & admits patient 3 days ago (room = 15,000, total = 15,000)
-      await p1
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await p1.getByLabel('Full name').fill('Paul Ewane')
-      await p1.getByRole('radio', { name: 'Male', exact: true }).click()
-      await p1.getByRole('textbox', { name: 'Age' }).fill('50')
-      await p1.getByRole('button', { name: /Save and open bill/i }).click()
-
-      const billSearch = p1.getByRole('combobox').first()
-      await expect(billSearch).toBeVisible({ timeout: 15_000 })
-      await billSearch.fill('General consult')
-      await p1
-        .getByRole('option', { name: /General consult/i })
-        .first()
-        .click()
-      await p1.getByRole('button', { name: 'Admit', exact: true }).click()
-      await expect(
-        p1.getByRole('heading', { name: /Admit Paul Ewane/i }),
-      ).toBeVisible({ timeout: 15_000 })
-      await p1.getByRole('radio', { name: /Shared ward/i }).click()
-      await p1.getByLabel('Bed').fill('B2')
+      const popup = await newBillForNewPatient(p1, {
+        name: 'Paul Ewane',
+        sex: 'Male',
+        age: '50',
+      })
+      await addBillItem(popup, 'General consult')
+      await goToPayment(p1)
       const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000)
         .toISOString()
         .slice(0, 10)
-      await p1.getByLabel(/Admitted at, date/i).fill(threeDaysAgo)
-      await p1.getByLabel('Time', { exact: true }).fill('12:00')
-      await p1
-        .getByRole('button', { name: /^Admit\b/i })
-        .first()
+      const admitPopup = await fillAdmit(p1, {
+        room: /Shared ward/i,
+        bed: 'B2',
+        date: threeDaysAgo,
+        time: '12:00',
+      })
+      await expect(admitPopup.getByText(/Paul Ewane/)).toBeVisible()
+      await admitPopup
+        .getByRole('button', { name: 'Admit', exact: true })
         .click()
       await expect(p1.getByRole('heading', { name: 'Paul Ewane' })).toBeVisible(
         { timeout: 15_000 },
@@ -524,10 +485,15 @@ test.describe('Part A fixes', () => {
 
       // Wait for Computer 2 to receive the admitted patient
       await p2.getByRole('link', { name: 'Admitted' }).click()
-      await expect(p2.getByRole('button', { name: 'Paul Ewane' })).toBeVisible({
+      await expect(
+        p2.getByRole('button', { name: /Paul Ewane/ }).first(),
+      ).toBeVisible({
         timeout: 25_000,
       })
-      await p2.getByRole('button', { name: 'Paul Ewane' }).click()
+      await p2
+        .getByRole('button', { name: /Paul Ewane/ })
+        .first()
+        .click()
       await expect(p2.getByRole('heading', { name: 'Paul Ewane' })).toBeVisible(
         { timeout: 15_000 },
       )
@@ -537,21 +503,17 @@ test.describe('Part A fixes', () => {
       await ctx2.setOffline(true)
 
       for (const p of [p1, p2]) {
-        await p.getByRole('button', { name: 'Discharge' }).click()
-        await expect(
-          p.getByRole('heading', { name: /Discharge Paul Ewane/i }),
-        ).toBeVisible({ timeout: 15_000 })
-        await p
-          .getByRole('button', { name: /Discharge and print bill/i })
-          .click()
-        await p
-          .getByRole('dialog')
-          .getByRole('button', { name: /Discharge and print bill/i })
-          .click()
-        await expect(
-          p.getByRole('button', { name: 'Undo discharge' }),
-        ).toBeVisible({ timeout: 15_000 })
+        await dischargePatient(p, 'Paul Ewane')
       }
+      // On the bill Undo discharge is behind the dots, on the record a button.
+      await p1.getByRole('button', { name: 'More bill actions' }).click()
+      await expect(
+        p1.getByRole('menuitem', { name: 'Undo discharge' }),
+      ).toBeVisible({ timeout: 15_000 })
+      await p1.keyboard.press('Escape')
+      await expect(
+        p2.getByRole('button', { name: 'Undo discharge' }),
+      ).toBeVisible({ timeout: 15_000 })
 
       // Computer 1 reconnects first -> accepted
       await ctx1.setOffline(false)
@@ -579,13 +541,14 @@ test.describe('Part A fixes', () => {
       })
       await expect(p2.getByText('32,000 XAF')).toHaveCount(0)
       await expect(
-        p2.locator('table tbody tr', { hasText: 'Shared ward' }),
+        p2.locator('table tbody tr', { hasText: 'Shared ward, B2' }),
       ).toHaveCount(1)
 
       // Paper must also show 17,000, NOT 32,000
       const beforePrints = await p2.evaluate(
         () => (window as unknown as { __printed: string[] }).__printed.length,
       )
+      await p2.getByRole('button', { name: 'Open bill' }).click()
       await p2.getByRole('button', { name: /Print bill/i }).click()
       await expect
         .poll(
@@ -662,16 +625,12 @@ test.describe('Part A fixes', () => {
       const pw = hosp.staff.find((s) => s.username === 'cashier1')!.password
       await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
 
-      await page
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await page.getByLabel('Full name').fill('Jean Paul')
-      await page.getByRole('radio', { name: 'Male', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Age' }).fill('30')
-      await page.getByRole('button', { name: /Save and open bill/i }).click()
-
-      const billSearch = page.getByRole('combobox').first()
+      const popup = await newBillForNewPatient(page, {
+        name: 'Jean Paul',
+        sex: 'Male',
+        age: '30',
+      })
+      const billSearch = itemSearchIn(popup)
       await expect(billSearch).toBeVisible({ timeout: 15_000 })
       // Wait for initial empty-query dropdown results ("Shared ward") to populate
       await billSearch.click()
@@ -810,16 +769,12 @@ test.describe('Part A fixes', () => {
       await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
 
       // Open a brand new patient's first bill (unsaved visit)
-      await page
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await page.getByLabel('Full name').fill('Alice Scan')
-      await page.getByRole('radio', { name: 'Female', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Age' }).fill('28')
-      await page.getByRole('button', { name: /Save and open bill/i }).click()
-
-      await expect(page.getByRole('combobox').first()).toBeVisible({
+      const popup = await newBillForNewPatient(page, {
+        name: 'Alice Scan',
+        sex: 'Female',
+        age: '28',
+      })
+      await expect(itemSearchIn(popup)).toBeVisible({
         timeout: 15_000,
       })
 
@@ -895,22 +850,10 @@ test.describe('Part A fixes', () => {
       const pw = hosp.staff.find((s) => s.username === 'cashier1')!.password
       await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
 
-      await page
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await page.getByRole('button', { name: /Walk-in sale/i }).click()
-      const search = page.getByRole('combobox').first()
-      await expect(search).toBeVisible({ timeout: 15_000 })
-      await search.fill('Paracetamol')
-      await page
-        .getByRole('option', { name: /Paracetamol/i })
-        .first()
-        .click()
-      const outDialog = page.getByRole('dialog')
-      if ((await outDialog.count()) > 0) {
-        await outDialog.getByRole('button', { name: /Add anyway/i }).click()
-      }
+      const walkIn = await startWalkInSale(page)
+      await addBillItem(walkIn, 'Paracetamol')
+      await page.getByRole('button', { name: /Add anyway/i }).click()
+      await goToPayment(page)
       await expect(
         page.locator('table tbody tr', { hasText: 'Paracetamol' }),
       ).toBeVisible({ timeout: 10_000 })
@@ -984,44 +927,23 @@ test.describe('Part A fixes', () => {
       const pw = hosp.staff.find((s) => s.username === 'cashier1')!.password
       await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
 
-      await page
-        .getByRole('button', { name: /New bill/i })
-        .first()
-        .click()
-      await page.getByLabel('Full name').fill('Nora Deposit')
-      await page.getByRole('radio', { name: 'Female', exact: true }).click()
-      await page.getByRole('textbox', { name: 'Age' }).fill('35')
-      await page.getByRole('button', { name: /Save and open bill/i }).click()
-
-      const billSearch = page.getByRole('combobox').first()
-      await expect(billSearch).toBeVisible({ timeout: 15_000 })
-      await billSearch.fill('General consult')
-      await page
-        .getByRole('option', { name: /General consult/i })
-        .first()
-        .click()
-
-      await page.getByRole('button', { name: 'Admit', exact: true }).click()
-      await page.getByRole('radio', { name: /Shared ward/i }).click()
-      await page.getByLabel('Bed').fill('B1')
-      await page
-        .getByRole('button', { name: /Admit and take a deposit/i })
-        .click()
-      const payDialog = page.getByRole('dialog')
-      await expect(payDialog.getByText(/Take payment/i)).toBeVisible({
-        timeout: 15_000,
+      const popup = await newBillForNewPatient(page, {
+        name: 'Nora Deposit',
+        sex: 'Female',
+        age: '35',
       })
-      const amtInput = payDialog.getByLabel(/Amount/i).first()
-      await amtInput.click()
-      await page.keyboard.press('Control+a')
-      await page.keyboard.type('30000')
-      await payDialog
-        .getByRole('button', { name: /Save and print receipt/i })
-        .click()
-      await expect(page.getByText('Payment saved')).toBeVisible({
-        timeout: 15_000,
+      await addBillItem(popup, 'General consult')
+      await goToPayment(page)
+
+      const admitPopup = await fillAdmit(page, {
+        room: /Shared ward/i,
+        bed: 'B1',
       })
-      await page.keyboard.press('Escape')
+      await admitPopup
+        .getByRole('button', { name: 'Admit & take deposit' })
+        .click()
+      await takeDeposit(page, '30000')
+      await openQueueBill(page, 'Nora Deposit')
 
       // While admitted: MUST say "Left from the deposit", NOT "To give back", and MUST keep Take payment
       await expect(page.getByText('Left from the deposit').first()).toBeVisible(
