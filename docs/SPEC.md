@@ -14,7 +14,7 @@ Rows marked “Settled” are decided. The others are working defaults, and the 
 | Can the pharmacist add drugs to a bill? | Asked for by Malcom on December 26, 2026: yes, for everyone. The pharmacist can start a list from a paper prescription, for a patient or a walk-in buyer, by scanning or searching what was taken from the shelf. The list goes on the bill at the fixed prices, and the cashier takes the payment. The cashier can still add drugs too. |
 | Can the cashier change a price on a bill? | Settled by Malcom: no. Prices are fixed, and what the patient cannot pay stays as a debt. |
 | Does a payment cover certain items or the whole bill? | Settled by Malcom: the whole bill. A bill is unpaid, part-paid or paid. |
-| Is mobile money connected to MTN or Orange? | No. The cashier records the payment and may type its reference. |
+| Is mobile money connected to MTN or Orange? | Asked for by Malcom on December 26, 2026: the app sends the payment request to the patient’s phone, see Payment request to a phone. The real connections to MTN and Orange come after the first trial, in the hospital’s own name. Until then, the cashier records mobile money by hand and may type its reference. |
 | Do the theatre and wards keep their own drugs? | Settled by Malcom: no. They collect from the pharmacy each time, so the main store and the pharmacy are the only stock places. The pharmacist dispenses to the patient’s visit, and unused items come back as a return. |
 | Who records what was used in an emergency? | Settled by Malcom: the pharmacy records the drugs from the nurse’s paper, and they go on the patient’s bill. By default, the pharmacy also records dressings, gloves and anything else kept in stock, and the cashier adds procedures and other services. |
 | Who can give money back? | Settled by Malcom: the cashier alone, always with a reason. Every refund shows in the daily report. |
@@ -57,7 +57,9 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `bill_items` | visit, kind (`service`, `product` or `room`), service or product id, name, unit name, unit size, quantity, unit price, amount, given at (when it was used, if earlier than when it was typed), cancelled at, cancelled by, cancel reason. Stage 5 adds a link to the item a minus line takes back |
 | `payments` | visit, receipt number, kind (`payment`, `deposit`, `refund` or `correction`), method (`cash`, `mtn_momo` or `orange_money`), amount, reference, corrects payment, reason, taken at (if earlier than typed), device, closing |
 | `cash_closings` | cashier, device, closed at, expected amount for each payment method, corrections of earlier closings for each payment method, counted cash, difference, note |
-| `cash_handovers` | closing, amount received, difference, reason, received by, received at, corrects handover. Never edited or deleted. |
+| `cash_handovers` | closing, amount received, difference, reason, remark, received by, received at, corrects handover. Never edited or deleted. |
+| `payment_requests` | visit, method, amount, phone (only its first and last digits are synced), state, reason, asked by, device, asked at, answered at, provider, provider’s reference, payment. Written only by the server |
+| `pharmacy_shifts` | pharmacist, device, from, closed at, note. Never edited or deleted. |
 
 `amount` is negative for refunds and for corrections. A refund gives money back. A correction undoes a typing mistake. A payment method is a code checked against the hospital’s own list, not a fixed list in the database.
 
@@ -73,6 +75,8 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note. Stage 5 adds the kinds “given”, with an optional department, and “removed”, with a reason. |
 | `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense. Stage 5 adds the kinds “given” and “removed”. |
 | `stock_requests` | asked by, asked at, lines (product, quantity in single pieces), note, status (`open`, `sent` or `closed`), closed by, closed at, reason, the stock document that answered it. A request never changes stock. |
+| `stock_count_lines` | document, product, batch, expected, first counted, counted, reason. Also for rows that are right. Never edited or deleted |
+| `stock_checks` | what was checked, result, remark, by, at. Never edited or deleted |
 | `stock_levels` | product, batch, location, quantity. Only the server changes it, in the same step as the movement. |
 | `dispenses` | visit, bill item, quantity, kind (`dispense` or `return`), given at, reason |
 
@@ -99,6 +103,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | Patient | P-0142 | Each computer reserves 200 numbers while online, and more when fewer than 100 are left. A saved number moves the hospital’s counter only when it has the app’s own form and is at most 100,000 ahead |
 | Visit | V-01873 | Same as patients |
 | Receipt | C1-00042 | Device number plus that device’s own counter, saved in the same step as the payment |
+| Receipt of a confirmed payment request | M-00042 | Given by the server when the payment is confirmed |
 
 A computer that loses its local data registers again and gets a new device number.
 
@@ -106,23 +111,26 @@ A computer that loses its local data registers again and gets a new device numbe
 
 The server checks every action. Hiding a button is only for tidiness.
 
-| Action | Cashier | Pharmacist | Storekeeper | Viewer | Admin | Accountant |
+| Action | Cashier | Pharmacist | Storekeeper | Viewer | Admin | Accountant, Treasurer |
 | --- | --- | --- | --- | --- | --- | --- |
 | Register and edit patients | Yes |  |  |  |  |  |
 | Bill, take payment, refund, correct | Yes |  |  |  |  |  |
 | Admit, change bed, discharge, undo a discharge | Yes |  |  |  |  |  |
-| Close the cash day | Yes |  |  |  |  |  |
+| Close their own shift | Yes | Yes |  |  |  |  |
 | Confirm the cash received from a cashier |  |  |  |  | Yes | Yes |
 | Dispense and take returns |  | Yes |  |  |  |  |
 | Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |  |
 | Ask the store for stock |  | Yes |  |  |  |  |
-| Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |  |
+| Receive, transfer and remove stock, and give supplies to departments |  |  | Yes |  |  |  |
+| Count stock |  |  | Yes |  | Yes | Yes |
+| Confirm what arrived from the store |  | Yes |  |  |  |  |
+| Check stock work of another person |  |  |  |  | Yes | Yes |
 | Add a new product without a price while receiving a delivery |  |  | Yes |  |  |  |
 | Open reports and the activity log |  |  |  | Yes | Yes | Yes |
 | Resolve flagged issues |  |  |  |  | Yes |  |
 | Manage staff, prices, products and hospital settings |  |  |  |  | Yes |  |
 
-1. **Reading:** active staff can read their own hospital’s synced records, because the cashier and pharmacy need each other’s data. The `ops` log is only for Viewers, Accountants and Admins.
+1. **Reading:** active staff can read their own hospital’s synced records, because the cashier and pharmacy need each other’s data. The `ops` log is only for Viewers, Accountants, Treasurers and Admins.
 2. **Writing:** the app never writes to tables directly. It sends actions to one database function, `push_ops`, which checks the hospital, active status and role each time. The only other write functions are `register_device` and `reserve_numbers`, which make the same checks and need the internet.
 3. **Hospital separation:** the server takes the hospital from the login, never from what the app sends.
 4. **Deactivated staff** lose access at the next request, because status is read from the `staff` table, not stored in the login token.
@@ -135,7 +143,7 @@ The server checks every action. Hiding a button is only for tidiness.
 
 Access follows the person, never the computer. Any staff member can use any of the hospital’s computers and sees everything their roles allow. The computer’s department is only a name and a first screen.
 
-1. **What each computer keeps:** every computer holds all of the hospital’s synced data, so anyone can work on it offline. The activity log, error reports and login details of others are never copied to it. A stolen computer therefore holds patient data, so each one needs a Windows password.
+1. **What each computer keeps:** every computer holds all of the hospital’s synced data, so anyone can work on it offline. The one exception is a phone for the store, see Scanning with a camera. The activity log, error reports and login details of others are never copied to it. A stolen computer therefore holds patient data, so each one needs a Windows password.
 2. **First login on a computer:** username and password, with the internet. The person then chooses a 4-digit PIN for that computer.
 3. **Changing person:** press **Lock**, tap a name, type the PIN. It takes under 3 seconds and works offline. The lock screen lists only people who have logged in on that computer.
 4. **Unfinished work stays with its owner.** A bill draft or half-filled form is saved under that person’s name, and is there when they unlock. Nobody else sees it as their own.
@@ -192,8 +200,9 @@ Every button that changes something creates one action, called an op. The app ap
 | `bill.take_off_return` | Cashier | Takes items that were returned or never given out off the bill with a minus line. Built in Stage 5 |
 | `op.set_aside` | Admin | Closes a rejected change that will not be sent again, with a reason |
 | `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
-| `cash.close` | Cashier | Closes that person’s payments and refunds on that device since their last closing, with corrections as described under Close the day |
-| `cash.receive` | Accountant, Admin | Confirms the cash received for one closing of another person, with a reason if it differs. It can also correct an earlier confirmation, with a reason |
+| `cash.close` | Cashier | Closes that person’s payments and refunds on that device since their last closing, with corrections as described under Close shift. Any number of times a day, and across midnight |
+| `cash.receive` | Accountant, Treasurer, Admin | Confirms the cash received for one closing of another person, with a reason if it differs and an optional remark. It can also correct an earlier confirmation, with a reason |
+| `pharmacy.close_shift` | Pharmacist | Closes that person’s pharmacy shift on that device, with an optional note. It changes no stock |
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
 | `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason. Items that cannot be used again are taken out in the same op as removed, damaged |
 | `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
@@ -202,9 +211,11 @@ Every button that changes something creates one action, called an op. The app ap
 | `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back. It can name the request it answers, and then closes it |
 | `stock.request` | Pharmacist | Asks the store for products and quantities. Changes no stock |
 | `stock.close_request` | Pharmacist, Storekeeper | Closes a request that will not be sent, with a reason |
+| `stock.confirm_transfer` | Pharmacist | Confirms what arrived from the store. A difference goes back to the count of the main store |
+| `stock.check` | Accountant, Treasurer, Admin | Marks stock work of another person as right or wrong, with a remark. It changes no stock |
 | `stock.give` | Storekeeper | Gives supplies from the main store to a department. Built in Stage 5 |
 | `stock.remove` | Storekeeper | Takes expired, damaged or lost stock out, with a reason. Built in Stage 5 |
-| `stock.count` | Storekeeper | Corrects stock to the counted quantity. It sends the count that was shown and the count typed, and the server adds the difference, so work saved meanwhile on another computer is not lost. Needs the internet and no waiting ops. |
+| `stock.count` | Storekeeper, Accountant, Treasurer, Admin | Corrects stock to the counted quantity. It sends the count that was shown and the count typed, and the server adds the difference, so work saved meanwhile on another computer is not lost. Needs the internet and no waiting ops. |
 | `stock.opening` | Admin | Loads opening stock, typed by hand. A Storekeeper can also send it |
 | `barcode.link` | Pharmacist, Storekeeper, Admin | Links a barcode to a product and pack. Only an Admin can remove or move one |
 | `service.save`, `product.save`, `clinic.save` | Admin | Adds or edits prices, products and settings |
@@ -270,17 +281,34 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Refund and correct.** Both start from a payment on the bill and need a reason. They print a slip. Correct saves two entries in one step: one that takes back the whole first payment, and, unless the right amount is 0, a new payment with the right amount and method and its own receipt number, linked to the first and with its time. Correct accepts 0, for money that was never taken or belongs to another patient. A payment that was partly refunded cannot be corrected, only refunded further. Both also work on a payment from a closed day. If two computers offline change the same payment, both entries are saved and flagged.
 
-**Close the day.** Shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
+**Payment request to a phone.** Asked for by Malcom on December 26, 2026. The app asks for the money, the patient confirms on their own phone, and the payment records itself. The flow is in the next build with a pretend provider for the sample hospital. The real connections to MTN and Orange come later.
+
+1. In Take payment, the cashier chooses MTN MoMo or Orange Money. The patient’s phone number is filled in and can be changed, because a relative may pay. The amount is the balance and can be lowered. One bill can be paid partly by cash, partly by MTN and partly by Orange.
+2. **Send request** needs the internet and is never kept for later. The patient sees the request on their phone and types their own PIN there. Nobody types a patient’s PIN into this app, and the app never asks for one.
+3. The states are Waiting, Paid, Refused, No answer and Not possible, with the reason: not enough money, no account for this number, or a limit reached. The cashier can go on with other bills while a request waits.
+4. **Only the provider’s own answer makes a payment.** The server asks the provider for the state. A message that arrives, or a browser, never decides. The server then writes the payment once, with the exact amount and the provider’s reference, and the receipt can be printed at any computer.
+5. **A late answer always counts.** A sent request cannot be called back, so the button says Stop waiting and not Cancel. If the patient confirms after that, or after a page was closed, the payment is still recorded. If the bill was paid by cash meanwhile, it is flagged as paid too much and the cashier gives the money back.
+6. One request at a time for a bill, and never more than the balance, except a deposit for an admitted patient. While one is not finished, a second one is refused, so that nobody pays twice. After 10 minutes, the cashier can send another one after a clear warning.
+7. Without internet, or in a hospital with no connection, the cashier records mobile money by hand, as before.
+8. Reports and the shift report show how much mobile money was confirmed by the provider and how much was typed by hand.
+9. A confirmed payment cannot be changed with Correct, because the money really moved. It is given back with Refund. The app does not send money back to a phone.
+10. The pretend provider works only in a sample hospital, and says on each screen and receipt that it is a test. The database refuses it for any other hospital.
+
+**Close shift.** Each cashier closes their own money when their work ends, at any hour. A closing covers everything since that person’s last closing on that computer, so a shift from evening to morning is one closing, and two shifts in one day are two. The page and the printed summary show the period, from the first payment to the closing. Nobody closes the day: the daily report makes itself for each date, from all cashiers. A night shift therefore shows on two dates in the daily report, and as one closing in Closings. It shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
+
+**The shift report.** Close shift sends it at once to the person who receives the cash. It holds the number of payments, refunds and corrections and their totals for each payment method, the cash expected and counted, the note, and the list behind them. Sent means that it appears in that person’s own login. There is no email or SMS. Without internet it is sent at the next sync.
 
 **Cash handover.** Asked for by Malcom on December 26, 2026. It replaces the book in which the cashier writes the money before handing it over.
 
-1. After Close the day, the closing is marked “Waiting to be handed over”, and the cashier takes the cash and the printed summary to the accountant or treasurer.
-2. That person opens the closing under their own login, counts the money, types the amount received and confirms. The amount the cashier counted is shown beside it. If the two differ, a reason is needed, and the difference stays on record. A difference never stops the confirmation.
+1. After Close shift, the closing says “Waiting for the cash”, and the cashier takes the cash and the printed summary to the accountant or treasurer. The cashier’s part is done, and they can leave or start a new shift without waiting.
+2. That person opens the closing under their own login, counts the money, types the amount received and confirms. The amount the cashier counted is shown beside it. If the two differ, a reason is needed, and the difference stays on record. A difference never stops the confirmation. A remark is always possible and never required. The shift then says “Received” and is complete. A shift with no cash expected and none counted is complete when it is closed.
 3. The app keeps both names, the amount and the time. The cashier sees “Received by” with the name. A slip can be printed for both to sign.
-4. The Accountant role sees the reports like a Viewer and can also confirm cash. It fits an accountant or a treasurer. An Admin can confirm too. Nobody can confirm their own closing.
+4. The Accountant and Treasurer roles have the same rights: they see the reports like a Viewer and can also confirm cash. Settings says who receives the cash and the reports: the accountant, the treasurer, or both. It is both at first. An Admin can always confirm. Nobody can confirm their own closing.
 5. Only cash is handed over. Mobile money is shown for information, because it is already in the hospital’s account.
 6. A confirmation is never edited. A mistake is corrected with a new entry and a reason. If two people confirm the same closing on offline computers, both are saved and flagged.
 7. Each hospital can switch Cash handover off in Settings. It is on at first. Closings from before it was switched on never wait.
+
+**Close shift for the pharmacist.** Agreed by Malcom on December 26, 2026. The pharmacist handles no cash, so it is only a summary of what they gave out, took back and removed since their last one, with an optional note for the next pharmacist. Nobody confirms it. The person who receives the shift reports can read it. A person who is cashier and pharmacist closes both with one button.
 
 ### Patients
 
@@ -315,7 +343,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 **Selling part of a box.**
 
 1. Stock is always counted in single pieces, such as one glove or one capsule. A box is only a pack size, such as 10. One glove from a box of 10 takes 1 off, and the count then reads “3 boxes + 9”.
-2. Each row on New list, Bill and Dispense lets the person choose the unit: the piece or the box. After a scan of a box, it is the box if the box has its own price, otherwise one piece. The scan result says which.
+2. Each row on New list, Bill and Dispense lets the person choose the unit: the piece or the box. After a scan of a box, it is the box if the box has its own price, otherwise one piece. The scan result says which. A box without its own price, chosen by hand, costs the price of its pieces.
 3. The app knows the batch and expiry the pieces came from, for every sale. It does not give each single box its own number, because boxes of the same batch are the same.
 
 **Emergency.** The pharmacist can open an emergency visit without waiting for the cashier, add the drugs and dispense them. The visit then appears on Cashier home, marked Emergency, for the details and payment.
@@ -331,13 +359,28 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 - **Sent back to the supplier:** a reason in Remove from stock, with the supplier in the note. The Stock report shows it on its own line, not as a loss.
 - **A product that is not in the list:** the Storekeeper adds it from Receive stock, from the ready drug list or by name, with its smallest unit and pack, and the delivery goes on. It has no price until an Admin sets one. Until then it cannot go on an ordinary bill, but admitted and emergency patients can get it, with the price added later.
 - **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy, a department, or back to the main store from the pharmacy. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
-- **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
+- **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, so nothing waits. The pharmacist then confirms what arrived, see Stock control.
 - **Requests from the pharmacy:** the Stock page shows each open request with its products. Open fills Send out stock with them, and the Storekeeper can change the quantities before sending. Sending closes the request in the same step, also when less was sent. A request that cannot be met is closed with a reason, and the pharmacy sees it. Two computers answering the same request offline are both saved, because the goods have moved.
-- **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, with an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
-- **Count stock:** choose a location, type counted quantities, see the differences, then save with a note. A batch on the shelf that the app does not list can be added with its number and expiry. If a count changes elsewhere after it was typed, that row asks to count it again.
-- **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost, Sent back to the supplier or Other. Other needs a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.
+- **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, the name of the person who takes them, and an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
+- **Count stock:** choose a location, type counted quantities in boxes and pieces, press Compare to see the differences, give each one a reason, then save. How it stays honest is under Stock control. A batch on the shelf that the app does not list can be added with its number and expiry. If a count changes elsewhere after it was typed, that row asks to count it again.
+- **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost, Sent back to the supplier or Other. Lost, Damaged and Other need a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.
 - **Unfinished delivery, send-out or count:** kept on that computer under the name of the person who started it, and never synced. Only that person sees the notice on the Stock page, with Open and Discard.
 - **First counts:** while a chosen drug still needs its first count, the Stock page says how many and opens Prices and stock.
+
+### Stock control
+
+Asked for by Malcom on December 26, 2026: fast work, no differences, no theft, and everyone can see what happened. Nothing here makes care or a delivery wait. Checks come after the work.
+
+1. **A count is not copied from the screen.** The count page does not show what the app expects. After Compare, only the rows that differ show it. The person counts those again and chooses a reason: found after counting again, given without a record, broken or expired, or not known. The first number typed is kept beside the last one.
+2. **Every count stays on record,** also when it is right: who, when, where, expected and counted. A count of up to 1,000 rows can be saved.
+3. **Another person can count.** An Admin, Accountant or Treasurer can count both places. The Storekeeper can count both too, because a small hospital may have one. A count by the person who keeps that stock says so: a Storekeeper in the main store, or someone who is also Pharmacist in the pharmacy.
+4. **A short count each week.** The Stock page offers 10 products for each place: those that moved the most value, those that differed before, and some not counted for the longest time.
+5. **From the store to the pharmacy.** Stock moves at once. The pharmacist then presses All arrived, or types what arrived for a product. The difference goes back to the count of the main store as its own entry, with both names. A send-out that nobody confirmed for 24 hours appears in Stock checks. The sender cannot confirm it. Someone who is alone in both roles needs no confirmation, and the record says so.
+6. **Stock checks.** One list in Reports for an Admin, Accountant or Treasurer: deliveries to compare with the supplier’s paper, corrected deliveries, send-outs that differ or were not confirmed, count differences, stock removed as lost, damaged or other, and returns that could not be used again. Each has who, when, how much and its value. They press It is right, or Something is wrong with a remark. A check changes no stock, is never edited, and nobody checks their own work.
+7. **Everyone who reads the reports can follow a product:** every movement of it, with the quantity left after it, the person and the bill or delivery number. No patient name is shown there. A day typed much later than it happened says so.
+8. **Losses have a value,** at cost, or at the selling price when the cost is not known, and the report says which.
+
+**What software cannot prevent:** an item handed out or sold without any record, two people who agree to hide something, a supplier and a storekeeper who agree on a wrong delivery, or a PIN given to someone else. A surprise count by another person, locked rooms and own PINs are the answer to these.
 
 ### Barcode scanner
 
@@ -351,6 +394,7 @@ A USB scanner works like a keyboard: plug it in and scan. The browser cannot tel
 | Dispense, emergency or admitted patient | Marks the drug, or adds it as a new row if it is not on the bill |
 | Receive stock | Picks the product and pack, then moves to quantity, batch and expiry. Scanning it again adds one pack to the same unsaved row. A square code with another batch makes a new row. |
 | Count stock | Jumps to the product’s row. It never changes the count. |
+| Send out stock | Adds the product. Scanning it again adds one of the same unit |
 | Stock list | Opens the product |
 | Cashier home | Offers to start a walk-in sale with that product |
 | Any other page or dialog | Does nothing, and says where scanning works |
@@ -384,23 +428,51 @@ The same page shows short steps as plain text for a scanner that does not work: 
 
 A scan shows its result within 100 milliseconds, offline too.
 
+### Scanning with a camera
+
+Asked for by Malcom on December 26, 2026, for stock work: Receive stock, Send out stock, Count stock and the first counts. A USB scanner, the camera and typing all fill the same rows and follow the same rules, and a person can mix them.
+
+1. **On a phone,** the person logs in as on a computer and opens the page. It is not linked to a computer. **Scan with camera** also works with a webcam on a computer.
+2. **One box at a time.** The camera reads, stops, and shows the product with the boxes to fill in. **Next** starts it again. A box that stays in front of the camera is therefore never counted twice.
+3. An ordinary barcode gives only the product, so batch and expiry are typed. A square code fills them in, and the person compares them with the box.
+4. Pictures are never saved or sent. The camera is off as soon as the page, the app or the screen is left.
+5. It works without internet after the first use. The app must be opened over https, or on the computer itself.
+6. If the camera is refused or missing, the page says how to allow it, and search and the USB scanner go on working.
+
+**A stock phone.** When a phone is set up as **Phone for the store**, it receives only stock data: products, batches, movements, deliveries, requests and staff names. It never receives patients, bills or payments, so a lost phone holds no patient data. It shows only the Stock pages, for a person whose roles allow them. It is the one exception to “every computer holds all data”.
+
 ### Reports
 
 All reports use the synced local data, state when it was last updated, and export to Excel.
 
-**Prices that are missing.** Overview says how many given items and how many products have no price. An Admin opens the list and sets each price there, without opening a bill as a cashier. A Viewer or Accountant sees the list only.
+**Prices that are missing.** Overview says how many given items and how many products have no price. An Admin opens the list and sets each price there, without opening a bill as a cashier. A Viewer, Accountant or Treasurer sees the list only.
 
 | Report | Shows |
 | --- | --- |
 | Overview | Money received today and this month, debts, admitted patients, stock warnings. Each opens the report behind it |
+| Live | What happens now at the cashier, in the pharmacy and in the store, see Live |
 | Money | For any day or month: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason. A month also has one row for each day, and equals the sum of its days |
 | Debts | Patients who owe, amount and age of debt, counted from the oldest unpaid visit. Opens their unpaid visits, for reading only |
-| Closings | Money not closed yet, for each person and computer, then every cash closing with its difference, and whether its cash was received, by whom and how much. Cash that still waits is first |
+| Closings | Money not closed yet, for each person and computer, then every cash closing with its period and its difference, and whether its cash was received, by whom and how much |
+| To receive | For the accountant or treasurer, and an Admin: the shifts whose cash still waits, each with its shift report, and the report of each finished day. The day report makes itself, and nobody sends or closes it |
 | Stock | Stock value where cost is known, low, expiring, count differences, and stock removed this month for each reason, with its value where cost is known |
+| Stock checks | Stock work that waits for the look of another person, see Stock control |
+| Product history | Every movement of one product, with what was left after it |
+| Given to departments | For a month, by department, product and person who took it, beside the month before |
 | Activity log | Who did what and when, by date, person, patient, receipt or bill. Needs the internet. |
 | Issues | Flagged problems, which an Admin can mark as checked, or open again |
 
 **Which day something counts on:** a payment on the day it was taken, a refund on the day the money was given back, and a bill item on the day it was given, or typed if no other day was entered. Room charges count on the day the patient left. A correction counts on the day of the payment it corrects, so that day becomes right. Cancelled items do not count. A past day can therefore still change, while a cash closing never does.
+
+### Live
+
+Asked for by Malcom on December 26, 2026: the treasurer, the accountant or the director sees what happens at the cashier, in the pharmacy and in the store from their own computer. It is a page in Reports, for everyone who can open reports, and it is for reading only. A director gets the Viewer or Admin role.
+
+1. **Three cards:** Cashier, Pharmacy and Store. Each shows who is working, the main numbers of today, what waits, and the last 5 actions. New actions appear by themselves.
+2. **A card opens the place,** with all its actions for today or another day. **A name opens the person,** with the numbers and actions of that person, and their open shift. An action opens its bill, product, delivery or shift report, for reading only.
+3. **Working means their work, not their presence.** A person shows as working when they saved something in the last 30 minutes. Otherwise the card says when their last action was. An open shift shows since when. This is not an attendance record.
+4. **Silence is explained.** Each computer that was used that day shows when it was last connected. After 15 minutes without contact, the card says “Not connected since 14:10. Work done there appears later.” Work that arrives late takes its place at the time it was done.
+5. It shows saved work, never the screen of another person or something half typed. It uses the data that already comes to every computer, so it costs nothing more and slows nobody down.
 
 ### Settings (Admin)
 
@@ -465,7 +537,7 @@ Most hospitals start from paper, so typing is the normal way. The first hospital
 
 ### Printed papers
 
-Receipt, bill, refund or correction slip, final bill and daily closing. The first version has one size only, the one the first hospital’s printer uses. The size is a setting, so the others can be added later without changing the content. Each shows hospital details, patient name and number, date and time, staff name, and document number. Receipts also show total paid so far and balance. Reprints say **COPY**.
+Receipt, bill, refund or correction slip, final bill and closing summary. The first version has one size only, the one the first hospital’s printer uses. The size is a setting, so the others can be added later without changing the content. Each shows hospital details, patient name and number, date and time, staff name, and document number. Receipts also show total paid so far and balance. Reprints say **COPY**.
 
 ## Safety and continuity
 
@@ -560,7 +632,7 @@ Chrome 111 or newer is required. Older versions see a clear message instead of a
 
 ### Not in the test version
 
-QR receipts, one-click printing, the local server and mobile money connections. A person’s first login on each computer needs the internet. After that, their PIN works offline.
+QR receipts, one-click printing, the local server and the real connections to MTN and Orange. A person’s first login on each computer needs the internet. After that, their PIN works offline.
 
 ### Room to grow
 
@@ -571,11 +643,11 @@ The test version is for one hospital in Cameroon. These choices are made now bec
 3. **One place for bill amounts.** Every total goes through one calculation, so tax or a legal discount can be added there later.
 4. **No code tests for a country, currency or business by name.** Phone numbers and addresses are not forced into a Cameroon format.
 
-**Later list, not to be built:** a Nurse role, scanning with a phone or tablet camera, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
+**Later list, not to be built:** a Nurse role, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
 
 **Two ideas for the later list from Malcom, December 25, 2026.** They wait for what the hospital says about scanners, and about phones or computers for nurses and doctors.
 
-1. **A phone as barcode scanner,** for the pharmacy and the store. A scanning page on the phone is linked once to one computer by a square code on its screen. The phone shows no patient data. Its scans are treated like those of a USB scanner, with the same rules. It needs the internet on both, so search by name stays the way to work without it.
+1. **A phone linked to a pharmacy computer as its scanner.** For stock, the camera is in the next build, see Scanning with a camera. This idea is only for the pharmacy’s own computer.
 2. **Doctors and nurses send items to the bill.** They pick drugs and services for a patient, with no diagnosis or notes. The list waits for the cashier to check before it goes on the bill, and the waiting never holds up care. It could use the Nurse role on the later list, and a Doctor role added the same way.
 
 ### To confirm with the hospital, do not build yet
@@ -584,6 +656,8 @@ These are not decided and belong to no stage. Each one notes the usual way in ot
 
 1. **Cash handover:** the first form is decided, see Cash handover under Cashier. To ask: who receives the money, the accountant or the treasurer, how often, for one cashier or several together, and do they sign for it today?
 2. **Writing off a debt:** today a debt stays until it is paid. The usual way is that someone other than the person who takes the money approves it, as in the rules of the [US Indian Health Service](https://www.ihs.gov/ihm/pc/part-5/chapter-1-third-party-revenue-accounts-management-and-internal-controls) and [Duke University](https://finance.duke.edu/accounting/gap/m200-035/). For us: only an Admin who did not take payments on that bill, with a reason, as its own entry that never counts as a payment. Reports show it apart, and the debt stays on record. To ask: who may decide this, and for which reasons?
+
+**Mobile money connections, to ask before they are built.** Does the hospital have a merchant account at MTN and at Orange, in its own name? Who pays the fee of each payment? From MTN: production access to the Collections API for Cameroon, which needs its own forms and company papers. Its public guide says that a patient has 5 minutes to approve, that the state can be asked at any time, and names no way to call a request back. From Orange Cameroon: written confirmation that a merchant can send a request to a customer’s phone, with its documents, time limit and test access. Orange’s public page describes only a payment page on the web. Code from others shows the request to a phone, but Orange does not publish it.
 
 ### After the first trial, do not build yet
 

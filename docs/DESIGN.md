@@ -1,6 +1,6 @@
 # CareHub design system: Clear desk
 
-Version 1.14. Locked on 24 December 2026.
+Version 1.15. Locked on 24 December 2026.
 
 This file is the only source for how CareHub looks and is worded. `docs/SPEC.md` decides what the app does. If a screen is not described here, build it from the page layouts and components below. Do not invent a new look.
 
@@ -132,7 +132,7 @@ Every screen after login uses this frame.
 
 - **Menu top:** the hospital's logo, then its short name in 16 px bold `ink`, on up to two lines. The rules are in "Hospital identity" below.
 - **Menu:** 208 px wide, white, 1 px `line` on the right. Items are 48 px high with an icon and a word. The current item has a `main-soft` background, `main-dark` bold text and `aria-current="page"`.
-- **Menu items, in this order, showing only what the business uses and the person's roles allow:** Cashier, Patients, Admitted, Close the day, Pharmacy, Stock, Reports, Settings.
+- **Menu items, in this order, showing only what the business uses and the person's roles allow:** Cashier, Patients, Admitted, Close shift, Pharmacy, Stock, Reports, Settings.
 - **Menu bottom:** the person's name as a button, with the computer's name under it, then **Lock**, then the English and Français buttons.
 - **Top strip:** 28 px, 14 px bold text. The test notice is on the left. The connection status is on the right and opens the sync details when clicked. In the test version the strip is `warn-bg`. In live use it is `surface`, and turns `warn-bg` when offline or when something needs attention.
 - **Page content:** 24 px space at the sides and bottom, 16 px between parts.
@@ -274,14 +274,14 @@ Computers are shared. Any person can use any computer, and changing person takes
 
 | Layout | Structure | Screens |
 |---|---|---|
-| **Work page** | Left: search box, then the table or form. Right: a 304 px panel with the facts and, at its bottom, the main button and up to two other buttons. | Bill, New patient, Dispense, Admit, Discharge, Receive stock, Send out stock, Count stock, Close the day |
+| **Work page** | Left: search box, then the table or form. Right: a 304 px panel with the facts and, at its bottom, the main button and up to two other buttons. | Bill, New patient, Dispense, Admit, Discharge, Receive stock, Send out stock, Count stock, New list, Ask the store, Delivery, Stock check, Close shift |
 | **List page** | Title with the main button at the top right, then the search box and filters, then one table across the page. | Cashier home, Patients, Admitted, Pharmacy waiting list, Stock, Staff, Services, Products, Debts, Closings |
 | **Report page** | Title with Export to Excel, then date and report choice, then one row of key figures, then tables. No charts in the test version. | Overview, Money, Stock report |
 | **Dialog** | One short task over the current page. | Take payment, Refund, Correct, Cancel item, Return, Add or edit staff, price or product |
 
 - Detail pages (Patient, Product) use the work page layout, with the facts and buttons in the right panel.
 - On a Work page, the right panel stays in place while a long table scrolls, so its main button is always there.
-- The Admin's settings sections and the reports use one row of choice buttons (section 4), not extra menu items. Settings: Hospital, Staff, Services, Drugs, Prices and stock, Computers, About. Reports: Overview, Money, Debts, Closings, Stock, Activity log, Issues. A date field comes after the row, so the buttons stay in the same place.
+- The Admin's settings sections and the reports use one row of choice buttons (section 4), not extra menu items. Settings: Hospital, Staff, Services, Drugs, Prices and stock, Computers, About. Reports: To receive (only for who receives), Overview, Live, Money, Debts, Closings, Stock, Stock checks, Activity log, Issues. A date field comes after the row, so the buttons stay in the same place.
 - Login, the hospital code page, setting a password and choosing a PIN use one centred white box, 400 px wide, without the menu. The lock screen and "What is this computer mainly for?" use the same box at 560 px.
 - When a table is longer than the screen, the table area scrolls. The right panel, its buttons and the search box stay visible.
 
@@ -294,7 +294,7 @@ The first size to design and test is 1366 × 768. The space left inside the app 
 | 1200 px and more | As drawn |
 | 900 to 1199 px (10-inch tablet, lying down) | The menu becomes 104 px wide, with the word under the icon. The name and Lock stay, and language moves into the person's dialog. The Bill table hides the Price column. The right panel stays. |
 | 600 to 899 px (tablet, upright) | The menu becomes a button at the top left. The right panel moves under the content, and its main button stays fixed at the bottom with the balance. |
-| Below 600 px (phone) | Only Reports must work. The menu becomes a short bar at the top with the hospital, Reports, Settings for an Admin, and Lock. Key figures stand two in a row. Tables scroll sideways inside their box, and the first column stays in place. |
+| Below 600 px (phone) | Reports and the Stock pages must work. Stock rows become cards, with buttons at least 44 px high, input text of at least 16 px and the main button always in view. The menu becomes a short bar at the top with the hospital, Reports, Settings for an Admin, and Lock. Key figures stand two in a row. Tables scroll sideways inside their box, and the first column stays in place. |
 
 On screens wider than 1600 px, the page content stops growing at 1392 px and stays on the left.
 
@@ -383,9 +383,9 @@ White box, 16 px inside. From the top: title and status label, lines of facts at
 
 | Look | English | French |
 |---|---|---|
-| ok | Paid, Active, Complete | Payé, Actif, Complet |
-| warn | Part-paid, Low, Expiring, Price needed, Count needed, Expiry needed, First login needed | Payé en partie, Stock bas, Expire bientôt, Prix à fixer, Quantité à saisir, Date à saisir, Première connexion à faire |
-| bad | Unpaid, Emergency, Expired, Out of stock, Not saved | Impayé, Urgence, Périmé, Rupture de stock, Non enregistré |
+| ok | Paid, Active, Complete, Received, Working, It is right | Payé, Actif, Complet, Reçu, Au travail, C'est exact |
+| warn | Part-paid, Low, Expiring, Price needed, Count needed, Expiry needed, First login needed, Waiting for payment, Waiting for the cash, Waiting for the store, To check, Batch missing | Payé en partie, Stock bas, Expire bientôt, Prix à fixer, Quantité à saisir, Date à saisir, Première connexion à faire, En attente de paiement, En attente des espèces, En attente du magasin, À vérifier, Lot manquant |
+| bad | Unpaid, Emergency, Expired, Out of stock, Not saved, Something is wrong | Impayé, Urgence, Périmé, Rupture de stock, Non enregistré, Il y a un problème |
 | info | Credit, Admitted, Walk-in, Cancelled, Deactivated, COPY, 2 returned | Avoir, Hospitalisé, Vente directe, Annulé, Désactivé, COPIE, 2 retournés |
 
 A cancelled bill item stays in the table with its words struck through and the label Cancelled.
@@ -447,7 +447,7 @@ A large bar that answers every scan. The person is looking at the box in their h
 - Title says the task. Buttons are at the bottom right: the other button first, the main button last.
 - Escape closes it. A click outside does nothing, so typed work is not lost. Focus stays inside and returns to the button that opened it.
 - Never open a dialog from a dialog.
-- Confirm only what cannot be undone or needs a reason: cancel an item, refund, correct, discharge, close the day, deactivate staff, remove from stock.
+- Confirm only what cannot be undone or needs a reason: cancel an item, refund, correct, discharge, deactivate staff, remove from stock.
 
 ### Empty, loading and error
 
@@ -531,11 +531,13 @@ The spec decides what a scan does ("Barcode scanner"). This table says what the 
 | Dispense, one too many | Nothing to do: "Already complete: Paracetamol 500 mg." | No change |
 | Dispense, wrong drug on an ordinary bill | Wrong: "Not on this bill: Ibuprofen 400 mg." Second line: "Do not give it out. Nothing was changed." | No change |
 | Dispense, emergency or admitted patient, drug not on the bill | Right: "Ibuprofen 400 mg added to the bill." | A new row is added and glows once |
-| Receive stock | Right: "Paracetamol 500 mg, box of 100." | The row is added, and the cursor goes to its quantity. Scanning again adds one pack to that row. |
-| Count stock | Right: "Paracetamol 500 mg." | The page scrolls to the row, which glows once. The count and the cursor do not change. |
+| Receive stock | Right: "Paracetamol 500 mg, box of 100." | The row is added, and the cursor goes to its quantity, or to the batch when the code did not fill it. Scanning again adds one pack to that row. |
+| Receive or send out, expired box | Wrong: "Expired. Do not accept it." or "Expired. Do not send it out." | No change |
+| Pharmacy page | Right: the product | New list opens with that product |
+| Count stock | Right: "Paracetamol 500 mg." | The page scrolls to the row, which glows once. The count does not change. |
 | Stock list | None | The product page opens |
 | Cashier home | None | A dialog: "Start a walk-in sale with Paracetamol 500 mg?" with **Cancel** and **Start sale** |
-| Anywhere else, or while a dialog is open | Nothing to do: "Scanning works on Bill, Dispense and Stock pages." | No change |
+| Anywhere else, or while a dialog is open | Nothing to do: "Scanning works on Bill, Pharmacy and Stock pages." | No change |
 | A code the app refuses, such as a web link | Nothing to do: "This is not a product barcode." | No change |
 
 - **The cursor stays where it was**, and typed text is untouched. Only Receive stock moves the cursor, to the quantity. A scan never presses a button.
@@ -595,7 +597,7 @@ The working drawing "Cashier flow, working" shows the first three. Build them to
 - If the cashier picks a drug on an emergency bill, a warn Notice says "The pharmacy records drugs for emergencies. Check that this one is not already on the bill." The item can still be added.
 - Take payment and Discharge on an emergency visit show a warn Notice at the top of the dialog or page: "Check that all services are on the bill." It does not block.
 
-**Walk-in sale.** `F2`, then **Walk-in sale**. The Bill page opens with the title "Walk-in sale" and a "Buyer's name (optional)" field above the search box, which finds only drugs and stock items. The panel has Take payment only: no Pay later and no Admit. In the payment dialog the amount is the full total and cannot be changed. **Add patient details** at the top turns it into a normal bill, and Pay later and Admit then appear. If the cashier leaves before payment, it stays unsaved and is offered again on Cashier home and on Close the day: "A sale was not finished", with **Open sale**. An empty sale is dropped without a word.
+**Walk-in sale.** `F2`, then **Walk-in sale**. The Bill page opens with the title "Walk-in sale" and a "Buyer's name (optional)" field above the search box, which finds only drugs and stock items. The panel has Take payment only: no Pay later and no Admit. In the payment dialog the amount is the full total and cannot be changed. **Add patient details** at the top turns it into a normal bill, and Pay later and Admit then appear. If the cashier leaves before payment, it stays unsaved and is offered again on Cashier home and on Close shift: "A sale was not finished", with **Open sale**. An empty sale is dropped without a word.
 
 A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number in the Number column. Later, it is found by typing the receipt number. Its page shows the items and the Payments table, so it can be refunded, corrected or printed again. Nothing can be added to it.
 
@@ -606,9 +608,22 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 
 **Pay later.** Under Take payment there is always **Pay later**, except on a walk-in sale. It saves the bill and returns to the list, with the balance shown as Unpaid or Part-paid. Leaving a patient's bill in any other way does the same. Nobody is asked for a reason. When nothing is owed, the same button says **Done**.
 
+**Payment request to the patient's phone.** Only for MTN MoMo or Orange Money, when the hospital has it and there is internet. Everything happens in the Take payment dialog, which changes its content and never opens a second dialog.
+
+- **Form:** "Phone that pays" is filled in from the patient and can be changed. The main button is **Send request**. Below the field, a text link: "Paid already, type it by hand". It opens the form with Reference, and "Send a request instead" leads back.
+- **No internet:** a warn Notice, "No internet. The request cannot be sent.", and the form with Reference.
+- **Waiting:** the amount at 32 px, the method, the short number (6 77 .. .. 12), three quiet moving dots with "Waiting, 12 seconds", and "The patient confirms with their own PIN on their phone." One button, **Close**. There is no Cancel, because a sent request cannot be called back. Before that it can say "Sending the bill first", then "Sending the request".
+- **Bill and Cashier home** show a `warn` line, "Waiting for the phone, 5,000 XAF", which opens the dialog again.
+- **Paid:** an open dialog changes to "Payment saved" with "Confirmed by the provider" and the reference. A closed one gives a short confirmation, "Florence Mokube paid 5,000 XAF", with **Print receipt**, for 9 seconds.
+- **Not paid:** a `bad` Notice with the reason and what to do: "The patient refused", "Not enough money on this phone. Take a smaller amount, or pay another way.", "This number has no MTN MoMo account. Choose Orange Money or another number." Buttons: Close, Pay another way, and **Try again** as the main one. On the bill and on Cashier home the line turns `bad`: "Refused on the phone", "Not enough money on the phone", "No account on this number" or "No answer on the phone". It opens the dialog again, and goes away with Close or when the bill is paid. A walk-in sale is paid in full, so with too little money it says only "Pay another way."
+- **After 5 minutes:** the title is "No answer yet", with "The patient can still confirm." Buttons: Close, Stop waiting, and **Check again** as the main one.
+- **Another payment while one waits:** cash shows a warn Notice, "A request for 5,000 XAF still waits. If it is paid too, the bill is paid too much." For another request in the first 10 minutes, an info Notice says "A request for 5,000 XAF still waits. Another one is possible after its answer, or 10 minutes after it was sent. Cash is possible now.", with **Open the request**. After 10 minutes there is one question: "The first request can still be paid. Send another one?"
+- **Several ways to pay one bill:** after a part payment, the saved dialog shows "Still to pay" and its main button is **Take the rest**.
+- In the sample hospital, the dialog, the receipt and the test phone page say TEST. The test phone page has no logo or look of MTN or Orange, and no PIN field.
+
 **Older debt.** The line in the panel has a button under it, **Open that bill**. It saves the bill on screen and opens the older one, where Take payment works as usual. One payment never covers two bills. With several older bills, the line shows the oldest one, and the patient's page shows them all.
 
-**Money taken earlier, on paper.** In the payment dialog, **Taken earlier, on paper** opens "Taken on" and "Time" in place, with today's date filled in. **Taken now** closes them. Reports use the time typed there. Close the day counts the payment when it is typed.
+**Money taken earlier, on paper.** In the payment dialog, **Taken earlier, on paper** opens "Taken on" and "Time" in place, with today's date filled in. **Taken now** closes them. Reports use the time typed there. Close shift counts the payment when it is typed.
 
 **Cancel an item.** Before saving, the cross removes the row at once, with Undo. After saving, it opens "Cancel Full blood count?" with a reason. The row stays, crossed out, with the label Cancelled and "Mercy Abanda: Test not done" under it. A drug the pharmacy already gave out cannot be cancelled here. The dialog says "The pharmacy records the return first. Then you can cancel it."
 
@@ -616,17 +631,30 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 
 **Correct.** For a payment that was typed wrongly. The dialog shows what was written, the right amount and the right way of paying. Typing 0 means no money was taken, or it belongs to another patient. The save button works once something is different. A payment that was partly refunded has no Correct button.
 
-- Refund and Correct also work on a payment from a day that is already closed. An info Notice then says "This payment is in a day that is already closed.", and below it, for Refund: "The refund counts in your closing today." For Correct: "That closing does not change. The correction gets its own line in your next closing."
+- Refund and Correct also work on a payment from a shift that is already closed. An info Notice then says "This payment is in a shift that is already closed.", and below it, for Refund: "The refund counts in your current shift." For Correct: "That closing does not change. The correction gets its own line in your next closing."
 
-**Close the day.** Type the cash counted, Enter. The difference appears while typing. A difference never stops the closing.
+**Close shift.** Each cashier closes their own shift, at any hour. The page says "From 25/12/2026 18:02 to now". Type the cash counted, Enter. The difference appears while typing. A difference never stops the closing.
 
-- Help under the field: "Count the notes and coins in the drawer, without the change you started with."
+- Left: a table with Payments, Refunds and Expected for each payment method, with the number of payments in brackets, then Cash counted and Note (optional), then "Your last shifts" with their state.
+- Help under the field: "Count the drawer, without the change you started with."
 - Under the difference: "The cash is right.", or "There is 500 XAF less than expected. You can still close." in `warn-ink`.
 - Before the cash is typed, Counted says "Not typed yet" and the main button is not available. No cash at all is typed as 0.
-- The summary prints, and a dialog says "The day is closed" with the three amounts, then Print again, Lock and **Close**. Close is the main button and leads to Cashier home.
-- It works without internet.
-- A correction of a payment from a closed day has its own line under Expected: "Corrections of earlier closings", with "Not part of the cash expected today" below it. It never changes Expected or Difference. The printed summary has the same line. It is left out when there is none.
+- The summary prints, and a dialog says "Your shift is closed" with the three amounts and "Your report is sent to the accountant or treasurer. Take the cash to them." Then Print again, Lock and **Close**. Close is the main button.
+- Without internet it says: "Your shift is saved. The report is sent when the internet is back. Take the cash and the printed summary with you."
+- The states are "Waiting for the cash" (`warn`), "Received" (`ok`) and "No cash to bring" (`info`). Waiting never blocks a new payment or the next closing.
+- A correction of a payment from a closed shift has its own line under Expected: "Corrections of earlier closings", with "Not part of the cash expected now." below it. It never changes Expected or Difference. It is left out when there is none.
+- A payment request that still waits shows an info Notice: "1 payment request still waits. If it is paid, it counts in your next shift."
 - With no payment and no such correction since the last closing, the page says "Nothing to close".
+
+**Shift report.** Work page, for reading. Left: the same money table, with two more rows for mobile money, "Confirmed by the provider" and "Typed by hand", then every payment with time, receipt, method and amount. Panel: Expected, Counted, Difference, the cashier's note, and who received the cash with any remark.
+
+**Receiving the cash.** Reports opens on "To receive" for the person chosen in Settings, Hospital, "Who receives the cash and the reports?" (Accountant, Treasurer, Both).
+
+- "Waiting for the cash" has one row for each shift: cashier, period, cash counted and a small main button **Receive cash**. The row opens the shift report. Under it, "Day reports" has the last 14 days, and "Pharmacy shifts" are for reading only.
+- The dialog shows expected and counted, then "Amount received", empty at first, and "Remark (optional)". Only when the amount is not the cash counted, "Reason" appears and is needed. Mobile money is one line: "Not to receive, for information".
+- Your own shift has no button, but the text "Another person must confirm this."
+
+**Close shift for a pharmacist.** The same page without money: each product with Given out, Taken back and Removed, then "Note for the next pharmacist (optional)". The note stands at the top of the Pharmacy page for 24 hours. A person who is both sees both parts on one page, with one button.
 
 **Admit.** Press **Admit** on the bill. The Admit page asks for the room and the bed, and Enter saves.
 
@@ -665,6 +693,18 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 
 **Admitted by mistake.** Discharge the patient, then cancel the room line with a reason. There is no separate button.
 
+**New list.** The pharmacist takes the items from the shelf and makes the list. It is the main button of the Pharmacy page, `F2`, and looks like the Bill page.
+
+- Left: "Scan a box or type a name", then rows with Item, Unit, Quantity, Price, Amount, In pharmacy and remove. Under the item: "Take PC1103, 04/2027". In pharmacy says "3 boxes + 4".
+- **Piece or box:** each unsaved row has a choice of unit, such as Glove or Box of 10, each with its own price. A scan adds the pack if it has a price, otherwise one piece, and says which: "Gloves, 1 piece added. Type the quantity for more." A box without its own price can be chosen by hand and costs the price of its pieces. Price needed shows only when the piece has no price either. It works the same on Bill and Dispense.
+- Panel: "Who is it for?" with Patient and Walk-in, none chosen at first. Then the total and **Send to cashier** as the main button. A person who is also a cashier has **Take payment** as the main button, with Send to cashier under it.
+- After sending: "Sent to the cashier. Bill V-01873, 2,400 XAF." The cashier finds the bill in the list, marked "From the pharmacy", and types nothing again.
+- An unpaid walk-in has the label "Waiting for payment" and cannot be given out: "Waiting for payment at the cashier." When the payment arrives, the page changes by itself.
+
+**Another batch.** On Dispense, the batch opens a list of the batches in the pharmacy: number, expiry, pieces left. The first choice of the app is marked. Expired ones are shown and cannot be picked.
+
+**Finding an older bill.** The search on Cashier home and in Pharmacy finds every bill, also months old and not paid, by receipt, bill number, patient number or name. The line under the field says "Search finds every bill, also months old or not paid." and then "2 bills found, all dates". A bill that nobody came for leaves the pharmacy list after 7 days. When it is opened later, an info Notice says "Nobody came for this in 18 days".
+
 **Dispense.** Open the bill, check the quantities, Enter. The list returns with the row gone and a short confirmation. If something is left to give, the row stays and the confirmation says "1 still to give."
 
 - The Batch column shows which box to take, earliest expiry first. If one batch is not enough, it shows each on its own line with its quantity: "PC1103, 12" and "PC1147, 8". The Expiry column has the matching lines.
@@ -689,7 +729,20 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 
 **Count is lower.** The same dialog on Dispense and Send out stock. It opens when the main button is pressed and a count is lower than the quantity typed. Title: "The count is lower than what you typed". One line for each such product: "Gloves: 4 in stock, 10 typed." Then "The count may be wrong. Continue only if you have them in your hand." Buttons: Go back, Continue. Go back changes nothing and puts the cursor in the first such quantity.
 
+**Asking the store.** **Ask the store** on the Pharmacy page opens a page like Send out stock. It first offers what is finished in the pharmacy but still in the store. The Stock page shows an info Notice, "The pharmacy asks for 3 products", with **Open**, which fills Send out stock. The Pharmacy page then says "Waiting for the store", and later "Sent by the store" or "Closed" with the reason.
+
+**What arrived.** After a send-out, the Pharmacy page shows "From the store, 3 products" with **Open**. The pharmacist presses **All arrived**, or types what arrived in a row. The person who sent it cannot confirm it.
+
+**Who takes it.** Giving to a department needs a name in "Who takes it?". The names used before for that department stand under the field as buttons.
+
+**Putting a delivery right.** **Deliveries** on the Stock page lists them, newest first. A delivery opens for reading. **Put it right** makes the quantities fields, shows what changes in stock before saving, and needs a reason. Afterwards the row shows the right quantity, with "First typed: 20 boxes" under it.
+
+**A new product in a delivery.** When nothing is found, Receive stock offers **Add a new product**: the ready drug list first, then "Type it myself". Similar names are shown with "Is it one of these?". The product has the label Price needed until an Admin sets it.
+
 **Receive stock.** Supplier, invoice and Delivery date once, then the search box, then the rows.
+
+- At the top, **Scan boxes** and **Type by hand** as choice buttons. They change only the box below: a help text of the same height, or the search box. Both fill the same rows, and a scan works in both.
+- The same box again adds one to its row. A square code also fills batch and expiry, with "From the scan. Compare it with the box."
 
 - Enter moves to the next field in the row, and from the last field to the search box. The same product added again is a new row, for a second batch.
 - Delivery date is today at first. It can be earlier, for a delivery written on paper. A later day says "This day has not come yet."
@@ -697,12 +750,23 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - The same supplier and invoice typed before gives a warn Notice: "This delivery may be saved already. FMS-2214 was received on 20/12/2026. Check before you save it again." It does not block.
 - The empty fields turn red only after Save delivery is pressed. The panel then says "Complete the fields in red first." A wrong or passed expiry shows as soon as the person leaves the field.
 
-**Count stock.** Each batch is one row. The count is typed in single pieces. The same number in boxes stands under it, as "196 × 6 + 4", and under App says too.
+**Scanning stock with a camera.** **Scan with camera** stands on Receive stock, Send out stock and Count stock. On a phone the camera is at the top and the result under it. On a computer the webcam is a panel in the page. A USB scanner works at the same time and gives the same answer.
 
-- Choice buttons filter the rows: All, Different and Not counted, each with its count.
-- **Add batch**, a text link at the end of a product, is for a box on the shelf that the app does not list. It asks for the batch and expiry, and adds a row with 0 under App says.
+- One box at a time. After a reading, a frame in the colour of the answer (`ok`, `warn`, `danger`) and a short vibration, and the camera rests. The result shows the product with its fields. **Next box** saves the row and starts the camera again. **Done** goes back to the list.
+- Batch and expiry can wait: the list then shows the label "Batch missing", and Save is not available until it is typed.
+- An expired box is refused with a wrong answer: "Expired. Do not accept it." or "Expired. Do not send it out." If another batch expires earlier, a warn answer says "AX6012 expires earlier. Send that one first." The person can go on.
+- Refused camera: "The camera is blocked. Allow it in the settings of the browser, or search by name." Search is always there.
+- Without internet: "Saved on this phone until the internet is back".
+
+**Count stock.** Each batch is one row, with two fields, boxes and pieces, when the product has a pack. The app adds them up.
+
+- "App says" and "Difference" are hidden until **Compare** is pressed. A row that is right says so. A row that differs shows both numbers, asks "Count it again, then choose a reason.", and needs one: Found after counting again, Given without a record, Broken or expired, Not known. Save count is available after that.
+- **Count this week** at the top offers 10 products.
+
+- Choice buttons filter the rows: All, Different (after Compare) and Not counted, each with its count.
+- **Add batch**, a text link at the end of a product, is for a box on the shelf that the app does not list. It asks for the batch and expiry, and adds a row that the app expected to be 0.
 - If another computer changes the number after a row was counted, that row shows no difference and says "2 were given out since you counted. Count it again." It is not saved until it is typed again.
-- The difference shows while typing. Saving says "Count saved. 2 differences."
+- Saving says "Count saved. 2 differences."
 
 **First counts.** While a chosen drug still needs its first count, the Stock page shows an info Notice above the table: "22 drugs still need a first count.", with **Enter counts**, which opens Prices and stock. It goes away by itself when none is left. For a wrong count later, use Count stock.
 
@@ -713,7 +777,9 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - "From": Main store and Pharmacy as choice buttons, each with its count. Main store is chosen first, or Pharmacy if the store has none of this batch. A place with none is still there, because the count may be wrong.
 - "Quantity", in the smallest unit.
 - "Reason": Expired, Damaged, Lost, Other. Nothing is chosen at first, except Expired when the batch has expired.
-- "Note (optional)". With Other the label is "Note", and an empty note says "Write a short reason."
+- "Note (optional)". With Lost, Damaged and Other the label is "Note", and an empty note says "Write a short reason."
+- Another reason is "Sent back to the supplier". It has its own line in the Stock report, not with the losses.
+- After saving Damaged or Expired: "Keep the boxes until someone has checked them."
 - Buttons: Cancel and **Remove from stock** (`danger`).
 
 If the count is lower, the same dialog changes to the "Count is lower" text and buttons. Its last line is then "The count may be wrong. Continue only if the quantity you typed is right.", because lost stock is not in anyone's hand. After saving, the batch row and the new movement glow, with a short confirmation.
@@ -731,6 +797,12 @@ If the count is lower, the same dialog changes to the "Count is lower" text and 
 - Offline, every other report still opens, with one warn Notice: "The numbers are from 10:42. Work on other computers since then is missing."
 - **Export to Excel** exports what is on screen: the same report, dates and filter.
 
+- **Live:** three cards side by side, Cashier, Pharmacy and Store, for reading only. Each card has its people with "Working" (`ok`) or "Last action 09:10", its figures, the last 5 actions, and **Open**. A new action slides in at the top and glows once, and only its figure changes. A place without contact for 15 minutes shows a warn line: "Not connected since 14:10. Work done there appears later." Open leads to one place, and a name to one person, each with a day and the full list. A line opens what is behind it, for reading. On a phone the cards stand under each other. The Cashier card also shows mobile money confirmed and typed by hand, and the requests sent with their result.
+- **Stock checks:** "To check" and "Checked" as choice buttons, each with its count. One row for each delivery, corrected delivery, send-out that differs, count with a difference, loss and return: What, Who, When, Value and a label. It opens as a Work page with the rows, and in the panel the value, the reason, what to compare, then **It is right** as the main button and **Something is wrong**, which asks for a remark. Own work has no button: "This is your own work. Another person must check this." A check never changes stock.
+- **Product history,** from Reports, Stock: every product can be searched. Columns: Date, What, Store, Pharmacy, Left after for both places, Who. Filters by kind and by person. "Typed on 26/12/2026" stands under the date when it was typed more than a day later. No patient name, only the number of the bill or delivery.
+- **Given to departments:** one month by department, product and person, beside the month before. More than 1.5 times the month before has the label Much more (`warn`). Nothing is marked when the month before has no gifts.
+- **Prices that are missing:** Overview says "4 given items have no price" and "2 products have no price", only when there are some. The first opens a list with **Set price** in each row for an Admin. The field starts with the price the product has today, and the dialog says "This changes this bill only." Everyone else sees the label Price needed. The second opens Prices and stock with the filter Price needed.
+
 **Items given earlier.** Adding to an older or discharged visit uses the same Bill page, with a notice "This visit is closed. Items you add will be marked as late." and a "Given at" date and time field above the search box.
 
 After every task the person lands on their own main list, with the search box ready.
@@ -739,26 +811,36 @@ After every task the person lands on their own main list, with the search box re
 
 | Screen | Must follow |
 |---|---|
-| Cashier home | List page. Main button New bill `F2`. Columns: Patient, Number, Total, Paid, Balance, Status. The search box is "Find a patient or receipt". It opens today's bill if the patient has one, otherwise the patient's page. A receipt number opens its bill. Under the table: **Print blank forms**, with "For writing on paper when the power is out." The Pharmacy list has the same button. |
+| Cashier home | List page. Main button New bill `F2`. Columns: Patient, Number, Total, Paid, Balance, Status. The search box is "Find a patient or bill", and finds every bill of any age. It opens today's bill if the patient has one, otherwise the patient's page. A receipt number opens its bill. Under the table: **Print blank forms**, with "For writing on paper when the power is out." The Pharmacy list has the same button. |
 | New patient | Work page. Four fields only. At the top right, as `other` buttons: Walk-in sale, then Emergency, open bill now. A possible match appears in the right panel as "Is this the same person?", with "Yes, open this record" as the main button. Without a match, the main button is "Save and open bill". In Stage 3, before bills exist, the main button is **Save patient**, which opens the patient's page, and the two buttons at the top right are left out. |
 | Patients | List page. Main button **New patient** `F2`. Columns: Patient, Number, Sex, Age, Phone, Last visit, Balance. When a search finds nobody, the box offers **Register "Grace Eyong"**, and the typed name goes into the form. Enter opens the patient when only one is left. |
 | Bill | Work page. Title is the patient's name, followed by number, sex, age and phone. Columns: Item, Quantity, Price, Amount, remove. Print bill is at the top right. Panel: Payment, then Take payment `F4`, Pay later and Admit. An unfinished bill found when the app opens is offered in a Notice on Cashier home, with an Open bill button. |
-| Take payment | Dialog. Amount to pay now, Paid with, Cash given, Change to give at 40 px. Main button "Save and print receipt". For mobile money, Cash given becomes "Reference (optional)". Below, as a small `other` button: Taken earlier, on paper. |
-| Pharmacy waiting list | List page. Emergency is at the top right, as an `other` button. A paid walk-in sale shows the name "Walk-in" and its receipt number in the Number column. Columns: Patient, Number, Drugs to give, Last change, Payment. The labels Admitted and Emergency stand before the payment label. |
+| Take payment | Dialog. Amount to pay now, Paid with, Cash given, Change to give at 40 px. Main button "Save and print receipt". For mobile money, Cash given becomes "Phone that pays" with Send request, or "Reference (optional)" when it is typed by hand. Below, as a small `other` button: Taken earlier, on paper. |
+| Pharmacy waiting list | List page. Main button **New list** `F2`. Emergency and Ask the store stand beside it as `other` buttons. A paid walk-in sale shows the name "Walk-in" and its receipt number in the Number column. Columns: Patient, Number, Drugs to give, Last change, Payment. The labels Admitted and Emergency stand before the payment label. |
 | Dispense | Work page. Columns: Drug, Left to give, Batch, Expiry, Give now. Main button "Dispense all". It becomes "Dispense" when a quantity is lowered. After a scan, the drug shows how many are checked. "Given out" is under it. See section 7. |
 | Stock | List page. Filters: All, Low, Expiring, Expired, Out of stock, each with its count. A stopped drug that still has stock stays in the list with the `info` label "Stopped". It can be counted, removed, sent out, or given if it is already on a bill. Low compares the store and the pharmacy together with the product's level. Buttons: Count stock, Send out stock and the main one, Receive stock. |
 | Product | Work page. Shows batches, movements, pack sizes and barcodes. A movement line for a department shows the date, "Given to Ward", the quantity as a minus, who gave it, and the note if there is one. A removal shows "Removed, damaged" in the same way. Each batch has a **Remove from stock** button. Each barcode has its pack size and, for an Admin, a **Remove** button. **Add barcode** opens a dialog: "Scan the box, or type the code", then the pack size. A code in use says "This barcode belongs to Paracetamol 500 mg." Stage 3 builds it with packs, prices and barcodes, and Edit product for an Admin. Batches, movements and the stock buttons follow in Stage 5. |
 | Receive stock | Work page. Supplier, Supplier invoice and Delivery date, then the search box, then rows with Unit, Quantity, Batch, Expiry and Cost (optional). See section 7. |
-| Send out stock | Work page, one page for both Send to pharmacy and Give to department. Left: "Where to?" as choice buttons (Pharmacy, Ward, Laboratory, Theatre, Emergency, Other, Back to main store), then the search box, then rows with Product, In store, In pharmacy, Unit, Quantity and remove. See "Send out stock" in section 7. |
+| Send out stock | Work page, one page for both Send to pharmacy and Give to department. Left: "Where to?" as choice buttons (Pharmacy, Ward, Laboratory, Theatre, Emergency, Other, Back to main store), then "Who takes it?" for a department, then the search box, then rows with Product, In store, In pharmacy, Unit, Quantity and remove. See "Send out stock" in section 7. |
 | Overview | Report page. Received today, Received this month, Owed by patients, Admitted now. Then Needs a look and Largest debts. See "Reading the reports" in section 7. |
 | Money | Report page, for one day or one month. Key figures: Billed, Received, Refunds, Received less refunds. Tables: Received by cashier, with a column for each payment method, Billed by type, Refunds, and for a month Day by day. |
 | Patient | Work page. Left: Visits, then Payments. Panel: details, Total owed, then New bill `F2` and Edit details. While a visit is open, the main button is **Open bill** instead. An admitted patient has the label "Admitted" with the room and bed beside the name. Facts nobody gave say "Not given". In Edit details, a phone number that another patient has is only a remark, never an error, because families share phones. |
 | Bill, payments | Under the items, a Payments table with **Print**, **Refund** and **Correct** in each row. Print gives the same receipt with COPY at the top. When the bill is in credit, the panel says "To give back" and Take payment is not available. When the pharmacy took back part of a drug, its row shows the label "2 returned" and a **Take off bill** button. Pressing it adds a line under the item with minus 2, and the first line does not change. |
-| Close the day | Work page. Left: a table of received, refunds and expected for each payment method, then Cash counted and Note (optional). Panel: Expected, Counted, Difference, then Close the day. See section 7. |
+| Close shift | Work page. Left: the money table, Cash counted, Note (optional), Your last shifts. Panel: Expected, Counted, Difference, then Close shift. A pharmacist sees products and no money. See section 7. |
+| Shift report | Work page, for reading. See section 7. |
+| To receive | List page inside Reports. Waiting for the cash, Day reports, Pharmacy shifts. See section 7. |
+| Live | Report page with three cards. See "Reading the reports" in section 7. |
+| New list | Work page like Bill. See section 7. |
+| Ask the store | Work page like Send out stock, with the main button Send request. |
+| Deliveries | List page. Columns: Date, Supplier, Invoice, Typed by, Products. A row opens the delivery, a Work page with Put it right. |
+| Scan with camera | On a phone, the camera above and the product with its fields below. On a computer, a panel in the page. See section 7. |
+| Stock checks | List page inside Reports, then a Work page for one check. See "Reading the reports". |
+| Product history | Report page. See "Reading the reports". |
+| Test phone | Only in the sample hospital. The newest requests as plain messages with Confirm, Refuse and Not enough money. Always says "TEST. No real money moves. Not a page of MTN or Orange." |
 | Admitted | List page. Columns: Patient, Room and bed, Since, Nights, Total, Paid, Balance. Search by name, number or bed. Filters: All, one for each room with patients in it, and Discharged today, each with its count. A minus under Balance is money left from a deposit. A row opens the bill. A Pharmacist sees Drugs to give instead of the four last columns, and a row opens Dispense. |
 | Admit | Work page. Room, Bed, Admitted at. Panel: Owed now, Room so far, After admitting. See section 7. |
 | Discharge | Work page. Warnings first, then Left at, then every item with the room nights. Panel: the payment, then Discharge and print bill, which asks once, Take payment and Back to the bill. See section 7. |
-| Count stock | Work page. "Main store" or "Pharmacy" as choice buttons, then rows with App says, Counted, Difference and Add batch, one for each batch. Batches that are not counted stay as they are. See section 7. |
+| Count stock | Work page. "Main store" or "Pharmacy" as choice buttons, then rows with Boxes, Pieces and Add batch, one for each batch. Expected, Difference and Reason appear after Compare. Batches that are not counted stay as they are. See section 7. |
 | Stock report | Report page. Key figures: Stock value, Products, Without a known cost, Expired. Tables: Products to look at, with filters; Count differences this month; Removed this month, with Reason, Products and Value, and a total. |
 | Debts | List page inside Reports. Key figures: Owed by patients, Patients who owe, Older than 30 days. Columns: Patient, Number, Phone, Oldest unpaid visit, Owed. |
 | Closings | List page inside Reports. Not closed yet, then Closed with Expected, Counted, Difference and Note. |
@@ -776,7 +858,7 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Cashier | Caisse |
 | Patients | Patients |
 | Admitted | Hospitalisés |
-| Close the day | Clôturer la journée |
+| Close shift | Clôturer la caisse (pour un pharmacien seul : Terminer mon service) |
 | Pharmacy | Pharmacie |
 | Stock | Stock |
 | Reports | Rapports |
@@ -815,7 +897,7 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Save and print slip | Enregistrer et imprimer |
 | Refund of C1-00041, Correction of C1-00040 | Remboursement de C1-00041, Correction de C1-00040 |
 | This payment is in a day that is already closed. | Ce paiement est dans une journée déjà clôturée. |
-| The refund counts in your closing today. | Le remboursement compte dans votre clôture d'aujourd'hui. |
+| The refund counts in your current shift. | Le remboursement compte dans votre caisse en cours. |
 | That closing does not change. The correction gets its own line in your next closing. | Cette clôture ne change pas. La correction aura sa propre ligne dans votre prochaine clôture. |
 | Corrections of earlier closings | Corrections de clôtures précédentes |
 | Not part of the cash expected today | Ne compte pas dans les espèces attendues aujourd'hui |
@@ -827,7 +909,7 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | The cash is right. | Le compte est bon. |
 | There is 500 XAF less than expected. You can still close. | Il manque 500 XAF. Vous pouvez quand même clôturer. |
 | There is 2,000 XAF more than expected. You can still close. | Il y a 2 000 XAF de trop. Vous pouvez quand même clôturer. |
-| The day is closed | La journée est clôturée |
+| Your shift is closed | Votre caisse est clôturée |
 | The summary is printing. Sign it and keep it with the cash. | Le résumé s'imprime. Signez-le et gardez-le avec les espèces. |
 | Nothing to close | Rien à clôturer |
 | Emergency | Urgence |
@@ -1016,6 +1098,79 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Show everything | Tout afficher |
 | To check, Checked, Open again | À vérifier, Vérifié, Rouvrir |
 | The numbers are from 10:42. Work on other computers since then is missing. | Les chiffres datent de 10:42. Le travail fait depuis sur les autres ordinateurs manque. |
+| Take a payment first, then come back to close your shift. | Encaissez d'abord un paiement, puis revenez clôturer la caisse. |
+| Your report is sent to the accountant or treasurer. Take the cash to them. | Votre rapport est envoyé au comptable ou au trésorier. Apportez-lui les espèces. |
+| Your shift is saved. The report is sent when the internet is back. | Votre caisse est enregistrée. Le rapport part au retour d'internet. |
+| No cash to bring | Pas d'espèces à remettre |
+| To receive, Receive cash, Amount received | À recevoir, Recevoir les espèces, Montant reçu |
+| Remark (optional) | Remarque (facultatif) |
+| Another person must confirm this. | Une autre personne doit confirmer. |
+| Accountant, Treasurer | Comptable, Trésorier |
+| Who receives the cash and the reports? | Qui reçoit les espèces et les rapports ? |
+| Note for the next pharmacist (optional) | Note pour le prochain pharmacien (facultatif) |
+| Your last shifts, Shift report, Day reports, Pharmacy shifts | Vos dernières caisses, Rapport de caisse, Rapports du jour, Services de pharmacie |
+| New list, Scan a box or type a name | Nouvelle liste, Scannez une boîte ou tapez un nom |
+| Who is it for? Patient, Walk-in | Pour qui ? Patient, Vente directe |
+| Send to cashier | Envoyer à la caisse |
+| Sent to the cashier. Bill V-01873, 2,400 XAF. | Envoyé à la caisse. Facture V-01873, 2 400 XAF. |
+| From the pharmacy | De la pharmacie |
+| Waiting for payment at the cashier. | En attente de paiement à la caisse. |
+| Search finds every bill, also months old or not paid. | La recherche trouve toutes les factures, même anciennes ou impayées. |
+| Nobody came for this in 18 days | Personne n'est venu depuis 18 jours |
+| Phone that pays, Send request | Téléphone qui paie, Envoyer la demande |
+| Paid already, type it by hand | Déjà payé, saisir à la main |
+| Send a request instead | Envoyer plutôt une demande |
+| No internet. The request cannot be sent. | Pas d'internet. La demande ne peut pas être envoyée. |
+| Sending the bill first | Envoi de la facture d'abord |
+| Waiting for the phone, 5,000 XAF | En attente du téléphone, 5 000 XAF |
+| The patient confirms with their own PIN on their phone. | Le patient confirme avec son propre code PIN sur son téléphone. |
+| Confirmed by the provider, Typed by hand | Confirmé par l'opérateur, Saisi à la main |
+| Florence Mokube paid 5,000 XAF | Florence Mokube a payé 5 000 XAF |
+| The patient refused | Le patient a refusé |
+| Not enough money on this phone | Solde insuffisant sur ce téléphone |
+| This number has no MTN MoMo account. Choose Orange Money or another number. | Ce numéro n'a pas de compte MTN MoMo. Choisissez Orange Money ou un autre numéro. |
+| Try again, Pay another way | Réessayer, Payer autrement |
+| No answer yet. The patient can still confirm. | Pas encore de réponse. Le patient peut encore confirmer. |
+| Refused on the phone, Not enough money on the phone, No account on this number, No answer on the phone | Refusé sur le téléphone, Solde insuffisant sur le téléphone, Pas de compte sur ce numéro, Pas de réponse sur le téléphone |
+| Another one is possible after its answer, or 10 minutes after it was sent. Cash is possible now. Open the request | Une autre est possible après sa réponse, ou 10 minutes après son envoi. Les espèces sont possibles maintenant. Ouvrir la demande |
+| Take a smaller amount, or pay another way. | Prenez un montant plus petit, ou payez autrement. |
+| Check again, Stop waiting | Vérifier encore, Ne plus attendre |
+| A request for 5,000 XAF still waits. If it is paid too, the bill is paid too much. | Une demande de 5 000 XAF attend encore. Si elle est payée aussi, la facture sera trop payée. |
+| The first request can still be paid. Send another one? | La première demande peut encore être payée. En envoyer une autre ? |
+| Still to pay, Take the rest | Reste à payer, Encaisser le reste |
+| 1 payment request still waits. If it is paid, it counts in your next shift. | 1 demande de paiement attend encore. Si elle est payée, elle compte dans votre prochaine caisse. |
+| Scan boxes, Type by hand | Scanner les boîtes, Saisir à la main |
+| Scan with camera, Next box, Done | Scanner avec la caméra, Boîte suivante, Terminé |
+| From the scan. Compare it with the box. | Lu par le scan. Comparez avec la boîte. |
+| Expired. Do not accept it., Expired. Do not send it out. | Périmé. Ne l'acceptez pas., Périmé. Ne l'envoyez pas. |
+| AX6012 expires earlier. Send that one first. | AX6012 périme plus tôt. Envoyez-le d'abord. |
+| The camera is blocked. Allow it in the settings of the browser, or search by name. | La caméra est bloquée. Autorisez-la dans les réglages du navigateur, ou cherchez par nom. |
+| Saved on this phone until the internet is back | Enregistré sur ce téléphone jusqu'au retour d'internet |
+| Compare, Boxes, Pieces | Comparer, Boîtes, Pièces |
+| Count it again, then choose a reason. | Recomptez, puis choisissez une raison. |
+| Found after counting again, Given without a record, Broken or expired, Not known | Retrouvé au recomptage, Donné sans être noté, Cassé ou périmé, Inconnu |
+| Count this week | À compter cette semaine |
+| Counted by the person who keeps this stock | Compté par la personne qui garde ce stock |
+| Ask the store, Send request | Demander au magasin, Envoyer la demande |
+| The pharmacy asks for 3 products | La pharmacie demande 3 produits |
+| Sent by the store, Closed | Envoyé par le magasin, Fermé |
+| From the store, 3 products. All arrived | Du magasin, 3 produits. Tout est arrivé |
+| Who takes it? | Qui le prend ? |
+| Deliveries, Put it right, First typed: 20 boxes | Livraisons, Corriger, Saisi d'abord : 20 boîtes |
+| Add a new product, Is it one of these?, Type it myself | Ajouter un nouveau produit, Est-ce l'un de ceux-ci ?, Le saisir moi-même |
+| Sent back to the supplier | Retourné au fournisseur |
+| Keep the boxes until someone has checked them. | Gardez les boîtes jusqu'à ce que quelqu'un les ait vérifiées. |
+| Live, Working, Last action 09:10 | En direct, Au travail, Dernière action 09:10 |
+| Not connected since 14:10. Work done there appears later. | Pas connecté depuis 14:10. Le travail fait là apparaîtra plus tard. |
+| Nothing yet today | Rien encore aujourd'hui |
+| Stock checks, It is right, Something is wrong | Contrôles du stock, C'est exact, Il y a un problème |
+| This is your own work. Another person must check this. | C'est votre propre travail. Une autre personne doit le vérifier. |
+| Compare each line with the paper of the supplier. | Comparez chaque ligne avec le papier du fournisseur. |
+| At cost, At selling price | Au prix d'achat, Au prix de vente |
+| Left after, Typed on 26/12/2026 | Reste après, Saisi le 26/12/2026 |
+| Given to departments, Much more | Donné aux services, Beaucoup plus |
+| 4 given items have no price, 2 products have no price | 4 articles donnés sans prix, 2 produits sans prix |
+| This changes this bill only. | Ceci ne change que cette facture. |
 | Sign out | Se déconnecter |
 | TEST DATA. Do not enter real patients. | DONNÉES DE TEST. N'entrez pas de vrais patients. |
 
@@ -1100,6 +1255,7 @@ If a screen seems to need one of these, stop and ask.
 | 1.12 | 25 December 2026 | Cashier completed before Stage 4: older debt, money taken earlier on paper, printing a receipt again, finding a paid walk-in sale, refunds and corrections, closing the day, blank paper forms. A "Stopped" label in the Stock list. The look does not change. | Asked for by Malcom |
 | 1.13 | 25 December 2026 | Pharmacy and Stock completed before Stage 5: which box to take, none in date, Take back, delivery date and cost, back to the main store, counting by batch, unfinished work kept. A correction follows the payment it corrects. The look does not change. | Asked for by Malcom |
 | 1.14 | 25 December 2026 | Admission completed before Stage 6 and Reports before Stage 7: choosing a room and bed, the bill of an admitted patient, change bed, discharge and its undo. The Daily report is now Money, for a day or a month. Overview opens every report behind it, and Reports work on a phone. An emergency stays in the pharmacy's list for 24 hours, and unfinished stock work belongs to the person who started it. The look does not change. | Asked for by Malcom |
+| 1.15 | 26 December 2026 | The missing flows: the pharmacist's own list, piece or box, another batch, older bills, Close shift with its report and receiver, a payment request to the patient's phone, asking the store, what arrived, putting a delivery right, a new product in a delivery, scanning stock with a camera, counting without seeing the app's number, Live, Stock checks, product history and missing prices. Stock pages work on a phone. The look does not change. | Asked for by Malcom |
 
 ## 13. Changing the UI safely
 
