@@ -87,7 +87,13 @@ export function StockReportSection({
           rows: data.summary.lookAtProducts.map((p) => [
             [p.name, p.strength].filter(Boolean).join(' '),
             p.totalQty,
-            p.worstWarning,
+            p.worstWarning === 'out_of_stock'
+              ? t('stock.badgeOut')
+              : p.worstWarning === 'expired'
+                ? t('stock.badgeExpired')
+                : p.worstWarning === 'expiring'
+                  ? t('stock.badgeExpiring')
+                  : t('stock.badgeLow'),
           ]),
         },
         {
@@ -110,6 +116,11 @@ export function StockReportSection({
               t('stock.total'),
               data.summary.removedTotalProducts,
               data.summary.removedTotalValue,
+            ],
+            [
+              t('stock.reasons.sent_back_to_supplier'),
+              data.summary.sentBackToSupplier.productCount,
+              data.summary.sentBackToSupplier.value,
             ],
           ],
         },
@@ -370,6 +381,10 @@ export function StockReportSection({
                     productCount: s.removedTotalProducts,
                     value: s.removedTotalValue,
                     isTotal: true,
+                  },
+                  {
+                    id: 'sent_back_to_supplier',
+                    ...s.sentBackToSupplier,
                   },
                 ]}
               />

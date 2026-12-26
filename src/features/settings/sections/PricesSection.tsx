@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  useNavigate,
+  useOutletContext,
+  useParams,
+  useSearchParams,
+} from 'react-router'
 import { Choice, type ChoiceOption } from '@/components/shared/Choice'
 import { EmptyState } from '@/components/shared/EmptyState'
 import {
@@ -68,6 +73,7 @@ export default function PricesSection() {
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['settings', 'common'])
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
   const { setHeaderAction } = useSettingsSectionContext()
   const clinic = useHospitalRecord(normalizedCode)
@@ -77,7 +83,9 @@ export default function PricesSection() {
   const [fallbackStaffId, setFallbackStaffId] = useState('')
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
   const [search, setSearch] = useState('')
-  const [filter, setFilter] = useState<PricesFilter>('all')
+  const [filter, setFilter] = useState<PricesFilter>(() =>
+    searchParams.get('filter') === 'price_needed' ? 'price_needed' : 'all',
+  )
   const [addOpen, setAddOpen] = useState(false)
   const [drafts, setDrafts] = useState<Record<string, PriceRowDraft>>({})
   const [draftLoadedForStaff, setDraftLoadedForStaff] = useState('')

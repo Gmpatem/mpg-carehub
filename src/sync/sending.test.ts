@@ -615,4 +615,180 @@ describe('Stage 2b Step 4: Sending engine', () => {
     ).toBe(1)
     expect(await db.local_ops.count()).toBe(1)
   })
+
+  it('Item 3: refused visit.admit, visit.change_bed, and visit.discharge revert local rows and totals immediately', async () => {
+    const db = await seedTestDb('send-test')
+    const { admitVisitOp, changeBedOp, dischargeVisitOp } =
+      await import('@/sync/admissionApply')
+    const wardId = '99999999-0000-4000-8000-000000000001'
+    const privId = '99999999-0000-4000-8000-000000000002'
+    const visitId = '88888888-0000-4000-8000-000000000001'
+    await db.clinics.put({
+      id: CLINIC_ID,
+      code: 'send-test',
+      name: 'Send Test Clinic',
+      short_name: 'STC',
+      brand_colour: 'green',
+      currency: 'XAF',
+      time_zone: 'Africa/Douala',
+      payment_methods: ['cash'],
+      modules: { pharmacy: true, inventory: true },
+      room_charge_rule: 'per_night',
+      allow_unpaid_dispense: false,
+      expiry_warning_days: 90,
+      cash_handover_enabled: true,
+      cash_handover_from: null,
+      address: null,
+      phone: null,
+      receipt_footer: null,
+      logo_url: null,
+      is_sample: false,
+      seq: 1,
+    } as never)
+    await db.services.bulkPut([
+      {
+        id: wardId,
+        clinic_id: CLINIC_ID,
+        name: 'Shared ward',
+        category: 'room',
+        price: 5000,
+        active: true,
+        created_by: CASHIER_1.staffId,
+        created_at: '2026-12-20T08:00:00.000Z',
+        seq: 2,
+      },
+      {
+        id: privId,
+        clinic_id: CLINIC_ID,
+        name: 'Private room',
+        category: 'room',
+        price: 10000,
+        active: true,
+        created_by: CASHIER_1.staffId,
+        created_at: '2026-12-20T08:00:00.000Z',
+        seq: 3,
+      },
+    ])
+    await db.visits.put({
+      id: visitId,
+      clinic_id: CLINIC_ID,
+      visit_number: 'V-00001',
+      patient_id: null,
+      is_walk_in: false,
+      is_emergency: false,
+      buyer_name: null,
+      opened_at: '2026-12-20T08:00:00.000Z',
+      admitted_at: null,
+      discharged_at: null,
+      room_charge_rule: null,
+      created_by: CASHIER_1.staffId,
+      created_at: '2026-12-20T08:00:00.000Z',
+      seq: 4,
+    })
+
+    // 1. Refused visit.admit
+    const admitOp = await admitVisitOp({
+      hospitalCode: 'send-test',
+      clinicId: CLINIC_ID,
+      staffId: CASHIER_1.staffId,
+      deviceId: DEVICE_ID,
+      visitId,
+      roomServiceId: wardId,
+      bedLabel: 'B1',
+      admittedAt: '2026-12-20T12:00:00.000Z',
+    })
+    expect((await db.visits.get(visitId))?.admitted_at).not.toBeNull()
+    expect(await db.bed_stays.where('visit_id').equals(visitId).count()).toBe(1)
+
+    await flushPendingOps('send-test', async () => ({
+      kind: 'ok',
+      results: [
+        {
+          op_id: admitOp.op_id,
+          status: 'rejected',
+          reason: 'already_admitted',
+        },
+      ],
+    }))
+    expect((await db.visits.get(visitId))?.admitted_at).toBeNull()
+    expect(await db.bed_stays.where('visit_id').equals(visitId).count()).toBe(0)
+    expect((await db.local_ops.get(admitOp.op_id))?.status).toBe('rejected')
+
+    // Simulate server accepted admission
+    const stayId = '77777777-0000-4000-8000-000000000001'
+    await db.visits.update(visitId, {
+      admitted_at: '2026-12-20T12:00:00.000Z',
+      room_charge_rule: 'per_night',
+      seq: 5,
+    })
+    await db.bed_stays.put({
+      id: stayId,
+      clinic_id: CLINIC_ID,
+      visit_id: visitId,
+      room_service_id: wardId,
+      bed_label: 'B1',
+      started_at: '2026-12-20T12:00:00.000Z',
+      ended_at: null,
+      price_per_night: 5000,
+      created_by: CASHIER_1.staffId,
+      created_at: '2026-12-20T12:00:00.000Z',
+      seq: 6,
+    })
+
+    // 2. Refused visit.change_bed
+    const bedOp = await changeBedOp({
+      hospitalCode: 'send-test',
+      clinicId: CLINIC_ID,
+      staffId: CASHIER_1.staffId,
+      deviceId: DEVICE_ID,
+      visitId,
+      roomServiceId: privId,
+      bedLabel: 'P1',
+      changedAt: '2026-12-21T12:00:00.000Z',
+    })
+    expect(await db.bed_stays.where('visit_id').equals(visitId).count()).toBe(2)
+
+    await flushPendingOps('send-test', async () => ({
+      kind: 'ok',
+      results: [
+        { op_id: bedOp.op_id, status: 'rejected', reason: 'not_admitted' },
+      ],
+    }))
+    const staysAfter = await db.bed_stays
+      .where('visit_id')
+      .equals(visitId)
+      .toArray()
+    expect(staysAfter).toHaveLength(1)
+    expect(staysAfter[0].id).toBe(stayId)
+    expect(staysAfter[0].ended_at).toBeNull()
+
+    // 3. Refused visit.discharge (even after server room item arrives via shadow)
+    const disOp = await dischargeVisitOp({
+      hospitalCode: 'send-test',
+      clinicId: CLINIC_ID,
+      staffId: CASHIER_1.staffId,
+      deviceId: DEVICE_ID,
+      visitId,
+      dischargedAt: '2026-12-23T12:00:00.000Z',
+    })
+    expect(await db.bill_items.where('visit_id').equals(visitId).count()).toBe(
+      1,
+    )
+
+    await flushPendingOps('send-test', async () => ({
+      kind: 'ok',
+      results: [
+        {
+          op_id: disOp.op_id,
+          status: 'rejected',
+          reason: 'already_discharged',
+        },
+      ],
+    }))
+    expect((await db.visits.get(visitId))?.discharged_at).toBeNull()
+    expect(await db.bill_items.where('visit_id').equals(visitId).count()).toBe(
+      0,
+    )
+    expect((await db.visit_totals.get(visitId))?.total).toBe(0)
+  })
 })

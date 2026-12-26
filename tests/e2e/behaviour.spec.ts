@@ -85,8 +85,9 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
 
     for (const label of navLinks) {
       await page.getByRole('link', { name: label }).click()
+      const expectedHeading = label === 'Pharmacy' ? 'Waiting for drugs' : label
       await expect(
-        page.getByRole('heading', { name: label, level: 1 }),
+        page.getByRole('heading', { name: expectedHeading, level: 1 }),
       ).toBeVisible()
     }
 

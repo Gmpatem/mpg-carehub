@@ -401,11 +401,7 @@ describe('Stage 7 server: 6-week sample hospital, report figures cross-check, ac
     )
     expect(debts.totalOwed).toBe(directOwed)
     expect(debtInputs.filter((v) => v.is_admitted).length).toBe(4)
-    expect(debts.admittedCount).toBe(
-      debtInputs.filter(
-        (v) => v.is_admitted && v.total + v.room_so_far - v.paid > 0,
-      ).length,
-    )
+    expect(debts.admittedCount).toBe(4)
 
     // 3. Closings: 2 closings with non-zero difference, and not-closed-yet matches open payments
     const diffClosings = (closings ?? []).filter(

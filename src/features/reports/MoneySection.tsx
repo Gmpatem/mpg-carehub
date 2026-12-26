@@ -168,12 +168,14 @@ export function MoneySection({
             format: '#,##0',
           },
         ],
-        rows: data.monthReport.days.map((d) => [
-          new Date(`${d.dayKey}T12:00:00Z`),
-          d.billed,
-          ...methods.map((m) => d.receivedByMethod[m] ?? 0),
-          d.received,
-        ]),
+        rows: data.monthReport.days
+          .filter((d) => d.dayKey <= todayDateKey)
+          .map((d) => [
+            new Date(`${d.dayKey}T12:00:00Z`),
+            d.billed,
+            ...methods.map((m) => d.receivedByMethod[m] ?? 0),
+            d.received,
+          ]),
       })
     }
 
@@ -517,10 +519,12 @@ export function MoneySection({
                 <SectionCard title={t('reports:money.dayByDay')}>
                   <DataTable
                     columns={dayByDayColumns}
-                    rows={data.monthReport.days.map((d) => ({
-                      ...d,
-                      id: d.dayKey,
-                    }))}
+                    rows={data.monthReport.days
+                      .filter((d) => d.dayKey <= todayDateKey)
+                      .map((d) => ({
+                        ...d,
+                        id: d.dayKey,
+                      }))}
                   />
                 </SectionCard>
               ) : null}

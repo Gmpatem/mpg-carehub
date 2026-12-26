@@ -17,9 +17,17 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
-import { useStockList, type ProductStockSummaryRow } from '@/db/stock'
+import {
+  useStockList,
+  useStockRequests,
+  type ProductStockSummaryRow,
+} from '@/db/stock'
 import { formatInteger } from '@/lib/format'
-import { formatExpiryMonthYear, type StockWarningCode } from '@/rules/stock'
+import {
+  formatBoxesAndPieces,
+  formatExpiryMonthYear,
+  type StockWarningCode,
+} from '@/rules/stock'
 
 type StockFilter = 'all' | 'low' | 'expiring' | 'expired' | 'out_of_stock'
 
@@ -65,6 +73,7 @@ export function StockListView() {
     clinic?.time_zone ?? null,
     clinic?.expiry_warning_days ?? 90,
   )
+  const openRequests = useStockRequests(normalizedCode, { openOnly: true })
 
   const [filter, setFilter] = useState<StockFilter>('all')
   const [query, setQuery] = useState('')
@@ -164,7 +173,14 @@ export function StockListView() {
         header: t('inventory:columns.store'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.storeQty, lang)}</BodyText>
+          <BodyText numeric>
+            {row.packUnit && row.packUnit.size > 1
+              ? formatBoxesAndPieces(row.storeQty, row.packUnit.size, {
+                  box: t('inventory:units.box'),
+                  boxes: t('inventory:units.boxes'),
+                })
+              : formatInteger(row.storeQty, lang)}
+          </BodyText>
         ),
       },
       {
@@ -172,7 +188,14 @@ export function StockListView() {
         header: t('inventory:columns.pharmacy'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.pharmacyQty, lang)}</BodyText>
+          <BodyText numeric>
+            {row.packUnit && row.packUnit.size > 1
+              ? formatBoxesAndPieces(row.pharmacyQty, row.packUnit.size, {
+                  box: t('inventory:units.box'),
+                  boxes: t('inventory:units.boxes'),
+                })
+              : formatInteger(row.pharmacyQty, lang)}
+          </BodyText>
         ),
       },
       {
@@ -232,6 +255,15 @@ export function StockListView() {
             type="button"
             variant="other"
             onClick={() =>
+              navigate(hospitalPath(normalizedCode, 'stock/deliveries'))
+            }
+          >
+            {t('inventory:deliveries.button')}
+          </Button>
+          <Button
+            type="button"
+            variant="other"
+            onClick={() =>
               navigate(hospitalPath(normalizedCode, 'stock/count'))
             }
           >
@@ -258,8 +290,36 @@ export function StockListView() {
         </div>
       }
       notice={
-        needsFirstCountCount > 0 || drafts.length > 0 ? (
+        openRequests.length > 0 ||
+        needsFirstCountCount > 0 ||
+        drafts.length > 0 ? (
           <div className="flex flex-col gap-2">
+            {openRequests.map((req) => (
+              <Notice
+                key={req.id}
+                tone="info"
+                title={t('inventory:requests.openNotice', {
+                  name: req.askedByName,
+                  lines: req.lines
+                    .map((l) => `${l.name} (${l.quantity})`)
+                    .join(', '),
+                })}
+                action={
+                  <Button
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() =>
+                      navigate(hospitalPath(normalizedCode, 'stock/send-out'), {
+                        state: { requestId: req.id },
+                      })
+                    }
+                  >
+                    {t('inventory:requests.open')}
+                  </Button>
+                }
+              />
+            ))}
             {needsFirstCountCount > 0 ? (
               <Notice
                 tone="info"

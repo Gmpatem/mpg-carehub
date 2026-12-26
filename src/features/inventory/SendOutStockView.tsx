@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router'
 import { Choice } from '@/components/shared/Choice'
 import { CountIsLowerDialog } from '@/components/shared/CountIsLowerDialog'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
@@ -17,12 +22,21 @@ import { SidePanel } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
 import {
+  computeLiveStockByProduct,
   findProductUnitByBarcodeForStock,
   getLiveBatchCandidatesForProduct,
   useProductCatalogSearch,
@@ -40,7 +54,11 @@ import {
   type BatchStockCandidate,
   type StockDepartment,
 } from '@/rules/stock'
-import { recordStockGiveOp, recordStockTransferOp } from '@/sync/stockApply'
+import {
+  closeStockRequestOp,
+  recordStockGiveOp,
+  recordStockTransferOp,
+} from '@/sync/stockApply'
 
 const DRAFT_SCREEN = 'stock.send_out'
 
@@ -71,6 +89,9 @@ export function SendOutStockView() {
   const { t, i18n } = useTranslation(['inventory', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
+  const location = useLocation()
+  const stateRequestId =
+    (location.state as { requestId?: string } | null)?.requestId ?? null
   const outletCtx = useOutletContext<{
     activeStaffId?: string
     activeDeviceId?: string
@@ -99,6 +120,10 @@ export function SendOutStockView() {
   const [target, setTarget] = useState<SendOutTarget>('')
   const [note, setNote] = useState('')
   const [lines, setLines] = useState<SendOutLineDraft[]>([])
+  const [requestId, setRequestId] = useState<string | null>(stateRequestId)
+  const [closeReqOpen, setCloseReqOpen] = useState(false)
+  const [closeReqReason, setCloseReqReason] = useState('')
+  const [closeReqError, setCloseReqError] = useState<string | undefined>()
   const [batchMap, setBatchMap] = useState<
     Record<string, BatchStockCandidate[]>
   >({})
@@ -108,8 +133,51 @@ export function SendOutStockView() {
 
   const sourceLoc = target === 'to_store' ? 'pharmacy' : 'store'
 
+  const prefilledReqRef = useRef<string | null>(null)
+  useEffect(() => {
+    if (!stateRequestId || prefilledReqRef.current === stateRequestId) return
+    prefilledReqRef.current = stateRequestId
+    setRequestId(stateRequestId)
+    void (async () => {
+      const db = getHospitalDb(normalizedCode)
+      const req = await db.stock_requests.get(stateRequestId)
+      if (!req) return
+      const prodIds = req.lines.map((l) => l.product_id)
+      const [prodsRaw, allUnits, liveByProd] = await Promise.all([
+        db.products.bulkGet(prodIds),
+        db.product_units.where('product_id').anyOf(prodIds).toArray(),
+        computeLiveStockByProduct(db, prodIds),
+      ])
+      const loadedLines: SendOutLineDraft[] = []
+      for (const rl of req.lines) {
+        const p = prodsRaw.find((x) => x?.id === rl.product_id)
+        if (!p) continue
+        const pUnits = allUnits
+          .filter((u) => u.product_id === p.id && u.active)
+          .sort((a, b) => a.size - b.size)
+        const smallest = pUnits.find((u) => u.size === 1) ?? pUnits[0]
+        if (!smallest) continue
+        const live = liveByProd.get(p.id) ?? { store: 0, pharmacy: 0 }
+        loadedLines.push({
+          lineId: crypto.randomUUID(),
+          productId: p.id,
+          name: [p.name, p.strength].filter(Boolean).join(' '),
+          units: pUnits,
+          unitId: smallest.id,
+          quantity: rl.quantity,
+          storeQty: live.store,
+          pharmacyQty: live.pharmacy,
+        })
+      }
+      setTarget('pharmacy')
+      setNote(req.note ?? '')
+      setLines(loadedLines)
+    })()
+  }, [stateRequestId, normalizedCode])
+
   const draftLoadedRef = useRef('')
   useEffect(() => {
+    if (stateRequestId) return
     if (!staffId || draftLoadedRef.current === staffId) return
     draftLoadedRef.current = staffId
     void readPersonDraft(normalizedCode, staffId, DRAFT_SCREEN).then((d) => {
@@ -165,9 +233,10 @@ export function SendOutStockView() {
     }
   }, [normalizedCode, lines, sourceLoc])
 
-  const catalog = useProductCatalogSearch(normalizedCode, searchQuery, {
-    limit: 12,
-  })
+  const { items: catalog, resolvedQuery: catalogResolvedQuery } =
+    useProductCatalogSearch(normalizedCode, searchQuery, {
+      limit: 12,
+    })
 
   const addProductLine = useCallback(
     (opt: StockCatalogProductOption, preferredUnitId?: string) => {
@@ -214,6 +283,8 @@ export function SendOutStockView() {
                 smallestUnit: hit.unit,
                 storeQty: 0,
                 pharmacyQty: 0,
+                packSize: hit.units.reduce((m, u) => Math.max(m, u.size), 1),
+                pharmacyBatches: [],
               },
               hit.unit.id,
             )
@@ -277,6 +348,7 @@ export function SendOutStockView() {
             direction: target === 'to_store' ? 'to_store' : 'to_pharmacy',
             doc_date: docDate,
             note: note.trim() || null,
+            request_id: target === 'pharmacy' ? requestId : null,
             lines: transferLines,
           },
         })
@@ -417,6 +489,7 @@ export function SendOutStockView() {
               value={searchQuery}
               onChange={setSearchQuery}
               results={searchResults}
+              resultsQuery={catalogResolvedQuery}
               onSelect={(res) => {
                 const found = catalog.find((c) => c.product.id === res.id)
                 if (found) addProductLine(found)
@@ -453,6 +526,19 @@ export function SendOutStockView() {
                 >
                   {confirmLabel}
                 </Button>
+                {requestId ? (
+                  <Button
+                    type="button"
+                    variant="other"
+                    disabled={submitting}
+                    onClick={() => {
+                      setCloseReqError(undefined)
+                      setCloseReqOpen(true)
+                    }}
+                  >
+                    {t('inventory:requests.closeButton')}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="other"
@@ -636,6 +722,66 @@ export function SendOutStockView() {
         continueLabel={t('inventory:countLower.continue')}
         onContinue={() => executeSend()}
       />
+
+      <Dialog open={closeReqOpen} onOpenChange={setCloseReqOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('inventory:requests.closeTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('inventory:requests.closeBody')}
+            </DialogDescription>
+          </DialogHeader>
+          <Field
+            label={t('inventory:requests.reasonLabel')}
+            value={closeReqReason}
+            onChange={(val) => {
+              setCloseReqReason(val)
+              setCloseReqError(undefined)
+            }}
+            error={closeReqError}
+            maxLength={240}
+            autoFocus
+          />
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setCloseReqOpen(false)}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              disabled={submitting}
+              onClick={() => {
+                if (!requestId || !clinicId) return
+                const reason = closeReqReason.trim()
+                if (!reason) {
+                  setCloseReqError(t('inventory:requests.reasonRequired'))
+                  return
+                }
+                void runLocked(async () => {
+                  await closeStockRequestOp({
+                    hospitalCode: normalizedCode,
+                    clinicId,
+                    staffId,
+                    deviceId: outletCtx?.activeDeviceId,
+                    payload: { request_id: requestId, reason },
+                  })
+                  appFeedback.showToast({
+                    message: t('inventory:requests.closedToast'),
+                  })
+                  setCloseReqOpen(false)
+                  navigate(hospitalPath(normalizedCode, 'stock'))
+                })
+              }}
+            >
+              {t('inventory:requests.closeConfirm')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

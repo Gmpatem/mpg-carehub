@@ -71,6 +71,12 @@ begin
   insert into public.cash_closings (id, clinic_id, cashier_id, device_id, closed_at, counted_cash, difference, created_by, seq) values
     (v_close_b, v_cb, v_sb_admin, v_dev_b, now(), 4000, 0, v_sb_admin, 2);
 
+  insert into public.cash_handovers (id, clinic_id, closing_id, amount_received, difference, received_by, created_by, seq) values
+    ('bbbbbbbb-0303-4303-8303-000000000001', v_cb, v_close_b, 4000, 0, v_sb_admin, v_sb_admin, 2);
+
+  insert into public.stock_requests (id, clinic_id, asked_by, lines, status, created_by, seq) values
+    ('bbbbbbbb-0404-4404-8404-000000000001', v_cb, v_sb_admin, jsonb_build_array(jsonb_build_object('product_id', v_prod_b, 'quantity', 5)), 'open', v_sb_admin, 2);
+
   insert into public.payments (id, clinic_id, visit_id, receipt_number, kind, method, amount, taken_at, device_id, closing_id, created_by, seq) values
     (v_pay_b, v_cb, v_visit_b, 'C1-B001', 'payment', 'cash', 4000, now(), v_dev_b, v_close_b, v_sb_admin, 2);
 

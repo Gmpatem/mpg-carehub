@@ -212,7 +212,9 @@ test('unknown pages and deep links redirect/open cleanly after onboarding', asyn
     await page.goto(`/h/${code}/pharmacy`)
     await page.getByRole('button', { name: /Grace Ndi/ }).click()
     await page.locator('[data-slot="pin-field"] input').first().fill('1357')
-    await expect(page.getByRole('heading', { name: 'Pharmacy' })).toBeVisible()
+    await expect(
+      page.getByRole('heading', { name: 'Waiting for drugs' }),
+    ).toBeVisible()
   } finally {
     await deleteE2eHospital(code)
   }
@@ -343,7 +345,7 @@ test('Item 13: opens previously unopened lazy area pages and Connection dialog o
     for (const [linkName, headingName] of [
       ['Patients', 'Patients'],
       ['Admitted', 'Admitted'],
-      ['Pharmacy', 'Pharmacy'],
+      ['Pharmacy', 'Waiting for drugs'],
       ['Stock', 'Stock'],
       ['Reports', 'Reports'],
       ['Settings', 'Settings'],

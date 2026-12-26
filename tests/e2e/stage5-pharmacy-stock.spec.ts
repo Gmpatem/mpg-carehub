@@ -177,6 +177,7 @@ test.describe('Stage 5: Pharmacy and Stock main paths', () => {
       await expect(
         storePage.getByRole('heading', { name: 'Receive stock' }),
       ).toBeVisible()
+      await storePage.getByRole('radio', { name: /Type by hand/i }).click()
       await storePage
         .getByLabel('Supplier', { exact: true })
         .fill('Fako Medical')

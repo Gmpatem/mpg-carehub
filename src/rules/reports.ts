@@ -481,7 +481,9 @@ export function computeDebtsReport(input: {
 }): DebtsReportSummary {
   const byDebtor = new Map<string, DebtorRow>()
 
+  let admittedAllCount = 0
   for (const v of input.visits) {
+    if (v.is_admitted) admittedAllCount += 1
     const totalWithRoom = v.total + (v.is_admitted ? v.room_so_far : 0)
     const owed = totalWithRoom - v.paid
     // Credits on one visit never reduce another visit's debt
@@ -555,7 +557,7 @@ export function computeDebtsReport(input: {
     patientCount: debtors.length,
     olderThan30DaysAmount,
     olderThan30DaysCount,
-    admittedCount,
+    admittedCount: admittedAllCount,
     admittedOwed,
     debtors,
   }
@@ -669,6 +671,7 @@ export interface StockReportSummary {
   removedByReason: StockReportRemovedReasonRow[]
   removedTotalProducts: number
   removedTotalValue: number
+  sentBackToSupplier: StockReportRemovedReasonRow
 }
 
 export function computeStockReportSummary(input: {
@@ -845,13 +848,22 @@ export function computeStockReportSummary(input: {
     .filter((c) => c.difference !== 0)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
 
-  // Group removed stock by reason
-  const reasons: StockRemovalReason[] = ['expired', 'damaged', 'lost', 'other']
+  // Group removed stock by reason (sent_back_to_supplier is kept on its own line, not in losses)
+  const lossReasons: StockRemovalReason[] = [
+    'expired',
+    'damaged',
+    'lost',
+    'other',
+  ]
+  const allReasons: StockRemovalReason[] = [
+    ...lossReasons,
+    'sent_back_to_supplier',
+  ]
   const removedProductsByReason = new Map<StockRemovalReason, Set<string>>(
-    reasons.map((r) => [r, new Set<string>()]),
+    allReasons.map((r) => [r, new Set<string>()]),
   )
   const removedValueByReason = new Map<StockRemovalReason, number>(
-    reasons.map((r) => [r, 0]),
+    allReasons.map((r) => [r, 0]),
   )
   const allRemovedProducts = new Set<string>()
   let allRemovedNumerator = 0
@@ -860,7 +872,9 @@ export function computeStockReportSummary(input: {
     const reason: StockRemovalReason = m.reason ?? 'other'
     const qty = Math.abs(m.quantity)
     removedProductsByReason.get(reason)?.add(m.product_id)
-    allRemovedProducts.add(m.product_id)
+    if (reason !== 'sent_back_to_supplier') {
+      allRemovedProducts.add(m.product_id)
+    }
     const batch = batchById.get(m.batch_id)
     if (
       batch &&
@@ -873,17 +887,25 @@ export function computeStockReportSummary(input: {
         reason,
         (removedValueByReason.get(reason) ?? 0) + val,
       )
-      allRemovedNumerator += val
+      if (reason !== 'sent_back_to_supplier') {
+        allRemovedNumerator += val
+      }
     }
   }
 
-  const removedByReason: StockReportRemovedReasonRow[] = reasons.map(
+  const removedByReason: StockReportRemovedReasonRow[] = lossReasons.map(
     (reason) => ({
       reason,
       productCount: removedProductsByReason.get(reason)?.size ?? 0,
       value: Math.round(removedValueByReason.get(reason) ?? 0),
     }),
   )
+  const sentBackToSupplier: StockReportRemovedReasonRow = {
+    reason: 'sent_back_to_supplier',
+    productCount:
+      removedProductsByReason.get('sent_back_to_supplier')?.size ?? 0,
+    value: Math.round(removedValueByReason.get('sent_back_to_supplier') ?? 0),
+  }
 
   return {
     stockValue,
@@ -898,5 +920,58 @@ export function computeStockReportSummary(input: {
     removedByReason,
     removedTotalProducts: allRemovedProducts.size,
     removedTotalValue: Math.round(allRemovedNumerator),
+    sentBackToSupplier,
   }
+}
+
+export interface HandoverLike {
+  id: string
+  closing_id: string
+  amount_received: number
+  difference: number
+  reason: string | null
+  received_by: string
+  received_at: string
+  corrects_handover_id: string | null
+  created_at: string
+  seq: number
+}
+
+/**
+ * Picks the active confirmation for a closing: latest correction if any, else
+ * the first non-correction by server seq (then created_at).
+ */
+export function resolveEffectiveHandover<T extends HandoverLike>(
+  handovers: readonly T[],
+): T | null {
+  if (handovers.length === 0) return null
+  const byOrderAsc = [...handovers].sort((a, b) => {
+    if (a.seq > 0 && b.seq > 0 && a.seq !== b.seq) return a.seq - b.seq
+    if (a.seq > 0 && b.seq === 0) return -1
+    if (a.seq === 0 && b.seq > 0) return 1
+    return a.created_at.localeCompare(b.created_at)
+  })
+  const corrections = byOrderAsc.filter((h) => h.corrects_handover_id !== null)
+  if (corrections.length > 0) {
+    return corrections[corrections.length - 1]
+  }
+  return byOrderAsc[0] ?? null
+}
+
+export function isClosingWaitingHandover(
+  closing: { closed_at: string },
+  clinic: {
+    cash_handover_enabled?: boolean
+    cash_handover_from?: string | null
+  },
+  handovers: readonly HandoverLike[],
+): boolean {
+  if (clinic.cash_handover_enabled === false) return false
+  if (
+    clinic.cash_handover_from &&
+    closing.closed_at < clinic.cash_handover_from
+  ) {
+    return false
+  }
+  return handovers.length === 0
 }

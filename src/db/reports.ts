@@ -3,6 +3,7 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import type {
   CashClosingRecord,
+  CashHandoverRecord,
   ClinicRecord,
   DeviceRecord,
   IssueRecord,
@@ -14,6 +15,7 @@ import type {
 } from '@/db/types'
 import { datePartsInTimeZone, hospitalDayRangeUtcIso } from '@/lib/format'
 import { computeRoomCharges, type RoomChargeRule } from '@/rules/admission'
+import { shouldCountVisitInReports } from '@/rules/cashier'
 import {
   computeDayMoneyReport,
   computeDebtsReport,
@@ -21,7 +23,9 @@ import {
   computeNotClosedYetRows,
   computeStockReportSummary,
   daysInMonthKey,
+  isClosingWaitingHandover,
   monthKeyFromDateKey,
+  resolveEffectiveHandover,
   shiftDateKey,
   shiftMonthKey,
   type DayMoneyReport,
@@ -231,6 +235,32 @@ async function loadMoneyInputsForRange(
     })
   }
 
+  // Exclude bill items from unpaid walk-in lists (Item 12)
+  const allItemVisitIds = Array.from(
+    new Set(Array.from(itemMap.values()).map((it) => it.visit_id)),
+  )
+  if (allItemVisitIds.length > 0) {
+    const [itemVisits, itemTotals] = await Promise.all([
+      db.visits.bulkGet(allItemVisitIds),
+      db.visit_totals.bulkGet(allItemVisitIds),
+    ])
+    const unpaidWalkInIds = new Set<string>()
+    for (let i = 0; i < allItemVisitIds.length; i += 1) {
+      const v = itemVisits[i]
+      const tot = itemTotals[i]
+      if (v && !shouldCountVisitInReports(v, tot?.paid ?? 0)) {
+        unpaidWalkInIds.add(v.id)
+      }
+    }
+    if (unpaidWalkInIds.size > 0) {
+      for (const [id, it] of itemMap) {
+        if (unpaidWalkInIds.has(it.visit_id)) {
+          itemMap.delete(id)
+        }
+      }
+    }
+  }
+
   const serviceCategoryById = new Map(services.map((s) => [s.id, s.category]))
   const staffNameById = new Map(staffList.map((s) => [s.id, s.full_name]))
 
@@ -379,7 +409,10 @@ async function loadDebtsSummary(
     candidateIdsArr.length > 0 ? await db.visits.bulkGet(candidateIdsArr) : []
 
   const validVisits = candidateVisits.filter(
-    (v): v is VisitRecord => Boolean(v) && v!.clinic_id === clinicId,
+    (v): v is VisitRecord =>
+      Boolean(v) &&
+      v!.clinic_id === clinicId &&
+      shouldCountVisitInReports(v!, totalsById.get(v!.id)?.paid ?? 0),
   )
   const patientIds = Array.from(
     new Set(
@@ -443,7 +476,10 @@ export function useDebtsReportData(
 
 export interface ClosingsReportData {
   notClosedYet: NotClosedYetRow[]
+  cashToReceive: CashClosingRecord[]
   closings: CashClosingRecord[]
+  handoversByClosing: Map<string, CashHandoverRecord[]>
+  effectiveHandoverByClosing: Map<string, CashHandoverRecord>
   diffCount: number
   staffById: Map<string, StaffRecord>
   deviceById: Map<string, DeviceRecord>
@@ -474,20 +510,45 @@ export function useClosingsReportData(
       timeZone,
     )
 
-    const [openPayments, closingsInRange, staffList, devicesList] =
+    const [openPayments, allClosings, allHandovers, staffList, devicesList] =
       await Promise.all([
         db.payments
           .where('clinic_id')
           .equals(clinicId)
           .filter((p) => p.closing_id === null)
           .toArray(),
-        db.cash_closings
-          .where('closed_at')
-          .between(startIso, endIso, true, true)
-          .toArray(),
+        db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+        db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
         db.staff.where('clinic_id').equals(clinicId).toArray(),
         db.devices.where('clinic_id').equals(clinicId).toArray(),
       ])
+    const closingsInRange = allClosings.filter(
+      (c) => c.closed_at >= startIso && c.closed_at <= endIso,
+    )
+
+    const handoversByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of allHandovers) {
+      const list = handoversByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoversByClosing.set(h.closing_id, list)
+    }
+    const effectiveHandoverByClosing = new Map<string, CashHandoverRecord>()
+    for (const [cid, list] of handoversByClosing.entries()) {
+      const eff = resolveEffectiveHandover(list)
+      if (eff) effectiveHandoverByClosing.set(cid, eff)
+    }
+
+    const cashToReceive = clinic
+      ? allClosings
+          .filter((c) =>
+            isClosingWaitingHandover(
+              c,
+              clinic,
+              handoversByClosing.get(c.id) ?? [],
+            ),
+          )
+          .sort((a, b) => a.closed_at.localeCompare(b.closed_at))
+      : []
 
     // Include closed parents for any unclosed corrections so ownership resolves accurately
     const parentIds = Array.from(
@@ -520,12 +581,24 @@ export function useClosingsReportData(
 
     return {
       notClosedYet,
+      cashToReceive,
       closings,
+      handoversByClosing,
+      effectiveHandoverByClosing,
       diffCount,
       staffById: new Map(staffList.map((s) => [s.id, s])),
       deviceById: new Map(devicesList.map((d) => [d.id, d])),
     } satisfies ClosingsReportData
-  }, [code, clinicId, fromDateKey, toDateKey, diffOnly, timeZone])
+  }, [
+    code,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+    fromDateKey,
+    toDateKey,
+    diffOnly,
+    timeZone,
+  ])
 
   return { data: data ?? null, loading: data === undefined }
 }
@@ -736,7 +809,11 @@ export function useReportsOverviewData(
       debtsData,
       stockData,
       openIssuesCount,
-      closingsThisMonth,
+      allClosings,
+      allHandovers,
+      allBillItems,
+      allProducts,
+      allUnits,
     ] = await Promise.all([
       loadMoneyInputsForRange(code, clinicId, prevMonthStart, thisMonthEnd, tz),
       loadDebtsSummary(code, clinic, todayDateKey),
@@ -746,11 +823,51 @@ export function useReportsOverviewData(
         .equals(clinicId)
         .filter((i) => i.resolved_at === null)
         .count(),
-      db.cash_closings
-        .where('closed_at')
-        .between(thisMonthRange.startIso, thisMonthRange.endIso, true, true)
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+      db.bill_items
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((it) => it.cancelled_at === null && it.unit_price === null)
+        .toArray(),
+      db.products
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((p) => p.active)
+        .toArray(),
+      db.product_units
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((u) => u.active)
         .toArray(),
     ])
+    const unpricedGivenItemsCount = allBillItems.length
+    const pricedProductIds = new Set<string>()
+    for (const u of allUnits) {
+      if (u.selling_price !== null) pricedProductIds.add(u.product_id)
+    }
+    const unpricedProductsCount = allProducts.filter(
+      (p) => !pricedProductIds.has(p.id),
+    ).length
+    const closingsThisMonth = allClosings.filter(
+      (c) =>
+        c.closed_at >= thisMonthRange.startIso &&
+        c.closed_at <= thisMonthRange.endIso,
+    )
+    const handoverByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of allHandovers) {
+      const list = handoverByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoverByClosing.set(h.closing_id, list)
+    }
+    const waitingHandovers = allClosings.filter((c) =>
+      isClosingWaitingHandover(c, clinic, handoverByClosing.get(c.id) ?? []),
+    )
+    const cashToReceiveCount = waitingHandovers.length
+    const cashToReceiveAmount = waitingHandovers.reduce(
+      (sum, c) => sum + c.counted_cash,
+      0,
+    )
 
     const todayReport = computeDayMoneyReport({
       dayKey: todayDateKey,
@@ -809,6 +926,10 @@ export function useReportsOverviewData(
       stock: stockData.summary,
       openIssuesCount,
       closingsWithDiffCount,
+      cashToReceiveCount,
+      cashToReceiveAmount,
+      unpricedGivenItemsCount,
+      unpricedProductsCount,
     }
   }, [
     code,
@@ -816,6 +937,8 @@ export function useReportsOverviewData(
     clinic?.room_charge_rule,
     clinic?.expiry_warning_days,
     clinic?.time_zone,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
     todayDateKey,
   ])
 
@@ -988,4 +1111,62 @@ export function isSameDayInHospitalTz(
   const parts = datePartsInTimeZone(new Date(iso), timeZone)
   const k = `${parts.year}-${String(parts.month + 1).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}`
   return k === dateKey
+}
+
+export interface MissingPriceItemRow {
+  id: string
+  visitId: string
+  visitNumber: string
+  patientName: string
+  itemName: string
+  quantity: number
+  unitName: string
+  dateIso: string
+}
+
+export function useMissingPricesData(hospitalCode: string, clinicId: string) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId) return []
+    const db = getHospitalDb(code)
+    const items = await db.bill_items
+      .where('clinic_id')
+      .equals(clinicId)
+      .filter((it) => it.cancelled_at === null && it.unit_price === null)
+      .toArray()
+    if (items.length === 0) return []
+    const visitIds = Array.from(new Set(items.map((it) => it.visit_id)))
+    const visitsRaw = await db.visits.bulkGet(visitIds)
+    const visitById = new Map<string, VisitRecord>()
+    const ptIds = new Set<string>()
+    for (const v of visitsRaw) {
+      if (!v) continue
+      visitById.set(v.id, v)
+      if (v.patient_id) ptIds.add(v.patient_id)
+    }
+    const ptsRaw = ptIds.size > 0 ? await db.patients.bulkGet([...ptIds]) : []
+    const ptById = new Map<string, PatientRecord>()
+    for (const p of ptsRaw) if (p) ptById.set(p.id, p)
+
+    const rows: MissingPriceItemRow[] = items.map((it) => {
+      const v = visitById.get(it.visit_id)
+      const p = v?.patient_id ? ptById.get(v.patient_id) : undefined
+      return {
+        id: it.id,
+        visitId: it.visit_id,
+        visitNumber: v?.visit_number ?? '—',
+        patientName: v?.is_walk_in
+          ? v.buyer_name || 'Walk-in'
+          : (p?.full_name ?? v?.visit_number ?? '—'),
+        itemName: it.name,
+        quantity: it.quantity,
+        unitName: it.unit_name,
+        dateIso: it.given_at ?? it.created_at,
+      }
+    })
+    rows.sort((a, b) => b.dateIso.localeCompare(a.dateIso))
+    return rows
+  }, [code, clinicId])
+
+  return { rows: data ?? [], loading: data === undefined }
 }

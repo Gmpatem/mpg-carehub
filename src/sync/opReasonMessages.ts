@@ -170,6 +170,18 @@ const MESSAGES: Record<
     fr: () =>
       'Cette ligne ne peut pas être annulée car une partie a déjà été retirée de la facture.',
   },
+  bill_has_payments: {
+    en: () =>
+      'A pharmacist can only remove an item when nothing has been paid on the bill yet. Ask the cashier.',
+    fr: () =>
+      'Un pharmacien ne peut retirer un article que si rien n’a encore été payé sur la facture. Demandez à la caisse.',
+  },
+  products_only_for_pharmacist: {
+    en: () =>
+      'A pharmacist can only add or remove drugs and stock items. Ask the cashier for services.',
+    fr: () =>
+      'Un pharmacien ne peut ajouter ou retirer que des médicaments et articles en stock. Demandez à la caisse pour les actes.',
+  },
   return_exceeds_left: {
     en: () => 'You cannot take off more than what is left on this bill line.',
     fr: () =>
@@ -245,6 +257,32 @@ const MESSAGES: Record<
       'This issue has not arrived on the server yet. Waiting for the next update.',
     fr: () =>
       "Cette anomalie n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  closing_not_found: {
+    en: () =>
+      'This cash closing has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Cette clôture de caisse n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  request_not_found: {
+    en: () =>
+      'This stock request has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Cette demande de stock n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  own_closing_forbidden: {
+    en: () => 'Another person must confirm your own cash closing.',
+    fr: () => 'Une autre personne doit confirmer votre propre clôture.',
+  },
+  reason_required: {
+    en: () => 'Please give a short reason before saving.',
+    fr: () => "Veuillez indiquer une courte raison avant d'enregistrer.",
+  },
+  product_already_exists: {
+    en: () =>
+      'This product already exists. Open it in Settings to make changes.',
+    fr: () =>
+      'Ce produit existe déjà. Ouvrez-le dans les paramètres pour le modifier.',
   },
 }
 

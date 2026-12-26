@@ -90,7 +90,7 @@ function PharmacyOnlyRoute({
 }
 
 export function SettingsPage() {
-  const i18nReady = useI18nNamespaces(['settings'])
+  const i18nReady = useI18nNamespaces(['settings', 'inventory'])
   if (!i18nReady) {
     return <LoadingRows rows={6} />
   }

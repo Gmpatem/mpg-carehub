@@ -105,6 +105,43 @@ export function OverviewSection({
   const lookRows = useMemo<LookRow[]>(() => {
     if (!data) return []
     const items: LookRow[] = [
+      ...(data.cashToReceiveCount > 0
+        ? [
+            {
+              id: 'cash_to_receive',
+              label: t('overview.cashToReceive', {
+                count: data.cashToReceiveCount,
+                amount: formatMoney(data.cashToReceiveAmount, currency, lang),
+              }),
+              count: data.cashToReceiveCount,
+              targetPath: 'reports/closings',
+            },
+          ]
+        : []),
+      ...(data.unpricedGivenItemsCount > 0
+        ? [
+            {
+              id: 'unpriced_items',
+              label: t('overview.unpricedGivenItems', {
+                count: data.unpricedGivenItemsCount,
+              }),
+              count: data.unpricedGivenItemsCount,
+              targetPath: 'reports/missing-prices',
+            },
+          ]
+        : []),
+      ...(data.unpricedProductsCount > 0
+        ? [
+            {
+              id: 'unpriced_products',
+              label: t('overview.unpricedProducts', {
+                count: data.unpricedProductsCount,
+              }),
+              count: data.unpricedProductsCount,
+              targetPath: 'settings/prices?filter=price_needed',
+            },
+          ]
+        : []),
       {
         id: 'issues',
         label: t('overview.issuesToCheck'),
@@ -239,112 +276,114 @@ export function OverviewSection({
     <div className="flex flex-col gap-4">
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <SectionCard>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() =>
-              void navigate(
-                hospitalPath(
-                  hospitalCode,
-                  `reports/money?mode=day&date=${todayDateKey}`,
-                ),
-              )
-            }
-          >
-            <div className="flex flex-col items-start gap-1">
-              <HelpText>{t('overview.receivedToday')}</HelpText>
-              <Money
-                amount={data.receivedToday}
-                currency={currency}
-                locale={lang}
-                size="balance"
-              />
-              <HelpText>
-                {t('overview.yesterday', {
-                  amount: formatMoney(data.receivedYesterday, currency, lang),
-                })}
-              </HelpText>
-            </div>
-          </Button>
+          <div className="flex h-full flex-col items-start justify-between gap-2">
+            <Button
+              type="button"
+              variant="link"
+              onClick={() =>
+                void navigate(
+                  hospitalPath(
+                    hospitalCode,
+                    `reports/money?mode=day&date=${todayDateKey}`,
+                  ),
+                )
+              }
+            >
+              {t('overview.receivedToday')}
+            </Button>
+            <Money
+              amount={data.receivedToday}
+              currency={currency}
+              locale={lang}
+              size="balance"
+            />
+            <HelpText>
+              {t('overview.yesterday', {
+                amount: formatMoney(data.receivedYesterday, currency, lang),
+              })}
+            </HelpText>
+          </div>
         </SectionCard>
         <SectionCard>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() =>
-              void navigate(
-                hospitalPath(
-                  hospitalCode,
-                  `reports/money?mode=month&date=${todayDateKey}`,
-                ),
-              )
-            }
-          >
-            <div className="flex flex-col items-start gap-1">
-              <HelpText>
-                {t('overview.receivedInMonth', { month: thisMonthName })}
-              </HelpText>
-              <Money
-                amount={data.receivedThisMonth}
-                currency={currency}
-                locale={lang}
-                size="balance"
-              />
-              <HelpText>
-                {t('overview.prevMonth', {
-                  month: prevMonthName,
-                  amount: formatMoney(data.receivedPrevMonth, currency, lang),
-                })}
-              </HelpText>
-            </div>
-          </Button>
+          <div className="flex h-full flex-col items-start justify-between gap-2">
+            <Button
+              type="button"
+              variant="link"
+              onClick={() =>
+                void navigate(
+                  hospitalPath(
+                    hospitalCode,
+                    `reports/money?mode=month&date=${todayDateKey}`,
+                  ),
+                )
+              }
+            >
+              {t('overview.receivedInMonth', { month: thisMonthName })}
+            </Button>
+            <Money
+              amount={data.receivedThisMonth}
+              currency={currency}
+              locale={lang}
+              size="balance"
+            />
+            <HelpText>
+              {t('overview.prevMonth', {
+                month: prevMonthName,
+                amount: formatMoney(data.receivedPrevMonth, currency, lang),
+              })}
+            </HelpText>
+          </div>
         </SectionCard>
         <SectionCard>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() =>
-              void navigate(hospitalPath(hospitalCode, 'reports/debts'))
-            }
-          >
-            <div className="flex flex-col items-start gap-1">
-              <HelpText>{t('overview.owedByPatients')}</HelpText>
-              <Money
-                amount={data.debts.totalOwed}
-                currency={currency}
-                locale={lang}
-                size="balance"
-              />
-              <HelpText>
-                {t('overview.patientsCount', {
-                  count: data.debts.patientCount,
-                })}
-              </HelpText>
-            </div>
-          </Button>
+          <div className="flex h-full flex-col items-start justify-between gap-2">
+            <Button
+              type="button"
+              variant="link"
+              onClick={() =>
+                void navigate(hospitalPath(hospitalCode, 'reports/debts'))
+              }
+            >
+              {t('overview.owedByPatients')}
+            </Button>
+            <Money
+              amount={data.debts.totalOwed}
+              currency={currency}
+              locale={lang}
+              size="balance"
+            />
+            <HelpText>
+              {t('overview.patientsCount', {
+                count: data.debts.patientCount,
+              })}
+            </HelpText>
+          </div>
         </SectionCard>
         <SectionCard>
-          <Button
-            type="button"
-            variant="ghost"
-            onClick={() =>
-              void navigate(
-                hospitalPath(hospitalCode, 'reports/debts?filter=admitted'),
-              )
-            }
-          >
-            <div className="flex flex-col items-start gap-1">
-              <HelpText>{t('overview.admittedNow')}</HelpText>
-              <BodyText weight="bold" numeric>
-                {formatInteger(data.debts.admittedCount, lang)}
-              </BodyText>
-              <HelpText>
-                {t('overview.admittedOwe', {
-                  amount: formatMoney(data.debts.admittedOwed, currency, lang),
-                })}
-              </HelpText>
-            </div>
-          </Button>
+          <div className="flex h-full flex-col items-start justify-between gap-2">
+            <Button
+              type="button"
+              variant="link"
+              onClick={() =>
+                void navigate(
+                  hospitalPath(hospitalCode, 'reports/debts?filter=admitted'),
+                )
+              }
+            >
+              {t('overview.admittedNow')}
+            </Button>
+            <Money
+              amount={data.debts.admittedCount}
+              currency={currency}
+              locale={lang}
+              size="balance"
+              showCurrency={false}
+            />
+            <HelpText>
+              {t('overview.admittedOwe', {
+                amount: formatMoney(data.debts.admittedOwed, currency, lang),
+              })}
+            </HelpText>
+          </div>
         </SectionCard>
       </div>
 

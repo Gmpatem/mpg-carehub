@@ -68,14 +68,25 @@ export function preloadMenuRoute(subPath: string): Promise<void> {
   if (!handle) return Promise.resolve()
   const pending: Array<Promise<unknown>> = [handle.preload()]
   if (rootPath === 'patients' || rootPath === 'admitted') {
-    pending.push(loadWithRetry(() => ensureI18nNamespaces(['patients'])))
+    pending.push(
+      loadWithRetry(() => ensureI18nNamespaces(['patients', 'cashier'])),
+    )
   } else if (rootPath === 'settings') {
-    pending.push(loadWithRetry(() => ensureI18nNamespaces(['settings'])))
-  }
-  if (rootPath === 'patients' || rootPath === 'admitted') {
-    pending.push(loadWithRetry(() => ensureI18nNamespaces(['patients'])))
-  } else if (rootPath === 'settings') {
-    pending.push(loadWithRetry(() => ensureI18nNamespaces(['settings'])))
+    pending.push(
+      loadWithRetry(() => ensureI18nNamespaces(['settings', 'inventory'])),
+    )
+  } else if (rootPath === 'cashier' || rootPath === 'close-day') {
+    pending.push(
+      loadWithRetry(() => ensureI18nNamespaces(['cashier', 'patients'])),
+    )
+  } else if (rootPath === 'pharmacy') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['pharmacy'])))
+  } else if (rootPath === 'stock') {
+    pending.push(loadWithRetry(() => ensureI18nNamespaces(['inventory'])))
+  } else if (rootPath === 'reports') {
+    pending.push(
+      loadWithRetry(() => ensureI18nNamespaces(['reports', 'cashier'])),
+    )
   }
   // Load shared route wrappers concurrently so an opened area page never chains 2-3 RTTs
   if (rootPath !== 'reports' && rootPath !== 'settings') {
@@ -105,8 +116,19 @@ export async function preloadAllRouteModulesSequentially(
   const steps: Array<() => Promise<unknown>> = [
     () => loadWithRetry(() => import('@/components/shared/ListPage'), 2),
     () => loadWithRetry(() => import('@/components/shared/EmptyState'), 2),
-    () => loadWithRetry(() => ensureI18nNamespaces(['patients']), 2),
-    () => loadWithRetry(() => ensureI18nNamespaces(['settings']), 2),
+    () =>
+      loadWithRetry(
+        () =>
+          ensureI18nNamespaces([
+            'patients',
+            'settings',
+            'cashier',
+            'pharmacy',
+            'inventory',
+            'reports',
+          ]),
+        2,
+      ),
     ...PRELOAD_ROUTE_ORDER.map((k) => () => ROUTE_HANDLES[k].preload()),
     () => loadWithRetry(() => import('@/sync/ops/op.set_aside'), 2),
   ]
@@ -206,7 +228,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'reports',
     module: 'reports',
-    allowedRoles: ['viewer', 'admin'],
+    allowedRoles: ['viewer', 'accountant', 'admin'],
     hasNestedRoutes: true,
     path: 'reports',
     labelKey: 'common:menu.reports',

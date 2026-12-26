@@ -6,6 +6,7 @@ import type {
   BedStayRecord,
   BillItemRecord,
   CashClosingRecord,
+  CashHandoverRecord,
   ClinicRecord,
   DeviceRecord,
   DeviceSettingRecord,
@@ -27,6 +28,7 @@ import type {
   StockDocumentRecord,
   StockLevelRecord,
   StockMovementRecord,
+  StockRequestRecord,
   VisitRecord,
   VisitTotalsRecord,
 } from '@/db/types'
@@ -46,9 +48,11 @@ export class CareHubDatabase extends Dexie {
   bed_stays!: Table<BedStayRecord, string>
   bill_items!: Table<BillItemRecord, string>
   cash_closings!: Table<CashClosingRecord, string>
+  cash_handovers!: Table<CashHandoverRecord, string>
   payments!: Table<PaymentRecord, string>
   batches!: Table<BatchRecord, string>
   stock_documents!: Table<StockDocumentRecord, string>
+  stock_requests!: Table<StockRequestRecord, string>
   dispenses!: Table<DispenseRecord, string>
   stock_movements!: Table<StockMovementRecord, string>
   stock_levels!: Table<StockLevelRecord, string>
@@ -228,6 +232,12 @@ export class CareHubDatabase extends Dexie {
     this.version(8).stores({
       bill_items:
         '&id, clinic_id, visit_id, takes_back_item_id, given_at, created_at, seq',
+    })
+
+    // v9 adds stock_requests (item 16) and cash_handovers (item 19)
+    this.version(9).stores({
+      stock_requests: '&id, clinic_id, status, asked_at, seq',
+      cash_handovers: '&id, clinic_id, closing_id, created_at, seq',
     })
 
     const notifiedTxs = new WeakSet<Transaction>()

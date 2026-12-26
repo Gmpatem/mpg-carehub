@@ -67,8 +67,14 @@ export function TakePaymentDialog({
     () => dateTimeInputPartsInTimeZone(new Date(), timeZone),
     [timeZone],
   )
-  const [takenDate, setTakenDate] = useState(initialParts.date)
-  const [takenTime, setTakenTime] = useState(initialParts.time)
+  const [takenDateOverride, setTakenDateOverride] = useState<string | null>(
+    null,
+  )
+  const [takenTimeOverride, setTakenTimeOverride] = useState<string | null>(
+    null,
+  )
+  const takenDate = takenDateOverride ?? initialParts.date
+  const takenTime = takenTimeOverride ?? initialParts.time
   const [error, setError] = useState<string | undefined>(undefined)
   const { submitting, runLocked } = useSubmitLock()
 
@@ -289,13 +295,13 @@ export function TakePaymentDialog({
                 label={t('cashier:payment.takenOnDateLabel')}
                 type="date"
                 value={takenDate}
-                onChange={setTakenDate}
+                onChange={setTakenDateOverride}
               />
               <Field
                 label={t('cashier:payment.takenOnTimeLabel')}
                 type="time"
                 value={takenTime}
-                onChange={setTakenTime}
+                onChange={setTakenTimeOverride}
               />
             </div>
           )}

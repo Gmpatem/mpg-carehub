@@ -8,9 +8,13 @@ import type {
   DispenseRecord,
   LocalOpRecord,
   PatientRecord,
+  ProductBarcodeRecord,
+  ProductRecord,
+  ProductUnitRecord,
   ReservedNumbersState,
   StockDocumentRecord,
   StockMovementRecord,
+  StockRequestRecord,
   VisitRecord,
 } from '@/db/types'
 import { recomputeVisitTotalsInTx } from '@/db/visitTotals'
@@ -21,11 +25,15 @@ import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
 import type { BillTakeOffReturnPayload } from '@/sync/ops/bill.take_off_return'
 import type { DispenseRecordPayload } from '@/sync/ops/dispense.record'
 import type { DispenseReturnPayload } from '@/sync/ops/dispense.return'
+import type { ProductAddPayload } from '@/sync/ops/product.add'
+import type { StockCloseRequestPayload } from '@/sync/ops/stock.close_request'
 import type { StockCountPayload } from '@/sync/ops/stock.count'
+import type { StockFixDeliveryPayload } from '@/sync/ops/stock.fix_delivery'
 import type { StockGivePayload } from '@/sync/ops/stock.give'
 import type { StockOpeningPayload } from '@/sync/ops/stock.opening'
 import type { StockReceivePayload } from '@/sync/ops/stock.receive'
 import type { StockRemovePayload } from '@/sync/ops/stock.remove'
+import type { StockRequestPayload } from '@/sync/ops/stock.request'
 import type { StockTransferPayload } from '@/sync/ops/stock.transfer'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
 import { getHospitalSyncEngine } from '@/sync/receiver'
@@ -35,11 +43,15 @@ export type StockOpType =
   | 'dispense.return'
   | 'bill.take_off_return'
   | 'stock.receive'
+  | 'stock.fix_delivery'
   | 'stock.transfer'
+  | 'stock.request'
+  | 'stock.close_request'
   | 'stock.give'
   | 'stock.remove'
   | 'stock.count'
   | 'stock.opening'
+  | 'product.add'
 
 interface ActorInput {
   hospitalCode: string
@@ -366,6 +378,7 @@ export async function recordStockTransferOp(
         db.batches,
         db.stock_documents,
         db.stock_movements,
+        db.stock_requests,
         db.local_ops,
         db.pending_marks,
         db.server_shadows,
@@ -392,6 +405,28 @@ export async function recordStockTransferOp(
         await saveShadowIfAbsent(db, 'stock_documents', doc.id, undefined)
         await db.stock_documents.put(doc)
         affected.push({ table: 'stock_documents', id: doc.id })
+
+        if (input.payload.request_id) {
+          const existingReq = await db.stock_requests.get(
+            input.payload.request_id,
+          )
+          if (existingReq && existingReq.status === 'open') {
+            await saveShadowIfAbsent(
+              db,
+              'stock_requests',
+              existingReq.id,
+              existingReq as unknown as Record<string, unknown>,
+            )
+            await db.stock_requests.put({
+              ...existingReq,
+              status: 'sent',
+              closed_by: maker.staffId,
+              closed_at: createdAt,
+              document_id: doc.id,
+            })
+            affected.push({ table: 'stock_requests', id: existingReq.id })
+          }
+        }
 
         for (const line of input.payload.lines) {
           let batchId = line.batch_id
@@ -1449,4 +1484,378 @@ export async function openEmergencyVisitOp(
     notifyHospitalDbChanged(code)
   }, 0)
   return { visitId, patientId }
+}
+
+export async function requestStockOp(
+  input: ActorInput & { payload: StockRequestPayload },
+): Promise<LocalOpRecord> {
+  const code = normalizeHospitalCode(input.hospitalCode)
+  const db = getHospitalDb(code)
+  const { maker, deviceId } = await resolveActor(
+    code,
+    input.staffId,
+    input.deviceId,
+  )
+  const createdAt = input.createdAt ?? new Date().toISOString()
+
+  beginLocalSave()
+  let op!: LocalOpRecord
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.stock_requests,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+        db.drafts,
+      ],
+      async () => {
+        const req: StockRequestRecord = {
+          id: input.payload.id,
+          clinic_id: input.clinicId,
+          asked_by: maker.staffId,
+          asked_at: createdAt,
+          lines: input.payload.lines,
+          note: input.payload.note ?? null,
+          status: 'open',
+          closed_by: null,
+          closed_at: null,
+          reason: null,
+          document_id: null,
+          created_by: maker.staffId,
+          created_at: createdAt,
+          seq: 0,
+        }
+        await saveShadowIfAbsent(db, 'stock_requests', req.id, undefined)
+        await db.stock_requests.put(req)
+        op = await finalizeStockOp(db, {
+          type: 'stock.request',
+          deviceId,
+          maker,
+          createdAt,
+          payload: input.payload as unknown as Record<string, unknown>,
+          affected: [{ table: 'stock_requests', id: req.id }],
+          clearDraftScreen: input.clearDraftScreen,
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(code).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
+  return op
+}
+
+export async function closeStockRequestOp(
+  input: ActorInput & { payload: StockCloseRequestPayload },
+): Promise<LocalOpRecord> {
+  const code = normalizeHospitalCode(input.hospitalCode)
+  const db = getHospitalDb(code)
+  const { maker, deviceId } = await resolveActor(
+    code,
+    input.staffId,
+    input.deviceId,
+  )
+  const createdAt = input.createdAt ?? new Date().toISOString()
+
+  beginLocalSave()
+  let op!: LocalOpRecord
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.stock_requests,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+      ],
+      async () => {
+        const affected: AffectedRecordRef[] = []
+        const existing = await db.stock_requests.get(input.payload.request_id)
+        if (existing && existing.status === 'open') {
+          await saveShadowIfAbsent(
+            db,
+            'stock_requests',
+            existing.id,
+            existing as unknown as Record<string, unknown>,
+          )
+          await db.stock_requests.put({
+            ...existing,
+            status: 'closed',
+            closed_by: maker.staffId,
+            closed_at: createdAt,
+            reason: input.payload.reason,
+          })
+          affected.push({ table: 'stock_requests', id: existing.id })
+        }
+        op = await finalizeStockOp(db, {
+          type: 'stock.close_request',
+          deviceId,
+          maker,
+          createdAt,
+          payload: input.payload as unknown as Record<string, unknown>,
+          affected,
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(code).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
+  return op
+}
+
+export async function recordStockFixDeliveryOp(
+  input: ActorInput & { payload: StockFixDeliveryPayload },
+): Promise<LocalOpRecord> {
+  const code = normalizeHospitalCode(input.hospitalCode)
+  const db = getHospitalDb(code)
+  const { maker, deviceId } = await resolveActor(
+    code,
+    input.staffId,
+    input.deviceId,
+  )
+  const createdAt = input.createdAt ?? new Date().toISOString()
+
+  beginLocalSave()
+  let op!: LocalOpRecord
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.batches,
+        db.stock_documents,
+        db.stock_movements,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+      ],
+      async () => {
+        const affected: AffectedRecordRef[] = []
+        const orig = await db.stock_documents.get(
+          input.payload.fixes_document_id,
+        )
+        const doc: StockDocumentRecord = {
+          id: input.payload.document_id,
+          clinic_id: input.clinicId,
+          kind: 'fix_delivery',
+          doc_date: input.payload.doc_date,
+          supplier: orig?.supplier ?? null,
+          supplier_invoice: orig?.supplier_invoice ?? null,
+          location: 'store',
+          department: null,
+          reason: null,
+          fixes_document_id: input.payload.fixes_document_id,
+          note: input.payload.note,
+          created_by: maker.staffId,
+          created_at: createdAt,
+          seq: 0,
+        }
+        await saveShadowIfAbsent(db, 'stock_documents', doc.id, undefined)
+        await db.stock_documents.put(doc)
+        affected.push({ table: 'stock_documents', id: doc.id })
+
+        const normalizedLines = []
+        for (const line of input.payload.lines) {
+          const delta = line.right_quantity - line.expected_quantity
+          if (delta === 0) continue
+          const detBatchId = computeBatchId(
+            input.clinicId,
+            line.product_id,
+            line.batch_number ?? null,
+            line.expiry_date ?? null,
+            false,
+          )
+          const resolvedBatchId = await findOrCreateBatchInTx(db, {
+            clinicId: input.clinicId,
+            productId: line.product_id,
+            batchId: line.batch_id || detBatchId,
+            batchNumber: line.batch_number ?? null,
+            expiryDate: line.expiry_date ?? null,
+            isNotKnown: false,
+            unitCost: line.unit_cost ?? null,
+            costUnitName: line.cost_unit_name ?? null,
+            costUnitSize: line.cost_unit_size ?? null,
+            staffId: maker.staffId,
+            createdAt,
+            affected,
+          })
+          const mov: StockMovementRecord = {
+            id: line.movement_id,
+            clinic_id: input.clinicId,
+            product_id: line.product_id,
+            batch_id: resolvedBatchId,
+            location: 'store',
+            quantity: delta,
+            kind: 'fix_delivery',
+            document_id: doc.id,
+            dispense_id: null,
+            unit_cost: line.unit_cost ?? null,
+            cost_unit_name: line.cost_unit_name ?? null,
+            cost_unit_size: line.cost_unit_size ?? null,
+            note: input.payload.note,
+            created_by: maker.staffId,
+            created_at: createdAt,
+            seq: 0,
+          }
+          await saveShadowIfAbsent(db, 'stock_movements', mov.id, undefined)
+          await db.stock_movements.put(mov)
+          affected.push({ table: 'stock_movements', id: mov.id })
+          normalizedLines.push({
+            ...line,
+            batch_id: resolvedBatchId,
+            batch_number: normalizeBatchNumber(line.batch_number ?? null),
+          })
+        }
+
+        op = await finalizeStockOp(db, {
+          type: 'stock.fix_delivery',
+          deviceId,
+          maker,
+          createdAt,
+          payload: { ...input.payload, lines: normalizedLines },
+          affected,
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(code).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
+  return op
+}
+
+export async function addProductOp(
+  input: ActorInput & { payload: ProductAddPayload },
+): Promise<{
+  op: LocalOpRecord
+  product: ProductRecord
+  units: ProductUnitRecord[]
+}> {
+  const code = normalizeHospitalCode(input.hospitalCode)
+  const db = getHospitalDb(code)
+  const { maker, deviceId } = await resolveActor(
+    code,
+    input.staffId,
+    input.deviceId,
+  )
+  const createdAt = input.createdAt ?? new Date().toISOString()
+
+  const product: ProductRecord = {
+    id: input.payload.id,
+    clinic_id: input.clinicId,
+    name: input.payload.name,
+    strength: input.payload.strength ?? null,
+    form: input.payload.form ?? null,
+    category: input.payload.category || 'Medicine',
+    smallest_unit_name: input.payload.smallest_unit_name,
+    low_stock_level: 0,
+    active: true,
+    created_by: maker.staffId,
+    created_at: createdAt,
+    seq: 0,
+  }
+  const units: ProductUnitRecord[] = [
+    {
+      id: input.payload.smallest_unit_id,
+      clinic_id: input.clinicId,
+      product_id: product.id,
+      name: input.payload.smallest_unit_name,
+      size: 1,
+      selling_price: null,
+      active: true,
+      created_by: maker.staffId,
+      created_at: createdAt,
+      seq: 0,
+    },
+  ]
+  if (
+    input.payload.pack_unit_id &&
+    input.payload.pack_name &&
+    input.payload.pack_size &&
+    input.payload.pack_size > 1
+  ) {
+    units.push({
+      id: input.payload.pack_unit_id,
+      clinic_id: input.clinicId,
+      product_id: product.id,
+      name: input.payload.pack_name,
+      size: input.payload.pack_size,
+      selling_price: null,
+      active: true,
+      created_by: maker.staffId,
+      created_at: createdAt,
+      seq: 0,
+    })
+  }
+
+  beginLocalSave()
+  let op!: LocalOpRecord
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.products,
+        db.product_units,
+        db.product_barcodes,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+      ],
+      async () => {
+        const affected: AffectedRecordRef[] = []
+        await saveShadowIfAbsent(db, 'products', product.id, undefined)
+        await db.products.put(product)
+        affected.push({ table: 'products', id: product.id })
+
+        for (const u of units) {
+          await saveShadowIfAbsent(db, 'product_units', u.id, undefined)
+          await db.product_units.put(u)
+          affected.push({ table: 'product_units', id: u.id })
+        }
+
+        if (input.payload.barcode_id && input.payload.barcode_code) {
+          const bc: ProductBarcodeRecord = {
+            id: input.payload.barcode_id,
+            clinic_id: input.clinicId,
+            product_id: product.id,
+            unit_id:
+              input.payload.barcode_unit_id ??
+              input.payload.pack_unit_id ??
+              input.payload.smallest_unit_id,
+            code: input.payload.barcode_code,
+            active: true,
+            created_by: maker.staffId,
+            created_at: createdAt,
+            seq: 0,
+          }
+          await saveShadowIfAbsent(db, 'product_barcodes', bc.id, undefined)
+          await db.product_barcodes.put(bc)
+          affected.push({ table: 'product_barcodes', id: bc.id })
+        }
+
+        op = await finalizeStockOp(db, {
+          type: 'product.add',
+          deviceId,
+          maker,
+          createdAt,
+          payload: input.payload as unknown as Record<string, unknown>,
+          affected,
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(code).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
+  return { op, product, units }
 }

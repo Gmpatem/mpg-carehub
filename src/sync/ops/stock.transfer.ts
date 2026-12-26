@@ -14,6 +14,7 @@ export const stockTransferPayloadSchema = z.strictObject({
   doc_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   direction: z.enum(['to_pharmacy', 'to_store']),
   note: z.string().trim().max(500).nullable().optional(),
+  request_id: z.uuid().nullable().optional(),
   lines: z.array(stockTransferLineSchema).min(1).max(100),
 })
 

@@ -25,6 +25,42 @@ export function isVisitOpenForBilling(
   )
 }
 
+export function isUnpaidWalkIn(
+  visit: { is_walk_in: boolean },
+  paid: number,
+): boolean {
+  return Boolean(visit.is_walk_in) && paid <= 0
+}
+
+/**
+ * Unpaid walk-in lists leave Cashier and Pharmacy waiting lists at the end of the next hospital day.
+ * They remain searchable by bill/visit number.
+ */
+export function isWalkInVisibleInLists(
+  visit: { is_walk_in: boolean; opened_at: string },
+  paid: number,
+  now: Date = new Date(),
+  timeZone?: string | null,
+): boolean {
+  if (!isUnpaidWalkIn(visit, paid)) return true
+  const opened = datePartsInTimeZone(new Date(visit.opened_at), timeZone)
+  const today = datePartsInTimeZone(now, timeZone)
+  const openedDayUtc = Date.UTC(opened.year, opened.month, opened.day)
+  const todayDayUtc = Date.UTC(today.year, today.month, today.day)
+  const diffDays = Math.floor((todayDayUtc - openedDayUtc) / 86_400_000)
+  return diffDays <= 1
+}
+
+/**
+ * Shared report rule (Item 12): an unpaid walk-in list counts in no debt, billed amount, or report.
+ */
+export function shouldCountVisitInReports(
+  visit: { is_walk_in: boolean },
+  paid: number,
+): boolean {
+  return !isUnpaidWalkIn(visit, paid)
+}
+
 export function formatVisitNumber(seq: number): string {
   return `V-${String(seq).padStart(5, '0')}`
 }

@@ -14,6 +14,13 @@ import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
 export const PUSH_TIMEOUT_MS = 20_000
 export const PUSH_RETRY_DELAYS_MS = [2000, 5000, 15000, 60000] as const
 
+const REVERT_ON_REJECT_OP_TYPES = new Set<string>([
+  'visit.admit',
+  'visit.change_bed',
+  'visit.discharge',
+  'visit.undo_discharge',
+])
+
 export interface ServerPushOpOutcome {
   op_id: string
   status: 'ok' | 'rejected' | 'later'
@@ -220,59 +227,154 @@ export async function flushPendingOps(
     }
 
     const byId = new Map(sendableOps.map((o) => [o.op_id, o]))
-    await db.transaction('rw', [db.local_ops, db.pending_marks], async () => {
-      for (const res of outcome.results) {
-        const localOp = byId.get(res.op_id)
-        if (!localOp) continue
+    await db.transaction(
+      'rw',
+      [
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.visits,
+        db.bed_stays,
+        db.bill_items,
+        db.payments,
+        db.dispenses,
+        db.visit_totals,
+      ],
+      async () => {
+        const rejectedOpsToRevert: LocalOpRecord[] = []
+        for (const res of outcome.results) {
+          const localOp = byId.get(res.op_id)
+          if (!localOp) continue
 
-        if (res.status === 'ok') {
-          summary.sentOkCount += 1
-          await db.local_ops.update(localOp.op_id, {
-            status: 'sent',
-            seq: res.seq ?? null,
-            reason: null,
-            detail: null,
-            retry_after_pull: false,
-            attempts: localOp.attempts + 1,
-            sent_at: sentAt,
-          })
-          if (localOp.type === 'op.set_aside') {
-            await db.local_ops.delete(localOp.op_id)
+          if (res.status === 'ok') {
+            summary.sentOkCount += 1
+            await db.local_ops.update(localOp.op_id, {
+              status: 'sent',
+              seq: res.seq ?? null,
+              reason: null,
+              detail: null,
+              retry_after_pull: false,
+              attempts: localOp.attempts + 1,
+              sent_at: sentAt,
+            })
+            if (localOp.type === 'op.set_aside') {
+              await db.local_ops.delete(localOp.op_id)
+            }
+          } else if (res.status === 'rejected') {
+            summary.rejectedCount += 1
+            blockedOpIds.add(localOp.op_id)
+            await db.local_ops.update(localOp.op_id, {
+              status: 'rejected',
+              reason: res.reason ?? 'invalid_content',
+              detail: res.detail ?? null,
+              retry_after_pull: false,
+              attempts: localOp.attempts + 1,
+              sent_at: sentAt,
+            })
+            if (REVERT_ON_REJECT_OP_TYPES.has(localOp.type)) {
+              rejectedOpsToRevert.push(localOp)
+            } else {
+              for (const ref of localOp.affected_records) {
+                const markKey = `${ref.table}:${ref.id}`
+                const existingMark = await db.pending_marks.get(markKey)
+                if (existingMark) {
+                  await db.pending_marks.put({
+                    ...existingMark,
+                    op_id: localOp.op_id,
+                    status: 'rejected',
+                  })
+                }
+              }
+            }
+          } else if (res.status === 'later') {
+            summary.laterCount += 1
+            blockedOpIds.add(localOp.op_id)
+            await db.local_ops.update(localOp.op_id, {
+              retry_after_pull: true,
+              reason: res.reason ?? null,
+              attempts: localOp.attempts + 1,
+              sent_at: sentAt,
+            })
           }
-        } else if (res.status === 'rejected') {
-          summary.rejectedCount += 1
-          blockedOpIds.add(localOp.op_id)
-          await db.local_ops.update(localOp.op_id, {
-            status: 'rejected',
-            reason: res.reason ?? 'invalid_content',
-            detail: res.detail ?? null,
-            retry_after_pull: false,
-            attempts: localOp.attempts + 1,
-            sent_at: sentAt,
-          })
-          for (const ref of localOp.affected_records) {
-            const markKey = `${ref.table}:${ref.id}`
-            const existingMark = await db.pending_marks.get(markKey)
-            if (existingMark) {
-              await db.pending_marks.put({
-                ...existingMark,
-                op_id: localOp.op_id,
-                status: 'rejected',
-              })
+        }
+
+        if (rejectedOpsToRevert.length > 0) {
+          const remainingPendingOps = (
+            await db.local_ops.where('status').equals('pending').toArray()
+          ).sort(compareOpsByLocalOrder)
+          const stillPendingByKey = new Map<string, LocalOpRecord>()
+          for (const o of remainingPendingOps) {
+            for (const ref of o.affected_records) {
+              stillPendingByKey.set(`${ref.table}:${ref.id}`, o)
             }
           }
-        } else if (res.status === 'later') {
-          summary.laterCount += 1
-          blockedOpIds.add(localOp.op_id)
-          await db.local_ops.update(localOp.op_id, {
-            retry_after_pull: true,
-            reason: res.reason ?? null,
-            attempts: localOp.attempts + 1,
-            sent_at: sentAt,
-          })
+
+          const touchedVisitIds = new Set<string>()
+          const keysToRevert = new Map<string, string>()
+          for (const rejectedOp of rejectedOpsToRevert) {
+            for (const ref of rejectedOp.affected_records) {
+              keysToRevert.set(`${ref.table}:${ref.id}`, rejectedOp.op_id)
+            }
+          }
+
+          for (const [key, rejectedOpId] of keysToRevert) {
+            const pendingOwner = stillPendingByKey.get(key)
+            if (pendingOwner) {
+              const [table, record_id] = key.split(':') as [
+                LocalOpRecord['affected_records'][number]['table'],
+                string,
+              ]
+              await db.pending_marks.put({
+                key,
+                table,
+                record_id,
+                op_id: pendingOwner.op_id,
+                status: 'waiting',
+              })
+              continue
+            }
+
+            const existingMark = await db.pending_marks.get(key)
+            if (existingMark && existingMark.op_id !== rejectedOpId) {
+              continue
+            }
+            await db.pending_marks.delete(key)
+
+            const shadow = await db.server_shadows.get(key)
+            if (shadow) {
+              if (shadow.table === 'visits') {
+                touchedVisitIds.add(shadow.record_id)
+              } else if (
+                shadow.table === 'bill_items' ||
+                shadow.table === 'payments' ||
+                shadow.table === 'dispenses' ||
+                shadow.table === 'bed_stays'
+              ) {
+                const curRow = (await db
+                  .table(shadow.table)
+                  .get(shadow.record_id)) as { visit_id?: string } | undefined
+                if (curRow?.visit_id) touchedVisitIds.add(curRow.visit_id)
+                const shadowVid = shadow.row?.visit_id
+                if (typeof shadowVid === 'string' && shadowVid) {
+                  touchedVisitIds.add(shadowVid)
+                }
+              }
+              const tbl = db.table(shadow.table)
+              if (shadow.row === null) {
+                await tbl.delete(shadow.record_id)
+              } else {
+                await tbl.put(shadow.row)
+              }
+              await db.server_shadows.delete(key)
+            }
+          }
+
+          if (touchedVisitIds.size > 0) {
+            await recomputeVisitTotalsInTx(db, touchedVisitIds)
+          }
         }
-      }
-    })
+      },
+    )
     propagateBlockedOps(allActive, blockedOpIds)
     dbMutated = true
   }
@@ -466,6 +568,7 @@ export async function setAsideRejectedOpChain(
       db.product_barcodes,
       db.clinics,
       db.visits,
+      db.bed_stays,
       db.bill_items,
       db.payments,
       db.dispenses,

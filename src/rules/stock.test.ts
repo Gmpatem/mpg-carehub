@@ -4,9 +4,12 @@ import {
   computeLeftToDispense,
   computeProductStockWarnings,
   computeStockValue,
+  formatBoxesAndPieces,
   formatSmallestAsPacks,
+  mergeProductDraftRow,
   packsToSmallest,
   parseExpiryMonthYear,
+  pickScannedProductUnit,
   selectBatchesForOutflow,
 } from '@/rules/stock'
 
@@ -187,6 +190,44 @@ describe('stock rules', () => {
     expect(after.leftSmallest).toBe(0)
     expect(after.maxTakeOffUnits).toBe(0)
     expect(after.returnedNotTakenOffUnits).toBe(0)
+  })
+
+  it('Item 13: formats boxes + pieces, picks scanned unit with price fallback, and merges draft rows in current unit', () => {
+    const labels = { box: 'box', boxes: 'boxes' }
+    expect(formatBoxesAndPieces(34, 10, labels)).toBe('3 boxes + 4')
+    expect(formatBoxesAndPieces(30, 10, labels)).toBe('3 boxes')
+    expect(formatBoxesAndPieces(12, 10, labels)).toBe('1 box + 2')
+    expect(formatBoxesAndPieces(9, 10, labels)).toBe('9')
+    expect(formatBoxesAndPieces(29, 10, labels)).toBe('2 boxes + 9')
+
+    const gloveUnits = [
+      { id: 'piece', size: 1, selling_price: 50 },
+      { id: 'box', size: 10, selling_price: null },
+    ]
+    expect(pickScannedProductUnit(gloveUnits, 'box')?.id).toBe('piece')
+
+    const capUnits = [
+      { id: 'piece', size: 1, selling_price: 100 },
+      { id: 'box', size: 100, selling_price: 9000 },
+    ]
+    expect(pickScannedProductUnit(capUnits, 'box')?.id).toBe('box')
+
+    const first = mergeProductDraftRow([], {
+      product_id: 'p1',
+      unit_id: 'box',
+      quantity: 1,
+    })
+    expect(first.merged).toBe(false)
+    expect(first.rows).toHaveLength(1)
+
+    const second = mergeProductDraftRow(first.rows, {
+      product_id: 'p1',
+      unit_id: 'piece',
+      quantity: 1,
+    })
+    expect(second.merged).toBe(true)
+    expect(second.rows[0].unit_id).toBe('box')
+    expect(second.rows[0].quantity).toBe(2)
   })
 
   it('computes product stock warnings with worst priority order and unrounded stock value', () => {

@@ -188,6 +188,7 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         /Stock/i,
       )
       await storePage.getByRole('button', { name: 'Receive stock' }).click()
+      await storePage.getByRole('radio', { name: /Type by hand/i }).click()
       await storePage.getByLabel('Supplier', { exact: true }).fill('Fako Med')
       const recSearch = storePage.getByLabel('Add a product')
       await recSearch.fill('Paracetamol')

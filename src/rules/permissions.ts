@@ -2,6 +2,7 @@ export const ROLES = [
   'cashier',
   'pharmacist',
   'storekeeper',
+  'accountant',
   'viewer',
   'admin',
 ] as const
@@ -26,10 +27,14 @@ export const OP_TYPES = [
   'payment.refund',
   'payment.correct',
   'cash.close',
+  'cash.receive',
   'dispense.record',
   'dispense.return',
   'stock.receive',
+  'stock.fix_delivery',
   'stock.transfer',
+  'stock.request',
+  'stock.close_request',
   'stock.give',
   'stock.remove',
   'stock.count',
@@ -37,6 +42,7 @@ export const OP_TYPES = [
   'barcode.link',
   'service.save',
   'product.save',
+  'product.add',
   'clinic.save',
   'issue.resolve',
 ] as const
@@ -93,21 +99,36 @@ export const ROLE_PERMISSIONS: Readonly<
     'numbers.reserve',
   ],
   pharmacist: [
+    'patient.create',
     'visit.open',
+    'bill.add_items',
+    'bill.cancel_item',
     'dispense.record',
     'dispense.return',
+    'stock.request',
+    'stock.close_request',
     'barcode.link',
     'device.register',
     'numbers.reserve',
   ],
   storekeeper: [
     'stock.receive',
+    'stock.fix_delivery',
     'stock.transfer',
+    'stock.close_request',
     'stock.give',
     'stock.remove',
     'stock.count',
     'stock.opening',
+    'product.add',
     'barcode.link',
+    'device.register',
+    'numbers.reserve',
+  ],
+  accountant: [
+    'ops.read',
+    'reports.view',
+    'cash.receive',
     'device.register',
     'numbers.reserve',
   ],
@@ -115,6 +136,7 @@ export const ROLE_PERMISSIONS: Readonly<
   admin: [
     'bill.set_price',
     'op.set_aside',
+    'cash.receive',
     'stock.opening',
     'barcode.link',
     'service.save',
@@ -173,12 +195,16 @@ export function isPharmacyModuleOp(opType: string): boolean {
     opType === 'dispense.return' ||
     opType === 'bill.take_off_return' ||
     opType === 'stock.receive' ||
+    opType === 'stock.fix_delivery' ||
     opType === 'stock.transfer' ||
+    opType === 'stock.request' ||
+    opType === 'stock.close_request' ||
     opType === 'stock.give' ||
     opType === 'stock.remove' ||
     opType === 'stock.count' ||
     opType === 'stock.opening' ||
     opType === 'product.save' ||
+    opType === 'product.add' ||
     opType === 'barcode.link'
   )
 }

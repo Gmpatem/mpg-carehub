@@ -43,6 +43,10 @@
     "expiryWarnLabel": "Warn before a drug expires",
     "daysCount": "{{count}} days",
     "defaultLanguageLabel": "Language on new computers",
+    "cashHandoverLabel": "Cash handover",
+    "cashHandoverHelp": "The accountant or treasurer confirms the cash after each closing.",
+    "cashHandoverOn": "On",
+    "cashHandoverOff": "Off",
     "setByMpgHeading": "Set by MPG",
     "setByMpgHelp": "Ask MPG to change these.",
     "currencyLabel": "Currency",
@@ -99,6 +103,7 @@
       "cashier": "Cashier",
       "pharmacist": "Pharmacist",
       "storekeeper": "Storekeeper",
+      "accountant": "Accountant",
       "viewer": "Viewer",
       "admin": "Admin"
     },
@@ -106,6 +111,7 @@
       "cashier": "Cashier: patients, bills and payments.",
       "pharmacist": "Pharmacist: gives out drugs.",
       "storekeeper": "Storekeeper: receives, sends out and counts stock.",
+      "accountant": "Accountant: sees the reports and confirms the cash received.",
       "viewer": "Viewer: sees the reports.",
       "admin": "Admin: reports and settings."
     },

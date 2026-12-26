@@ -18,6 +18,8 @@ export const OP_REASONS = [
   'bill_item_not_found',
   'service_not_found',
   'batch_not_found',
+  'closing_not_found',
+  'request_not_found',
   'op_already_saved',
   'op_set_aside',
   'price_required',
@@ -25,6 +27,8 @@ export const OP_REASONS = [
   'item_cancelled',
   'item_already_dispensed',
   'item_has_return_line',
+  'bill_has_payments',
+  'products_only_for_pharmacist',
   'return_exceeds_left',
   'invalid_payment_method',
   'refund_exceeds_payment',
@@ -41,6 +45,9 @@ export const OP_REASONS = [
   'room_not_found',
   'room_price_required',
   'issue_not_found',
+  'own_closing_forbidden',
+  'reason_required',
+  'product_already_exists',
 ] as const
 
 export type OpReasonCode = (typeof OP_REASONS)[number]

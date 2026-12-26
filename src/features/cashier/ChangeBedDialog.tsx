@@ -68,8 +68,14 @@ export function ChangeBedDialog({
     () => dateTimeInputPartsInTimeZone(new Date(), timeZone),
     [timeZone],
   )
-  const [customDate, setCustomDate] = useState(nowParts.date)
-  const [customTime, setCustomTime] = useState(nowParts.time)
+  const [customDateOverride, setCustomDateOverride] = useState<string | null>(
+    null,
+  )
+  const [customTimeOverride, setCustomTimeOverride] = useState<string | null>(
+    null,
+  )
+  const customDate = customDateOverride ?? nowParts.date
+  const customTime = customTimeOverride ?? nowParts.time
   const [error, setError] = useState('')
 
   const occupied = useOccupiedBedsInRoom(hospitalCode, roomId, visitId)
@@ -254,13 +260,13 @@ export function ChangeBedDialog({
                 label={t('patients:admission.admittedAtDate')}
                 type="date"
                 value={customDate}
-                onChange={setCustomDate}
+                onChange={setCustomDateOverride}
               />
               <Field
                 label={t('patients:admission.timeLabel')}
                 type="time"
                 value={customTime}
-                onChange={setCustomTime}
+                onChange={setCustomTimeOverride}
               />
             </div>
           ) : null}

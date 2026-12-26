@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, type CareHubDatabase } from '@/db/database'
+import { searchPatients } from '@/db/patients'
 import type {
   BatchRecord,
   BillItemRecord,
@@ -8,11 +9,14 @@ import type {
   PatientRecord,
   ProductRecord,
   ProductUnitRecord,
+  StaffRecord,
   StockDocumentRecord,
   StockMovementRecord,
+  StockRequestRecord,
   VisitRecord,
   VisitTotalsRecord,
 } from '@/db/types'
+import { isWalkInVisibleInLists } from '@/rules/cashier'
 import {
   computeProductStockWarnings,
   type BatchStockCandidate,
@@ -269,13 +273,15 @@ export function useProductStockDetail(
   return useLiveQuery(async () => {
     if (!valid) return null
     const db = getHospitalDb(normalized)
-    const [batches, liveByBatch, movements, staffRows, docs] =
+    const [batches, liveByBatch, movements, staffRows, docs, units, barcodes] =
       await Promise.all([
         db.batches.where('product_id').equals(productId).toArray(),
         computeLiveStockByBatch(db, [productId]),
         db.stock_movements.where('product_id').equals(productId).toArray(),
         db.staff.toArray(),
         db.stock_documents.toArray(),
+        db.product_units.where('product_id').equals(productId).toArray(),
+        db.product_barcodes.where('product_id').equals(productId).toArray(),
       ])
 
     batches.sort((a, b) => {
@@ -305,6 +311,8 @@ export function useProductStockDetail(
       staffNames,
       docById,
       batchById,
+      units: units.filter((u) => u.active).sort((a, b) => a.size - b.size),
+      barcodes: barcodes.filter((b) => b.active),
     }
   }, [normalized, valid, productId, movementLimit])
 }
@@ -352,26 +360,169 @@ export function usePharmacyWaitingList(
     const db = getHospitalDb(normalized)
     const nowMs = Date.now()
     const cutoff24hIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString()
+    const cutoff7dIso = new Date(nowMs - 7 * 24 * 60 * 60 * 1000).toISOString()
 
-    // Read recent visit_totals by index with limit (never load all tables)
-    const recentTotals = await db.visit_totals
-      .where('[clinic_id+last_activity_at]')
-      .between([clinicId, ''], [clinicId, '\uffff'], true, true)
-      .reverse()
-      .limit(200)
-      .toArray()
+    let candidateTotals: VisitTotalsRecord[] = []
+    let visitById = new Map<string, VisitRecord>()
 
-    const visitIds = recentTotals.map((t) => t.visit_id)
+    if (query) {
+      const upperQ = rawQuery.trim().toUpperCase()
+      const looksLikeCode = /^[RVP]-?\d/i.test(rawQuery.trim())
+      const [patientRows, matchingPayments, matchingVisits, walkInVisits] =
+        await Promise.all([
+          searchPatients(normalized, rawQuery.trim(), 30),
+          db.payments
+            .where('receipt_number')
+            .between(upperQ, `${upperQ}\uffff`, true, true)
+            .limit(30)
+            .toArray(),
+          db.visits
+            .where('visit_number')
+            .between(upperQ, `${upperQ}\uffff`, true, true)
+            .limit(30)
+            .toArray(),
+          looksLikeCode
+            ? Promise.resolve([] as VisitRecord[])
+            : db.visits
+                .where('clinic_id')
+                .equals(clinicId)
+                .filter(
+                  (v) =>
+                    v.is_walk_in &&
+                    (v.buyer_name ?? '').toLowerCase().includes(query),
+                )
+                .limit(30)
+                .toArray(),
+        ])
+
+      const ptIds = patientRows.map((p) => p.id)
+      const ptVisits =
+        ptIds.length > 0
+          ? await db.visits.where('patient_id').anyOf(ptIds).toArray()
+          : []
+
+      const visitIdSet = new Set<string>()
+      for (const v of ptVisits) {
+        if (v.clinic_id === clinicId) {
+          visitIdSet.add(v.id)
+          visitById.set(v.id, v)
+        }
+      }
+      for (const v of matchingVisits) {
+        if (v.clinic_id === clinicId) {
+          visitIdSet.add(v.id)
+          visitById.set(v.id, v)
+        }
+      }
+      for (const v of walkInVisits) {
+        if (v.clinic_id === clinicId) {
+          visitIdSet.add(v.id)
+          visitById.set(v.id, v)
+        }
+      }
+      const missingFromPayments: string[] = []
+      for (const p of matchingPayments) {
+        if (p.clinic_id !== clinicId) continue
+        if (!visitIdSet.has(p.visit_id)) {
+          visitIdSet.add(p.visit_id)
+          missingFromPayments.push(p.visit_id)
+        }
+      }
+      if (missingFromPayments.length > 0) {
+        const extra = await db.visits.bulkGet(missingFromPayments)
+        for (const v of extra) {
+          if (v && v.clinic_id === clinicId) visitById.set(v.id, v)
+        }
+      }
+
+      const allIds = Array.from(visitById.keys())
+      if (allIds.length === 0) return []
+      const totalsRaw = await db.visit_totals.bulkGet(allIds)
+      for (let i = 0; i < allIds.length; i++) {
+        const v = visitById.get(allIds[i])!
+        const tot = totalsRaw[i]
+        if (tot) {
+          candidateTotals.push(tot)
+        } else {
+          candidateTotals.push({
+            visit_id: v.id,
+            clinic_id: v.clinic_id,
+            patient_id: v.patient_id,
+            total: 0,
+            paid: 0,
+            balance: 0,
+            status: 'paid',
+            missing_prices: 0,
+            drugs_to_give: 0,
+            last_activity_at: v.opened_at,
+          })
+        }
+      }
+      candidateTotals.sort((a, b) =>
+        b.last_activity_at.localeCompare(a.last_activity_at),
+      )
+    } else {
+      // Read waiting bills strictly by drugs_to_give index + recent 24h emergencies
+      const [waitingTotals, recentEmergencies] = await Promise.all([
+        db.visit_totals
+          .where('drugs_to_give')
+          .above(0)
+          .and((t) => t.clinic_id === clinicId)
+          .toArray(),
+        db.visits
+          .where('opened_at')
+          .aboveOrEqual(cutoff24hIso)
+          .and((v) => v.clinic_id === clinicId && v.is_emergency)
+          .toArray(),
+      ])
+
+      const mergedByVisitId = new Map<string, VisitTotalsRecord>()
+      for (const t of waitingTotals) {
+        mergedByVisitId.set(t.visit_id, t)
+      }
+      const missingEmIds = recentEmergencies
+        .map((v) => v.id)
+        .filter((id) => !mergedByVisitId.has(id))
+      if (missingEmIds.length > 0) {
+        const emTotals = await db.visit_totals.bulkGet(missingEmIds)
+        for (let i = 0; i < missingEmIds.length; i++) {
+          const v = recentEmergencies.find((x) => x.id === missingEmIds[i])!
+          mergedByVisitId.set(
+            v.id,
+            emTotals[i] ?? {
+              visit_id: v.id,
+              clinic_id: v.clinic_id,
+              patient_id: v.patient_id,
+              total: 0,
+              paid: 0,
+              balance: 0,
+              status: 'paid',
+              missing_prices: 0,
+              drugs_to_give: 0,
+              last_activity_at: v.opened_at,
+            },
+          )
+        }
+      }
+
+      const ids = Array.from(mergedByVisitId.keys())
+      if (ids.length === 0) return []
+      const visitsRaw = await db.visits.bulkGet(ids)
+      for (const v of visitsRaw) {
+        if (v) visitById.set(v.id, v)
+      }
+      candidateTotals = Array.from(mergedByVisitId.values()).sort((a, b) =>
+        b.last_activity_at.localeCompare(a.last_activity_at),
+      )
+    }
+
+    const visitIds = candidateTotals.map((t) => t.visit_id)
     if (visitIds.length === 0) return []
 
-    const [visitsRaw, payments] = await Promise.all([
-      db.visits.bulkGet(visitIds),
-      db.payments.where('visit_id').anyOf(visitIds).toArray(),
-    ])
-    const visitById = new Map<string, VisitRecord>()
-    for (const v of visitsRaw) {
-      if (v) visitById.set(v.id, v)
-    }
+    const payments = await db.payments
+      .where('visit_id')
+      .anyOf(visitIds)
+      .toArray()
 
     const patientIds = Array.from(
       new Set(
@@ -388,11 +539,7 @@ export function usePharmacyWaitingList(
     }
 
     const firstReceiptByVisit = new Map<string, string>()
-    const allReceiptsByVisit = new Map<string, string[]>()
     for (const p of payments) {
-      const list = allReceiptsByVisit.get(p.visit_id) ?? []
-      list.push(p.receipt_number.toLowerCase())
-      allReceiptsByVisit.set(p.visit_id, list)
       if (
         (p.kind === 'payment' || p.kind === 'deposit') &&
         !firstReceiptByVisit.has(p.visit_id)
@@ -402,32 +549,28 @@ export function usePharmacyWaitingList(
     }
 
     const rows: PharmacyWaitingRow[] = []
-    for (const tot of recentTotals) {
+    for (const tot of candidateTotals) {
       const visit = visitById.get(tot.visit_id)
       if (!visit) continue
       const drugsToGive = tot.drugs_to_give ?? 0
       const patient = visit.patient_id
         ? (patientById.get(visit.patient_id) ?? null)
         : null
-      const receipts = allReceiptsByVisit.get(visit.id) ?? []
 
-      if (query) {
-        const hay = [
-          patient?.full_name ?? '',
-          patient?.patient_number ?? '',
-          visit.visit_number,
-          visit.buyer_name ?? '',
-          ...receipts,
-        ]
-          .join(' ')
-          .toLowerCase()
-        if (!hay.includes(query)) continue
-      } else {
-        // Walk-in sales appear only once paid
-        if (visit.is_walk_in && tot.balance > 0) continue
+      if (!query) {
+        if (!isWalkInVisibleInLists(visit, tot.paid, new Date(nowMs))) continue
         const isRecentEmergency =
           visit.is_emergency && visit.opened_at >= cutoff24hIso
-        if (drugsToGive <= 0 && !isRecentEmergency) continue
+        const isAdmittedActive = Boolean(
+          visit.admitted_at && !visit.discharged_at,
+        )
+        const withinSevenDays = tot.last_activity_at >= cutoff7dIso
+        if (
+          !isRecentEmergency &&
+          !(drugsToGive > 0 && (withinSevenDays || isAdmittedActive))
+        ) {
+          continue
+        }
       }
 
       rows.push({
@@ -441,7 +584,7 @@ export function usePharmacyWaitingList(
     }
 
     return rows
-  }, [normalized, valid, clinicId, query])
+  }, [normalized, valid, clinicId, query, rawQuery])
 
   return { rows: data ?? [], loading: data === undefined }
 }
@@ -478,6 +621,7 @@ export function useDispenseDetail(
       bedStays,
       services,
       staffRows,
+      paymentCount,
     ] = await Promise.all([
       visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
       db.bill_items.where('visit_id').equals(visitId).toArray(),
@@ -486,6 +630,7 @@ export function useDispenseDetail(
       db.bed_stays.where('visit_id').equals(visitId).toArray(),
       db.services.toArray(),
       db.staff.toArray(),
+      db.payments.where('visit_id').equals(visitId).count(),
     ])
 
     const productIds = Array.from(
@@ -496,7 +641,7 @@ export function useDispenseDetail(
         ...(extraKey ? extraKey.split(',').filter(Boolean) : []),
       ]),
     )
-    const [productsRaw, batches, liveByBatch, movements] =
+    const [productsRaw, batches, liveByBatch, movements, allUnits] =
       productIds.length > 0
         ? await Promise.all([
             db.products.bulkGet(productIds),
@@ -506,11 +651,23 @@ export function useDispenseDetail(
               .where('dispense_id')
               .anyOf(dispenses.map((d) => d.id))
               .toArray(),
+            db.product_units.where('product_id').anyOf(productIds).toArray(),
           ])
-        : [[], [], new Map(), []]
+        : [[], [], new Map(), [], []]
 
     const productById = new Map<string, ProductRecord>()
     for (const p of productsRaw) if (p) productById.set(p.id, p)
+
+    const unitsByProduct = new Map<string, ProductUnitRecord[]>()
+    for (const u of allUnits) {
+      if (!u.active) continue
+      const list = unitsByProduct.get(u.product_id) ?? []
+      list.push(u)
+      unitsByProduct.set(u.product_id, list)
+    }
+    for (const list of unitsByProduct.values()) {
+      list.sort((a, b) => a.size - b.size)
+    }
 
     const batchesByProduct = new Map<string, BatchStockCandidate[]>()
     for (const b of batches) {
@@ -602,9 +759,11 @@ export function useDispenseDetail(
         b.created_at.localeCompare(a.created_at),
       ),
       batchesByProduct,
+      unitsByProduct,
       movsByDispense,
       batchById,
       staffNames,
+      paymentCount,
       activeBed: activeBed
         ? {
             bed_label: activeBed.bed_label,
@@ -669,13 +828,15 @@ export interface StockCatalogProductOption {
   smallestUnit: ProductUnitRecord | null
   storeQty: number
   pharmacyQty: number
+  packSize: number
+  pharmacyBatches: BatchStockCandidate[]
 }
 
 export function useProductCatalogSearch(
   code: string,
   rawQuery: string,
   options: { includeInactive?: boolean; limit?: number } = {},
-): StockCatalogProductOption[] {
+): { items: StockCatalogProductOption[]; resolvedQuery: string } {
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized)
   const query = rawQuery.trim().toLowerCase()
@@ -683,7 +844,7 @@ export function useProductCatalogSearch(
   const limit = options.limit ?? 12
 
   const data = useLiveQuery(async () => {
-    if (!valid || !query) return []
+    if (!valid || !query) return { items: [], resolvedQuery: rawQuery }
     const db = getHospitalDb(normalized)
     const [products, units] = await Promise.all([
       db.products.toArray(),
@@ -697,9 +858,13 @@ export function useProductCatalogSearch(
           .includes(query),
       )
       .slice(0, limit)
-    if (matched.length === 0) return []
+    if (matched.length === 0) return { items: [], resolvedQuery: rawQuery }
     const matchedIds = matched.map((p) => p.id)
-    const liveByProd = await computeLiveStockByProduct(db, matchedIds)
+    const [liveByProd, liveByBatch, allBatches] = await Promise.all([
+      computeLiveStockByProduct(db, matchedIds),
+      computeLiveStockByBatch(db, matchedIds),
+      db.batches.where('product_id').anyOf(matchedIds).toArray(),
+    ])
     const unitsByProd = new Map<string, ProductUnitRecord[]>()
     for (const u of units) {
       if (!u.active) continue
@@ -707,22 +872,93 @@ export function useProductCatalogSearch(
       list.push(u)
       unitsByProd.set(u.product_id, list)
     }
-    return matched.map((product) => {
+    const batchesByProd = new Map<string, BatchRecord[]>()
+    for (const b of allBatches) {
+      const list = batchesByProd.get(b.product_id) ?? []
+      list.push(b)
+      batchesByProd.set(b.product_id, list)
+    }
+    const items = matched.map((product) => {
       const pUnits = (unitsByProd.get(product.id) ?? []).sort(
         (a, b) => a.size - b.size,
       )
       const live = liveByProd.get(product.id) ?? { store: 0, pharmacy: 0 }
+      const largestPack = pUnits.reduce((m, u) => Math.max(m, u.size), 1)
+      const pBatches: BatchStockCandidate[] = (
+        batchesByProd.get(product.id) ?? []
+      ).map((b) => ({
+        batch_id: b.id,
+        batch_number: b.batch_number,
+        expiry_date: b.expiry_date,
+        is_not_known: Boolean(b.is_not_known),
+        quantity: liveByBatch.get(b.id)?.pharmacy ?? 0,
+      }))
       return {
         product,
         units: pUnits,
         smallestUnit: pUnits.find((u) => u.size === 1) ?? pUnits[0] ?? null,
         storeQty: live.store,
         pharmacyQty: live.pharmacy,
+        packSize: largestPack,
+        pharmacyBatches: pBatches,
       }
     })
-  }, [normalized, valid, query, includeInactive, limit])
+    return { items, resolvedQuery: rawQuery }
+  }, [normalized, valid, rawQuery, query, includeInactive, limit])
 
-  return data ?? []
+  return data ?? { items: [], resolvedQuery: '' }
+}
+
+export async function findProductOptionForPharmacyByBarcode(
+  code: string,
+  clinicId: string,
+  barcode: string,
+): Promise<{
+  option: StockCatalogProductOption
+  scannedUnitId: string
+} | null> {
+  const db = getHospitalDb(normalizeHospitalCode(code))
+  const trimmed = barcode.trim()
+  if (!trimmed) return null
+  const link = await db.product_barcodes
+    .where('code')
+    .equals(trimmed)
+    .and((b) => b.clinic_id === clinicId && b.active)
+    .first()
+  if (!link) return null
+  const [product, allUnits, allBatches, liveByProd, liveByBatch] =
+    await Promise.all([
+      db.products.get(link.product_id),
+      db.product_units.where('product_id').equals(link.product_id).toArray(),
+      db.batches.where('product_id').equals(link.product_id).toArray(),
+      computeLiveStockByProduct(db, [link.product_id]),
+      computeLiveStockByBatch(db, [link.product_id]),
+    ])
+  if (!product || !product.active) return null
+  const pUnits = allUnits
+    .filter((u) => u.active)
+    .sort((a, b) => a.size - b.size)
+  const live = liveByProd.get(product.id) ?? { store: 0, pharmacy: 0 }
+  const largestPack = pUnits.reduce((m, u) => Math.max(m, u.size), 1)
+  const pBatches: BatchStockCandidate[] = allBatches.map((b) => ({
+    batch_id: b.id,
+    batch_number: b.batch_number,
+    expiry_date: b.expiry_date,
+    is_not_known: Boolean(b.is_not_known),
+    quantity: liveByBatch.get(b.id)?.pharmacy ?? 0,
+  }))
+  return {
+    option: {
+      product,
+      units: pUnits,
+      smallestUnit: pUnits.find((u) => u.size === 1) ?? pUnits[0] ?? null,
+      storeQty: live.store,
+      pharmacyQty: live.pharmacy,
+      packSize: largestPack,
+      pharmacyBatches: pBatches,
+    },
+    scannedUnitId: link.unit_id,
+  }
 }
 
 export async function findProductUnitByBarcodeForStock(
@@ -755,7 +991,20 @@ export async function findProductUnitByBarcodeForStock(
 export interface OpeningCountRowData {
   product: ProductRecord
   price: number | null
-  opened: { batch: string; expiry: string; store: number; pharmacy: number }[]
+  packSize: number | null
+  hasStoreMovements: boolean
+  hasPharmacyMovements: boolean
+  storeQty: number
+  pharmacyQty: number
+  needsCount: boolean
+  openingDocId: string | null
+  opened: {
+    batchId: string
+    batch: string
+    expiry: string
+    store: number
+    pharmacy: number
+  }[]
 }
 
 export function useOpeningCountsData(
@@ -766,21 +1015,22 @@ export function useOpeningCountsData(
   return useLiveQuery(async () => {
     if (!valid) return []
     const db = getHospitalDb(normalized)
-    const [products, units, batches, docs, movs] = await Promise.all([
+    const [products, units, batches, movs, liveByProd] = await Promise.all([
       db.products.toArray(),
       db.product_units.toArray(),
       db.batches.toArray(),
-      db.stock_documents.toArray(),
       db.stock_movements.toArray(),
+      computeLiveStockByProduct(db),
     ])
-    const openingDocIds = new Set(
-      docs.filter((d) => d.kind === 'opening').map((d) => d.id),
-    )
     const batchById = new Map(batches.map((b) => [b.id, b]))
+    const hasStoreMovByProd = new Set<string>()
+    const hasPharmMovByProd = new Set<string>()
+    const openingDocByProd = new Map<string, string>()
     const byProdBatch = new Map<
       string,
       {
         productId: string
+        batchId: string
         batch: string
         expiry: string
         store: number
@@ -788,31 +1038,39 @@ export function useOpeningCountsData(
       }
     >()
     for (const m of movs) {
-      if (
-        m.kind !== 'opening' ||
-        !m.document_id ||
-        !openingDocIds.has(m.document_id)
-      ) {
-        continue
+      if (m.location === 'store') hasStoreMovByProd.add(m.product_id)
+      else hasPharmMovByProd.add(m.product_id)
+
+      if (m.kind === 'opening') {
+        if (m.document_id && !openingDocByProd.has(m.product_id)) {
+          openingDocByProd.set(m.product_id, m.document_id)
+        }
+        const b = batchById.get(m.batch_id)
+        const key = `${m.product_id}:${m.batch_id}`
+        const cur = byProdBatch.get(key) ?? {
+          productId: m.product_id,
+          batchId: m.batch_id,
+          batch: b?.batch_number ?? '',
+          expiry: b?.expiry_date
+            ? `${b.expiry_date.slice(5, 7)}/${b.expiry_date.slice(0, 4)}`
+            : '',
+          store: 0,
+          pharmacy: 0,
+        }
+        if (m.location === 'store') cur.store += m.quantity
+        else cur.pharmacy += m.quantity
+        byProdBatch.set(key, cur)
       }
-      const b = batchById.get(m.batch_id)
-      const key = `${m.product_id}:${m.batch_id}`
-      const cur = byProdBatch.get(key) ?? {
-        productId: m.product_id,
-        batch: b?.batch_number ?? '',
-        expiry: b?.expiry_date
-          ? `${b.expiry_date.slice(5, 7)}/${b.expiry_date.slice(0, 4)}`
-          : '',
-        store: 0,
-        pharmacy: 0,
-      }
-      if (m.location === 'store') cur.store += m.quantity
-      else cur.pharmacy += m.quantity
-      byProdBatch.set(key, cur)
     }
     const openedByProduct = new Map<
       string,
-      { batch: string; expiry: string; store: number; pharmacy: number }[]
+      {
+        batchId: string
+        batch: string
+        expiry: string
+        store: number
+        pharmacy: number
+      }[]
     >()
     for (const entry of byProdBatch.values()) {
       const list = openedByProduct.get(entry.productId) ?? []
@@ -820,18 +1078,419 @@ export function useOpeningCountsData(
       openedByProduct.set(entry.productId, list)
     }
     const smallestPriceByProd = new Map<string, number | null>()
+    const packSizeByProd = new Map<string, number>()
     for (const u of units) {
-      if (u.active && u.size === 1) {
+      if (!u.active) continue
+      if (u.size === 1) {
         smallestPriceByProd.set(u.product_id, u.selling_price)
+      } else if (u.size > 1 && !packSizeByProd.has(u.product_id)) {
+        packSizeByProd.set(u.product_id, u.size)
       }
     }
     return products
       .filter((p) => p.active)
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((product) => ({
-        product,
-        price: smallestPriceByProd.get(product.id) ?? null,
-        opened: openedByProduct.get(product.id) ?? [],
-      }))
+      .map((product) => {
+        const hasStoreMovements = hasStoreMovByProd.has(product.id)
+        const hasPharmacyMovements = hasPharmMovByProd.has(product.id)
+        const live = liveByProd.get(product.id) ?? { store: 0, pharmacy: 0 }
+        return {
+          product,
+          price: smallestPriceByProd.get(product.id) ?? null,
+          packSize: packSizeByProd.get(product.id) ?? null,
+          hasStoreMovements,
+          hasPharmacyMovements,
+          storeQty: live.store,
+          pharmacyQty: live.pharmacy,
+          needsCount: !hasStoreMovements && !hasPharmacyMovements,
+          openingDocId: openingDocByProd.get(product.id) ?? null,
+          opened: openedByProduct.get(product.id) ?? [],
+        }
+      })
   }, [normalized, valid])
+}
+
+export interface StockRequestViewRow {
+  id: string
+  request: StockRequestRecord
+  askedByName: string
+  closedByName: string | null
+  lines: Array<{
+    product_id: string
+    name: string
+    unitName: string
+    quantity: number
+    storeQty: number
+    pharmacyQty: number
+  }>
+  sentLines: Array<{
+    product_id: string
+    name: string
+    quantity: number
+  }>
+}
+
+export function useStockRequests(
+  code: string,
+  options: { openOnly?: boolean; includeRecentDay?: boolean } = {},
+): StockRequestViewRow[] {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  const openOnly = Boolean(options.openOnly)
+  const includeRecentDay = options.includeRecentDay !== false
+
+  const data = useLiveQuery(async () => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const cutoffIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString()
+
+    const rawReqs = openOnly
+      ? await db.stock_requests.where('status').equals('open').toArray()
+      : await db.stock_requests.toArray()
+
+    const filtered = rawReqs.filter((r) => {
+      if (r.status === 'open') return true
+      if (openOnly) return false
+      if (!includeRecentDay) return true
+      return (r.closed_at ?? r.created_at) >= cutoffIso
+    })
+    if (filtered.length === 0) return []
+
+    filtered.sort((a, b) => b.asked_at.localeCompare(a.asked_at))
+
+    const productIds = Array.from(
+      new Set(filtered.flatMap((r) => r.lines.map((l) => l.product_id))),
+    )
+    const docIds = filtered
+      .map((r) => r.document_id)
+      .filter((x): x is string => Boolean(x))
+
+    const [productsRaw, staffRows, liveByProd, movs] = await Promise.all([
+      productIds.length > 0 ? db.products.bulkGet(productIds) : [],
+      db.staff.toArray(),
+      productIds.length > 0
+        ? computeLiveStockByProduct(db, productIds)
+        : Promise.resolve(
+            new Map<string, { store: number; pharmacy: number }>(),
+          ),
+      docIds.length > 0
+        ? db.stock_movements.where('document_id').anyOf(docIds).toArray()
+        : Promise.resolve([] as StockMovementRecord[]),
+    ])
+
+    const prodById = new Map<string, ProductRecord>()
+    for (const p of productsRaw) {
+      if (p) prodById.set(p.id, p)
+    }
+    const staffById = new Map<string, StaffRecord>(
+      staffRows.map((s) => [s.id, s]),
+    )
+    const sentByDoc = new Map<string, Map<string, number>>()
+    for (const m of movs) {
+      if (!m.document_id || m.kind !== 'transfer' || m.quantity <= 0) continue
+      const map = sentByDoc.get(m.document_id) ?? new Map<string, number>()
+      map.set(m.product_id, (map.get(m.product_id) ?? 0) + m.quantity)
+      sentByDoc.set(m.document_id, map)
+    }
+
+    return filtered.map((req) => {
+      const sentMap = req.document_id ? sentByDoc.get(req.document_id) : null
+      const sentLines = sentMap
+        ? Array.from(sentMap.entries()).map(([pid, qty]) => {
+            const p = prodById.get(pid)
+            return {
+              product_id: pid,
+              name: p
+                ? [p.name, p.strength].filter(Boolean).join(' ')
+                : pid.slice(0, 6),
+              quantity: qty,
+            }
+          })
+        : []
+      return {
+        id: req.id,
+        request: req,
+        askedByName: staffById.get(req.asked_by)?.full_name ?? '—',
+        closedByName: req.closed_by
+          ? (staffById.get(req.closed_by)?.full_name ?? '—')
+          : null,
+        lines: req.lines.map((l) => {
+          const p = prodById.get(l.product_id)
+          const live = liveByProd.get(l.product_id) ?? {
+            store: 0,
+            pharmacy: 0,
+          }
+          return {
+            product_id: l.product_id,
+            name: p
+              ? [p.name, p.strength].filter(Boolean).join(' ')
+              : l.product_id.slice(0, 6),
+            unitName: p?.smallest_unit_name ?? '',
+            quantity: l.quantity,
+            storeQty: live.store,
+            pharmacyQty: live.pharmacy,
+          }
+        }),
+        sentLines,
+      }
+    })
+  }, [normalized, valid, openOnly, includeRecentDay])
+
+  return data ?? []
+}
+
+export interface AskStoreProductOption {
+  id: string
+  product: ProductRecord
+  units: ProductUnitRecord[]
+  storeQty: number
+  pharmacyQty: number
+  outInPharmacyInStore: boolean
+}
+
+export function useAskStoreProducts(
+  code: string,
+  rawQuery: string,
+): { items: AskStoreProductOption[]; loading: boolean } {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  const query = rawQuery.trim().toLowerCase()
+
+  const data = useLiveQuery(async () => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const [products, units, liveByProd] = await Promise.all([
+      db.products.toArray(),
+      db.product_units.toArray(),
+      computeLiveStockByProduct(db),
+    ])
+    const unitsByProd = new Map<string, ProductUnitRecord[]>()
+    for (const u of units) {
+      if (!u.active) continue
+      const list = unitsByProd.get(u.product_id) ?? []
+      list.push(u)
+      unitsByProd.set(u.product_id, list)
+    }
+
+    const items: AskStoreProductOption[] = []
+    for (const p of products) {
+      if (!p.active) continue
+      if (query) {
+        const hay = `${p.name} ${p.strength ?? ''} ${p.category}`.toLowerCase()
+        if (!hay.includes(query)) continue
+      }
+      const live = liveByProd.get(p.id) ?? { store: 0, pharmacy: 0 }
+      const pUnits = (unitsByProd.get(p.id) ?? []).sort(
+        (a, b) => a.size - b.size,
+      )
+      items.push({
+        id: p.id,
+        product: p,
+        units: pUnits,
+        storeQty: live.store,
+        pharmacyQty: live.pharmacy,
+        outInPharmacyInStore: live.pharmacy <= 0 && live.store > 0,
+      })
+    }
+
+    items.sort((a, b) => {
+      if (a.outInPharmacyInStore !== b.outInPharmacyInStore) {
+        return a.outInPharmacyInStore ? -1 : 1
+      }
+      return a.product.name.localeCompare(b.product.name)
+    })
+    return items
+  }, [normalized, valid, query])
+
+  return { items: data ?? [], loading: data === undefined }
+}
+
+export interface DeliveryListRow {
+  id: string
+  doc: StockDocumentRecord
+  productCount: number
+  enteredByName: string
+  fixCount: number
+}
+
+export function useStockDeliveries(
+  code: string,
+  rawQuery: string,
+): { rows: DeliveryListRow[]; loading: boolean } {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  const query = rawQuery.trim().toLowerCase()
+
+  const data = useLiveQuery(async () => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const [docs, staffRows] = await Promise.all([
+      db.stock_documents.toArray(),
+      db.staff.toArray(),
+    ])
+    const deliveries = docs.filter((d) => d.kind === 'delivery')
+    const fixDocs = docs.filter((d) => d.kind === 'fix_delivery')
+    const fixCountByOrig = new Map<string, number>()
+    for (const fd of fixDocs) {
+      if (fd.fixes_document_id) {
+        fixCountByOrig.set(
+          fd.fixes_document_id,
+          (fixCountByOrig.get(fd.fixes_document_id) ?? 0) + 1,
+        )
+      }
+    }
+
+    const filtered = deliveries.filter((d) => {
+      if (!query) return true
+      const hay =
+        `${d.supplier ?? ''} ${d.supplier_invoice ?? ''} ${d.doc_date}`.toLowerCase()
+      return hay.includes(query)
+    })
+    if (filtered.length === 0) return []
+    filtered.sort((a, b) => {
+      const dc = b.doc_date.localeCompare(a.doc_date)
+      return dc !== 0 ? dc : b.created_at.localeCompare(a.created_at)
+    })
+
+    const docIds = filtered.map((d) => d.id)
+    const movs = await db.stock_movements
+      .where('document_id')
+      .anyOf(docIds)
+      .toArray()
+    const prodSetByDoc = new Map<string, Set<string>>()
+    for (const m of movs) {
+      if (!m.document_id) continue
+      const set = prodSetByDoc.get(m.document_id) ?? new Set<string>()
+      set.add(m.product_id)
+      prodSetByDoc.set(m.document_id, set)
+    }
+
+    const staffById = new Map<string, StaffRecord>(
+      staffRows.map((s) => [s.id, s]),
+    )
+    return filtered.map((doc) => ({
+      id: doc.id,
+      doc,
+      productCount: prodSetByDoc.get(doc.id)?.size ?? 0,
+      enteredByName: staffById.get(doc.created_by)?.full_name ?? '—',
+      fixCount: fixCountByOrig.get(doc.id) ?? 0,
+    }))
+  }, [normalized, valid, query])
+
+  return { rows: data ?? [], loading: data === undefined }
+}
+
+export interface DeliveryLineEffective {
+  key: string
+  product_id: string
+  productName: string
+  smallestUnitName: string
+  batch_id: string
+  batch_number: string | null
+  expiry_date: string | null
+  originalQty: number
+  currentQty: number
+  unit_cost: number | null
+  cost_unit_name: string | null
+  cost_unit_size: number | null
+}
+
+export function useDeliveryDetail(code: string, documentId: string) {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(documentId)
+
+  return useLiveQuery(async () => {
+    if (!valid) return null
+    const db = getHospitalDb(normalized)
+    const doc = await db.stock_documents.get(documentId)
+    if (!doc) return null
+
+    const [allDocs, staffRows] = await Promise.all([
+      db.stock_documents.toArray(),
+      db.staff.toArray(),
+    ])
+    const fixDocs = allDocs
+      .filter(
+        (d) => d.kind === 'fix_delivery' && d.fixes_document_id === doc.id,
+      )
+      .sort((a, b) => a.created_at.localeCompare(b.created_at))
+
+    const relevantDocIds = [doc.id, ...fixDocs.map((f) => f.id)]
+    const movs = await db.stock_movements
+      .where('document_id')
+      .anyOf(relevantDocIds)
+      .toArray()
+
+    const productIds = Array.from(new Set(movs.map((m) => m.product_id)))
+    const batchIds = Array.from(new Set(movs.map((m) => m.batch_id)))
+    const [productsRaw, batchesRaw] = await Promise.all([
+      productIds.length > 0 ? db.products.bulkGet(productIds) : [],
+      batchIds.length > 0 ? db.batches.bulkGet(batchIds) : [],
+    ])
+    const prodById = new Map<string, ProductRecord>()
+    for (const p of productsRaw) if (p) prodById.set(p.id, p)
+    const batchById = new Map<string, BatchRecord>()
+    for (const b of batchesRaw) if (b) batchById.set(b.id, b)
+    const staffById = new Map<string, StaffRecord>(
+      staffRows.map((s) => [s.id, s]),
+    )
+
+    const linesMap = new Map<string, DeliveryLineEffective>()
+    for (const m of movs) {
+      const key = `${m.product_id}:${m.batch_id}`
+      const p = prodById.get(m.product_id)
+      const b = batchById.get(m.batch_id)
+      const existing = linesMap.get(key) ?? {
+        key,
+        product_id: m.product_id,
+        productName: p
+          ? [p.name, p.strength].filter(Boolean).join(' ')
+          : m.product_id.slice(0, 6),
+        smallestUnitName: p?.smallest_unit_name ?? '',
+        batch_id: m.batch_id,
+        batch_number: b?.batch_number ?? null,
+        expiry_date: b?.expiry_date ?? null,
+        originalQty: 0,
+        currentQty: 0,
+        unit_cost: m.unit_cost ?? b?.unit_cost ?? null,
+        cost_unit_name: m.cost_unit_name ?? b?.cost_unit_name ?? null,
+        cost_unit_size: m.cost_unit_size ?? b?.cost_unit_size ?? null,
+      }
+      if (m.document_id === doc.id) {
+        existing.originalQty += m.quantity
+      }
+      existing.currentQty += m.quantity
+      if (m.unit_cost !== undefined && m.unit_cost !== null) {
+        existing.unit_cost = m.unit_cost
+        existing.cost_unit_name = m.cost_unit_name ?? existing.cost_unit_name
+        existing.cost_unit_size = m.cost_unit_size ?? existing.cost_unit_size
+      }
+      linesMap.set(key, existing)
+    }
+
+    const fixes = fixDocs.map((fd) => ({
+      doc: fd,
+      byName: staffById.get(fd.created_by)?.full_name ?? '—',
+      movements: movs
+        .filter((m) => m.document_id === fd.id)
+        .map((m) => {
+          const p = prodById.get(m.product_id)
+          const b = batchById.get(m.batch_id)
+          return {
+            movement: m,
+            productName: p
+              ? [p.name, p.strength].filter(Boolean).join(' ')
+              : m.product_id.slice(0, 6),
+            batchNumber: b?.batch_number ?? '—',
+          }
+        }),
+    }))
+
+    return {
+      doc,
+      enteredByName: staffById.get(doc.created_by)?.full_name ?? '—',
+      lines: Array.from(linesMap.values()),
+      fixes,
+    }
+  }, [normalized, valid, documentId])
 }

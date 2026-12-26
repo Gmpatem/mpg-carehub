@@ -384,7 +384,9 @@ test('PR3-followup 2b & 2c: second window keeps unopened pages & Connection dial
     await pageB.getByRole('link', { name: 'Patients', exact: true }).click()
     await expect(pageB.getByRole('heading', { name: 'Patients' })).toBeVisible()
     await pageB.getByRole('link', { name: 'Pharmacy', exact: true }).click()
-    await expect(pageB.getByRole('heading', { name: 'Pharmacy' })).toBeVisible()
+    await expect(
+      pageB.getByRole('heading', { name: 'Waiting for drugs' }),
+    ).toBeVisible()
     await pageB
       .getByRole('button', { name: /Offline|Online|Login needed|attention/i })
       .first()

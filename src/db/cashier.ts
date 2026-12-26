@@ -21,12 +21,20 @@ import type {
 } from '@/db/types'
 import { hospitalDayRangeUtcIso } from '@/lib/format'
 import {
+  computeBillTotalsWithRoom,
+  computeRoomCharges,
+  type RoomChargeLine,
+  type RoomChargeRule,
+} from '@/rules/admission'
+import {
   comparePaymentsOrder,
   computeCashClosingPreview,
   computeVisitSummaryRecord,
   isVisitOpenForBilling,
+  isWalkInVisibleInLists,
   type CashClosingPreview,
 } from '@/rules/cashier'
+import { pickScannedProductUnit } from '@/rules/stock'
 import { normalizePatientSearchText } from '@/rules/patients'
 
 export interface CashierTodayBillRow {
@@ -56,13 +64,18 @@ export function useCashierTodayBills(
   const result = useLiveQuery(async () => {
     if (!valid) return []
     const db = getHospitalDb(normalized)
-    const { startIso, endIso } = hospitalDayRangeUtcIso(new Date(), timeZone)
+    const now = new Date()
+    const { startIso, endIso } = hospitalDayRangeUtcIso(now, timeZone)
+    const { startIso: yesterdayStartIso } = hospitalDayRangeUtcIso(
+      new Date(now.getTime() - 86_400_000),
+      timeZone,
+    )
 
     const totalsList = await db.visit_totals
       .where('[clinic_id+last_activity_at]')
-      .between([clinicId, startIso], [clinicId, endIso], true, true)
+      .between([clinicId, yesterdayStartIso], [clinicId, endIso], true, true)
       .reverse()
-      .limit(limit)
+      .limit(limit + 50)
       .toArray()
 
     if (totalsList.length === 0) return []
@@ -114,8 +127,21 @@ export function useCashierTodayBills(
 
     const rows: CashierTodayBillRow[] = []
     for (const totals of totalsList) {
+      if (rows.length >= limit) break
       const visit = visitById.get(totals.visit_id)
       if (!visit) continue
+      const isToday = totals.last_activity_at >= startIso
+      if (!isToday) {
+        if (!(
+          visit.is_walk_in &&
+          totals.paid <= 0 &&
+          isWalkInVisibleInLists(visit, totals.paid, now, timeZone)
+        )) {
+          continue
+        }
+      } else if (!isWalkInVisibleInLists(visit, totals.paid, now, timeZone)) {
+        continue
+      }
       rows.push({
         visit_id: visit.id,
         visit,
@@ -216,7 +242,7 @@ export interface CashierSearchPatientHit {
 }
 
 export interface CashierSearchReceiptHit {
-  payment: PaymentRecord
+  payment: PaymentRecord | null
   visit: VisitRecord
   patient: PatientRecord | null
   totals: VisitTotalsRecord | null
@@ -342,6 +368,18 @@ export function useCashierSearch(
         totals: rTotalsMap.get(visit.id) ?? null,
       })
     }
+    for (const visit of matchingVisits) {
+      if (visit.clinic_id !== clinicId || seenVisitIds.has(visit.id)) continue
+      seenVisitIds.add(visit.id)
+      receipts.push({
+        payment: null,
+        visit,
+        patient: visit.patient_id
+          ? (extraPatientMap.get(visit.patient_id) ?? null)
+          : null,
+        totals: rTotalsMap.get(visit.id) ?? null,
+      })
+    }
 
     return { patients, receipts }
   }, [normalized, valid, clinicId, query, timeZone])
@@ -373,6 +411,7 @@ export interface PrintBillSnapshot {
   billItems: BillItemRecord[]
   payments: PaymentRecord[]
   totals: VisitTotalsRecord
+  roomLines: RoomChargeLine[]
   staffNames: Record<string, string>
 }
 
@@ -383,19 +422,67 @@ export async function readBillSnapshotForPrint(
   const db = getHospitalDb(normalizeHospitalCode(code))
   const visit = await db.visits.get(visitId)
   if (!visit) return null
-  const [patient, billItems, payments, cachedTotals] = await Promise.all([
-    visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
-    db.bill_items.where('visit_id').equals(visitId).toArray(),
-    db.payments.where('visit_id').equals(visitId).toArray(),
-    db.visit_totals.get(visitId),
-  ])
+  const isCurrentlyAdmitted = Boolean(visit.admitted_at && !visit.discharged_at)
+  const [patient, billItems, payments, cachedTotals, clinic, bedStays] =
+    await Promise.all([
+      visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
+      db.bill_items.where('visit_id').equals(visitId).toArray(),
+      db.payments.where('visit_id').equals(visitId).toArray(),
+      db.visit_totals.get(visitId),
+      isCurrentlyAdmitted ? db.clinics.get(visit.clinic_id) : undefined,
+      isCurrentlyAdmitted
+        ? db.bed_stays.where('visit_id').equals(visitId).toArray()
+        : Promise.resolve([]),
+    ])
   billItems.sort((a, b) => a.created_at.localeCompare(b.created_at))
   payments.sort(comparePaymentsOrder)
-  const totals: VisitTotalsRecord = cachedTotals ?? {
+
+  let roomLines: RoomChargeLine[] = []
+  let roomSoFarTotal = 0
+  if (isCurrentlyAdmitted && visit.admitted_at && bedStays.length > 0) {
+    const roomServiceIds = Array.from(
+      new Set(bedStays.map((s) => s.room_service_id)),
+    )
+    const roomServices =
+      roomServiceIds.length > 0 ? await db.services.bulkGet(roomServiceIds) : []
+    const roomNameById = new Map<string, string>()
+    for (const svc of roomServices) {
+      if (svc) roomNameById.set(svc.id, svc.name)
+    }
+    const charges = computeRoomCharges({
+      admittedAt: visit.admitted_at,
+      leavingAt: new Date().toISOString(),
+      rule: (visit.room_charge_rule ??
+        clinic?.room_charge_rule ??
+        'per_night') as RoomChargeRule,
+      timeZone: clinic?.time_zone,
+      bedStays: bedStays.map((s) => ({
+        ...s,
+        room_name: roomNameById.get(s.room_service_id) ?? '',
+      })),
+    })
+    roomLines = charges.lines
+    roomSoFarTotal = charges.totalAmount
+  }
+
+  const baseTotals: VisitTotalsRecord = cachedTotals ?? {
     ...computeVisitSummaryRecord(visit, billItems, payments),
     clinic_id: visit.clinic_id,
     patient_id: visit.patient_id,
   }
+  const combined = computeBillTotalsWithRoom({
+    savedTotal: baseTotals.total,
+    paid: baseTotals.paid,
+    roomSoFarTotal,
+  })
+  const totals: VisitTotalsRecord = {
+    ...baseTotals,
+    total: combined.total,
+    paid: combined.paid,
+    balance: combined.balance,
+    status: combined.status,
+  }
+
   const staffIds = Array.from(
     new Set([
       visit.created_by,
@@ -414,6 +501,7 @@ export async function readBillSnapshotForPrint(
     billItems,
     payments,
     totals,
+    roomLines,
     staffNames,
   }
 }
@@ -436,6 +524,7 @@ export interface BillDetailData {
   visitPending: boolean
   visitRejected: boolean
   deviceNumbers: Record<string, number>
+  dispensedBatchesByItemId: Record<string, string>
 }
 
 export interface PendingBillPatientInfo {
@@ -520,6 +609,7 @@ export function useBillDetail(
         visitPending: false,
         visitRejected: false,
         deviceNumbers: {},
+        dispensedBatchesByItemId: {},
       }
     }
 
@@ -624,6 +714,38 @@ export function useBillDetail(
       if (d) deviceNumbers[d.id] = d.device_number
     }
 
+    const dispensedBatchesByItemId: Record<string, string> = {}
+    const dispenseIds = dispenses
+      .filter((d) => d.kind === 'dispense')
+      .map((d) => d.id)
+    if (dispenseIds.length > 0) {
+      const movs = await db.stock_movements
+        .where('dispense_id')
+        .anyOf(dispenseIds)
+        .toArray()
+      const batchIds = Array.from(new Set(movs.map((m) => m.batch_id)))
+      const batchRows =
+        batchIds.length > 0 ? await db.batches.bulkGet(batchIds) : []
+      const batchNameById = new Map<string, string>()
+      for (const b of batchRows) {
+        if (b?.batch_number) batchNameById.set(b.id, b.batch_number)
+      }
+      const dispenseById = new Map(dispenses.map((d) => [d.id, d]))
+      const labelsByItem = new Map<string, Set<string>>()
+      for (const m of movs) {
+        if (m.kind !== 'dispense' || !m.dispense_id) continue
+        const disp = dispenseById.get(m.dispense_id)
+        const bName = batchNameById.get(m.batch_id)
+        if (!disp || !bName) continue
+        const set = labelsByItem.get(disp.bill_item_id) ?? new Set<string>()
+        set.add(bName)
+        labelsByItem.set(disp.bill_item_id, set)
+      }
+      for (const [itemId, set] of labelsByItem) {
+        dispensedBatchesByItemId[itemId] = Array.from(set).join(', ')
+      }
+    }
+
     return {
       visit,
       patient: patient ?? null,
@@ -642,6 +764,7 @@ export function useBillDetail(
       visitPending,
       visitRejected,
       deviceNumbers,
+      dispensedBatchesByItemId,
     }
   }, [normalized, valid, clinicId, visitId])
 
@@ -661,6 +784,8 @@ export interface CatalogBillItemOption {
   pharmacyStockSmallest: number | null
   smallestUnitName: string
   category: string
+  unitId?: string
+  units?: ProductUnitRecord[]
 }
 
 export function useCatalogSearchForBill(
@@ -668,15 +793,18 @@ export function useCatalogSearchForBill(
   clinicId: string,
   rawQuery: string,
   options: { onlyProducts?: boolean; limit?: number } = {},
-): CatalogBillItemOption[] {
+): { options: CatalogBillItemOption[]; resolvedQuery: string } {
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
   const queryNorm = normalizePatientSearchText(rawQuery)
   const limit = options.limit ?? 30
   const onlyProducts = Boolean(options.onlyProducts)
 
-  const result = useLiveQuery(async (): Promise<CatalogBillItemOption[]> => {
-    if (!valid) return []
+  const result = useLiveQuery(async (): Promise<{
+    options: CatalogBillItemOption[]
+    resolvedQuery: string
+  }> => {
+    if (!valid) return { options: [], resolvedQuery: rawQuery }
     const db = getHospitalDb(normalized)
     const out: CatalogBillItemOption[] = []
 
@@ -761,15 +889,17 @@ export function useCatalogSearchForBill(
             pharmacyStockSmallest: stockQty,
             smallestUnitName: p.smallest_unit_name,
             category: p.category,
+            unitId: u.id,
+            units: pUnits,
           })
         }
       }
     }
 
-    return out.slice(0, limit)
-  }, [normalized, valid, clinicId, queryNorm, onlyProducts, limit])
+    return { options: out.slice(0, limit), resolvedQuery: rawQuery }
+  }, [normalized, valid, clinicId, rawQuery, queryNorm, onlyProducts, limit])
 
-  return result ?? []
+  return result ?? { options: [], resolvedQuery: '' }
 }
 
 export async function findProductOptionByBarcode(
@@ -790,12 +920,15 @@ export async function findProductOptionByBarcode(
     .first()
   if (!link) return null
 
-  const [product, unit, liveByProduct] = await Promise.all([
+  const [product, allUnits, liveByProduct] = await Promise.all([
     db.products.get(link.product_id),
-    db.product_units.get(link.unit_id),
+    db.product_units.where('product_id').equals(link.product_id).toArray(),
     computeLiveStockByProduct(db, [link.product_id]),
   ])
-  if (!product || !unit) return null
+  if (!product) return null
+  const activeUnits = allUnits.filter((u) => u.active)
+  const unit = pickScannedProductUnit(activeUnits, link.unit_id)
+  if (!unit) return null
   const stockQty = liveByProduct.get(link.product_id)?.pharmacy ?? 0
   const baseName = [product.name, product.strength].filter(Boolean).join(' ')
   return {
@@ -811,6 +944,8 @@ export async function findProductOptionByBarcode(
     pharmacyStockSmallest: stockQty,
     smallestUnitName: product.smallest_unit_name,
     category: product.category,
+    unitId: unit.id,
+    units: [...activeUnits].sort((a, b) => a.size - b.size),
   }
 }
 
@@ -875,4 +1010,78 @@ export function useCashClosingData(
   }, [normalized, valid, clinicId, staffId, deviceId, methodsKey])
 
   return { data: result ?? null, loading: valid && result === undefined }
+}
+
+export interface CashierRecentClosingRow {
+  id: string
+  closing: CashClosingRecord
+  effectiveHandover: import('@/db/types').CashHandoverRecord | null
+  receivedByName: string | null
+  waitingHandover: boolean
+  beforeHandoverStart: boolean
+}
+
+export function useCashierRecentClosings(
+  code: string,
+  clinic: import('@/db/types').ClinicRecord | undefined,
+  staffId: string | null | undefined,
+  limit = 10,
+): CashierRecentClosingRow[] {
+  const normalized = normalizeHospitalCode(code)
+  const clinicId = clinic?.id ?? ''
+  const valid =
+    isValidHospitalCode(normalized) && Boolean(clinicId) && Boolean(staffId)
+
+  const rows = useLiveQuery(async () => {
+    if (!valid || !staffId || !clinic) return []
+    const db = getHospitalDb(normalized)
+    const [closings, handovers, staffList] = await Promise.all([
+      db.cash_closings
+        .where('clinic_id')
+        .equals(clinicId)
+        .and((c) => c.cashier_id === staffId)
+        .toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    closings.sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    const recent = closings.slice(0, limit)
+    const byClosing = new Map<
+      string,
+      import('@/db/types').CashHandoverRecord[]
+    >()
+    for (const h of handovers) {
+      const list = byClosing.get(h.closing_id) ?? []
+      list.push(h)
+      byClosing.set(h.closing_id, list)
+    }
+    const staffNames = new Map(staffList.map((s) => [s.id, s.full_name]))
+    const { resolveEffectiveHandover, isClosingWaitingHandover } =
+      await import('@/rules/reports')
+    return recent.map((c) => {
+      const hs = byClosing.get(c.id) ?? []
+      const eff = resolveEffectiveHandover(hs)
+      const beforeStart = Boolean(
+        clinic.cash_handover_from && c.closed_at < clinic.cash_handover_from,
+      )
+      return {
+        id: c.id,
+        closing: c,
+        effectiveHandover: eff,
+        receivedByName: eff ? (staffNames.get(eff.received_by) ?? '—') : null,
+        waitingHandover: isClosingWaitingHandover(c, clinic, hs),
+        beforeHandoverStart: beforeStart,
+      }
+    })
+  }, [
+    normalized,
+    valid,
+    clinicId,
+    staffId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+    limit,
+  ])
+
+  return rows ?? []
 }

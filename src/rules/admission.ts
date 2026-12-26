@@ -182,3 +182,29 @@ export function computeRoomCharges(input: {
 
   return { unitName, totalUnits, totalAmount, lines }
 }
+
+export function computeBillTotalsWithRoom(input: {
+  savedTotal: number
+  paid: number
+  draftTotal?: number
+  roomSoFarTotal?: number
+}): {
+  total: number
+  paid: number
+  balance: number
+  status: 'credit' | 'paid' | 'part_paid' | 'unpaid'
+} {
+  const total =
+    input.savedTotal + (input.draftTotal ?? 0) + (input.roomSoFarTotal ?? 0)
+  const paid = input.paid
+  const balance = total - paid
+  const status =
+    balance < 0
+      ? 'credit'
+      : balance === 0
+        ? 'paid'
+        : paid > 0
+          ? 'part_paid'
+          : 'unpaid'
+  return { total, paid, balance, status }
+}

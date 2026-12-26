@@ -36,6 +36,8 @@ export interface DataTableProps<T extends { id: string }> {
   showMoreLabel?: string
   /** Empty state rendered inside when rows is empty. */
   empty?: React.ReactNode
+  /** Tighter horizontal cell padding for wide inline-entry tables. */
+  compact?: boolean
   className?: string
 }
 
@@ -43,6 +45,7 @@ interface MemoRowProps<T extends { id: string }> {
   row: T
   columns: readonly DataTableColumn<T>[]
   highlighted: boolean
+  compact?: boolean
   onRowOpen?: (row: T) => void
 }
 
@@ -50,6 +53,7 @@ function RowInner<T extends { id: string }>({
   row,
   columns,
   highlighted,
+  compact,
   onRowOpen,
 }: MemoRowProps<T>) {
   return (
@@ -69,6 +73,7 @@ function RowInner<T extends { id: string }>({
           <TableCell
             key={col.key}
             className={cn(
+              compact && 'px-2',
               isFirst && 'font-semibold',
               col.align === 'right' && 'text-right tabular-nums',
               col.align === 'center' && 'text-center',
@@ -114,6 +119,7 @@ const MemoTableRow = memo(RowInner, (prev, next) => {
   return (
     prev.columns === next.columns &&
     prev.highlighted === next.highlighted &&
+    prev.compact === next.compact &&
     prev.onRowOpen === next.onRowOpen &&
     shallowEqualRow(
       prev.row as Record<string, unknown>,
@@ -131,6 +137,7 @@ function DataTableInner<T extends { id: string }>({
   pageSize = 50,
   showMoreLabel,
   empty,
+  compact,
   className,
 }: DataTableProps<T>) {
   const [limit, setLimit] = useState(pageSize)
@@ -157,6 +164,7 @@ function DataTableInner<T extends { id: string }>({
               <TableHead
                 key={col.key}
                 className={cn(
+                  compact && 'px-2',
                   col.align === 'right' && 'text-right',
                   col.align === 'center' && 'text-center',
                   col.hideOnCompact && 'hidden lg:table-cell',
@@ -174,6 +182,7 @@ function DataTableInner<T extends { id: string }>({
               row={row}
               columns={columns}
               highlighted={highlightedIds?.has(row.id) ?? false}
+              compact={compact}
               onRowOpen={onRowOpen}
             />
           ))}
@@ -185,6 +194,7 @@ function DataTableInner<T extends { id: string }>({
                 <TableCell
                   key={col.key}
                   className={cn(
+                    compact && 'px-2',
                     'font-bold',
                     col.align === 'right' && 'text-right tabular-nums',
                     col.align === 'center' && 'text-center',

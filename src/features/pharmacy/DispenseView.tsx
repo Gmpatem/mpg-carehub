@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router'
 import { CountIsLowerDialog } from '@/components/shared/CountIsLowerDialog'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
@@ -23,6 +28,13 @@ import {
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Dialog,
   DialogContent,
   DialogFooter,
@@ -39,7 +51,7 @@ import {
   useProductCatalogSearch,
   type StockCatalogProductOption,
 } from '@/db/stock'
-import type { DispenseRecord } from '@/db/types'
+import type { DispenseRecord, ProductUnitRecord } from '@/db/types'
 import { TakeBackDialog } from '@/features/pharmacy/TakeBackDialog'
 import {
   dateTimeInputPartsInTimeZone,
@@ -54,15 +66,22 @@ import {
   formatDispenseQuantityLabel,
   formatExpiryMonthYear,
   isExpirySoon,
+  pickScannedProductUnit,
   selectBatchesForOutflow,
 } from '@/rules/stock'
+import { isUnpaidWalkIn } from '@/rules/cashier'
+import { ageFromBirthDate } from '@/rules/patients'
+import { roleAllowsAction } from '@/rules/permissions'
+import { cancelBillItemOp } from '@/sync/cashierOps'
 import { enqueueAndApplyOp } from '@/sync/localApply'
+import { useSyncSnapshot } from '@/sync/receiver'
 import { recordDispenseOp, recordDispenseReturnOp } from '@/sync/stockApply'
 
 interface PharmacyOutletContext {
   activeStaffId?: string
   activeStaffName?: string
   activeStaffUsername?: string
+  activeStaffRoles?: readonly string[]
   activeDeviceId?: string
 }
 
@@ -70,9 +89,12 @@ interface AddedDrugDraft {
   itemId: string
   productId: string
   name: string
+  unitId?: string
   unitName: string
   unitSize: number
   unitPrice: number | null
+  smallestUnitName?: string
+  units?: ProductUnitRecord[]
   quantity: number
 }
 
@@ -82,9 +104,12 @@ interface DispenseTableRow {
   productId: string
   name: string
   leftSmallest: number
+  unitId?: string
   unitName: string
   unitSize: number
+  unitPrice: number | null
   smallestUnitName: string
+  draftQuantity?: number
   giveNow: number
   batchText: string
   expiryText: string
@@ -103,6 +128,7 @@ export function DispenseView() {
   const { t, i18n } = useTranslation(['pharmacy', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
+  const location = useLocation()
   const outletCtx = useOutletContext<PharmacyOutletContext | undefined>()
   const clinic = useHospitalRecord(normalizedCode)
   const clinicId = clinic?.id ?? ''
@@ -150,19 +176,37 @@ export function DispenseView() {
   const draftScreen = `dispense:${visitId}`
 
   const [giveOverrides, setGiveOverrides] = useState<Record<string, number>>({})
+  const [batchOverrides, setBatchOverrides] = useState<Record<string, string>>(
+    {},
+  )
   const [checkedCounts, setCheckedCounts] = useState<Record<string, number>>({})
   const [anyScanUsed, setAnyScanUsed] = useState(false)
   const [drugQuery, setDrugQuery] = useState('')
-  const [givenDate, setGivenDate] = useState('')
-  const [givenTime, setGivenTime] = useState('')
+  const [givenDateOverride, setGivenDateOverride] = useState<string | null>(
+    null,
+  )
+  const [givenTimeOverride, setGivenTimeOverride] = useState<string | null>(
+    null,
+  )
   const [countLowerOpen, setCountLowerOpen] = useState(false)
   const [notScannedOpen, setNotScannedOpen] = useState(false)
   const [returnTarget, setReturnTarget] = useState<DispenseRecord | null>(null)
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null)
   const [unknownSearch, setUnknownSearch] = useState('')
+  const [cancelTarget, setCancelTarget] = useState<{
+    id: string
+    name: string
+  } | null>(null)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelError, setCancelError] = useState('')
+  const syncSnap = useSyncSnapshot(normalizedCode)
+  const staffRoles = outletCtx?.activeStaffRoles ?? []
+  const canCancelOnDispense =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'bill.cancel_item')
   const { submitting, runLocked } = useSubmitLock()
 
   const draftLoadedRef = useRef('')
+  const newListLoadedRef = useRef(false)
   useEffect(() => {
     if (
       !staffId ||
@@ -178,6 +222,19 @@ export function DispenseView() {
     })
   }, [normalizedCode, staffId, visitId, draftScreen])
 
+  useEffect(() => {
+    if (newListLoadedRef.current) return
+    const forwarded = (
+      location.state as { newListItems?: AddedDrugDraft[] } | null
+    )?.newListItems
+    if (!forwarded || forwarded.length === 0) return
+    newListLoadedRef.current = true
+    setAddedDrugs((prev) => {
+      const existing = new Set(prev.map((d) => d.itemId))
+      return [...prev, ...forwarded.filter((f) => !existing.has(f.itemId))]
+    })
+  }, [location.state])
+
   const persistAddedDraft = useCallback(
     (next: AddedDrugDraft[]) => {
       if (!staffId || !visitId) return
@@ -192,58 +249,87 @@ export function DispenseView() {
     [normalizedCode, staffId, visitId, draftScreen],
   )
 
-  useEffect(() => {
-    if (!givenDate) {
-      const parts = dateTimeInputPartsInTimeZone(new Date(), timeZone)
-      setGivenDate(parts.date)
-      setGivenTime(parts.time)
-    }
-  }, [givenDate, timeZone])
+  const defaultGivenParts = useMemo(
+    () =>
+      timeZone
+        ? dateTimeInputPartsInTimeZone(new Date(), timeZone)
+        : { date: '', time: '' },
+    [timeZone],
+  )
+  const givenDate = givenDateOverride ?? defaultGivenParts.date
+  const givenTime = givenTimeOverride ?? defaultGivenParts.time
 
-  const drugCatalog = useProductCatalogSearch(normalizedCode, drugQuery, {
-    limit: 12,
-  })
-  const unknownCatalog = useProductCatalogSearch(
+  const { items: drugCatalog, resolvedQuery: drugResolvedQuery } =
+    useProductCatalogSearch(normalizedCode, drugQuery, {
+      limit: 12,
+    })
+  const { items: unknownCatalog } = useProductCatalogSearch(
     normalizedCode,
     unknownSearch,
     { limit: 10 },
   )
 
   const addNewDrugOption = useCallback(
-    (opt: StockCatalogProductOption) => {
-      const smallest = opt.smallestUnit ?? opt.units[0]
-      if (!smallest) return
+    (
+      opt: StockCatalogProductOption,
+      opts?: { scannedUnitId?: string; fromScan?: boolean },
+    ) => {
+      const chosen = opts?.fromScan
+        ? pickScannedProductUnit(opt.units, opts.scannedUnitId)
+        : (opt.smallestUnit ?? opt.units[0])
+      if (!chosen) return
       const label = [opt.product.name, opt.product.strength]
         .filter(Boolean)
         .join(' ')
-      setAddedDrugs((prev) => {
-        const existingIdx = prev.findIndex(
-          (d) => d.productId === opt.product.id && d.unitName === smallest.name,
-        )
-        let next: AddedDrugDraft[]
-        if (existingIdx >= 0) {
-          next = prev.map((d, i) =>
-            i === existingIdx ? { ...d, quantity: d.quantity + 1 } : d,
+      const sortedUnits = [...opt.units].sort((a, b) => a.size - b.size)
+      const existing = addedDrugs.find((d) => d.productId === opt.product.id)
+      const targetItemId = existing ? existing.itemId : crypto.randomUUID()
+      const next = existing
+        ? addedDrugs.map((d) =>
+            d.itemId === existing.itemId
+              ? { ...d, quantity: d.quantity + 1 }
+              : d,
           )
-        } else {
-          next = [
-            ...prev,
+        : [
+            ...addedDrugs,
             {
-              itemId: crypto.randomUUID(),
+              itemId: targetItemId,
               productId: opt.product.id,
               name: label,
-              unitName: smallest.name,
-              unitSize: smallest.size,
-              unitPrice: smallest.selling_price,
+              unitId: chosen.id,
+              unitName: chosen.name,
+              unitSize: chosen.size,
+              unitPrice: chosen.selling_price,
+              smallestUnitName: opt.product.smallest_unit_name,
+              units: sortedUnits,
               quantity: 1,
             },
           ]
-        }
-        persistAddedDraft(next)
-        return next
-      })
+      setAddedDrugs(next)
+      persistAddedDraft(next)
+      if (opts?.fromScan) {
+        const scannedStep = Math.max(
+          1,
+          existing ? existing.unitSize : chosen.size,
+        )
+        setCheckedCounts((prev) => ({
+          ...prev,
+          [targetItemId]: (prev[targetItemId] ?? 0) + scannedStep,
+        }))
+        const toastTitle = existing
+          ? t('pharmacy:newList.scanRaised', {
+              name: label,
+              qty: existing.quantity + 1,
+            })
+          : chosen.size === 1
+            ? t('pharmacy:newList.scanAddedPiece', { name: label })
+            : t('pharmacy:newList.scanAddedUnit', {
+                name: `${label}, ${chosen.name}`,
+              })
+        appFeedback.showScan({ kind: 'ok', title: toastTitle })
+      }
     },
-    [persistAddedDraft],
+    [addedDrugs, persistAddedDraft, t],
   )
 
   const visit = detail?.visit ?? null
@@ -259,8 +345,20 @@ export function DispenseView() {
   const paidAmount = detail?.totals?.paid ?? 0
   const balanceAmount = totalAmount - paidAmount
   const isUnpaid = balanceAmount > 0
+  const isWalkInUnpaid = Boolean(
+    visit &&
+    (isUnpaidWalkIn(visit, paidAmount) || (visit.is_walk_in && isUnpaid)),
+  )
+  const isWalkInBlockedOnline = isWalkInUnpaid && syncSnap.online
+  const isWalkInWarnOffline = isWalkInUnpaid && !syncSnap.online
+  const billHasNoPayments = (detail?.paymentCount ?? 0) === 0
   const isBlocked =
-    isUnpaid && !isEmergency && !isAdmitted && unpaidSetting === 'block'
+    isWalkInBlockedOnline ||
+    (isUnpaid &&
+      !isWalkInUnpaid &&
+      !isEmergency &&
+      !isAdmitted &&
+      unpaidSetting === 'block')
 
   const rows = useMemo<DispenseTableRow[]>(() => {
     if (!detail || !clinicId) return []
@@ -277,22 +375,63 @@ export function DispenseView() {
           : dItem.leftSmallest
       const candidates =
         detail.batchesByProduct.get(dItem.item.product_id) ?? []
+      const pickedBatchId = batchOverrides[dItem.item.id]
       const sel = selectBatchesForOutflow(
         candidates,
         Math.max(1, giveNow),
         todayIso,
         computeNotKnownBatchId(clinicId, dItem.item.product_id),
       )
-      const firstAlloc = sel.allocations[0]
-      const batchText = sel.noneInDate
-        ? t('pharmacy:dispense.noneInDate')
-        : sel.allocations
-            .map((a) =>
-              a.is_not_known
-                ? t('pharmacy:dispense.notKnown')
-                : a.batch_number || '—',
+      // Item 14: if the pharmacist picked a specific unexpired batch, take from it first
+      let effectiveAllocations = sel.allocations
+      if (pickedBatchId) {
+        const picked = candidates.find((b) => b.batch_id === pickedBatchId)
+        if (
+          picked &&
+          !picked.is_not_known &&
+          (!picked.expiry_date || picked.expiry_date >= todayIso)
+        ) {
+          const need = Math.max(1, giveNow)
+          const takePicked = Math.min(Math.max(0, picked.quantity), need)
+          const remainder = need - takePicked
+          const nextAllocs = []
+          if (takePicked > 0) {
+            nextAllocs.push({
+              batch_id: picked.batch_id,
+              batch_number: picked.batch_number,
+              expiry_date: picked.expiry_date,
+              is_not_known: false,
+              quantity: takePicked,
+            })
+          }
+          if (remainder > 0) {
+            const others = candidates.filter(
+              (b) => b.batch_id !== pickedBatchId,
             )
-            .join(', ')
+            const restSel = selectBatchesForOutflow(
+              others,
+              remainder,
+              todayIso,
+              computeNotKnownBatchId(clinicId, dItem.item.product_id),
+            )
+            nextAllocs.push(...restSel.allocations)
+          }
+          if (nextAllocs.length > 0) {
+            effectiveAllocations = nextAllocs
+          }
+        }
+      }
+      const firstAlloc = effectiveAllocations[0]
+      const batchText =
+        sel.noneInDate && !pickedBatchId
+          ? t('pharmacy:dispense.noneInDate')
+          : effectiveAllocations
+              .map((a) =>
+                a.is_not_known
+                  ? t('pharmacy:dispense.notKnown')
+                  : a.batch_number || '—',
+              )
+              .join(', ')
       const expiryText =
         firstAlloc && !firstAlloc.is_not_known
           ? formatExpiryMonthYear(firstAlloc.expiry_date)
@@ -310,6 +449,7 @@ export function DispenseView() {
         leftSmallest: dItem.leftSmallest,
         unitName: dItem.item.unit_name,
         unitSize: dItem.item.unit_size,
+        unitPrice: dItem.item.unit_price,
         smallestUnitName:
           dItem.product?.smallest_unit_name ?? dItem.item.unit_name,
         giveNow,
@@ -321,7 +461,7 @@ export function DispenseView() {
         shortfall: giveNow > 0 ? sel.shortfall : 0,
         availableInDate: sel.availableInDate,
         checkedCount: checkedCounts[dItem.item.id] ?? 0,
-        allocations: sel.allocations,
+        allocations: effectiveAllocations,
       })
     }
 
@@ -341,9 +481,12 @@ export function DispenseView() {
         productId: draft.productId,
         name: draft.name,
         leftSmallest: smallestQty,
+        unitId: draft.unitId,
         unitName: draft.unitName,
         unitSize: draft.unitSize,
-        smallestUnitName: draft.unitName,
+        unitPrice: draft.unitPrice,
+        smallestUnitName: draft.smallestUnitName ?? draft.unitName,
+        draftQuantity: draft.quantity,
         giveNow: smallestQty,
         batchText: sel.noneInDate
           ? t('pharmacy:dispense.noneInDate')
@@ -376,6 +519,7 @@ export function DispenseView() {
     detail,
     clinicId,
     giveOverrides,
+    batchOverrides,
     addedDrugs,
     checkedCounts,
     todayIso,
@@ -415,6 +559,34 @@ export function DispenseView() {
             }
             const matchingRow = rows.find((r) => r.productId === hit.product.id)
             if (matchingRow) {
+              // Item 15: GS1 square code selects its batch if known in pharmacy; expired batch refuses with red scan result
+              if (event.batchNumber) {
+                const targetBatchNum = event.batchNumber.trim().toUpperCase()
+                const candidates =
+                  detail.batchesByProduct.get(matchingRow.productId) ?? []
+                const foundBatch = candidates.find(
+                  (b) =>
+                    !b.is_not_known &&
+                    (b.batch_number ?? '').trim().toUpperCase() ===
+                      targetBatchNum,
+                )
+                if (foundBatch) {
+                  if (
+                    foundBatch.expiry_date &&
+                    foundBatch.expiry_date < todayIso
+                  ) {
+                    appFeedback.showScan({
+                      kind: 'bad',
+                      title: `${matchingRow.name} (${targetBatchNum}) — ${t('pharmacy:dispense.expiredTag')}`,
+                    })
+                    return
+                  }
+                  setBatchOverrides((prev) => ({
+                    ...prev,
+                    [matchingRow.id]: foundBatch.batch_id,
+                  }))
+                }
+              }
               setAnyScanUsed(true)
               const step = Math.max(1, hit.unit.size)
               const current = checkedCounts[matchingRow.id] ?? 0
@@ -448,19 +620,23 @@ export function DispenseView() {
             }
             if (canAddDrugs) {
               setAnyScanUsed(true)
-              addNewDrugOption({
-                product: hit.product,
-                units: hit.units,
-                smallestUnit: hit.unit,
-                storeQty: 0,
-                pharmacyQty: 0,
-              })
-              appFeedback.showScan({
-                kind: 'ok',
-                title: t('pharmacy:dispense.scanAdded', {
-                  name: hit.product.name,
-                }),
-              })
+              const sortedUnits = [...hit.units].sort((a, b) => a.size - b.size)
+              addNewDrugOption(
+                {
+                  product: hit.product,
+                  units: sortedUnits,
+                  smallestUnit:
+                    sortedUnits.find((u) => u.size === 1) ?? sortedUnits[0],
+                  storeQty: 0,
+                  pharmacyQty: 0,
+                  packSize: sortedUnits.reduce(
+                    (m, u) => Math.max(m, u.size),
+                    1,
+                  ),
+                  pharmacyBatches: [],
+                },
+                { scannedUnitId: hit.unit.id, fromScan: true },
+              )
               return
             }
             appFeedback.showScan({
@@ -489,8 +665,10 @@ export function DispenseView() {
     if (!clinicId || !detail || activeRowsToGive.length === 0 || isBlocked)
       return
     void runLocked(async () => {
+      const userEditedGivenAt =
+        givenDateOverride !== null || givenTimeOverride !== null
       const givenAtIso =
-        canAddDrugs && givenDate && givenTime
+        canAddDrugs && userEditedGivenAt && givenDate && givenTime
           ? (localHospitalDateTimeToIso(givenDate, givenTime, timeZone) ??
             new Date().toISOString())
           : new Date().toISOString()
@@ -574,6 +752,8 @@ export function DispenseView() {
     isBlocked,
     runLocked,
     canAddDrugs,
+    givenDateOverride,
+    givenTimeOverride,
     givenDate,
     givenTime,
     timeZone,
@@ -637,7 +817,7 @@ export function DispenseView() {
         key: 'drug',
         header: t('pharmacy:dispense.columns.drug'),
         render: (row) => (
-          <div className="flex flex-col gap-0.5">
+          <div className="flex max-w-44 min-w-0 flex-col gap-0.5">
             <div className="flex flex-wrap items-center gap-2">
               <BodyText weight="semibold">{row.name}</BodyText>
               {row.isNew ? (
@@ -655,6 +835,99 @@ export function DispenseView() {
                 />
               ) : null}
             </div>
+            {row.isNew ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {(() => {
+                  const unitOptions =
+                    detail?.unitsByProduct.get(row.productId) ??
+                    addedDrugs.find((d) => d.itemId === row.id)?.units ??
+                    []
+                  if (unitOptions.length <= 1) {
+                    return <HelpText>{row.unitName}</HelpText>
+                  }
+                  const activeUnitId =
+                    row.unitId ??
+                    unitOptions.find(
+                      (u) => u.name === row.unitName && u.size === row.unitSize,
+                    )?.id ??
+                    unitOptions[0].id
+                  return (
+                    <Select
+                      value={activeUnitId}
+                      onValueChange={(nextUnitId) => {
+                        const unit = unitOptions.find(
+                          (u) => u.id === nextUnitId,
+                        )
+                        if (!unit) return
+                        const curDraft = addedDrugs.find(
+                          (d) => d.itemId === row.id,
+                        )
+                        setAddedDrugs((prev) => {
+                          const updated = prev.map((d) =>
+                            d.itemId === row.id
+                              ? {
+                                  ...d,
+                                  unitId: unit.id,
+                                  unitName: unit.name,
+                                  unitSize: unit.size,
+                                  unitPrice: unit.selling_price,
+                                }
+                              : d,
+                          )
+                          persistAddedDraft(updated)
+                          return updated
+                        })
+                        if (
+                          curDraft &&
+                          (checkedCounts[row.id] ?? 0) >=
+                            curDraft.quantity * Math.max(1, curDraft.unitSize)
+                        ) {
+                          setCheckedCounts((prev) => ({
+                            ...prev,
+                            [row.id]:
+                              curDraft.quantity * Math.max(1, unit.size),
+                          }))
+                        }
+                      }}
+                    >
+                      <SelectTrigger
+                        size="sm"
+                        className="max-w-32 [&>span]:truncate"
+                        aria-label={`${row.name} ${t('pharmacy:newList.columns.unit')}`}
+                      >
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {unitOptions.map((u) => (
+                          <SelectItem key={u.id} value={u.id}>
+                            {u.size > 1 &&
+                            !new RegExp(`\\b${u.size}\\b`).test(u.name)
+                              ? `${u.name} (${u.size})`
+                              : u.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )
+                })()}
+                {row.unitPrice === null ? (
+                  <Status
+                    tone="warn"
+                    label={t('pharmacy:newList.priceNeeded')}
+                  />
+                ) : (
+                  <HelpText>
+                    <Money
+                      amount={row.unitPrice * (row.draftQuantity ?? 1)}
+                      currency={currency}
+                      locale={lang}
+                    />
+                  </HelpText>
+                )}
+              </div>
+            ) : row.unitPrice === null ? (
+              <Status tone="warn" label={t('pharmacy:newList.priceNeeded')} />
+            ) : null}
             {row.skippedExpired ? (
               <ToneText tone="warn">
                 {t('pharmacy:dispense.expiredLeftOut')}
@@ -688,14 +961,69 @@ export function DispenseView() {
       {
         key: 'batch',
         header: t('pharmacy:dispense.columns.batch'),
-        render: (row) =>
-          row.noneInDate ? (
-            <Status tone="bad" label={t('pharmacy:dispense.noneInDate')} />
-          ) : (
-            <BodyText tone="quiet" numeric>
-              {row.batchText}
-            </BodyText>
-          ),
+        render: (row) => {
+          const candidates = detail?.batchesByProduct.get(row.productId) ?? []
+          const selectableBatches = candidates.filter(
+            (b) =>
+              !b.is_not_known &&
+              (b.quantity > 0 || b.batch_id === batchOverrides[row.id]),
+          )
+          if (selectableBatches.length === 0) {
+            return row.noneInDate ? (
+              <Status tone="bad" label={t('pharmacy:dispense.noneInDate')} />
+            ) : (
+              <BodyText tone="quiet" numeric>
+                {row.batchText}
+              </BodyText>
+            )
+          }
+          const currentValue =
+            batchOverrides[row.id] ?? row.allocations[0]?.batch_id ?? ''
+          return (
+            <Select
+              value={currentValue}
+              onValueChange={(nextBatchId) => {
+                setBatchOverrides((prev) => ({
+                  ...prev,
+                  [row.id]: nextBatchId,
+                }))
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                className="max-w-40 [&>span]:truncate"
+                aria-label={`${row.name} ${t('pharmacy:dispense.columns.batch')}`}
+              >
+                <SelectValue placeholder={row.batchText} />
+              </SelectTrigger>
+              <SelectContent>
+                {selectableBatches.map((b) => {
+                  const expired = Boolean(
+                    b.expiry_date && b.expiry_date < todayIso,
+                  )
+                  const expLabel = b.expiry_date
+                    ? formatExpiryMonthYear(b.expiry_date)
+                    : ''
+                  const labelParts = [
+                    b.batch_number || t('pharmacy:dispense.notKnown'),
+                    expLabel,
+                    t('pharmacy:dispense.leftPieces', { count: b.quantity }),
+                    expired ? `(${t('pharmacy:dispense.expiredTag')})` : '',
+                  ].filter(Boolean)
+                  return (
+                    <SelectItem
+                      key={b.batch_id}
+                      value={b.batch_id}
+                      disabled={expired}
+                    >
+                      {labelParts.join(' · ')}
+                    </SelectItem>
+                  )
+                })}
+              </SelectContent>
+            </Select>
+          )
+        },
       },
       {
         key: 'expiry',
@@ -712,37 +1040,43 @@ export function DispenseView() {
         header: t('pharmacy:dispense.columns.giveNow'),
         align: 'right',
         render: (row) => (
-          <div className="flex items-center justify-end gap-2">
-            <Quantity
-              value={
-                row.isNew
-                  ? Math.max(
-                      1,
-                      Math.round(row.giveNow / Math.max(1, row.unitSize)),
-                    )
-                  : row.giveNow
-              }
-              min={row.isNew ? 1 : 0}
-              decreaseLabel="−"
-              increaseLabel="+"
-              inputLabel={t('pharmacy:dispense.columns.giveNow')}
-              onChange={(next) => {
-                if (row.isNew) {
-                  setAddedDrugs((prev) => {
-                    const updated = prev.map((d) =>
-                      d.itemId === row.id ? { ...d, quantity: next } : d,
-                    )
-                    persistAddedDraft(updated)
-                    return updated
-                  })
-                } else {
-                  setGiveOverrides((prev) => ({
-                    ...prev,
-                    [row.id]: Math.min(row.leftSmallest, next),
-                  }))
+          <div className="flex shrink-0 items-center justify-end gap-1">
+            <div className="flex flex-col items-end gap-0.5">
+              <Quantity
+                value={
+                  row.isNew
+                    ? (row.draftQuantity ??
+                      Math.max(
+                        1,
+                        Math.round(row.giveNow / Math.max(1, row.unitSize)),
+                      ))
+                    : row.giveNow
                 }
-              }}
-            />
+                min={row.isNew ? 1 : 0}
+                decreaseLabel="−"
+                increaseLabel="+"
+                inputLabel={t('pharmacy:dispense.columns.giveNow')}
+                onChange={(next) => {
+                  if (row.isNew) {
+                    setAddedDrugs((prev) => {
+                      const updated = prev.map((d) =>
+                        d.itemId === row.id ? { ...d, quantity: next } : d,
+                      )
+                      persistAddedDraft(updated)
+                      return updated
+                    })
+                  } else {
+                    setGiveOverrides((prev) => ({
+                      ...prev,
+                      [row.id]: Math.min(row.leftSmallest, next),
+                    }))
+                  }
+                }}
+              />
+              <HelpText>
+                {row.isNew ? row.unitName : row.smallestUnitName}
+              </HelpText>
+            </div>
             {row.isNew ? (
               <RemoveRowButton
                 ariaLabel={t('common:actions.cancel')}
@@ -754,12 +1088,43 @@ export function DispenseView() {
                   })
                 }}
               />
+            ) : canCancelOnDispense &&
+              billHasNoPayments &&
+              detail?.items.find((d) => d.item.id === row.id)
+                ?.dispensedSmallest === 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCancelReason('')
+                  setCancelError('')
+                  setCancelTarget({ id: row.id, name: row.name })
+                }}
+              >
+                {t('pharmacy:newList.cancelItem')}
+              </Button>
             ) : null}
           </div>
         ),
       },
     ],
-    [t, anyScanUsed, persistAddedDraft],
+    [
+      t,
+      anyScanUsed,
+      persistAddedDraft,
+      detail?.batchesByProduct,
+      detail?.items,
+      detail?.unitsByProduct,
+      addedDrugs,
+      batchOverrides,
+      checkedCounts,
+      todayIso,
+      canCancelOnDispense,
+      billHasNoPayments,
+      currency,
+      lang,
+    ],
   )
 
   const givenOutRows = useMemo(() => {
@@ -842,7 +1207,7 @@ export function DispenseView() {
         key: 'drug',
         header: t('pharmacy:dispense.columns.drug'),
         render: (row) => (
-          <div className="flex flex-col gap-0.5">
+          <div className="flex max-w-44 min-w-0 flex-col gap-0.5">
             <BodyText weight="semibold">{row.drugName}</BodyText>
             {row.returnedForItem > 0 ? (
               <HelpText>
@@ -961,22 +1326,31 @@ export function DispenseView() {
       ? t('pharmacy:unknownPatient')
       : detail.patient?.full_name || detail.visit.visit_number
 
+  const liveBalance = balanceAmount + addedDraftTotal
+  const hasAnyDrugsOnBill = rows.length > 0 || givenOutRows.length > 0
+  const hasUnpricedRow =
+    addedDrugs.some((d) => d.unitPrice === null) ||
+    (detail?.items.some((d) => d.item.unit_price === null) ?? false)
   const payTone =
-    balanceAmount < 0
+    liveBalance < 0
       ? 'info'
-      : balanceAmount === 0
-        ? 'ok'
+      : liveBalance === 0
+        ? hasUnpricedRow
+          ? 'warn'
+          : 'ok'
         : paidAmount > 0
           ? 'warn'
           : 'bad'
-  const payKey =
-    balanceAmount < 0
-      ? 'credit'
-      : balanceAmount === 0
-        ? 'paid'
+  const payLabel =
+    liveBalance < 0
+      ? t('pharmacy:status.credit')
+      : liveBalance === 0
+        ? hasUnpricedRow
+          ? t('pharmacy:newList.priceNeeded')
+          : t('pharmacy:status.paid')
         : paidAmount > 0
-          ? 'part_paid'
-          : 'unpaid'
+          ? t('pharmacy:status.part_paid')
+          : t('pharmacy:status.unpaid')
 
   const facts: SidePanelFact[] = [
     {
@@ -1015,6 +1389,28 @@ export function DispenseView() {
             {detail.patient?.patient_number ? (
               <span>{detail.patient.patient_number}</span>
             ) : null}
+            {detail.patient && !detail.patient.is_unknown_patient
+              ? (() => {
+                  const age = ageFromBirthDate(
+                    detail.patient.birth_date,
+                    new Date(),
+                    timeZone,
+                  )
+                  const sexLabel =
+                    detail.patient.sex === 'female'
+                      ? t('pharmacy:emergencyDialog.sexFemale')
+                      : detail.patient.sex === 'male'
+                        ? t('pharmacy:emergencyDialog.sexMale')
+                        : null
+                  const ageLabel = age
+                    ? age.unit === 'years'
+                      ? `${age.value} ${t('pharmacy:dispense.yearsShort')}`
+                      : `${age.value} ${t('pharmacy:dispense.monthsShort')}`
+                    : null
+                  const txt = [sexLabel, ageLabel].filter(Boolean).join(', ')
+                  return txt ? <span>{txt}</span> : null
+                })()
+              : null}
             {detail.patient?.phone ? <span>{detail.patient.phone}</span> : null}
             <span>
               {t('pharmacy:dispense.billLabel', {
@@ -1039,7 +1435,14 @@ export function DispenseView() {
           </div>
         }
         notice={
-          isBlocked ? (
+          isWalkInBlockedOnline ? (
+            <Notice tone="bad" title={t('pharmacy:newList.walkInBlocked')} />
+          ) : isWalkInWarnOffline ? (
+            <Notice
+              tone="warn"
+              title={t('pharmacy:newList.walkInOfflineWarn')}
+            />
+          ) : isBlocked ? (
             <Notice tone="bad" title={t('pharmacy:dispense.unpaidBlock')} />
           ) : isUnpaid && !isEmergency && !isAdmitted ? (
             <Notice tone="warn" title={t('pharmacy:dispense.unpaidWarn')} />
@@ -1052,20 +1455,22 @@ export function DispenseView() {
                 label={t('pharmacy:dispense.givenAtDate')}
                 type="date"
                 value={givenDate}
-                onChange={setGivenDate}
+                onChange={setGivenDateOverride}
               />
               <Field
                 label={t('pharmacy:dispense.givenAtTime')}
                 type="time"
                 value={givenTime}
-                onChange={setGivenTime}
+                onChange={setGivenTimeOverride}
               />
               <SearchBox
                 label={t('pharmacy:dispense.addDrugLabel')}
+                visibleLabel
                 placeholder={t('pharmacy:dispense.addDrugPlaceholder')}
                 value={drugQuery}
                 onChange={setDrugQuery}
                 results={drugSearchResults}
+                resultsQuery={drugResolvedQuery}
                 onSelect={(res) => {
                   const found = drugCatalog.find((c) => c.product.id === res.id)
                   if (found) addNewDrugOption(found)
@@ -1079,10 +1484,14 @@ export function DispenseView() {
         panel={
           <SidePanel
             title={t('pharmacy:dispense.paymentHeading')}
-            status={{
-              tone: payTone,
-              label: t(`pharmacy:status.${payKey}`),
-            }}
+            status={
+              hasAnyDrugsOnBill
+                ? {
+                    tone: payTone,
+                    label: payLabel,
+                  }
+                : undefined
+            }
             facts={facts}
             amountLabel={t('pharmacy:dispense.balanceToPay')}
             amountValue={
@@ -1135,6 +1544,7 @@ export function DispenseView() {
           {rows.length > 0 ? (
             <SectionCard>
               <DataTable
+                compact
                 columns={columns}
                 rows={rows}
                 empty={
@@ -1145,8 +1555,16 @@ export function DispenseView() {
           ) : (
             <SectionCard>
               <EmptyState
-                title={t('pharmacy:dispense.everythingGiven')}
-                body={t('pharmacy:emptyBody')}
+                title={
+                  hasAnyDrugsOnBill
+                    ? t('pharmacy:dispense.everythingGiven')
+                    : t('pharmacy:dispense.noDrugsYet')
+                }
+                body={
+                  hasAnyDrugsOnBill
+                    ? t('pharmacy:emptyBody')
+                    : t('pharmacy:dispense.noDrugsYetBody')
+                }
               />
             </SectionCard>
           )}
@@ -1276,6 +1694,67 @@ export function DispenseView() {
           }}
         />
       ) : null}
+
+      <Dialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('pharmacy:newList.cancelTitle', {
+                name: cancelTarget?.name ?? '',
+              })}
+            </DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!cancelTarget) return
+              const clean = cancelReason.trim()
+              if (!clean) {
+                setCancelError(t('pharmacy:newList.cancelError'))
+                return
+              }
+              void runLocked(async () => {
+                await cancelBillItemOp({
+                  hospitalCode: normalizedCode,
+                  clinicId,
+                  staffId,
+                  deviceId: outletCtx?.activeDeviceId,
+                  billItemId: cancelTarget.id,
+                  reason: clean,
+                })
+                setCancelTarget(null)
+              })
+            }}
+          >
+            <Field
+              label={t('pharmacy:newList.cancelReasonLabel')}
+              placeholder={t('pharmacy:newList.cancelReasonPlaceholder')}
+              value={cancelReason}
+              onChange={setCancelReason}
+              error={cancelError || undefined}
+              autoFocus
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setCancelTarget(null)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button type="submit" variant="danger" disabled={submitting}>
+                {t('pharmacy:newList.cancelConfirm')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <UnknownBarcodeDialog
         open={unknownBarcode !== null}

@@ -9,14 +9,26 @@ export const stockRemovePayloadSchema = z
     batch_id: z.uuid(),
     location: z.enum(['store', 'pharmacy']),
     quantity: z.number().int().min(1),
-    reason: z.enum(['expired', 'damaged', 'lost', 'other']),
+    reason: z.enum([
+      'expired',
+      'damaged',
+      'lost',
+      'sent_back_to_supplier',
+      'other',
+    ]),
     note: z.string().trim().max(500).nullable().optional(),
   })
   .superRefine((val, ctx) => {
-    if (val.reason === 'other' && !(val.note ?? '').trim()) {
+    if (
+      (val.reason === 'other' || val.reason === 'sent_back_to_supplier') &&
+      !(val.note ?? '').trim()
+    ) {
       ctx.addIssue({
         code: 'custom',
-        message: 'Other removal reason requires a short note',
+        message:
+          val.reason === 'sent_back_to_supplier'
+            ? 'Supplier name is required'
+            : 'Other removal reason requires a short note',
       })
     }
   })
