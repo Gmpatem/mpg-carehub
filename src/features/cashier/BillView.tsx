@@ -931,6 +931,10 @@ export function BillView() {
                 })}
               </HelpText>
             ) : null}
+            {!row.isDraft &&
+            detail?.dispensedBatchesByItemId?.[row.id] ? (
+              <HelpText>{detail.dispensedBatchesByItemId[row.id]}</HelpText>
+            ) : null}
           </div>
         ),
       },

@@ -61,6 +61,8 @@
     "expiredLeftOut": "Un lot périmé est écarté",
     "noneInDate": "Aucun lot valide",
     "notKnown": "Inconnu",
+    "expiredTag": "Périmé",
+    "leftPieces": "{{count}} restants",
     "newBadge": "Nouveau",
     "checkedOf": "{{done}} sur {{total}}",
     "complete": "Complet",

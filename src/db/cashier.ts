@@ -34,6 +34,7 @@ import {
   isWalkInVisibleInLists,
   type CashClosingPreview,
 } from '@/rules/cashier'
+import { pickScannedProductUnit } from '@/rules/stock'
 import { normalizePatientSearchText } from '@/rules/patients'
 
 export interface CashierTodayBillRow {
@@ -515,6 +516,7 @@ export interface BillDetailData {
   visitPending: boolean
   visitRejected: boolean
   deviceNumbers: Record<string, number>
+  dispensedBatchesByItemId: Record<string, string>
 }
 
 export interface PendingBillPatientInfo {
@@ -599,6 +601,7 @@ export function useBillDetail(
         visitPending: false,
         visitRejected: false,
         deviceNumbers: {},
+        dispensedBatchesByItemId: {},
       }
     }
 
@@ -703,6 +706,38 @@ export function useBillDetail(
       if (d) deviceNumbers[d.id] = d.device_number
     }
 
+    const dispensedBatchesByItemId: Record<string, string> = {}
+    const dispenseIds = dispenses
+      .filter((d) => d.kind === 'dispense')
+      .map((d) => d.id)
+    if (dispenseIds.length > 0) {
+      const movs = await db.stock_movements
+        .where('dispense_id')
+        .anyOf(dispenseIds)
+        .toArray()
+      const batchIds = Array.from(new Set(movs.map((m) => m.batch_id)))
+      const batchRows =
+        batchIds.length > 0 ? await db.batches.bulkGet(batchIds) : []
+      const batchNameById = new Map<string, string>()
+      for (const b of batchRows) {
+        if (b?.batch_number) batchNameById.set(b.id, b.batch_number)
+      }
+      const dispenseById = new Map(dispenses.map((d) => [d.id, d]))
+      const labelsByItem = new Map<string, Set<string>>()
+      for (const m of movs) {
+        if (m.kind !== 'dispense' || !m.dispense_id) continue
+        const disp = dispenseById.get(m.dispense_id)
+        const bName = batchNameById.get(m.batch_id)
+        if (!disp || !bName) continue
+        const set = labelsByItem.get(disp.bill_item_id) ?? new Set<string>()
+        set.add(bName)
+        labelsByItem.set(disp.bill_item_id, set)
+      }
+      for (const [itemId, set] of labelsByItem) {
+        dispensedBatchesByItemId[itemId] = Array.from(set).join(', ')
+      }
+    }
+
     return {
       visit,
       patient: patient ?? null,
@@ -721,6 +756,7 @@ export function useBillDetail(
       visitPending,
       visitRejected,
       deviceNumbers,
+      dispensedBatchesByItemId,
     }
   }, [normalized, valid, clinicId, visitId])
 
@@ -872,12 +908,15 @@ export async function findProductOptionByBarcode(
     .first()
   if (!link) return null
 
-  const [product, unit, liveByProduct] = await Promise.all([
+  const [product, allUnits, liveByProduct] = await Promise.all([
     db.products.get(link.product_id),
-    db.product_units.get(link.unit_id),
+    db.product_units.where('product_id').equals(link.product_id).toArray(),
     computeLiveStockByProduct(db, [link.product_id]),
   ])
-  if (!product || !unit) return null
+  if (!product) return null
+  const activeUnits = allUnits.filter((u) => u.active)
+  const unit = pickScannedProductUnit(activeUnits, link.unit_id)
+  if (!unit) return null
   const stockQty = liveByProduct.get(link.product_id)?.pharmacy ?? 0
   const baseName = [product.name, product.strength].filter(Boolean).join(' ')
   return {

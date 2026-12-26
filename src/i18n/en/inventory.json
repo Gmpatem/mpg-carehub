@@ -40,6 +40,10 @@
   },
   "emptyTitle": "No products match.",
   "emptyBody": "Receive stock or ask an Admin to add products in Settings.",
+  "units": {
+    "box": "box",
+    "boxes": "boxes"
+  },
   "product": {
     "batchesHeading": "Batches",
     "movementsHeading": "Movements",

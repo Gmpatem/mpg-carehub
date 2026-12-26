@@ -30,8 +30,8 @@ import { formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeBatchId,
+  formatBoxesAndPieces,
   formatExpiryMonthYear,
-  formatSmallestAsPacks,
   parseExpiryMonthYear,
   type StockLocation,
 } from '@/rules/stock'
@@ -509,7 +509,10 @@ export function CountStockView() {
                       </BodyText>
                       {r.packSize > 1 ? (
                         <HelpText>
-                          {formatSmallestAsPacks(r.appQty, r.packSize)}
+                          {formatBoxesAndPieces(r.appQty, r.packSize, {
+                            box: t('inventory:units.box'),
+                            boxes: t('inventory:units.boxes'),
+                          })}
                         </HelpText>
                       ) : null}
                     </div>

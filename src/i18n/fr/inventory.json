@@ -40,6 +40,10 @@
   },
   "emptyTitle": "Aucun produit ne correspond.",
   "emptyBody": "Recevez du stock ou demandez à un administrateur d'ajouter des produits.",
+  "units": {
+    "box": "boîte",
+    "boxes": "boîtes"
+  },
   "product": {
     "batchesHeading": "Lots",
     "movementsHeading": "Mouvements",

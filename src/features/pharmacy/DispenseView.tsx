@@ -28,6 +28,13 @@ import {
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
   Dialog,
   DialogContent,
   DialogFooter,
@@ -161,6 +168,9 @@ export function DispenseView() {
   const draftScreen = `dispense:${visitId}`
 
   const [giveOverrides, setGiveOverrides] = useState<Record<string, number>>({})
+  const [batchOverrides, setBatchOverrides] = useState<Record<string, string>>(
+    {},
+  )
   const [checkedCounts, setCheckedCounts] = useState<Record<string, number>>({})
   const [anyScanUsed, setAnyScanUsed] = useState(false)
   const [drugQuery, setDrugQuery] = useState('')
@@ -331,16 +341,54 @@ export function DispenseView() {
           : dItem.leftSmallest
       const candidates =
         detail.batchesByProduct.get(dItem.item.product_id) ?? []
+      const pickedBatchId = batchOverrides[dItem.item.id]
       const sel = selectBatchesForOutflow(
         candidates,
         Math.max(1, giveNow),
         todayIso,
         computeNotKnownBatchId(clinicId, dItem.item.product_id),
       )
-      const firstAlloc = sel.allocations[0]
-      const batchText = sel.noneInDate
+      // Item 14: if the pharmacist picked a specific unexpired batch, take from it first
+      let effectiveAllocations = sel.allocations
+      if (pickedBatchId) {
+        const picked = candidates.find((b) => b.batch_id === pickedBatchId)
+        if (
+          picked &&
+          !picked.is_not_known &&
+          (!picked.expiry_date || picked.expiry_date >= todayIso)
+        ) {
+          const need = Math.max(1, giveNow)
+          const takePicked = Math.min(Math.max(0, picked.quantity), need)
+          const remainder = need - takePicked
+          const nextAllocs = []
+          if (takePicked > 0) {
+            nextAllocs.push({
+              batch_id: picked.batch_id,
+              batch_number: picked.batch_number,
+              expiry_date: picked.expiry_date,
+              is_not_known: false,
+              quantity: takePicked,
+            })
+          }
+          if (remainder > 0) {
+            const others = candidates.filter((b) => b.batch_id !== pickedBatchId)
+            const restSel = selectBatchesForOutflow(
+              others,
+              remainder,
+              todayIso,
+              computeNotKnownBatchId(clinicId, dItem.item.product_id),
+            )
+            nextAllocs.push(...restSel.allocations)
+          }
+          if (nextAllocs.length > 0) {
+            effectiveAllocations = nextAllocs
+          }
+        }
+      }
+      const firstAlloc = effectiveAllocations[0]
+      const batchText = sel.noneInDate && !pickedBatchId
         ? t('pharmacy:dispense.noneInDate')
-        : sel.allocations
+        : effectiveAllocations
             .map((a) =>
               a.is_not_known
                 ? t('pharmacy:dispense.notKnown')
@@ -375,7 +423,7 @@ export function DispenseView() {
         shortfall: giveNow > 0 ? sel.shortfall : 0,
         availableInDate: sel.availableInDate,
         checkedCount: checkedCounts[dItem.item.id] ?? 0,
-        allocations: sel.allocations,
+        allocations: effectiveAllocations,
       })
     }
 
@@ -430,6 +478,7 @@ export function DispenseView() {
     detail,
     clinicId,
     giveOverrides,
+    batchOverrides,
     addedDrugs,
     checkedCounts,
     todayIso,
@@ -748,14 +797,67 @@ export function DispenseView() {
       {
         key: 'batch',
         header: t('pharmacy:dispense.columns.batch'),
-        render: (row) =>
-          row.noneInDate ? (
-            <Status tone="bad" label={t('pharmacy:dispense.noneInDate')} />
-          ) : (
-            <BodyText tone="quiet" numeric>
-              {row.batchText}
-            </BodyText>
-          ),
+        render: (row) => {
+          const candidates =
+            detail?.batchesByProduct.get(row.productId) ?? []
+          const selectableBatches = candidates.filter(
+            (b) => !b.is_not_known && (b.quantity > 0 || b.batch_id === batchOverrides[row.id]),
+          )
+          if (selectableBatches.length === 0) {
+            return row.noneInDate ? (
+              <Status tone="bad" label={t('pharmacy:dispense.noneInDate')} />
+            ) : (
+              <BodyText tone="quiet" numeric>
+                {row.batchText}
+              </BodyText>
+            )
+          }
+          const currentValue =
+            batchOverrides[row.id] ?? row.allocations[0]?.batch_id ?? ''
+          return (
+            <Select
+              value={currentValue}
+              onValueChange={(nextBatchId) => {
+                setBatchOverrides((prev) => ({
+                  ...prev,
+                  [row.id]: nextBatchId,
+                }))
+              }}
+            >
+              <SelectTrigger
+                size="sm"
+                aria-label={`${row.name} ${t('pharmacy:dispense.columns.batch')}`}
+              >
+                <SelectValue placeholder={row.batchText} />
+              </SelectTrigger>
+              <SelectContent>
+                {selectableBatches.map((b) => {
+                  const expired = Boolean(
+                    b.expiry_date && b.expiry_date < todayIso,
+                  )
+                  const expLabel = b.expiry_date
+                    ? formatExpiryMonthYear(b.expiry_date)
+                    : ''
+                  const labelParts = [
+                    b.batch_number || t('pharmacy:dispense.notKnown'),
+                    expLabel,
+                    t('pharmacy:dispense.leftPieces', { count: b.quantity }),
+                    expired ? `(${t('pharmacy:dispense.expiredTag')})` : '',
+                  ].filter(Boolean)
+                  return (
+                    <SelectItem
+                      key={b.batch_id}
+                      value={b.batch_id}
+                      disabled={expired}
+                    >
+                      {labelParts.join(' · ')}
+                    </SelectItem>
+                  )
+                })}
+              </SelectContent>
+            </Select>
+          )
+        },
       },
       {
         key: 'expiry',

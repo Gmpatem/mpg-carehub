@@ -19,7 +19,11 @@ import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
 import { useStockList, type ProductStockSummaryRow } from '@/db/stock'
 import { formatInteger } from '@/lib/format'
-import { formatExpiryMonthYear, type StockWarningCode } from '@/rules/stock'
+import {
+  formatBoxesAndPieces,
+  formatExpiryMonthYear,
+  type StockWarningCode,
+} from '@/rules/stock'
 
 type StockFilter = 'all' | 'low' | 'expiring' | 'expired' | 'out_of_stock'
 
@@ -164,7 +168,14 @@ export function StockListView() {
         header: t('inventory:columns.store'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.storeQty, lang)}</BodyText>
+          <BodyText numeric>
+            {row.packUnit && row.packUnit.size > 1
+              ? formatBoxesAndPieces(row.storeQty, row.packUnit.size, {
+                  box: t('inventory:units.box'),
+                  boxes: t('inventory:units.boxes'),
+                })
+              : formatInteger(row.storeQty, lang)}
+          </BodyText>
         ),
       },
       {
@@ -172,7 +183,14 @@ export function StockListView() {
         header: t('inventory:columns.pharmacy'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.pharmacyQty, lang)}</BodyText>
+          <BodyText numeric>
+            {row.packUnit && row.packUnit.size > 1
+              ? formatBoxesAndPieces(row.pharmacyQty, row.packUnit.size, {
+                  box: t('inventory:units.box'),
+                  boxes: t('inventory:units.boxes'),
+                })
+              : formatInteger(row.pharmacyQty, lang)}
+          </BodyText>
         ),
       },
       {

@@ -61,6 +61,8 @@
     "expiredLeftOut": "An expired batch is left out",
     "noneInDate": "None in date",
     "notKnown": "Not known",
+    "expiredTag": "Expired",
+    "leftPieces": "{{count}} left",
     "newBadge": "New",
     "checkedOf": "{{done}} of {{total}}",
     "complete": "Complete",

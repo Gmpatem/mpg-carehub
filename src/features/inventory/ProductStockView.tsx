@@ -223,11 +223,17 @@ export function ProductStockView() {
                 unit: m.cost_unit_name,
               })
             : null
+        const batchRec = detail?.batchById.get(m.batch_id)
+        const batchLabel = batchRec
+          ? batchRec.is_not_known
+            ? t('inventory:product.notKnown')
+            : batchRec.batch_number
+          : null
         return {
           id: m.id,
           createdAt: m.created_at,
           what,
-          note: [doc?.supplier, m.note ?? doc?.note, costInfo]
+          note: [batchLabel, doc?.supplier, m.note ?? doc?.note, costInfo]
             .filter(Boolean)
             .join(' · '),
           storeDelta: m.location === 'store' ? m.quantity : null,
