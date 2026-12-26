@@ -784,6 +784,8 @@ export interface CatalogBillItemOption {
   pharmacyStockSmallest: number | null
   smallestUnitName: string
   category: string
+  unitId?: string
+  units?: ProductUnitRecord[]
 }
 
 export function useCatalogSearchForBill(
@@ -887,6 +889,8 @@ export function useCatalogSearchForBill(
             pharmacyStockSmallest: stockQty,
             smallestUnitName: p.smallest_unit_name,
             category: p.category,
+            unitId: u.id,
+            units: pUnits,
           })
         }
       }
@@ -940,6 +944,8 @@ export async function findProductOptionByBarcode(
     pharmacyStockSmallest: stockQty,
     smallestUnitName: product.smallest_unit_name,
     category: product.category,
+    unitId: unit.id,
+    units: [...activeUnits].sort((a, b) => a.size - b.size),
   }
 }
 

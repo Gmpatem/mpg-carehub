@@ -641,7 +641,7 @@ export function useDispenseDetail(
         ...(extraKey ? extraKey.split(',').filter(Boolean) : []),
       ]),
     )
-    const [productsRaw, batches, liveByBatch, movements] =
+    const [productsRaw, batches, liveByBatch, movements, allUnits] =
       productIds.length > 0
         ? await Promise.all([
             db.products.bulkGet(productIds),
@@ -651,11 +651,23 @@ export function useDispenseDetail(
               .where('dispense_id')
               .anyOf(dispenses.map((d) => d.id))
               .toArray(),
+            db.product_units.where('product_id').anyOf(productIds).toArray(),
           ])
-        : [[], [], new Map(), []]
+        : [[], [], new Map(), [], []]
 
     const productById = new Map<string, ProductRecord>()
     for (const p of productsRaw) if (p) productById.set(p.id, p)
+
+    const unitsByProduct = new Map<string, ProductUnitRecord[]>()
+    for (const u of allUnits) {
+      if (!u.active) continue
+      const list = unitsByProduct.get(u.product_id) ?? []
+      list.push(u)
+      unitsByProduct.set(u.product_id, list)
+    }
+    for (const list of unitsByProduct.values()) {
+      list.sort((a, b) => a.size - b.size)
+    }
 
     const batchesByProduct = new Map<string, BatchStockCandidate[]>()
     for (const b of batches) {
@@ -747,6 +759,7 @@ export function useDispenseDetail(
         b.created_at.localeCompare(a.created_at),
       ),
       batchesByProduct,
+      unitsByProduct,
       movsByDispense,
       batchById,
       staffNames,

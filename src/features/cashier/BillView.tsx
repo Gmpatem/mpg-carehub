@@ -35,6 +35,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { useHospitalDayTick, useVisitBedStays } from '@/db/admission'
 import {
@@ -49,7 +56,11 @@ import {
 import { getHospitalDb, subscribeDraftsChanges } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
-import type { BillItemRecord, PaymentRecord } from '@/db/types'
+import type {
+  BillItemRecord,
+  PaymentRecord,
+  ProductUnitRecord,
+} from '@/db/types'
 import {
   billStatusTone,
   paymentMethodLabel,
@@ -101,8 +112,10 @@ interface DraftBillItem {
   service_id: string | null
   product_id: string | null
   name: string
+  unit_id?: string
   unit_name: string
   unit_size: number
+  units?: ProductUnitRecord[]
   quantity: number
   unit_price: number | null
   given_at: string | null
@@ -112,9 +125,12 @@ interface BillTableRow {
   id: string
   isDraft: boolean
   kind: 'service' | 'product' | 'room'
+  productId?: string | null
   name: string
+  unitId?: string
   unitName: string
   unitSize: number
+  units?: ProductUnitRecord[]
   quantity: number
   unitPrice: number | null
   amount: number | null
@@ -507,8 +523,10 @@ export function BillView() {
               service_id: opt.serviceId,
               product_id: opt.productId,
               name: opt.name,
+              unit_id: opt.unitId,
               unit_name: opt.unitName,
               unit_size: opt.unitSize,
+              units: opt.units,
               quantity: 1,
               unit_price: opt.price,
               given_at: givenAtIso,
@@ -721,6 +739,20 @@ export function BillView() {
     draftTotal,
     roomSoFarTotal,
   })
+  const hasUnpricedBillRow = useMemo(
+    () =>
+      draftItems.some((it) => it.unit_price === null) ||
+      (detail?.billItems.some(
+        (it) =>
+          it.cancelled_at === null &&
+          !it.takes_back_item_id &&
+          it.unit_price === null,
+      ) ??
+        false),
+    [draftItems, detail?.billItems],
+  )
+  const effectiveBillStatus =
+    liveStatus === 'paid' && hasUnpricedBillRow ? 'price_needed' : liveStatus
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -829,9 +861,12 @@ export function BillView() {
       id: it.id,
       isDraft: true,
       kind: it.kind,
+      productId: it.product_id,
       name: it.name,
+      unitId: it.unit_id,
       unitName: it.unit_name,
       unitSize: it.unit_size,
+      units: it.units,
       quantity: it.quantity,
       unitPrice: it.unit_price,
       amount: it.unit_price === null ? null : it.unit_price * it.quantity,
@@ -918,12 +953,71 @@ export function BillView() {
             <div className="flex flex-wrap items-center gap-2">
               <span>
                 {row.name}
-                {row.unitSize > 1 && !/\d/.test(row.unitName)
+                {!(
+                  row.isDraft &&
+                  row.kind === 'product' &&
+                  row.units &&
+                  row.units.length > 1
+                ) &&
+                row.unitSize > 1 &&
+                !/\d/.test(row.unitName)
                   ? ` (${row.unitName} ${row.unitSize})`
-                  : row.unitSize > 1
+                  : !(
+                        row.isDraft &&
+                        row.kind === 'product' &&
+                        row.units &&
+                        row.units.length > 1
+                      ) && row.unitSize > 1
                     ? ` (${row.unitName})`
                     : ''}
               </span>
+              {row.isDraft &&
+              row.kind === 'product' &&
+              row.units &&
+              row.units.length > 1 ? (
+                <Select
+                  value={
+                    row.unitId ??
+                    row.units.find(
+                      (u) => u.name === row.unitName && u.size === row.unitSize,
+                    )?.id ??
+                    row.units[0].id
+                  }
+                  onValueChange={(nextUnitId) => {
+                    const unit = row.units?.find((u) => u.id === nextUnitId)
+                    if (!unit) return
+                    setDraftItems((prev) => {
+                      const next = prev.map((it) =>
+                        it.id === row.id
+                          ? {
+                              ...it,
+                              unit_id: unit.id,
+                              unit_name: unit.name,
+                              unit_size: unit.size,
+                              unit_price: unit.selling_price,
+                            }
+                          : it,
+                      )
+                      persistDraft(next, buyerName)
+                      return next
+                    })
+                  }}
+                >
+                  <SelectTrigger size="sm" aria-label={`${row.name} unit`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {row.units.map((u) => (
+                      <SelectItem key={u.id} value={u.id}>
+                        {u.size > 1 &&
+                        !new RegExp(`\\b${u.size}\\b`).test(u.name)
+                          ? `${u.name} (${u.size})`
+                          : u.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : null}
               {row.isDraft ? (
                 <Status tone="info" label={t('cashier:bill.unsavedBadge')} />
               ) : null}
@@ -983,30 +1077,40 @@ export function BillView() {
         align: 'center',
         render: (row) =>
           row.isDraft ? (
-            <Quantity
-              value={row.quantity}
-              editable
-              decreaseLabel={t('cashier:bill.decreaseQty')}
-              increaseLabel={t('cashier:bill.increaseQty')}
-              inputLabel={t('cashier:columns.qty')}
-              onChange={(nextQty) => {
-                setDraftItems((prev) => {
-                  const next = prev.map((it) =>
-                    it.id === row.id ? { ...it, quantity: nextQty } : it,
-                  )
-                  persistDraft(next, buyerName)
-                  return next
-                })
-              }}
-            />
+            <div className="flex flex-col items-center gap-0.5">
+              <Quantity
+                value={row.quantity}
+                editable
+                decreaseLabel={t('cashier:bill.decreaseQty')}
+                increaseLabel={t('cashier:bill.increaseQty')}
+                inputLabel={t('cashier:columns.qty')}
+                onChange={(nextQty) => {
+                  setDraftItems((prev) => {
+                    const next = prev.map((it) =>
+                      it.id === row.id ? { ...it, quantity: nextQty } : it,
+                    )
+                    persistDraft(next, buyerName)
+                    return next
+                  })
+                }}
+              />
+              {row.kind === 'product' ? (
+                <HelpText>{row.unitName}</HelpText>
+              ) : null}
+            </div>
           ) : (
-            <Quantity
-              value={row.quantity}
-              editable={false}
-              decreaseLabel=""
-              increaseLabel=""
-              inputLabel=""
-            />
+            <div className="flex flex-col items-center gap-0.5">
+              <Quantity
+                value={row.quantity}
+                editable={false}
+                decreaseLabel=""
+                increaseLabel=""
+                inputLabel=""
+              />
+              {row.kind === 'product' ? (
+                <HelpText>{row.unitName}</HelpText>
+              ) : null}
+            </div>
           ),
       },
       {
@@ -1555,8 +1659,11 @@ export function BillView() {
             status={
               hasAnyBillItems || paidTotal > 0
                 ? {
-                    tone: billStatusTone(liveStatus),
-                    label: t(`cashier:status.${liveStatus}`),
+                    tone:
+                      effectiveBillStatus === 'price_needed'
+                        ? 'warn'
+                        : billStatusTone(liveStatus),
+                    label: t(`cashier:status.${effectiveBillStatus}`),
                   }
                 : {
                     tone: 'info',
