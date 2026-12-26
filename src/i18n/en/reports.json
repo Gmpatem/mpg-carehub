@@ -17,9 +17,36 @@
     "debts": "Debts",
     "closings": "Closings",
     "stock": "Stock",
+    "stockChecks": "Stock checks",
     "activity": "Activity log",
     "issues": "Issues",
     "issuesCount": "Issues {{count}}"
+  },
+  "stockChecks": {
+    "title": "Stock checks",
+    "toCheck": "To check",
+    "checked": "Checked",
+    "empty": "Nothing to show here.",
+    "colWhat": "What",
+    "colWhen": "When / Who",
+    "colQty": "Quantity",
+    "colValue": "Value",
+    "colReason": "Reason / Check",
+    "itIsRight": "It is right",
+    "somethingWrong": "Something is wrong",
+    "remarkLabel": "Remark",
+    "remarkRequired": "Write what is wrong.",
+    "saveProblem": "Save",
+    "savedToast": "Check saved.",
+    "ownWorkNotice": "Another person must check this.",
+    "kinds": {
+      "delivery": "Delivery",
+      "fix_delivery": "Corrected delivery",
+      "transfer": "Send-out",
+      "count": "Count with difference",
+      "remove": "Stock removed",
+      "return": "Return not reused"
+    }
   },
   "toReceive": {
     "title": "To receive",

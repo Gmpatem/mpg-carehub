@@ -1499,3 +1499,155 @@ export function useDepartmentGiftsReport(
       })
   }, [code, clinicId, monthKey])
 }
+
+export interface StockCheckCandidateRow {
+  id: string
+  targetKind:
+    'delivery' | 'fix_delivery' | 'transfer' | 'count' | 'remove' | 'return'
+  targetId: string
+  when: string
+  authorId: string
+  authorName: string
+  summary: string
+  quantity: number
+  value: number
+  reason: string
+  latestCheck: {
+    verdict: 'ok' | 'problem'
+    remark: string | null
+    checkedByName: string
+    checkedAt: string
+  } | null
+}
+
+const STOCK_CHECKS_SINCE_ISO = '2026-12-26T00:00:00.000Z'
+
+export function useStockChecksData(hospitalCode: string, clinicId: string) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId) return { toCheck: [], checked: [] }
+    const db = getHospitalDb(code)
+    const [docs, movs, checks, batches, products, staff] = await Promise.all([
+      db.stock_documents
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((d) => d.created_at >= STOCK_CHECKS_SINCE_ISO)
+        .toArray(),
+      db.stock_movements.where('clinic_id').equals(clinicId).toArray(),
+      db.stock_checks.where('clinic_id').equals(clinicId).toArray(),
+      db.batches.where('clinic_id').equals(clinicId).toArray(),
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const staffById = new Map(staff.map((s) => [s.id, s.full_name]))
+    const prodById = new Map(
+      products.map((p) => [
+        p.id,
+        [p.name, p.strength].filter(Boolean).join(' '),
+      ]),
+    )
+    const batchCostById = new Map<string, number>()
+    for (const b of batches) {
+      if (b.unit_cost !== null && b.cost_unit_size && b.cost_unit_size > 0) {
+        batchCostById.set(b.id, b.unit_cost / b.cost_unit_size)
+      }
+    }
+    const movsByDoc = new Map<string, typeof movs>()
+    for (const m of movs) {
+      if (!m.document_id) continue
+      const list = movsByDoc.get(m.document_id) ?? []
+      list.push(m)
+      movsByDoc.set(m.document_id, list)
+    }
+    const latestCheckByKey = new Map<string, (typeof checks)[number]>()
+    for (const c of checks) {
+      const key = `${c.target_kind}:${c.target_id}`
+      const prev = latestCheckByKey.get(key)
+      if (!prev || c.checked_at > prev.checked_at) {
+        latestCheckByKey.set(key, c)
+      }
+    }
+    const nowMs = Date.now()
+    const toCheck: StockCheckCandidateRow[] = []
+    const checked: StockCheckCandidateRow[] = []
+
+    for (const d of docs) {
+      let targetKind: StockCheckCandidateRow['targetKind'] | null = null
+      if (d.kind === 'delivery') targetKind = 'delivery'
+      else if (d.kind === 'fix_delivery') targetKind = 'fix_delivery'
+      else if (
+        d.kind === 'removed' &&
+        (d.reason === 'lost' || d.reason === 'damaged' || d.reason === 'other')
+      ) {
+        targetKind = 'remove'
+      } else if (d.kind === 'count') {
+        const dMovs = movsByDoc.get(d.id) ?? []
+        if (dMovs.some((m) => m.quantity !== 0)) targetKind = 'count'
+      } else if (d.kind === 'transfer' && d.location === 'pharmacy') {
+        const hasDiff = (d.transfer_confirm_diff ?? 0) !== 0
+        const unconfirmed24h =
+          !d.transfer_confirmed_at &&
+          nowMs - Date.parse(d.created_at) >= 24 * 60 * 60 * 1000
+        if (hasDiff || unconfirmed24h) targetKind = 'transfer'
+      }
+      if (!targetKind) continue
+
+      const dMovs = movsByDoc.get(d.id) ?? []
+      const qty = dMovs.reduce((s, m) => s + Math.abs(m.quantity), 0)
+      const val = Math.round(
+        dMovs.reduce(
+          (s, m) =>
+            s + Math.abs(m.quantity) * (batchCostById.get(m.batch_id) ?? 0),
+          0,
+        ),
+      )
+      const prodNames = Array.from(
+        new Set(dMovs.map((m) => prodById.get(m.product_id) ?? '')),
+      )
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(', ')
+
+      const key = `${targetKind}:${d.id}`
+      const chk = latestCheckByKey.get(key)
+      const row: StockCheckCandidateRow = {
+        id: key,
+        targetKind,
+        targetId: d.id,
+        when: d.created_at,
+        authorId: d.created_by,
+        authorName: staffById.get(d.created_by) ?? '—',
+        summary:
+          d.supplier || d.supplier_invoice
+            ? [d.supplier, d.supplier_invoice].filter(Boolean).join(' · ')
+            : prodNames || '—',
+        quantity: qty,
+        value: val,
+        reason: d.reason ?? d.note ?? '',
+        latestCheck: chk
+          ? {
+              verdict: chk.verdict,
+              remark: chk.remark,
+              checkedByName: staffById.get(chk.checked_by) ?? '—',
+              checkedAt: chk.checked_at,
+            }
+          : null,
+      }
+      if (chk) checked.push(row)
+      else toCheck.push(row)
+    }
+
+    toCheck.sort((a, b) => b.when.localeCompare(a.when))
+    checked.sort((a, b) =>
+      (b.latestCheck?.checkedAt ?? '').localeCompare(
+        a.latestCheck?.checkedAt ?? '',
+      ),
+    )
+    return { toCheck, checked }
+  }, [code, clinicId])
+
+  return {
+    data: data ?? { toCheck: [], checked: [] },
+    loading: data === undefined,
+  }
+}

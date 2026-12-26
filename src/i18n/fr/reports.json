@@ -17,9 +17,36 @@
     "debts": "Dettes",
     "closings": "Clôtures",
     "stock": "Stock",
+    "stockChecks": "Contrôles du stock",
     "activity": "Journal",
     "issues": "Anomalies",
     "issuesCount": "Anomalies {{count}}"
+  },
+  "stockChecks": {
+    "title": "Contrôles du stock",
+    "toCheck": "À contrôler",
+    "checked": "Contrôlé",
+    "empty": "Rien à afficher ici.",
+    "colWhat": "Quoi",
+    "colWhen": "Quand / Qui",
+    "colQty": "Quantité",
+    "colValue": "Valeur",
+    "colReason": "Motif / Contrôle",
+    "itIsRight": "C'est exact",
+    "somethingWrong": "Il y a un problème",
+    "remarkLabel": "Remarque",
+    "remarkRequired": "Écrivez quel est le problème.",
+    "saveProblem": "Enregistrer",
+    "savedToast": "Contrôle enregistré.",
+    "ownWorkNotice": "Une autre personne doit contrôler ceci.",
+    "kinds": {
+      "delivery": "Livraison",
+      "fix_delivery": "Livraison corrigée",
+      "transfer": "Envoi",
+      "count": "Comptage avec écart",
+      "remove": "Retrait du stock",
+      "return": "Retour non réutilisé"
+    }
   },
   "toReceive": {
     "title": "À recevoir",

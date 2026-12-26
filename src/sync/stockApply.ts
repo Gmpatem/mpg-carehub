@@ -13,6 +13,7 @@ import type {
   ProductUnitRecord,
   ReservedNumbersState,
   StockDocumentRecord,
+  StockCheckRecord,
   StockCountLineRecord,
   StockMovementRecord,
   StockRequestRecord,
@@ -52,6 +53,7 @@ export type StockOpType =
   | 'stock.give'
   | 'stock.remove'
   | 'stock.count'
+  | 'stock.check'
   | 'stock.opening'
   | 'product.add'
   | 'pharmacy.close_shift'
@@ -1354,6 +1356,91 @@ export async function recordBillTakeOffReturnOp(
  * Opens an emergency visit for a Pharmacist (or Cashier).
  * When creating an unknown patient, sends BOTH placeholder patient and visit in ONE visit.open op.
  */
+export async function recordStockCheckOp(input: {
+  hospitalCode: string
+  clinicId: string
+  staffId: string
+  deviceId?: string
+  targetKind:
+    'delivery' | 'fix_delivery' | 'transfer' | 'count' | 'remove' | 'return'
+  targetId: string
+  verdict: 'ok' | 'problem'
+  remark?: string | null
+}): Promise<StockCheckRecord> {
+  const code = normalizeHospitalCode(input.hospitalCode)
+  const db = getHospitalDb(code)
+  const { maker, deviceId } = await resolveActor(
+    code,
+    input.staffId,
+    input.deviceId,
+  )
+  const id = crypto.randomUUID()
+  const nowIso = new Date().toISOString()
+  const trimmedRemark = input.remark?.trim() || null
+  if (input.verdict === 'problem' && !trimmedRemark) {
+    throw new Error('reason_required')
+  }
+  const checkRow: StockCheckRecord = {
+    id,
+    clinic_id: input.clinicId,
+    target_kind: input.targetKind,
+    target_id: input.targetId,
+    verdict: input.verdict,
+    remark: trimmedRemark,
+    checked_by: maker.staffId,
+    checked_at: nowIso,
+    created_by: maker.staffId,
+    created_at: nowIso,
+    seq: 0,
+  }
+  beginLocalSave()
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.stock_checks,
+        db.stock_documents,
+        db.dispenses,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+      ],
+      async () => {
+        const authorId =
+          input.targetKind === 'return'
+            ? (await db.dispenses.get(input.targetId))?.created_by
+            : (await db.stock_documents.get(input.targetId))?.created_by
+        if (!authorId) throw new Error('document_not_found')
+        if (authorId === maker.staffId) {
+          throw new Error('own_work_forbidden')
+        }
+        await saveShadowIfAbsent(db, 'stock_checks', id, undefined)
+        await db.stock_checks.put(checkRow)
+        await finalizeStockOp(db, {
+          type: 'stock.check',
+          deviceId,
+          maker,
+          createdAt: nowIso,
+          payload: {
+            id,
+            target_kind: input.targetKind,
+            target_id: input.targetId,
+            verdict: input.verdict,
+            remark: trimmedRemark,
+          },
+          affected: [{ table: 'stock_checks', id }],
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(code).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
+  return checkRow
+}
+
 export async function confirmStockTransferOp(input: {
   hospitalCode: string
   clinicId: string

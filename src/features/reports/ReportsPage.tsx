@@ -44,6 +44,7 @@ type ReportsTab =
   | 'debts'
   | 'closings'
   | 'stock'
+  | 'stock-checks'
   | 'activity'
   | 'issues'
 
@@ -83,6 +84,11 @@ const StockLazy = retryableLazy(() =>
     default: m.StockReportSection,
   })),
 )
+const StockChecksLazy = retryableLazy(() =>
+  import('@/features/reports/StockChecksSection').then((m) => ({
+    default: m.StockChecksSection,
+  })),
+)
 const ActivityLazy = retryableLazy(() =>
   import('@/features/reports/ActivityLogSection').then((m) => ({
     default: m.ActivityLogSection,
@@ -105,6 +111,7 @@ const MoneySection = MoneyLazy.Component
 const DebtsSection = DebtsLazy.Component
 const ClosingsSection = ClosingsLazy.Component
 const StockReportSection = StockLazy.Component
+const StockChecksSection = StockChecksLazy.Component
 const ActivityLogSection = ActivityLazy.Component
 const IssuesSection = IssuesLazy.Component
 const MissingPricesSection = MissingPricesLazy.Component
@@ -176,6 +183,7 @@ function ReportsPageContent() {
     firstSegment === 'debts' ||
     firstSegment === 'closings' ||
     firstSegment === 'stock' ||
+    firstSegment === 'stock-checks' ||
     firstSegment === 'activity' ||
     firstSegment === 'issues'
       ? firstSegment
@@ -203,6 +211,7 @@ function ReportsPageContent() {
       { value: 'debts', label: t('reports:tabs.debts') },
       { value: 'closings', label: t('reports:tabs.closings') },
       { value: 'stock', label: t('reports:tabs.stock') },
+      { value: 'stock-checks', label: t('reports:tabs.stockChecks') },
       { value: 'activity', label: t('reports:tabs.activity') },
       {
         value: 'issues',
@@ -384,6 +393,17 @@ function ReportsPageContent() {
                     hospitalCode={normalizedCode}
                     clinic={clinic}
                     todayDateKey={todayDateKey}
+                  />
+                }
+              />
+              <Route
+                path="stock-checks"
+                element={
+                  <StockChecksSection
+                    hospitalCode={normalizedCode}
+                    clinic={clinic}
+                    staffId={activeStaffId}
+                    staffRoles={outletCtx?.activeStaffRoles ?? []}
                   />
                 }
               />
