@@ -11,6 +11,7 @@ import { PharmacyShiftPaper } from '@/components/shared/paper/PharmacyShiftPaper
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
+import { ShiftSteps } from '@/components/shared/ShiftSteps'
 import { SidePanel, type SidePanelFact } from '@/components/shared/SidePanel'
 import { HelpText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
@@ -755,6 +756,18 @@ function CloseDayPageContent() {
                   : t('cashier:closeDay.doneBody')}
             </DialogDescription>
           </DialogHeader>
+          {cashHandoverEnabled ? (
+            <ShiftSteps
+              steps={[
+                { label: t('cashier:closeDay.stepClosed'), state: 'done' },
+                {
+                  label: t('cashier:closeDay.stepBringCash'),
+                  state: 'current',
+                },
+                { label: t('cashier:closeDay.stepReceived'), state: 'waiting' },
+              ]}
+            />
+          ) : null}
           <DialogFooter>
             <Button
               type="button"

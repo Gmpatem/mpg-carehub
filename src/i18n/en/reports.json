@@ -142,7 +142,15 @@
     "colNotClosed": "Not closed",
     "incompleteDevice": "May be incomplete: {{device}} last synced {{time}}.",
     "pharmacyShiftsHeading": "Pharmacy shifts",
-    "nonePharmacyShifts": "No pharmacy shifts yet."
+    "nonePharmacyShifts": "No pharmacy shifts yet.",
+    "openPharmacyShift": "Open report",
+    "pharmacyShiftReportTitle": "Pharmacy shift of {{name}}",
+    "pharmacyShiftGiven": "Given out",
+    "pharmacyShiftReturned": "Taken back",
+    "pharmacyShiftWaiting": "Still waiting",
+    "pharmacyShiftColProduct": "Product",
+    "pharmacyShiftNoDispenses": "No drugs given out or taken back during this shift.",
+    "pharmacyShiftNoWaiting": "No drugs are waiting right now."
   },
   "overview": {
     "title": "Overview",

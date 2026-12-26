@@ -217,6 +217,41 @@ export function canReceiveCashForClinic(
   return false
 }
 
+export interface ActiveStaffSummary {
+  id: string
+  active: boolean
+  roles: readonly string[]
+}
+
+/**
+ * Matches public.op_cash_receive fallback rule (docs/rules-office.md Part 2):
+ * if nobody active (excluding the closing's cashier) holds the chosen role,
+ * the other of 'accountant' and 'treasurer' may receive the cash.
+ * Admin/Director can always receive.
+ */
+export function canReceiveCashWithFallback(
+  roles: readonly string[],
+  receiver: CashHandoverReceiver = 'accountant',
+  activeStaff: readonly ActiveStaffSummary[],
+  closingCashierId?: string | null,
+): boolean {
+  if (canReceiveCashForClinic(roles, receiver)) return true
+  const hasActive = (role: 'accountant' | 'treasurer') =>
+    activeStaff.some(
+      (s) =>
+        s.active &&
+        s.id !== closingCashierId &&
+        s.roles.includes(role),
+    )
+  if (receiver === 'accountant' && !hasActive('accountant')) {
+    return roles.includes('treasurer')
+  }
+  if (receiver === 'treasurer' && !hasActive('treasurer')) {
+    return roles.includes('accountant')
+  }
+  return false
+}
+
 export function isPharmacyModuleOp(opType: string): boolean {
   return (
     opType === 'dispense.record' ||

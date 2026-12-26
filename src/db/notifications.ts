@@ -189,6 +189,7 @@ export function useNotifications(
     ])
 
     const staffNameById = new Map(staffList.map((s) => [s.id, s.full_name]))
+    const staffRolesById = new Map(staffList.map((s) => [s.id, s.roles]))
     const getName = (id: string | null | undefined) =>
       (id ? staffNameById.get(id) : null) ?? '—'
     const handoverByClosingId = new Map(handovers.map((h) => [h.closing_id, h]))
@@ -199,14 +200,28 @@ export function useNotifications(
     const activeTreasurers = staffList.filter(
       (s) => s.active && s.roles.includes('treasurer'),
     )
-    const isPersonReceiver =
-      canReceiveCashForClinic(roles, receiverSetting) ||
-      (receiverSetting === 'accountant' &&
-        activeAccountants.length === 0 &&
-        roles.includes('treasurer')) ||
-      (receiverSetting === 'treasurer' &&
-        activeTreasurers.length === 0 &&
-        roles.includes('accountant'))
+    const canReceiveForClosing = (cashierId: string) => {
+      if (canReceiveCashForClinic(roles, receiverSetting)) return true
+      const hasOtherAccountant = activeAccountants.some(
+        (s) => s.id !== cashierId,
+      )
+      const hasOtherTreasurer = activeTreasurers.some((s) => s.id !== cashierId)
+      if (
+        receiverSetting === 'accountant' &&
+        !hasOtherAccountant &&
+        roles.includes('treasurer')
+      ) {
+        return true
+      }
+      if (
+        receiverSetting === 'treasurer' &&
+        !hasOtherTreasurer &&
+        roles.includes('accountant')
+      ) {
+        return true
+      }
+      return false
+    }
 
     const events: RawNotificationEvent[] = []
     const { t, lang } = labels
@@ -276,7 +291,7 @@ export function useNotifications(
         (waitMs >= TWO_HOURS_MS ||
           (activeAccountants.length === 0 && activeTreasurers.length === 0))
 
-      if (isPersonReceiver || directorFallback) {
+      if (canReceiveForClosing(c.cashier_id) || directorFallback) {
         events.push({
           id: `closing:${c.id}`,
           kind: 'cash_shift_closed',
@@ -295,6 +310,28 @@ export function useNotifications(
           route: 'reports/to-receive',
           done: Boolean(handover),
         })
+      }
+
+      if (handover) {
+        const receiverRoles = staffRolesById.get(handover.received_by) ?? []
+        if (
+          receiverRoles.includes('admin') &&
+          !receiverRoles.includes('accountant') &&
+          !receiverRoles.includes('treasurer')
+        ) {
+          events.push({
+            id: `handover_admin:${handover.id}`,
+            kind: 'cash_received_by_admin',
+            at: handover.received_at,
+            actorId: handover.received_by,
+            title: t('kinds.cash_received_by_admin', {
+              name: getName(handover.received_by),
+            }),
+            detail: `${getName(c.cashier_id)} · ${formatMoney(handover.amount_received, currency, lang, true)}`,
+            route: 'reports/closings',
+            done: false,
+          })
+        }
       }
 
       if (handover && c.cashier_id === staffId) {
@@ -319,20 +356,25 @@ export function useNotifications(
       }
     }
 
-    // 4. Pharmacy shifts closed
-    for (const s of pharmShifts) {
-      events.push({
-        id: `pshift:${s.id}`,
-        kind: 'pharmacy_shift_closed',
-        at: s.closed_at,
-        actorId: s.pharmacist_id,
-        title: t('kinds.pharmacy_shift_closed', {
-          name: getName(s.pharmacist_id),
-        }),
-        detail: s.note ?? formatTime(s.closed_at, lang, timeZone),
-        route: 'reports/closings',
-        done: false,
-      })
+    // 4. Pharmacy shifts closed — Accountant, or Director when no Accountant is active
+    const notifyPharmShift =
+      roles.includes('accountant') ||
+      (activeAccountants.length === 0 && roles.includes('admin'))
+    if (notifyPharmShift) {
+      for (const s of pharmShifts) {
+        events.push({
+          id: `pshift:${s.id}`,
+          kind: 'pharmacy_shift_closed',
+          at: s.closed_at,
+          actorId: s.pharmacist_id,
+          title: t('kinds.pharmacy_shift_closed', {
+            name: getName(s.pharmacist_id),
+          }),
+          detail: s.note ?? formatTime(s.closed_at, lang, timeZone),
+          route: `reports/closings?pharmacyShift=${s.id}`,
+          done: false,
+        })
+      }
     }
 
     // 5. Payment requests results for the asking cashier
