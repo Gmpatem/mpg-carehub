@@ -678,7 +678,7 @@ describe('Stage 4 Step 2 local data invariants', () => {
     // Now open with current CareHubDatabase (v6) and run chunked backfill
     const upgraded = getHospitalDb(upCode)
     await upgraded.open()
-    expect(upgraded.verno).toBe(11)
+    expect(upgraded.verno).toBe(12)
     expect(
       (await upgraded.device_settings.get('visit_totals_rebuild_pending'))
         ?.value,

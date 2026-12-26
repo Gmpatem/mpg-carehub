@@ -14,6 +14,7 @@ export const SYNCED_TABLES = [
   'cash_handovers',
   'pharmacy_shifts',
   'payments',
+  'payment_requests',
   'batches',
   'stock_documents',
   'stock_requests',
@@ -48,6 +49,7 @@ export interface ClinicRecord {
   currency: string
   time_zone: string
   payment_methods: string[]
+  payment_request_methods?: string[]
   modules: string[]
   cash_handover_enabled?: boolean
   cash_handover_from?: string
@@ -249,6 +251,28 @@ export interface CashHandoverRecord {
   seq: number
 }
 
+export interface PaymentRequestRecord {
+  id: string
+  clinic_id: string
+  visit_id: string
+  method: string
+  amount: number
+  phone_masked: string
+  state: 'waiting' | 'paid' | 'refused' | 'no_answer' | 'not_possible'
+  reason: string | null
+  asked_by: string
+  device_id: string
+  asked_at: string
+  answered_at: string | null
+  last_checked_at: string | null
+  provider: string
+  provider_ref: string | null
+  payment_id: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
 export interface PharmacyShiftRecord {
   id: string
   clinic_id: string
@@ -331,6 +355,9 @@ export interface PaymentRecord {
   amount: number
   reference: string | null
   corrects_payment_id: string | null
+  payment_request_id?: string | null
+  provider?: string | null
+  provider_ref?: string | null
   reason: string | null
   taken_at: string
   device_id: string

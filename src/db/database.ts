@@ -19,6 +19,7 @@ import type {
   LocalStaffAuthRecord,
   PatientRecord,
   PaymentRecord,
+  PaymentRequestRecord,
   PendingMarkRecord,
   ProductBarcodeRecord,
   ProductRecord,
@@ -54,6 +55,7 @@ export class CareHubDatabase extends Dexie {
   cash_handovers!: Table<CashHandoverRecord, string>
   pharmacy_shifts!: Table<PharmacyShiftRecord, string>
   payments!: Table<PaymentRecord, string>
+  payment_requests!: Table<PaymentRequestRecord, string>
   batches!: Table<BatchRecord, string>
   stock_documents!: Table<StockDocumentRecord, string>
   stock_requests!: Table<StockRequestRecord, string>
@@ -257,6 +259,11 @@ export class CareHubDatabase extends Dexie {
         '&id, clinic_id, document_id, product_id, batch_id, location, seq',
       stock_checks:
         '&id, clinic_id, target_kind, target_id, checked_by, checked_at, seq',
+    })
+
+    this.version(12).stores({
+      payment_requests:
+        '&id, clinic_id, visit_id, state, asked_by, asked_at, seq',
     })
 
     const notifiedTxs = new WeakSet<Transaction>()

@@ -48,6 +48,7 @@ export const OP_REASONS = [
   'own_closing_forbidden',
   'own_transfer_forbidden',
   'own_work_forbidden',
+  'confirmed_payment_use_refund',
   'document_not_found',
   'reason_required',
   'product_already_exists',
