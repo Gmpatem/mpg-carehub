@@ -58,6 +58,41 @@ export function clearAllScannerListeners(): void {
   activeClaims.length = 0
 }
 
+/**
+ * Shared entry point for non-keyboard scan sources (e.g. camera reader).
+ * Uses the exact same GS1 / barcode parsing and dispatches to the top active claim.
+ * Preserves GS1 separator character 29.
+ */
+export function submitExternalScan(raw: string): ScanEvent {
+  const parsed = extractScannedBarcode(raw, false)
+  const event: ScanEvent = parsed.ok
+    ? {
+        ok: true,
+        code: parsed.code,
+        rawCode: parsed.rawCode,
+        hadTerminator: true,
+        hadEnter: false,
+        reason: 'ok',
+        batchNumber: parsed.batchNumber,
+        expiryDate: parsed.expiryDate,
+        batchAmbiguous: parsed.batchAmbiguous,
+      }
+    : {
+        ok: false,
+        code: '',
+        rawCode: parsed.rawCode,
+        hadTerminator: true,
+        hadEnter: false,
+        reason: parsed.reason,
+      }
+
+  const topClaim = activeClaims[activeClaims.length - 1]
+  if (topClaim) {
+    topClaim.onScan(event)
+  }
+  return event
+}
+
 const MODIFIER_KEYS = new Set([
   'Shift',
   'Control',

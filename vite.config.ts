@@ -48,6 +48,27 @@ export default defineConfig(({ mode }) => {
             : [],
           runtimeCaching: [
             {
+              urlPattern: /\/wasm\/zxing_reader\.wasm$/,
+              handler: 'CacheFirst',
+              options: {
+                cacheName: 'barcode-reader-wasm',
+                expiration: {
+                  maxEntries: 4,
+                },
+                plugins: [
+                  {
+                    cacheWillUpdate: async ({ response }) => {
+                      if (!response || !response.ok) return null
+                      const contentType =
+                        response.headers.get('content-type') ?? ''
+                      if (contentType.includes('text/html')) return null
+                      return response
+                    },
+                  },
+                ],
+              },
+            },
+            {
               urlPattern: brandFilesBaseUrl.startsWith('/')
                 ? new RegExp(
                     `^https?://[^/]+${escapeRegex(brandFilesBaseUrl)}/`,
