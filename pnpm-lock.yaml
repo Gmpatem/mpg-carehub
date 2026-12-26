@@ -185,9 +185,6 @@ importers:
 
   .:
     dependencies:
-      '@fontsource-variable/public-sans':
-        specifier: ^5.3.1
-        version: 5.3.1
       '@hookform/resolvers':
         specifier: ^7.0.26
         version: 7.0.26(ajv@8.20.0)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)
@@ -839,9 +836,6 @@ packages:
 
   '@floating-ui/utils@0.2.13':
     resolution: {integrity: sha512-5dSoJ3TQsGLtUbvINWs/cpQv8VIzMF7s3axJYsYdhE7D8CFVwT60c3RTEuXZVCmwlIp36dqaeBQ5mvy4c0A2jg==}
-
-  '@fontsource-variable/public-sans@5.3.1':
-    resolution: {integrity: sha512-CqFfKAccDwwTjSB+8xcAyiCbOcd9V35/Jm/X01OjmAkzTX5+MO78vw09oNfX9qxYcdEf+/wTc0X0SjcEIkMXEQ==}
 
   '@hookform/resolvers@7.0.26':
     resolution: {integrity: sha512-vPU1hFNXVy3/5BVYpfSy2qyk0bbH+riBT5aDUcFBkaHpvcwjoLYkX+CGBgPEni4v1j1ARVBvquXRxHZd1twlFw==}
@@ -4812,8 +4806,6 @@ snapshots:
       react-dom: 19.3.1(react@19.3.1)
 
   '@floating-ui/utils@0.2.13': {}
-
-  '@fontsource-variable/public-sans@5.3.1': {}
 
   '@hookform/resolvers@7.0.26(ajv@8.20.0)(react-hook-form@7.94.0(@types/react@19.3.4)(react@19.3.1))(zod@4.6.7)':
     dependencies:

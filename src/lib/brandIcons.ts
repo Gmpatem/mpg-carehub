@@ -119,7 +119,7 @@ async function renderSingleIconPng(
 
     const initials = deriveHospitalInitials(options.name, options.shortName)
     ctx.fillStyle = options.whiteHex
-    ctx.font = `700 ${Math.round(size * 0.4)}px "Public Sans", "Segoe UI", system-ui, sans-serif`
+    ctx.font = `700 ${Math.round(size * 0.4)}px "Inter", "Segoe UI", system-ui, sans-serif`
     ctx.textAlign = 'center'
     ctx.textBaseline = 'middle'
     ctx.fillText(initials, size / 2, size / 2 + Math.round(size * 0.02))

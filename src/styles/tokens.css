@@ -10,7 +10,7 @@
   --main: #0b6e6e; /* main button, search box edge, selected edge */
   --main-dark: #0a5757; /* hover, pressed, links, current menu text */
   --main-soft: #ddefed; /* selected choice, text in the menu */
-  --main-glow: #bfe0dc; /* start colour of a row that just changed */
+  --main-glow: #d8e8e8; /* start colour of a row that just changed */
   --field-ring: #9ccfcb; /* ring round the field in use */
   --side: #0c4144; /* the menu, and the page behind the sign-in box */
 }
@@ -19,7 +19,7 @@
   --main: #1f5fa8;
   --main-dark: #174a85;
   --main-soft: #e0ebf7;
-  --main-glow: #c3d9f0;
+  --main-glow: #dbe5f1;
   --field-ring: #a3c4e6;
   --side: #133a66;
 }
@@ -28,7 +28,7 @@
   --main: #2b6e3a;
   --main-dark: #20562c;
   --main-soft: #e1efe3;
-  --main-glow: #c3dfc8;
+  --main-glow: #dde8df;
   --field-ring: #a3cdab;
   --side: #1b4426;
 }
@@ -37,7 +37,7 @@
   --main: #65499f;
   --main-dark: #4e377f;
   --main-soft: #ebe6f5;
-  --main-glow: #d6cceb;
+  --main-glow: #e6e2f0;
   --field-ring: #bfb0de;
   --side: #3b2a61;
 }
@@ -46,7 +46,7 @@
   --main: #8c3563;
   --main-dark: #6e274c;
   --main-soft: #f5e5ed;
-  --main-glow: #e9cbdb;
+  --main-glow: #eddfe6;
   --field-ring: #dbacc5;
   --side: #521e39;
 }
@@ -55,7 +55,7 @@
   --main: #44586a;
   --main-dark: #334453;
   --main-soft: #e5eaee;
-  --main-glow: #ccd6de;
+  --main-glow: #e1e4e7;
   --field-ring: #b0beca;
   --side: #2a3844;
 }
@@ -63,9 +63,9 @@
 /* Everything below is the same for every hospital. */
 :root {
   /* Text */
-  --ink: #14262b;
+  --ink: #172b32;
   --ink-menu: #33484d;
-  --ink-quiet: #4a5e63;
+  --ink-quiet: #586c72;
   --on-main: #ffffff; /* text on main, danger and ink */
 
   /* Backgrounds */
@@ -73,22 +73,41 @@
   --surface: #ffffff;
   --veil: rgba(20, 38, 43, 0.6);
 
+  /* Brand-tinted surfaces derived from the hospital's main colour */
+  --main-area-bg: color-mix(in srgb, var(--main) 8%, white);
+  --main-chosen-bg: color-mix(in srgb, var(--main) 10%, white);
+  --main-chosen-line: color-mix(in srgb, var(--main) 15%, white);
+
   /* Lines */
-  --line: #d5dedf;
-  --line-soft: #e3eaea;
+  --line: #e9efef;
+  --line-soft: #f1f5f5;
   --line-strong: #c9d5d6;
-  --control: #6f868a; /* field and button edges */
+  --field-edge: #c9d5d6; /* subtle border for fields on white */
+  --control: #6f868a; /* field and button edges meeting 3:1 contrast */
 
   /* Meaning */
-  --ok-bg: #e2f3e6;
-  --ok-ink: #1d5b32;
-  --warn-bg: #fff1d6;
-  --warn-ink: #6b3a00;
-  --bad-bg: #fde8e6;
-  --bad-ink: #9b1c1c;
-  --info-bg: #e6ecec;
-  --info-ink: #33484d;
-  --danger: #b3261e;
+  --ok-bg: #e6f2e8;
+  --ok-ink: #2f5f43;
+  --ok-area-bg: #eaf4eb;
+  --ok-area-line: #e2efe3;
+  --ok-area-ink: #235f40;
+  --warn-bg: #fdf0d9;
+  --warn-ink: #825014;
+  --warn-area-bg: #fff4df;
+  --warn-area-line: #f8eacd;
+  --debt-bg: #fcf8ed;
+  --debt-line: #f5edda;
+  --debt-ink: #825014;
+  --unpaid-bg: #f4ece6;
+  --unpaid-ink: #96522f;
+  --bad-bg: #f9eeeb;
+  --bad-line: #f2e1dd;
+  --bad-ink: #a5483e;
+  --info-bg: #e7eef5;
+  --info-ink: #456479;
+  --danger: #a5483e;
+  --disabled-bg: #e1e8e7;
+  --disabled-ink: #829390;
 
   --online: #5bd08a; /* dot in the menu */
   --badge: #ffc55c; /* number of things that wait */
@@ -104,7 +123,13 @@
   --field-ring-bad: #f2b8b5;
 
   /* Type: size / line */
-  --font: 'Public Sans', 'Segoe UI', system-ui, sans-serif;
+  --font: 'Inter', 'Segoe UI', system-ui, sans-serif;
+  --size-label: 12px;
+  --line-label: 16px;
+  --size-table: 13px;
+  --line-table: 18px;
+  --size-item: 14px;
+  --line-item: 20px;
   --size-tiny: 13px;
   --line-tiny: 18px;
   --size-small: 14px;
@@ -114,15 +139,50 @@
   --size-input: 15px;
   --size-section: 18px;
   --line-section: 24px;
+  --size-dialog-title: 20px;
+  --line-dialog-title: 28px;
   --size-page: 24px;
   --line-page: 32px;
+  --size-cash: 28px;
+  --line-cash: 34px;
   --size-money: 36px;
   --line-money: 44px;
+  --size-amount: 40px;
+  --line-amount: 46px;
 
   /* Shape */
+  --corner-card: 12px;
   --corner: 8px;
+  --corner-label: 5px;
   --corner-small: 4px;
-  --float: 0 0 0 1px rgba(20, 38, 43, 0.12), 0 10px 28px rgba(20, 38, 43, 0.22);
+  --corner-full: 999px;
+  --float: 0 0 0 1px rgba(23, 43, 50, 0.1), 0 12px 32px rgba(23, 43, 50, 0.18);
+
+  /* Spacing & Workspace layout */
+  --gap-workspace: 18px;
+  --high-menu-frontline: 45px;
+  --high-row-patient: 51px;
+  --wide-bell-panel: 380px;
+  --high-bell-panel: 480px;
+  --wide-ws-queue: 350px;
+  --wide-ws-bill: 588px;
+  --wide-ws-pay: 402px;
+  --wide-ws-queue-min: 290px;
+  --wide-ws-pay-min: 320px;
+  --wide-ws-patients-narrow: 558px;
+  --wide-menu-rail: 72px;
+  --wide-popup-lg: 1124px;
+  --high-popup-lg: 672px;
+  --wide-popup-discharge: 1084px;
+  --high-popup-discharge: 698px;
+  --wide-popup-admit: 964px;
+  --high-popup-admit: 626px;
+  --wide-popup-md: 680px;
+  --gap-popup-edge: 24px;
+  --high-head-compact: 52px;
+  --high-area-compact: 64px;
+  --size-bell-btn: 40px;
+  --wide-active-bar: 3px;
 
   /* Heights, with a mouse. Touch screens: see the end of this file. */
   --high-small: 34px; /* controls inside table rows */

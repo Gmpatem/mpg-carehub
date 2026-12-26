@@ -277,7 +277,17 @@ if (existsSync(join(root, TOKENS))) {
     ['main-dark', 'surface', 4.5],
     ['main', 'surface', 3],
     ['ok-ink', 'ok-bg', 4.5],
+    ['ok-area-ink', 'ok-area-bg', 4.5],
+    ['ink', 'ok-area-bg', 4.5],
+    ['ink-quiet', 'ok-area-bg', 4.5],
     ['warn-ink', 'warn-bg', 4.5],
+    ['warn-ink', 'warn-area-bg', 4.5],
+    ['ink', 'warn-area-bg', 4.5],
+    ['ink-quiet', 'warn-area-bg', 4.5],
+    ['debt-ink', 'debt-bg', 4.5],
+    ['ink', 'debt-bg', 4.5],
+    ['ink-quiet', 'debt-bg', 4.5],
+    ['unpaid-ink', 'unpaid-bg', 4.5],
     ['warn-ink', 'surface', 4.5],
     ['bad-ink', 'bad-bg', 4.5],
     ['bad-ink', 'surface', 4.5],
@@ -301,8 +311,36 @@ if (existsSync(join(root, TOKENS))) {
     ['chart-mtn', 'surface', 3],
     ['chart-orange', 'surface', 3],
   ]
+  const mixWhite = (hex, pct) => {
+    const p = pct / 100
+    const channels = [1, 3, 5].map((i) => {
+      const value = Math.round(
+        parseInt(hex.slice(i, i + 2), 16) * p + 255 * (1 - p),
+      )
+      return value.toString(16).padStart(2, '0')
+    })
+    return `#${channels.join('')}`
+  }
   for (const [code, values] of brands) {
     const all = { ...token, ...values }
+    const derived = [
+      ['main-area-bg', mixWhite(all.main, 8)],
+      ['main-chosen-bg', mixWhite(all.main, 10)],
+    ]
+    for (const [bgName, bgHex] of derived) {
+      for (const [front, least] of [
+        ['ink', 4.5],
+        ['ink-quiet', 4.5],
+        ['main', 3],
+      ]) {
+        const [hi, lo] = [light(all[front]), light(bgHex)].sort((a, b) => b - a)
+        const ratio = (hi + 0.05) / (lo + 0.05)
+        if (ratio < least)
+          problems.push(
+            `${TOKENS}  ${code}: --${front} on --${bgName} (${bgHex}) is ${ratio.toFixed(2)}, needs ${least}`,
+          )
+      }
+    }
     for (const [front, back, least] of pairs) {
       if (code !== 'teal' && !(front in values) && !(back in values)) continue
       if (!all[front] || !all[back]) {

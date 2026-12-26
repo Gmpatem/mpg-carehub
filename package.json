@@ -29,7 +29,6 @@
     "check": "pnpm format:check && pnpm lint && pnpm typecheck && pnpm check:design && pnpm test && pnpm build"
   },
   "dependencies": {
-    "@fontsource-variable/public-sans": "^5.3.1",
     "@hookform/resolvers": "^7.0.26",
     "@supabase/supabase-js": "^2.121.0",
     "barcode-detector": "3.2.6",

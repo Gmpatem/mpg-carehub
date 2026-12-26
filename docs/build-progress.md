@@ -233,3 +233,12 @@ Started from `last-round` (`d1204cc`) with `origin/docs/new-layout` merged.
   - `pnpm test:db`: passed (**96/96 pgTAP** across 5 files; **30/30 server Vitest** across 8 files).
   - `tests/e2e/pr12-fixes.spec.ts`: **passed** (7.3s).
   - Full Playwright E2E suite (71 tests): **47 passed, 24 failed** (mostly old 1.16 selectors/baselines, plus `stage2b-perf` 4x-CPU reload timeout and `stage3-fixes` 4x-CPU search timings).
+
+---
+
+# Approved Cashier workspace (`cashier-look`)
+
+Started from `origin/new-layout` (`8d53547`) with `origin/docs/cashier-look` (`1d00289`) merged.
+
+- **1. Letters and colours** — Replaced Public Sans with `Inter` (`public/fonts/inter-latin-400-700.woff2` + `inter-LICENSE.txt`, weight `400 700`), removed `public/fonts/public-sans-latin-wght-normal.woff2` and `@fontsource-variable/public-sans`, updated `src/lib/brandIcons.ts` canvas font to `Inter`, added exact Cashier typography scale, palette, brand `color-mix` surfaces (`--main-area-bg`, `--main-chosen-bg`, `--main-chosen-line`), corners (`12px` card/pop-ups, `8px` controls/areas, `5px` labels), and workspace dimension tokens in `src/styles/tokens.css` & `src/styles/theme.css`. Extended `scripts/check-design.mjs` with the new area/label contrast pairs and `color-mix` checks across all 6 brand colours.
+  - **Contrast note:** `--field-edge: #c9d5d6` matches the picture (1.50:1 on white) and is used for subtle inner field borders on white where requested; `--control: #6f868a` (3.85:1) is kept so `check-design.mjs`'s `control >= 3` limit is not lowered. `--main-glow` was lightened to ~16% mix of `--main` with white so the picture's exact `--bad-ink: #a5483e` and `--warn-ink: #825014` stay >= 4.5:1 on all 6 brand colours. `--disabled-bg: #e1e8e7` and `--disabled-ink: #829390` match the picture (disabled UI is exempt from 4.5:1).
