@@ -755,7 +755,20 @@ export async function findProductUnitByBarcodeForStock(
 export interface OpeningCountRowData {
   product: ProductRecord
   price: number | null
-  opened: { batch: string; expiry: string; store: number; pharmacy: number }[]
+  packSize: number | null
+  hasStoreMovements: boolean
+  hasPharmacyMovements: boolean
+  storeQty: number
+  pharmacyQty: number
+  needsCount: boolean
+  openingDocId: string | null
+  opened: {
+    batchId: string
+    batch: string
+    expiry: string
+    store: number
+    pharmacy: number
+  }[]
 }
 
 export function useOpeningCountsData(
@@ -766,21 +779,22 @@ export function useOpeningCountsData(
   return useLiveQuery(async () => {
     if (!valid) return []
     const db = getHospitalDb(normalized)
-    const [products, units, batches, docs, movs] = await Promise.all([
+    const [products, units, batches, movs, liveByProd] = await Promise.all([
       db.products.toArray(),
       db.product_units.toArray(),
       db.batches.toArray(),
-      db.stock_documents.toArray(),
       db.stock_movements.toArray(),
+      computeLiveStockByProduct(db),
     ])
-    const openingDocIds = new Set(
-      docs.filter((d) => d.kind === 'opening').map((d) => d.id),
-    )
     const batchById = new Map(batches.map((b) => [b.id, b]))
+    const hasStoreMovByProd = new Set<string>()
+    const hasPharmMovByProd = new Set<string>()
+    const openingDocByProd = new Map<string, string>()
     const byProdBatch = new Map<
       string,
       {
         productId: string
+        batchId: string
         batch: string
         expiry: string
         store: number
@@ -788,31 +802,39 @@ export function useOpeningCountsData(
       }
     >()
     for (const m of movs) {
-      if (
-        m.kind !== 'opening' ||
-        !m.document_id ||
-        !openingDocIds.has(m.document_id)
-      ) {
-        continue
+      if (m.location === 'store') hasStoreMovByProd.add(m.product_id)
+      else hasPharmMovByProd.add(m.product_id)
+
+      if (m.kind === 'opening') {
+        if (m.document_id && !openingDocByProd.has(m.product_id)) {
+          openingDocByProd.set(m.product_id, m.document_id)
+        }
+        const b = batchById.get(m.batch_id)
+        const key = `${m.product_id}:${m.batch_id}`
+        const cur = byProdBatch.get(key) ?? {
+          productId: m.product_id,
+          batchId: m.batch_id,
+          batch: b?.batch_number ?? '',
+          expiry: b?.expiry_date
+            ? `${b.expiry_date.slice(5, 7)}/${b.expiry_date.slice(0, 4)}`
+            : '',
+          store: 0,
+          pharmacy: 0,
+        }
+        if (m.location === 'store') cur.store += m.quantity
+        else cur.pharmacy += m.quantity
+        byProdBatch.set(key, cur)
       }
-      const b = batchById.get(m.batch_id)
-      const key = `${m.product_id}:${m.batch_id}`
-      const cur = byProdBatch.get(key) ?? {
-        productId: m.product_id,
-        batch: b?.batch_number ?? '',
-        expiry: b?.expiry_date
-          ? `${b.expiry_date.slice(5, 7)}/${b.expiry_date.slice(0, 4)}`
-          : '',
-        store: 0,
-        pharmacy: 0,
-      }
-      if (m.location === 'store') cur.store += m.quantity
-      else cur.pharmacy += m.quantity
-      byProdBatch.set(key, cur)
     }
     const openedByProduct = new Map<
       string,
-      { batch: string; expiry: string; store: number; pharmacy: number }[]
+      {
+        batchId: string
+        batch: string
+        expiry: string
+        store: number
+        pharmacy: number
+      }[]
     >()
     for (const entry of byProdBatch.values()) {
       const list = openedByProduct.get(entry.productId) ?? []
@@ -820,18 +842,34 @@ export function useOpeningCountsData(
       openedByProduct.set(entry.productId, list)
     }
     const smallestPriceByProd = new Map<string, number | null>()
+    const packSizeByProd = new Map<string, number>()
     for (const u of units) {
-      if (u.active && u.size === 1) {
+      if (!u.active) continue
+      if (u.size === 1) {
         smallestPriceByProd.set(u.product_id, u.selling_price)
+      } else if (u.size > 1 && !packSizeByProd.has(u.product_id)) {
+        packSizeByProd.set(u.product_id, u.size)
       }
     }
     return products
       .filter((p) => p.active)
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((product) => ({
-        product,
-        price: smallestPriceByProd.get(product.id) ?? null,
-        opened: openedByProduct.get(product.id) ?? [],
-      }))
+      .map((product) => {
+        const hasStoreMovements = hasStoreMovByProd.has(product.id)
+        const hasPharmacyMovements = hasPharmMovByProd.has(product.id)
+        const live = liveByProd.get(product.id) ?? { store: 0, pharmacy: 0 }
+        return {
+          product,
+          price: smallestPriceByProd.get(product.id) ?? null,
+          packSize: packSizeByProd.get(product.id) ?? null,
+          hasStoreMovements,
+          hasPharmacyMovements,
+          storeQty: live.store,
+          pharmacyQty: live.pharmacy,
+          needsCount: !hasStoreMovements && !hasPharmacyMovements,
+          openingDocId: openingDocByProd.get(product.id) ?? null,
+          opened: openedByProduct.get(product.id) ?? [],
+        }
+      })
   }, [normalized, valid])
 }

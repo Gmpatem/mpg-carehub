@@ -62,3 +62,6 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 
 ## Faults Seen / Not Fixed
 - None yet beyond `stage2b-perf.spec.ts` above.
+
+## Fixes & Missing Flows (`fixes-before-trial`)
+- 1. done (op_stock_opening refuses existing product+location movements even on different batch, allows multiple batches sharing document_id; OpeningCountsView shows plain text, filters, count line, Add expiry)

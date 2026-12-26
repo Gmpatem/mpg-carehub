@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { InlineTextInput } from '@/components/shared/InlineControls'
 import { ListPage } from '@/components/shared/ListPage'
@@ -14,18 +15,44 @@ import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
-import { useOpeningCountsData } from '@/db/stock'
+import { useOpeningCountsData, type OpeningCountRowData } from '@/db/stock'
 import { todayIsoDateInTimeZone } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { computeBatchId, parseExpiryMonthYear } from '@/rules/stock'
 import { recordStockOpeningOp } from '@/sync/stockApply'
 
-interface RowInputState {
+type CountFilter = 'all' | 'needed'
+
+interface ExtraDraftRow {
+  rowKey: string
+  productId: string
   store: string
   pharmacy: string
   expiry: string
   batch: string
   error?: string
+}
+
+interface MainDraftState {
+  store: string
+  pharmacy: string
+  expiry: string
+  batch: string
+  error?: string
+}
+
+interface DisplayRow {
+  id: string
+  isExtra: boolean
+  extraRowKey?: string
+  isSaved: boolean
+  savedBatch?: {
+    batch: string
+    expiry: string
+    store: number
+    pharmacy: number
+  }
+  data: OpeningCountRowData
 }
 
 export function OpeningCountsView() {
@@ -60,25 +87,38 @@ export function OpeningCountsView() {
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
 
   const [query, setQuery] = useState('')
-  const [inputs, setInputs] = useState<Record<string, RowInputState>>({})
+  const [filter, setFilter] = useState<CountFilter>('all')
+  const [inputs, setInputs] = useState<Record<string, MainDraftState>>({})
+  const [extraRows, setExtraRows] = useState<ExtraDraftRow[]>([])
+  const [docIdsByProduct, setDocIdsByProduct] = useState<
+    Record<string, string>
+  >({})
   const { submitting, runLocked } = useSubmitLock()
 
   const data = useOpeningCountsData(normalizedCode)
 
+  const needCountTotal = useMemo(
+    () => (data ?? []).filter((r) => r.needsCount).length,
+    [data],
+  )
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
     if (!data) return []
-    if (!q) return data
-    return data.filter((r) =>
-      `${r.product.name} ${r.product.strength ?? ''}`.toLowerCase().includes(q),
-    )
-  }, [data, query])
+    return data.filter((r) => {
+      if (filter === 'needed' && !r.needsCount) return false
+      if (!q) return true
+      return `${r.product.name} ${r.product.strength ?? ''}`
+        .toLowerCase()
+        .includes(q)
+    })
+  }, [data, filter, query])
 
   if (!data) {
     return <LoadingRows rows={6} />
   }
 
-  const updateRow = (productId: string, patch: Partial<RowInputState>) => {
+  const updateRow = (productId: string, patch: Partial<MainDraftState>) => {
     setInputs((prev) => ({
       ...prev,
       [productId]: {
@@ -91,28 +131,63 @@ export function OpeningCountsView() {
     }))
   }
 
-  const saveRow = (productId: string) => {
-    if (!clinicId) return
-    const st = inputs[productId] ?? {
-      store: '',
-      pharmacy: '',
-      expiry: '',
-      batch: '',
-    }
-    const storeQty = Math.trunc(Number(st.store.replace(/\D+/g, '') || '0'))
-    const pharmacyQty = Math.trunc(
-      Number(st.pharmacy.replace(/\D+/g, '') || '0'),
+  const updateExtra = (rowKey: string, patch: Partial<ExtraDraftRow>) => {
+    setExtraRows((prev) =>
+      prev.map((r) => (r.rowKey === rowKey ? { ...r, ...patch } : r)),
     )
+  }
+
+  const addExpiryRow = (productId: string) => {
+    setExtraRows((prev) => [
+      ...prev,
+      {
+        rowKey: crypto.randomUUID(),
+        productId,
+        store: '',
+        pharmacy: '',
+        expiry: '',
+        batch: '',
+      },
+    ])
+  }
+
+  const removeExtraRow = (rowKey: string) => {
+    setExtraRows((prev) => prev.filter((r) => r.rowKey !== rowKey))
+  }
+
+  const resolveDocId = (rowData: OpeningCountRowData): string => {
+    if (rowData.openingDocId) return rowData.openingDocId
+    const existing = docIdsByProduct[rowData.product.id]
+    if (existing) return existing
+    const created = crypto.randomUUID()
+    setDocIdsByProduct((prev) => ({ ...prev, [rowData.product.id]: created }))
+    return created
+  }
+
+  const saveDraft = (
+    rowData: OpeningCountRowData,
+    st: { store: string; pharmacy: string; expiry: string; batch: string },
+    setErr: (msg: string | undefined) => void,
+    onDone: () => void,
+  ) => {
+    if (!clinicId) return
+    const storeQty = rowData.hasStoreMovements
+      ? 0
+      : Math.trunc(Number(st.store.replace(/\D+/g, '') || '0'))
+    const pharmacyQty = rowData.hasPharmacyMovements
+      ? 0
+      : Math.trunc(Number(st.pharmacy.replace(/\D+/g, '') || '0'))
     if (storeQty <= 0 && pharmacyQty <= 0) {
-      updateRow(productId, { error: t('inventory:prices.countNeeded') })
+      setErr(t('inventory:prices.countNeeded'))
       return
     }
     const parsedExp = parseExpiryMonthYear(st.expiry)
     if (!parsedExp.ok) {
-      updateRow(productId, { error: t('inventory:prices.expiryNeeded') })
+      setErr(t('inventory:prices.expiryNeeded'))
       return
     }
-    updateRow(productId, { error: undefined })
+    setErr(undefined)
+    const productId = rowData.product.id
     const batchNum = st.batch.trim().toUpperCase() || null
     const batchId = computeBatchId(
       clinicId,
@@ -141,6 +216,7 @@ export function OpeningCountsView() {
       })
     }
 
+    const docId = resolveDocId(rowData)
     void runLocked(async () => {
       await recordStockOpeningOp({
         hospitalCode: normalizedCode,
@@ -148,7 +224,7 @@ export function OpeningCountsView() {
         staffId,
         deviceId: outletCtx?.activeDeviceId,
         payload: {
-          document_id: crypto.randomUUID(),
+          document_id: docId,
           product_id: productId,
           batch_id: batchId,
           batch_number: batchNum,
@@ -157,29 +233,64 @@ export function OpeningCountsView() {
           quantities,
         },
       })
-      updateRow(productId, {
-        store: '',
-        pharmacy: '',
-        expiry: '',
-        batch: '',
-        error: undefined,
-      })
+      onDone()
     })
   }
 
-  const tableRows = filtered.map((row) => ({ ...row, id: row.product.id }))
+  const tableRows: DisplayRow[] = []
+  for (const rowData of filtered) {
+    const hasAnyMovement =
+      rowData.hasStoreMovements || rowData.hasPharmacyMovements
+    const firstOpened = rowData.opened[0]
 
-  const columns: DataTableColumn<(typeof tableRows)[number]>[] = [
+    tableRows.push({
+      id: rowData.product.id,
+      isExtra: false,
+      isSaved: hasAnyMovement,
+      savedBatch: firstOpened,
+      data: rowData,
+    })
+
+    for (const extraBatch of rowData.opened.slice(1)) {
+      tableRows.push({
+        id: `${rowData.product.id}:b:${extraBatch.batchId}`,
+        isExtra: true,
+        isSaved: true,
+        savedBatch: extraBatch,
+        data: rowData,
+      })
+    }
+
+    for (const ext of extraRows.filter(
+      (e) => e.productId === rowData.product.id,
+    )) {
+      tableRows.push({
+        id: `${rowData.product.id}:e:${ext.rowKey}`,
+        isExtra: true,
+        extraRowKey: ext.rowKey,
+        isSaved: false,
+        data: rowData,
+      })
+    }
+  }
+
+  const columns: DataTableColumn<DisplayRow>[] = [
     {
       key: 'drug',
       header: t('inventory:prices.columns.drug'),
       render: (row) => {
-        const st = inputs[row.product.id]
+        if (row.isExtra) {
+          const ext = row.extraRowKey
+            ? extraRows.find((e) => e.rowKey === row.extraRowKey)
+            : undefined
+          return ext?.error ? <ToneText tone="bad">{ext.error}</ToneText> : null
+        }
+        const st = inputs[row.data.product.id]
         return (
           <div className="flex flex-col gap-0.5">
-            <BodyText weight="semibold">{row.product.name}</BodyText>
-            {row.product.strength ? (
-              <HelpText>{row.product.strength}</HelpText>
+            <BodyText weight="semibold">{row.data.product.name}</BodyText>
+            {row.data.product.strength ? (
+              <HelpText>{row.data.product.strength}</HelpText>
             ) : null}
             {st?.error ? <ToneText tone="bad">{st.error}</ToneText> : null}
           </div>
@@ -190,30 +301,62 @@ export function OpeningCountsView() {
       key: 'price',
       header: t('inventory:prices.columns.price'),
       align: 'right',
-      render: (row) =>
-        row.price === null ? (
-          <HelpText>—</HelpText>
+      render: (row) => {
+        if (row.isExtra) return null
+        return row.data.price === null ? (
+          <HelpText>{t('inventory:prices.notSet')}</HelpText>
         ) : (
-          <Money amount={row.price} currency={currency} locale={lang} />
-        ),
+          <Money amount={row.data.price} currency={currency} locale={lang} />
+        )
+      },
+    },
+    {
+      key: 'packOf',
+      header: t('inventory:prices.columns.packOf'),
+      align: 'right',
+      render: (row) => {
+        if (row.isExtra) return null
+        return row.data.packSize ? (
+          <BodyText numeric>{row.data.packSize}</BodyText>
+        ) : (
+          <HelpText>—</HelpText>
+        )
+      },
     },
     {
       key: 'store',
       header: t('inventory:prices.columns.inStore'),
       align: 'right',
       render: (row) => {
-        const saved = row.opened[0]
-        if (saved) return <BodyText numeric>{saved.store}</BodyText>
-        const st = inputs[row.product.id]
+        if (row.isSaved) {
+          const val = row.savedBatch
+            ? row.savedBatch.store
+            : row.isExtra
+              ? 0
+              : row.data.storeQty
+          return <BodyText numeric>{val}</BodyText>
+        }
+        if (row.data.hasStoreMovements) {
+          return <BodyText numeric>{row.data.storeQty}</BodyText>
+        }
+        const ext = row.extraRowKey
+          ? extraRows.find((e) => e.rowKey === row.extraRowKey)
+          : undefined
+        const st = ext ?? inputs[row.data.product.id]
         return (
           <InlineTextInput
             inputMode="numeric"
             align="right"
-            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.inStore')}`}
+            ariaLabel={`${row.data.product.name} ${t('inventory:prices.columns.inStore')}`}
             value={st?.store ?? ''}
-            onChange={(v) =>
-              updateRow(row.product.id, { store: v.replace(/\D+/g, '') })
-            }
+            onChange={(v) => {
+              const clean = v.replace(/\D+/g, '')
+              if (row.extraRowKey) {
+                updateExtra(row.extraRowKey, { store: clean })
+              } else {
+                updateRow(row.data.product.id, { store: clean })
+              }
+            }}
           />
         )
       },
@@ -223,18 +366,35 @@ export function OpeningCountsView() {
       header: t('inventory:prices.columns.inPharmacy'),
       align: 'right',
       render: (row) => {
-        const saved = row.opened[0]
-        if (saved) return <BodyText numeric>{saved.pharmacy}</BodyText>
-        const st = inputs[row.product.id]
+        if (row.isSaved) {
+          const val = row.savedBatch
+            ? row.savedBatch.pharmacy
+            : row.isExtra
+              ? 0
+              : row.data.pharmacyQty
+          return <BodyText numeric>{val}</BodyText>
+        }
+        if (row.data.hasPharmacyMovements) {
+          return <BodyText numeric>{row.data.pharmacyQty}</BodyText>
+        }
+        const ext = row.extraRowKey
+          ? extraRows.find((e) => e.rowKey === row.extraRowKey)
+          : undefined
+        const st = ext ?? inputs[row.data.product.id]
         return (
           <InlineTextInput
             inputMode="numeric"
             align="right"
-            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.inPharmacy')}`}
+            ariaLabel={`${row.data.product.name} ${t('inventory:prices.columns.inPharmacy')}`}
             value={st?.pharmacy ?? ''}
-            onChange={(v) =>
-              updateRow(row.product.id, { pharmacy: v.replace(/\D+/g, '') })
-            }
+            onChange={(v) => {
+              const clean = v.replace(/\D+/g, '')
+              if (row.extraRowKey) {
+                updateExtra(row.extraRowKey, { pharmacy: clean })
+              } else {
+                updateRow(row.data.product.id, { pharmacy: clean })
+              }
+            }}
           />
         )
       },
@@ -243,22 +403,27 @@ export function OpeningCountsView() {
       key: 'expiry',
       header: t('inventory:prices.columns.expiry'),
       render: (row) => {
-        const saved = row.opened[0]
-        if (saved) {
+        if (row.isSaved) {
           return (
             <BodyText tone="quiet" numeric>
-              {saved.expiry}
+              {row.savedBatch?.expiry || '—'}
             </BodyText>
           )
         }
-        const st = inputs[row.product.id]
+        const ext = row.extraRowKey
+          ? extraRows.find((e) => e.rowKey === row.extraRowKey)
+          : undefined
+        const st = ext ?? inputs[row.data.product.id]
         return (
           <InlineTextInput
             width="md"
             placeholder={t('inventory:expiryPlaceholder')}
-            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.expiry')}`}
+            ariaLabel={`${row.data.product.name} ${t('inventory:prices.columns.expiry')}`}
             value={st?.expiry ?? ''}
-            onChange={(v) => updateRow(row.product.id, { expiry: v })}
+            onChange={(v) => {
+              if (row.extraRowKey) updateExtra(row.extraRowKey, { expiry: v })
+              else updateRow(row.data.product.id, { expiry: v })
+            }}
           />
         )
       },
@@ -267,37 +432,129 @@ export function OpeningCountsView() {
       key: 'batch',
       header: t('inventory:prices.columns.batch'),
       render: (row) => {
-        const saved = row.opened[0]
-        if (saved) return <BodyText tone="quiet">{saved.batch || '—'}</BodyText>
-        const st = inputs[row.product.id]
+        if (row.isSaved) {
+          return (
+            <BodyText tone="quiet">{row.savedBatch?.batch || '—'}</BodyText>
+          )
+        }
+        const ext = row.extraRowKey
+          ? extraRows.find((e) => e.rowKey === row.extraRowKey)
+          : undefined
+        const st = ext ?? inputs[row.data.product.id]
         return (
           <InlineTextInput
             width="md"
-            ariaLabel={`${row.product.name} ${t('inventory:prices.columns.batch')}`}
+            ariaLabel={`${row.data.product.name} ${t('inventory:prices.columns.batch')}`}
             value={st?.batch ?? ''}
-            onChange={(v) => updateRow(row.product.id, { batch: v })}
+            onChange={(v) => {
+              if (row.extraRowKey) updateExtra(row.extraRowKey, { batch: v })
+              else updateRow(row.data.product.id, { batch: v })
+            }}
           />
         )
+      },
+    },
+    {
+      key: 'status',
+      header: '',
+      align: 'right',
+      render: (row) => {
+        if (row.isSaved) {
+          return <Status tone="ok" label={t('inventory:prices.saved')} />
+        }
+        const ext = row.extraRowKey
+          ? extraRows.find((e) => e.rowKey === row.extraRowKey)
+          : undefined
+        const st = ext ?? inputs[row.data.product.id]
+        const hasQty = Boolean(st?.store || st?.pharmacy)
+        if (hasQty && !st?.expiry?.trim()) {
+          return (
+            <Status tone="warn" label={t('inventory:prices.expiryNeeded')} />
+          )
+        }
+        return <Status tone="warn" label={t('inventory:prices.countNeeded')} />
       },
     },
     {
       key: 'action',
       header: '',
       align: 'right',
-      render: (row) =>
-        row.opened[0] ? (
-          <Status tone="ok" label={t('inventory:prices.saved')} />
-        ) : (
-          <Button
-            type="button"
-            variant="other"
-            size="sm"
-            disabled={submitting}
-            onClick={() => saveRow(row.product.id)}
-          >
-            {t('inventory:prices.saveRow')}
-          </Button>
-        ),
+      render: (row) => {
+        const allowAddExpiry =
+          !row.isExtra &&
+          (!row.data.hasStoreMovements ||
+            !row.data.hasPharmacyMovements ||
+            Boolean(row.data.openingDocId))
+        return (
+          <div className="flex items-center justify-end gap-2">
+            {!row.isSaved ? (
+              <Button
+                type="button"
+                variant="other"
+                size="sm"
+                disabled={submitting}
+                onClick={() => {
+                  const ext = row.extraRowKey
+                    ? extraRows.find((e) => e.rowKey === row.extraRowKey)
+                    : undefined
+                  const st = ext ??
+                    inputs[row.data.product.id] ?? {
+                      store: '',
+                      pharmacy: '',
+                      expiry: '',
+                      batch: '',
+                    }
+                  saveDraft(
+                    row.data,
+                    st,
+                    (msg) => {
+                      if (row.extraRowKey) {
+                        updateExtra(row.extraRowKey, { error: msg })
+                      } else {
+                        updateRow(row.data.product.id, { error: msg })
+                      }
+                    },
+                    () => {
+                      if (row.extraRowKey) {
+                        removeExtraRow(row.extraRowKey)
+                      } else {
+                        updateRow(row.data.product.id, {
+                          store: '',
+                          pharmacy: '',
+                          expiry: '',
+                          batch: '',
+                          error: undefined,
+                        })
+                      }
+                    },
+                  )
+                }}
+              >
+                {t('inventory:prices.saveRow')}
+              </Button>
+            ) : null}
+            {row.extraRowKey ? (
+              <Button
+                type="button"
+                variant="other"
+                size="sm"
+                onClick={() => removeExtraRow(row.extraRowKey!)}
+              >
+                {t('inventory:prices.removeRow')}
+              </Button>
+            ) : allowAddExpiry ? (
+              <Button
+                type="button"
+                variant="other"
+                size="sm"
+                onClick={() => addExpiryRow(row.data.product.id)}
+              >
+                {t('inventory:prices.addExpiry')}
+              </Button>
+            ) : null}
+          </div>
+        )
+      },
     },
   ]
 
@@ -315,21 +572,49 @@ export function OpeningCountsView() {
         </Button>
       }
       controls={
-        <SearchBox
-          label={t('inventory:searchLabel')}
-          placeholder={t('inventory:searchPlaceholder')}
-          value={query}
-          onChange={setQuery}
-          results={[]}
-          onSelect={() => undefined}
-          emptyText={t('inventory:emptyTitle')}
-          clearOnSelect={false}
-        />
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="min-w-64 flex-1">
+            <SearchBox
+              label={t('inventory:searchLabel')}
+              placeholder={t('inventory:searchPlaceholder')}
+              value={query}
+              onChange={setQuery}
+              results={[]}
+              onSelect={() => undefined}
+              emptyText={t('inventory:emptyTitle')}
+              clearOnSelect={false}
+            />
+          </div>
+          <Choice<CountFilter>
+            ariaLabel={t('inventory:prices.title')}
+            options={[
+              {
+                value: 'all',
+                label: t('inventory:prices.filterAll', { count: data.length }),
+              },
+              {
+                value: 'needed',
+                label: t('inventory:prices.filterNeeded', {
+                  count: needCountTotal,
+                }),
+              },
+            ]}
+            value={filter}
+            onChange={setFilter}
+          />
+        </div>
       }
     >
-      <SectionCard>
-        <DataTable columns={columns} rows={tableRows} />
-      </SectionCard>
+      <div className="flex flex-col gap-3">
+        <BodyText weight="semibold">
+          {needCountTotal > 0
+            ? t('inventory:prices.stillNeedCount', { count: needCountTotal })
+            : t('inventory:prices.allCounted')}
+        </BodyText>
+        <SectionCard>
+          <DataTable columns={columns} rows={tableRows} />
+        </SectionCard>
+      </div>
     </ListPage>
   )
 }
