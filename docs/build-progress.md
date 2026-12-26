@@ -101,3 +101,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 1. done (renamed Close the day -> Close shift / Clôturer la caisse and matching shift wording in EN/FR i18n)
 - 2. done (computed shift period from first payment/refund/correction created_at; shown on Close shift, printed summary, Reports Closings From column and Excel, and Not closed yet Since)
 - 3. done (shared ShiftReportCard, payment/refund counts on Close shift & printed summary, online/offline post-close handover messages)
+- 4. done (Waiting for the cash / Received / No cash to bring states derived from cash_handovers; optional 300-char remark in migration 20261226000700, CloseDayPage, ClosingsSection, and Excel)

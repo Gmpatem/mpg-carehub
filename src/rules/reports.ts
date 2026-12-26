@@ -959,8 +959,19 @@ export function resolveEffectiveHandover<T extends HandoverLike>(
   return byOrderAsc[0] ?? null
 }
 
+export function isNoCashClosing(closing: {
+  expected_by_method?: Record<string, number>
+  counted_cash: number
+}): boolean {
+  return (closing.expected_by_method?.cash ?? 0) === 0 && closing.counted_cash === 0
+}
+
 export function isClosingWaitingHandover(
-  closing: { closed_at: string },
+  closing: {
+    closed_at: string
+    expected_by_method?: Record<string, number>
+    counted_cash: number
+  },
   clinic: {
     cash_handover_enabled?: boolean
     cash_handover_from?: string | null
@@ -968,6 +979,7 @@ export function isClosingWaitingHandover(
   handovers: readonly HandoverLike[],
 ): boolean {
   if (clinic.cash_handover_enabled === false) return false
+  if (isNoCashClosing(closing)) return false
   if (
     clinic.cash_handover_from &&
     closing.closed_at < clinic.cash_handover_from

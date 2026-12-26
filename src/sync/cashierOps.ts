@@ -375,6 +375,7 @@ export async function receiveCashOp(params: {
   countedCash: number
   amountReceived: number
   reason?: string | null
+  remark?: string | null
   correctsHandoverId?: string | null
 }): Promise<{ handover: CashHandoverRecord }> {
   const db = getHospitalDb(params.hospitalCode)
@@ -394,6 +395,7 @@ export async function receiveCashOp(params: {
     amount_received: params.amountReceived,
     difference: diff,
     reason: params.reason?.trim() || null,
+    remark: params.remark?.trim() || null,
     received_by: maker.staffId,
     received_at: nowIso,
     corrects_handover_id: params.correctsHandoverId ?? null,
@@ -439,6 +441,7 @@ export async function receiveCashOp(params: {
             closing_id: params.closingId,
             amount_received: params.amountReceived,
             reason: params.reason?.trim() || null,
+            remark: params.remark?.trim() || null,
             received_at: nowIso,
             corrects_handover_id: params.correctsHandoverId ?? null,
           },

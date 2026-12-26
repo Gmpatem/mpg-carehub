@@ -37,6 +37,7 @@ import { formatDateTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import type { MethodTotalsRow } from '@/rules/cashier'
+import { isNoCashClosing } from '@/rules/reports'
 import { closeCashDayOp } from '@/sync/cashierOps'
 import { useSyncSnapshot } from '@/sync/receiver'
 
@@ -474,7 +475,14 @@ function CloseDayPageContent() {
                                   })}
                                 </HelpText>
                               ) : null}
+                              {eff.remark ? (
+                                <HelpText>{eff.remark}</HelpText>
+                              ) : null}
                             </>
+                          ) : isNoCashClosing(row.closing) ? (
+                            <HelpText>
+                              {t('cashier:closeDay.noCashToBring')}
+                            </HelpText>
                           ) : row.waitingHandover ? (
                             <HelpText>
                               {t('cashier:closeDay.waitingHandover')}

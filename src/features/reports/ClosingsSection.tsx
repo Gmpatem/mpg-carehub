@@ -38,7 +38,11 @@ import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { comparePaymentsOrder } from '@/rules/cashier'
-import { monthKeyFromDateKey, type NotClosedYetRow } from '@/rules/reports'
+import {
+  isNoCashClosing,
+  monthKeyFromDateKey,
+  type NotClosedYetRow,
+} from '@/rules/reports'
 import { receiveCashOp } from '@/sync/cashierOps'
 
 interface ReceiveDialogState {
@@ -103,6 +107,7 @@ export function ClosingsSection({
   )
   const [amountStr, setAmountStr] = useState('')
   const [reason, setReason] = useState('')
+  const [remark, setRemark] = useState('')
   const [receiveError, setReceiveError] = useState('')
   const { submitting, runLocked } = useSubmitLock()
 
@@ -162,6 +167,7 @@ export function ClosingsSection({
   ) => {
     setAmountStr('')
     setReason('')
+    setRemark('')
     setReceiveError('')
     setReceiveState({ closing, correctsHandoverId })
   }
@@ -200,6 +206,7 @@ export function ClosingsSection({
         countedCash: targetClosing.counted_cash,
         amountReceived: numericAmount,
         reason: reason.trim() || null,
+        remark: remark.trim() || null,
         correctsHandoverId: corrId,
       })
       setReceiveState(null)
@@ -244,6 +251,7 @@ export function ClosingsSection({
             },
             { header: t('reports:closings.colNote'), width: 24 },
             { header: t('reports:closings.colReceived'), width: 32 },
+            { header: t('reports:closings.colRemark'), width: 28 },
           ],
           rows: data.closings.map((c) => {
             const eff = data.effectiveHandoverByClosing.get(c.id)
@@ -257,9 +265,11 @@ export function ClosingsSection({
                   when: formatDateTime(eff.received_at, lang, timeZone),
                   amount: formatMoney(eff.amount_received, currency, lang),
                 })
-              : !beforeStart && cashHandoverEnabled
-                ? t('reports:closings.waitingHandover')
-                : '—'
+              : isNoCashClosing(c)
+                ? t('reports:closings.noCashToBring')
+                : !beforeStart && cashHandoverEnabled
+                  ? t('reports:closings.waitingHandover')
+                  : '—'
             const fromAt = data.periodFromByClosing.get(c.id)
             return [
               fromAt ? formatDateTime(fromAt, lang, timeZone) : '—',
@@ -271,6 +281,7 @@ export function ClosingsSection({
               c.difference,
               c.note ?? '',
               receivedLabel,
+              eff?.remark ?? '',
             ]
           }),
         },
@@ -463,6 +474,10 @@ export function ClosingsSection({
           if (eff) {
             return (
               <div className="flex flex-col gap-0.5">
+                <Status
+                  tone="ok"
+                  label={t('reports:closings.receivedState')}
+                />
                 <HelpText>
                   {t('reports:closings.receivedByShort', {
                     name:
@@ -474,7 +489,16 @@ export function ClosingsSection({
                 {eff.difference !== 0 && eff.reason ? (
                   <HelpText>{eff.reason}</HelpText>
                 ) : null}
+                {eff.remark ? <HelpText>{eff.remark}</HelpText> : null}
               </div>
+            )
+          }
+          if (isNoCashClosing(row)) {
+            return (
+              <Status
+                tone="info"
+                label={t('reports:closings.noCashToBring')}
+              />
             )
           }
           const beforeStart = Boolean(
@@ -734,6 +758,7 @@ export function ClosingsSection({
                         {h.difference !== 0 || h.reason
                           ? ` (${h.difference > 0 ? '+' : ''}${formatMoney(h.difference, currency, lang)}${h.reason ? `: ${h.reason}` : ''})`
                           : ''}
+                        {h.remark ? ` — ${h.remark}` : ''}
                       </HelpText>
                     ))}
                   </div>
@@ -881,6 +906,13 @@ export function ClosingsSection({
                     maxLength={240}
                   />
                 ) : null}
+
+                <Field
+                  label={t('reports:closings.remarkLabel')}
+                  value={remark}
+                  onChange={setRemark}
+                  maxLength={300}
+                />
 
                 {receiveError ? (
                   <ToneText tone="bad" size="base">

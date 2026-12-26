@@ -235,6 +235,7 @@ export interface CashHandoverRecord {
   amount_received: number
   difference: number
   reason: string | null
+  remark?: string | null
   received_by: string
   received_at: string
   corrects_handover_id: string | null
