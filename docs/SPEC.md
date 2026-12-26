@@ -71,6 +71,7 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `batches` | product, batch number, expiry date, unit cost (optional). Stage 5 keeps the cost as typed with the size of the pack it was for, so 1,500 for a box of 100 is never rounded, and adds one “Not known” batch per product, with no number or expiry |
 | `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note. Stage 5 adds the kinds “given”, with an optional department, and “removed”, with a reason. |
 | `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense. Stage 5 adds the kinds “given” and “removed”. |
+| `stock_requests` | asked by, asked at, lines (product, quantity in single pieces), note, status (`open`, `sent` or `closed`), closed by, closed at, reason, the stock document that answered it. A request never changes stock. |
 | `stock_levels` | product, batch, location, quantity. Only the server changes it, in the same step as the movement. |
 | `dispenses` | visit, bill item, quantity, kind (`dispense` or `return`), given at, reason |
 
@@ -112,6 +113,7 @@ The server checks every action. Hiding a button is only for tidiness.
 | Close the cash day | Yes |  |  |  |  |
 | Dispense and take returns |  | Yes |  |  |  |
 | Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |
+| Ask the store for stock |  | Yes |  |  |  |
 | Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |
 | Open reports and the activity log |  |  |  | Yes | Yes |
 | Resolve flagged issues |  |  |  |  | Yes |
@@ -191,7 +193,9 @@ Every button that changes something creates one action, called an op. The app ap
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
 | `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason. Items that cannot be used again are taken out in the same op as removed, damaged |
 | `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
-| `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back |
+| `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back. It can name the request it answers, and then closes it |
+| `stock.request` | Pharmacist | Asks the store for products and quantities. Changes no stock |
+| `stock.close_request` | Pharmacist, Storekeeper | Closes a request that will not be sent, with a reason |
 | `stock.give` | Storekeeper | Gives supplies from the main store to a department. Built in Stage 5 |
 | `stock.remove` | Storekeeper | Takes expired, damaged or lost stock out, with a reason. Built in Stage 5 |
 | `stock.count` | Storekeeper | Corrects stock to the counted quantity. It sends the count that was shown and the count typed, and the server adds the difference, so work saved meanwhile on another computer is not lost. Needs the internet and no waiting ops. |
@@ -278,6 +282,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 - **Unpaid outpatient bills:** warned or blocked, following the hospital’s setting. Block applies while the bill has any balance left.
 - **Admitted patients:** the list shows room, bed and drugs to give, without money. The pharmacist can search a drug, add it to the bill and dispense it in one step. A cashier who adds a drug for an admitted patient sees the same notice as for an emergency, and can continue.
 - **Return:** choose a past dispense, a quantity and a reason, and answer “Can it be used again?”. With No, it comes off the patient as usual but does not go back into stock. The screen shows how many already came back, and no more than the rest can be taken back. If two offline computers together take back too many, both are saved and flagged.
+- **Ask the store:** the pharmacist picks products and quantities, with an optional note, and sends the request. The page first offers products that are finished in the pharmacy but still in the main store. The Pharmacy page shows the open requests, and the pharmacist can take one back.
 
 **A list started in the pharmacy.** For a patient or buyer who comes with a paper prescription.
 
@@ -308,6 +313,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 - **Receive stock:** supplier and invoice once, then rows of product, unit, quantity, batch and expiry. Two choices at the top say how to add products: **Scan boxes** or **Type by hand**. Both fill the same rows, and a person can change between them at any time. When the box has a square code with batch and expiry, the scan fills them in. With an ordinary barcode, they are typed. For many equal boxes, the person scans one and types the quantity. Batch and expiry are required, and the cost of that unit is optional. The delivery date is today unless changed to an earlier day. The same supplier and invoice number again gives a warning, not a block.
 - **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy, a department, or back to the main store from the pharmacy. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
 - **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
+- **Requests from the pharmacy:** the Stock page shows each open request with its products. Open fills Send out stock with them, and the Storekeeper can change the quantities before sending. Sending closes the request in the same step, also when less was sent. A request that cannot be met is closed with a reason, and the pharmacy sees it. Two computers answering the same request offline are both saved, because the goods have moved.
 - **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, with an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
 - **Count stock:** choose a location, type counted quantities, see the differences, then save with a note. A batch on the shelf that the app does not list can be added with its number and expiry. If a count changes elsewhere after it was typed, that row asks to count it again.
 - **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost or Other. Other needs a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.

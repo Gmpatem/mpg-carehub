@@ -91,38 +91,47 @@ PART B. THE MISSING FLOWS
 - On Dispense, a scanned square code also picks its batch, if that batch is known in the pharmacy. An expired one gives a red scan result and changes nothing.
 - An ordinary barcode has no batch or expiry. Then they are typed.
 
+16. THE PHARMACY ASKS THE STORE FOR STOCK, in its simplest form
+- A button Ask the store on the Pharmacy page opens a page like Send out stock: search or scan products, unit and quantity, an optional note, and the button Send request. It first offers the products that are finished in the pharmacy but still in the main store. Unsaved rows are kept as a draft.
+- One new synced table, stock_requests, with the lines inside the row, and row security like the other stock tables. Two new ops: stock.request for the Pharmacist, and stock.close_request with a reason, for the Pharmacist and the Storekeeper. A request never changes stock.
+- The Stock page shows a notice for each open request: "The pharmacy asks for 3 products", with the time and Open. Open fills Send out stock with these rows, Pharmacy chosen. The Storekeeper can change the quantities. Under the form is Close request, with a reason.
+- stock.transfer gets an optional request_id. Sending closes the request in the same step, also when less was sent. If the request is closed already, the transfer is still saved. An op without request_id, made by an older version, still works.
+- The Pharmacy page shows the open requests with "Waiting for the store" and Take back. After an answer it shows for one day "Sent by the store" or "Closed", with the reason.
+- It works offline and arrives when the internet is back.
+
 PART C. WHAT PEOPLE SEE FIRST
 
-16. The sample hospital (pnpm try --new).
+17. The sample hospital (pnpm try --new).
 - Today's bills and payments are later than now, up to 17:15, so a new bill lands low in the Cashier and Pharmacy lists. No sample time may be later than the moment the sample is made. A new bill must be the first row.
 - Yesterday has no data, so Overview says "Yesterday 0". Give every day data, also yesterday.
 - About 160 old paid bills still wait for drugs. Leave about 6 waiting, all from today, and mark the drugs of the others as given.
 - 9 issues are open, most of them made by accident. Leave exactly the 2 planned ones.
 - Give 5 products a barcode, so that scanning can be shown, and print these barcodes in the terminal. Two of them are gloves in boxes of 10 and a capsule in boxes of 100. Each of these two has a price for one piece and two batches in the pharmacy. The capsule box also has its own price; the glove box has none.
 - One walk-in list that waits for payment, and one patient list that is unpaid. They come on top of the 6.
+- One open request from the pharmacy to the store.
 - Stock levels must still equal the sum of their movements.
 
-17. Overview. The figures are cut off at the top and bottom of their boxes. Use the one band with equal sizes from the drawing. "Admitted now" says 3 when 4 patients are admitted, because it counts only those who owe. Count all.
+18. Overview. The figures are cut off at the top and bottom of their boxes. Use the one band with equal sizes from the drawing. "Admitted now" says 3 when 4 patients are admitted, because it counts only those who owe. Count all.
 
-18. Issues do not say what they are about. "Stock below zero: pharmacy" and "Paid too much:" have no name or amount. Write them as in the drawing: product and strength, place, how many were given and how many there were; patient, visit number and amount. Each issue opens the bill or product.
+19. Issues do not say what they are about. "Stock below zero: pharmacy" and "Paid too much:" have no name or amount. Write them as in the drawing: product and strength, place, how many were given and how many there were; patient, visit number and amount. Each issue opens the bill or product.
 
-19. Day by day on the bill looks the same as By item. Group it by day, with the day as a heading and the time on each row.
+20. Day by day on the bill looks the same as By item. Group it by day, with the day as a heading and the time on each row.
 
-20. The room line on the bill and on the paper: show "3 nights" and the dates. Now the paper says "Shared ward, Bed 7 x 3 | 3". Show "Late" only on an item that was given on an earlier day than it was typed in, never on a room line or an item added now.
+21. The room line on the bill and on the paper: show "3 nights" and the dates. Now the paper says "Shared ward, Bed 7 x 3 | 3". Show "Late" only on an item that was given on an earlier day than it was typed in, never on a room line or an item added now.
 
-21. On Dispense, an empty emergency says "Paid" and "Everything is given out". Before the first drug, say "No drugs yet. Add the first one above." and show no payment label. The payment label must follow the balance, also while new rows are not saved.
+22. On Dispense, an empty emergency says "Paid" and "Everything is given out". Before the first drug, say "No drugs yet. Add the first one above." and show no payment label. The payment label must follow the balance, also while new rows are not saved.
 
-22. A search on a bill with no result says "No patients or receipts match". Say that no service or drug matches.
+23. A search on a bill with no result says "No patients or receipts match". Say that no service or drug matches.
 
-23. Show the label above each search box on the bill, Dispense and New list pages, as in the drawings, and the patient's sex and age beside the name on both.
+24. Show the label above each search box on the bill, Dispense and New list pages, as in the drawings, and the patient's sex and age beside the name on both.
 
-24. The product page in Stock lacks parts of its drawing: Low below, Packs and barcodes with Add barcode, and Edit product for people who may do it. Show a transfer as one row, not two. "Box of 10 10" shows the size twice.
+25. The product page in Stock lacks parts of its drawing: Low below, Packs and barcodes with Add barcode, and Edit product for people who may do it. Show a transfer as one row, not two. "Box of 10 10" shows the size twice.
 
-25. Reports: replace the lone "XAF" beside the title with "Updated 10:42. All amounts in XAF". Do not list days that have not come yet in the month view. In the Excel files write reasons in words, not "out_of_stock".
+26. Reports: replace the lone "XAF" beside the title with "Updated 10:42. All amounts in XAF". Do not list days that have not come yet in the month view. In the Excel files write reasons in words, not "out_of_stock".
 
 PART D. TESTS THAT ARE RED ON GITHUB
 
-26. GitHub is red, and because of that the browser tests did not run there for stage 7.
+27. GitHub is red, and because of that the browser tests did not run there for stage 7.
 - tests/server/stage5-stock.test.ts expects 30 patients where the sample has 150, and it is not formatted. Commit 4b3c26a put an old version back.
 - behaviour.spec.ts:8, offline.spec.ts:178 and :303, and pwa-update.spec.ts:239 look for the heading "Pharmacy". It is now "Waiting for drugs". With only that word changed, all four passed here.
 - stage4-fixes.spec.ts:547 passed only after a second try in the run of stage 6. Find out why.
@@ -131,6 +140,7 @@ PART D. TESTS THAT ARE RED ON GITHUB
 TESTS FOR PART B
 - Database tests: each rule of number 10, allowed and refused, and that stock does not change when a list is sent.
 - Browser tests with real key events: (a) pharmacist1 scans gloves and a capsule, chooses Walk-in and sends; on a second computer cashier1 takes the payment without typing an item; the pharmacist gives them out; stock falls by exactly the pieces, from the right batch. (b) The same for a new patient, and for an admitted patient, who gets them at once. (c) An unpaid walk-in cannot be given out and is in no report. (d) 1 glove from a box of 10, with another batch picked. (e) Receive stock: the same box scanned three times gives one row with 3; a square code fills batch and expiry; the same batch typed by hand becomes the same batch.
+- For number 16: the pharmacist asks for 2 products, the storekeeper opens the request on another computer, lowers one quantity and sends. Stock moves by what was sent, the request is closed, and both sides see it. The database test: wrong roles refused, a request changes no stock, two answers to one request are both saved.
 
 AT THE END
 - Run pnpm check, pnpm test:db and pnpm test:e2e once in full, then only what failed.
