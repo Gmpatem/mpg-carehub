@@ -669,13 +669,15 @@ export interface StockCatalogProductOption {
   smallestUnit: ProductUnitRecord | null
   storeQty: number
   pharmacyQty: number
+  packSize: number
+  pharmacyBatches: BatchStockCandidate[]
 }
 
 export function useProductCatalogSearch(
   code: string,
   rawQuery: string,
   options: { includeInactive?: boolean; limit?: number } = {},
-): StockCatalogProductOption[] {
+): { items: StockCatalogProductOption[]; resolvedQuery: string } {
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized)
   const query = rawQuery.trim().toLowerCase()
@@ -683,7 +685,7 @@ export function useProductCatalogSearch(
   const limit = options.limit ?? 12
 
   const data = useLiveQuery(async () => {
-    if (!valid || !query) return []
+    if (!valid || !query) return { items: [], resolvedQuery: rawQuery }
     const db = getHospitalDb(normalized)
     const [products, units] = await Promise.all([
       db.products.toArray(),
@@ -697,9 +699,13 @@ export function useProductCatalogSearch(
           .includes(query),
       )
       .slice(0, limit)
-    if (matched.length === 0) return []
+    if (matched.length === 0) return { items: [], resolvedQuery: rawQuery }
     const matchedIds = matched.map((p) => p.id)
-    const liveByProd = await computeLiveStockByProduct(db, matchedIds)
+    const [liveByProd, liveByBatch, allBatches] = await Promise.all([
+      computeLiveStockByProduct(db, matchedIds),
+      computeLiveStockByBatch(db, matchedIds),
+      db.batches.where('product_id').anyOf(matchedIds).toArray(),
+    ])
     const unitsByProd = new Map<string, ProductUnitRecord[]>()
     for (const u of units) {
       if (!u.active) continue
@@ -707,22 +713,91 @@ export function useProductCatalogSearch(
       list.push(u)
       unitsByProd.set(u.product_id, list)
     }
-    return matched.map((product) => {
+    const batchesByProd = new Map<string, BatchRecord[]>()
+    for (const b of allBatches) {
+      const list = batchesByProd.get(b.product_id) ?? []
+      list.push(b)
+      batchesByProd.set(b.product_id, list)
+    }
+    const items = matched.map((product) => {
       const pUnits = (unitsByProd.get(product.id) ?? []).sort(
         (a, b) => a.size - b.size,
       )
       const live = liveByProd.get(product.id) ?? { store: 0, pharmacy: 0 }
+      const largestPack = pUnits.reduce((m, u) => Math.max(m, u.size), 1)
+      const pBatches: BatchStockCandidate[] = (
+        batchesByProd.get(product.id) ?? []
+      ).map((b) => ({
+        batch_id: b.id,
+        batch_number: b.batch_number,
+        expiry_date: b.expiry_date,
+        is_not_known: Boolean(b.is_not_known),
+        quantity: liveByBatch.get(b.id)?.pharmacy ?? 0,
+      }))
       return {
         product,
         units: pUnits,
         smallestUnit: pUnits.find((u) => u.size === 1) ?? pUnits[0] ?? null,
         storeQty: live.store,
         pharmacyQty: live.pharmacy,
+        packSize: largestPack,
+        pharmacyBatches: pBatches,
       }
     })
-  }, [normalized, valid, query, includeInactive, limit])
+    return { items, resolvedQuery: rawQuery }
+  }, [normalized, valid, rawQuery, query, includeInactive, limit])
 
-  return data ?? []
+  return data ?? { items: [], resolvedQuery: '' }
+}
+
+export async function findProductOptionForPharmacyByBarcode(
+  code: string,
+  clinicId: string,
+  barcode: string,
+): Promise<{
+  option: StockCatalogProductOption
+  scannedUnitId: string
+} | null> {
+  const db = getHospitalDb(normalizeHospitalCode(code))
+  const trimmed = barcode.trim()
+  if (!trimmed) return null
+  const link = await db.product_barcodes
+    .where('code')
+    .equals(trimmed)
+    .and((b) => b.clinic_id === clinicId && b.active)
+    .first()
+  if (!link) return null
+  const [product, allUnits, allBatches, liveByProd, liveByBatch] =
+    await Promise.all([
+      db.products.get(link.product_id),
+      db.product_units.where('product_id').equals(link.product_id).toArray(),
+      db.batches.where('product_id').equals(link.product_id).toArray(),
+      computeLiveStockByProduct(db, [link.product_id]),
+      computeLiveStockByBatch(db, [link.product_id]),
+    ])
+  if (!product || !product.active) return null
+  const pUnits = allUnits.filter((u) => u.active).sort((a, b) => a.size - b.size)
+  const live = liveByProd.get(product.id) ?? { store: 0, pharmacy: 0 }
+  const largestPack = pUnits.reduce((m, u) => Math.max(m, u.size), 1)
+  const pBatches: BatchStockCandidate[] = allBatches.map((b) => ({
+    batch_id: b.id,
+    batch_number: b.batch_number,
+    expiry_date: b.expiry_date,
+    is_not_known: Boolean(b.is_not_known),
+    quantity: liveByBatch.get(b.id)?.pharmacy ?? 0,
+  }))
+  return {
+    option: {
+      product,
+      units: pUnits,
+      smallestUnit: pUnits.find((u) => u.size === 1) ?? pUnits[0] ?? null,
+      storeQty: live.store,
+      pharmacyQty: live.pharmacy,
+      packSize: largestPack,
+      pharmacyBatches: pBatches,
+    },
+    scannedUnitId: link.unit_id,
+  }
 }
 
 export async function findProductUnitByBarcodeForStock(

@@ -1,6 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  useLocation,
+  useNavigate,
+  useOutletContext,
+  useParams,
+} from 'react-router'
 import { CountIsLowerDialog } from '@/components/shared/CountIsLowerDialog'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
@@ -103,6 +108,7 @@ export function DispenseView() {
   const { t, i18n } = useTranslation(['pharmacy', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
+  const location = useLocation()
   const outletCtx = useOutletContext<PharmacyOutletContext | undefined>()
   const clinic = useHospitalRecord(normalizedCode)
   const clinicId = clinic?.id ?? ''
@@ -167,6 +173,7 @@ export function DispenseView() {
   const { submitting, runLocked } = useSubmitLock()
 
   const draftLoadedRef = useRef('')
+  const newListLoadedRef = useRef(false)
   useEffect(() => {
     if (
       !staffId ||
@@ -181,6 +188,19 @@ export function DispenseView() {
       }
     })
   }, [normalizedCode, staffId, visitId, draftScreen])
+
+  useEffect(() => {
+    if (newListLoadedRef.current) return
+    const forwarded = (
+      location.state as { newListItems?: AddedDrugDraft[] } | null
+    )?.newListItems
+    if (!forwarded || forwarded.length === 0) return
+    newListLoadedRef.current = true
+    setAddedDrugs((prev) => {
+      const existing = new Set(prev.map((d) => d.itemId))
+      return [...prev, ...forwarded.filter((f) => !existing.has(f.itemId))]
+    })
+  }, [location.state])
 
   const persistAddedDraft = useCallback(
     (next: AddedDrugDraft[]) => {
@@ -206,10 +226,11 @@ export function DispenseView() {
   const givenDate = givenDateOverride ?? defaultGivenParts.date
   const givenTime = givenTimeOverride ?? defaultGivenParts.time
 
-  const drugCatalog = useProductCatalogSearch(normalizedCode, drugQuery, {
-    limit: 12,
-  })
-  const unknownCatalog = useProductCatalogSearch(
+  const { items: drugCatalog, resolvedQuery: drugResolvedQuery } =
+    useProductCatalogSearch(normalizedCode, drugQuery, {
+      limit: 12,
+    })
+  const { items: unknownCatalog } = useProductCatalogSearch(
     normalizedCode,
     unknownSearch,
     { limit: 10 },
@@ -460,6 +481,8 @@ export function DispenseView() {
                 smallestUnit: hit.unit,
                 storeQty: 0,
                 pharmacyQty: 0,
+                packSize: hit.units.reduce((m, u) => Math.max(m, u.size), 1),
+                pharmacyBatches: [],
               })
               appFeedback.showScan({
                 kind: 'ok',
@@ -1076,6 +1099,7 @@ export function DispenseView() {
                 value={drugQuery}
                 onChange={setDrugQuery}
                 results={drugSearchResults}
+                resultsQuery={drugResolvedQuery}
                 onSelect={(res) => {
                   const found = drugCatalog.find((c) => c.product.id === res.id)
                   if (found) addNewDrugOption(found)

@@ -29,6 +29,7 @@ import { usePharmacyWaitingList, type PharmacyWaitingRow } from '@/db/stock'
 import type { PatientRecord } from '@/db/types'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import { formatTime } from '@/lib/format'
+import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { openEmergencyVisitOp } from '@/sync/stockApply'
 
@@ -94,6 +95,29 @@ export function PharmacyWaitingView() {
     'unknown',
   )
   const { submitting, runLocked } = useSubmitLock()
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'F2' && !emergencyOpen) {
+        e.preventDefault()
+        navigate(hospitalPath(normalizedCode, 'pharmacy/new'))
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [navigate, normalizedCode, emergencyOpen])
+
+  useEffect(() => {
+    if (!clinicId) return
+    return registerScannerClaim({
+      onScan: (ev) => {
+        if (!ev.ok) return
+        navigate(hospitalPath(normalizedCode, 'pharmacy/new'), {
+          state: { scannedBarcode: ev.code },
+        })
+      },
+    })
+  }, [clinicId, navigate, normalizedCode])
 
   const { rows, loading } = usePharmacyWaitingList(
     normalizedCode,
@@ -256,13 +280,25 @@ export function PharmacyWaitingView() {
         title={t('pharmacy:title')}
         subtitle={t('pharmacy:countBills', { count: rows.length })}
         action={
-          <Button
-            type="button"
-            variant="other"
-            onClick={() => setEmergencyOpen(true)}
-          >
-            {t('pharmacy:emergency')}
-          </Button>
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setEmergencyOpen(true)}
+            >
+              {t('pharmacy:emergency')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              shortcut="F2"
+              onClick={() =>
+                navigate(hospitalPath(normalizedCode, 'pharmacy/new'))
+              }
+            >
+              {t('pharmacy:newList.button')}
+            </Button>
+          </div>
         }
         controls={
           <SearchBox

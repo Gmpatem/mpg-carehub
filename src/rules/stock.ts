@@ -68,6 +68,67 @@ export function formatSmallestAsPacks(
   return `${sign}${packs} × ${safeSize} + ${rem}`
 }
 
+/**
+ * Formats stock quantity in boxes and remaining single pieces (Item 13):
+ * e.g. 34 with packSize 10 -> "3 boxes + 4", 30 -> "3 boxes", 9 -> "9", 12 -> "1 box + 2".
+ */
+export function formatBoxesAndPieces(
+  smallestQty: number,
+  packSize: number,
+  labels: { box: string; boxes: string },
+): string {
+  const safeQty = Math.trunc(smallestQty)
+  const safeSize = Math.max(1, Math.trunc(packSize))
+  if (safeSize <= 1) return String(safeQty)
+  const sign = safeQty < 0 ? '−' : ''
+  const abs = Math.abs(safeQty)
+  const boxes = Math.floor(abs / safeSize)
+  const rem = abs % safeSize
+  if (boxes === 0) return `${sign}${rem}`
+  const boxWord = boxes === 1 ? labels.box : labels.boxes
+  if (rem === 0) return `${sign}${boxes} ${boxWord}`
+  return `${sign}${boxes} ${boxWord} + ${rem}`
+}
+
+/**
+ * Shared scan-unit rule (Item 13):
+ * Pick the scanned pack if it has its own selling price; otherwise pick one piece (smallest unit).
+ */
+export function pickScannedProductUnit<
+  T extends { id: string; size: number; selling_price: number | null },
+>(units: readonly T[], scannedUnitId?: string | null): T | null {
+  if (units.length === 0) return null
+  if (scannedUnitId) {
+    const matched = units.find((u) => u.id === scannedUnitId)
+    if (matched && matched.selling_price !== null) {
+      return matched
+    }
+  }
+  const sorted = [...units].sort((a, b) => a.size - b.size)
+  return sorted.find((u) => u.size === 1) ?? sorted[0] ?? null
+}
+
+/**
+ * Shared draft row merging rule (Item 13):
+ * Scanning or adding a product that is already on the draft increments its quantity
+ * in the unit the row currently shows.
+ */
+export function mergeProductDraftRow<
+  T extends { product_id: string; quantity: number },
+>(
+  rows: readonly T[],
+  incoming: T,
+): { rows: T[]; merged: boolean; index: number } {
+  const idx = rows.findIndex((r) => r.product_id === incoming.product_id)
+  if (idx >= 0) {
+    const next = rows.map((r, i) =>
+      i === idx ? { ...r, quantity: r.quantity + incoming.quantity } : r,
+    )
+    return { rows: next, merged: true, index: idx }
+  }
+  return { rows: [...rows, incoming], merged: false, index: rows.length }
+}
+
 export function isExpiryPassed(
   expiryDate: string | null | undefined,
   todayIsoDate: string,

@@ -16,6 +16,8 @@ export interface SearchBoxResult {
 export interface SearchBoxProps {
   /** Input label (visually hidden if rendered under a page heading, or visible above). */
   label: string
+  /** Show the label visibly above the input box. */
+  visibleLabel?: boolean
   /** Placeholder text inside the search box. */
   placeholder: string
   /** Current search text. */
@@ -40,6 +42,7 @@ export interface SearchBoxProps {
 
 export function SearchBox({
   label,
+  visibleLabel = false,
   placeholder,
   value,
   onChange,
@@ -143,7 +146,14 @@ export function SearchBox({
 
   return (
     <div data-slot="search-box" className={cn('relative w-full', className)}>
-      <label htmlFor={inputId} className="sr-only">
+      <label
+        htmlFor={inputId}
+        className={
+          visibleLabel
+            ? 'mb-1 block text-base font-medium text-ink-soft'
+            : 'sr-only'
+        }
+      >
         {label}
       </label>
       <input

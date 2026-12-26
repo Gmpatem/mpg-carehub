@@ -168,10 +168,11 @@ export function ReceiveStockView() {
     }
   }, [normalizedCode, supplier, invoice])
 
-  const catalog = useProductCatalogSearch(normalizedCode, searchQuery, {
-    limit: 12,
-  })
-  const unknownCatalog = useProductCatalogSearch(
+  const { items: catalog, resolvedQuery: catalogResolvedQuery } =
+    useProductCatalogSearch(normalizedCode, searchQuery, {
+      limit: 12,
+    })
+  const { items: unknownCatalog } = useProductCatalogSearch(
     normalizedCode,
     unknownSearch,
     { limit: 10 },
@@ -225,6 +226,8 @@ export function ReceiveStockView() {
                 smallestUnit: hit.unit,
                 storeQty: 0,
                 pharmacyQty: 0,
+                packSize: hit.units.reduce((m, u) => Math.max(m, u.size), 1),
+                pharmacyBatches: [],
               },
               hit.unit.id,
             )
@@ -426,6 +429,7 @@ export function ReceiveStockView() {
               value={searchQuery}
               onChange={setSearchQuery}
               results={searchResults}
+              resultsQuery={catalogResolvedQuery}
               onSelect={(res) => {
                 const found = catalog.find((c) => c.product.id === res.id)
                 if (found) addProductLine(found)
