@@ -89,6 +89,7 @@ export async function applyPullPage(
     allowDataVersionChange?: boolean
     preserveDataVersion?: boolean
     deferInitialDownloadDone?: boolean
+    skipNotify?: boolean
   } = {},
 ): Promise<ApplyPullOutcome> {
   const code = normalizeHospitalCode(hospitalCode)
@@ -284,8 +285,12 @@ export async function applyPullPage(
         }
 
         if (rowsToPut.length > 0) {
-          for (let off = 0; off < rowsToPut.length; off += 50) {
-            await tbl.bulkPut(rowsToPut.slice(off, off + 50))
+          if (skipDiff) {
+            await tbl.bulkPut(rowsToPut)
+          } else {
+            for (let off = 0; off < rowsToPut.length; off += 250) {
+              await tbl.bulkPut(rowsToPut.slice(off, off + 250))
+            }
           }
         }
       }
@@ -374,7 +379,9 @@ export async function applyPullPage(
     },
   )
 
-  notifyHospitalDbChanged(code)
+  if (!options.skipNotify) {
+    notifyHospitalDbChanged(code)
+  }
 
   return {
     appliedCount,

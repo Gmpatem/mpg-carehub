@@ -580,7 +580,7 @@ export function AppShell({
       })
 
     const shouldPause = () =>
-      isLocalSaveActive() || Date.now() - lastInteractionAt < 600
+      isLocalSaveActive() || Date.now() - lastInteractionAt < IDLE_QUIET_MS
 
     const runPreload = async () => {
       preloadStarted = true
@@ -595,7 +595,11 @@ export function AppShell({
       for (const handle of shellHandles) {
         if (!(await waitIdleStep())) return
         while (shouldPause()) {
-          await new Promise((r) => setTimeout(r, 200))
+          const waitLeft = Math.max(
+            200,
+            IDLE_QUIET_MS - (Date.now() - lastInteractionAt),
+          )
+          await new Promise((r) => setTimeout(r, waitLeft))
           if (cancelled) return
         }
         await handle.preload().catch(() => undefined)

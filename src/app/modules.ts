@@ -142,9 +142,11 @@ export async function preloadAllRouteModulesSequentially(
     const ok = await waitIdleStep()
     if (!ok) return
     while (shouldPause()) {
-      await new Promise((r) => setTimeout(r, 150))
+      await new Promise((r) => setTimeout(r, 400))
+      if (shouldPause()) continue
       if (!(await waitIdleStep())) return
     }
+    if (shouldPause()) continue
     await step().catch(() => undefined)
   }
 }
