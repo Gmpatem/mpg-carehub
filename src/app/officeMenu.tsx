@@ -344,10 +344,7 @@ export function buildOfficeMenuEntries(
         subPath: 'settings/hospital',
         labelKey: 'common:menu.hospital',
         Icon: Building2,
-        matchPrefixes: [
-          toHref('settings/hospital'),
-          toHref('settings/about'),
-        ],
+        matchPrefixes: [toHref('settings/hospital'), toHref('settings/about')],
       },
     ]
     entries.push({

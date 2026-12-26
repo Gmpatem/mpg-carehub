@@ -1,22 +1,34 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
+import { useNavigate, useOutletContext } from 'react-router'
 import { DayColumns, type DayColumnItem } from '@/components/shared/DayColumns'
+import { appFeedback } from '@/components/shared/FeedbackHost'
 import { HomePage } from '@/components/shared/HomePage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { MoneyBar, type MoneyBarPart } from '@/components/shared/MoneyBar'
 import { Rail, RailCard, RailSection } from '@/components/shared/Rail'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { BodyText, HelpText } from '@/components/shared/Text'
+import { YesCard } from '@/components/shared/YesCard'
 import { Button } from '@/components/ui/button'
 import { hospitalPath } from '@/config/hospital'
 import { useLiveBoardData } from '@/db/live'
+import { usePendingOfficeDecisions } from '@/db/officeDecisions'
 import { useReportsOverviewData, useStockChecksData } from '@/db/reports'
 import type { ClinicRecord } from '@/db/types'
 import { useI18nNamespaces } from '@/i18n'
 import { useAppHeader } from '@/lib/appHeaderContext'
-import { formatTime } from '@/lib/format'
+import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import {
+  approveStaffRequestOp,
+  confirmPriceListOp,
+  keepStaffRequestOp,
+  refusePriceListOp,
+  refuseStaffRequestOp,
+  undoStaffRequestOp,
+} from '@/sync/officeDecisionsOps'
 
 export interface OfficeHomeViewProps {
   hospitalCode: string
@@ -54,6 +66,15 @@ function OfficeHomeContent({
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
   const { setHeader } = useAppHeader()
+  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const activeStaffId = outletCtx?.activeStaffId ?? ''
+  const { submitting, runLocked } = useSubmitLock()
+
+  const pendingDecisions = usePendingOfficeDecisions(
+    hospitalCode,
+    clinic.id,
+    activeStaffId,
+  )
 
   useEffect(() => {
     setHeader({ title: t('home:title'), flush: true })
@@ -327,9 +348,130 @@ function OfficeHomeContent({
     </SectionCard>
   )
 
+  const yesCards: React.ReactNode[] = []
+  if (pendingDecisions && !isViewer) {
+    for (const pl of pendingDecisions.priceLists) {
+      yesCards.push(
+        <YesCard
+          key={`pl:${pl.id}`}
+          title={pl.note || t('home:waitingForYes')}
+          meta={`${pendingDecisions.staffById.get(pl.entered_by) ?? '—'}, ${formatDateTime(pl.entered_at, lang, clinic.time_zone)}`}
+          priceChanges={pl.items
+            .filter((it) => it.target_type !== 'cash_receiver')
+            .map((it, idx) => ({
+              id: `${pl.id}:${idx}`,
+              name: it.name ?? it.target_type,
+              oldPrice:
+                it.old_price != null
+                  ? formatMoney(it.old_price, currency, lang)
+                  : '—',
+              newPrice:
+                it.new_price != null
+                  ? formatMoney(it.new_price, currency, lang, true)
+                  : '—',
+            }))}
+          yesLabel={t('home:yes')}
+          noLabel={t('home:no')}
+          large={isDirector}
+          disabled={submitting}
+          onYes={() => {
+            void runLocked(async () => {
+              await confirmPriceListOp({
+                hospitalCode,
+                clinicId: clinic.id,
+                priceListId: pl.id,
+                staffId: activeStaffId,
+              })
+              appFeedback.showToast({ tone: 'ok', message: t('home:yes') })
+            })
+          }}
+          onNo={() => {
+            void runLocked(async () => {
+              await refusePriceListOp({
+                hospitalCode,
+                clinicId: clinic.id,
+                priceListId: pl.id,
+                reason: t('home:no'),
+                staffId: activeStaffId,
+              })
+              appFeedback.showToast({ tone: 'info', message: t('home:no') })
+            })
+          }}
+        />,
+      )
+    }
+    if (isDirector) {
+      for (const sr of pendingDecisions.staffRequests) {
+        const isAway = sr.status === 'approved_away'
+        yesCards.push(
+          <YesCard
+            key={`sr:${sr.id}`}
+            title={`${sr.full_name} (${sr.roles.join(', ')})`}
+            meta={`${pendingDecisions.staffById.get(sr.asked_by) ?? '—'}, ${formatDateTime(sr.asked_at, lang, clinic.time_zone)}`}
+            yesLabel={isAway ? t('home:keep') : t('home:yes')}
+            noLabel={isAway ? t('home:undo') : t('home:no')}
+            large
+            disabled={submitting}
+            onYes={() => {
+              void runLocked(async () => {
+                if (isAway) {
+                  await keepStaffRequestOp({
+                    hospitalCode,
+                    clinicId: clinic.id,
+                    requestId: sr.id,
+                    staffId: activeStaffId,
+                  })
+                } else {
+                  await approveStaffRequestOp({
+                    hospitalCode,
+                    clinicId: clinic.id,
+                    requestId: sr.id,
+                    staffId: activeStaffId,
+                  })
+                }
+                appFeedback.showToast({
+                  tone: 'ok',
+                  message: isAway ? t('home:keep') : t('home:yes'),
+                })
+              })
+            }}
+            onNo={() => {
+              void runLocked(async () => {
+                if (isAway) {
+                  await undoStaffRequestOp({
+                    hospitalCode,
+                    clinicId: clinic.id,
+                    requestId: sr.id,
+                    staffId: activeStaffId,
+                  })
+                } else {
+                  await refuseStaffRequestOp({
+                    hospitalCode,
+                    clinicId: clinic.id,
+                    requestId: sr.id,
+                    staffId: activeStaffId,
+                  })
+                }
+                appFeedback.showToast({
+                  tone: 'info',
+                  message: isAway ? t('home:undo') : t('home:no'),
+                })
+              })
+            }}
+          />,
+        )
+      }
+    }
+  }
+
   const waitingForYesSection = !isViewer ? (
     <SectionCard title={t('home:waitingForYes')}>
-      {waitingYesNode ?? <HelpText>{t('home:nothingWaitingYes')}</HelpText>}
+      {waitingYesNode ??
+        (yesCards.length > 0 ? (
+          <div className="flex flex-col gap-2">{yesCards}</div>
+        ) : (
+          <HelpText>{t('home:nothingWaitingYes')}</HelpText>
+        ))}
     </SectionCard>
   ) : null
 
@@ -360,17 +502,19 @@ function OfficeHomeContent({
           {workingRows.length === 0 ? (
             <HelpText>{t('home:nobodyWorking')}</HelpText>
           ) : (
-            workingRows.slice(0, 6).map((p) => (
-              <RailCard
-                key={p.id}
-                title={p.name}
-                subtitle={`${p.place} · ${
-                  p.working
-                    ? t('home:workingNow')
-                    : formatTime(p.lastActionAt, lang, clinic.time_zone)
-                }`}
-              />
-            ))
+            workingRows
+              .slice(0, 6)
+              .map((p) => (
+                <RailCard
+                  key={p.id}
+                  title={p.name}
+                  subtitle={`${p.place} · ${
+                    p.working
+                      ? t('home:workingNow')
+                      : formatTime(p.lastActionAt, lang, clinic.time_zone)
+                  }`}
+                />
+              ))
           )}
         </RailSection>
       )}

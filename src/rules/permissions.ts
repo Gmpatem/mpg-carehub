@@ -50,6 +50,16 @@ export const OP_TYPES = [
   'product.add',
   'clinic.save',
   'issue.resolve',
+  'price_list.enter',
+  'price_list.confirm',
+  'price_list.refuse',
+  'price_list.take_back',
+  'price_list.let_count',
+  'staff_request.ask',
+  'staff_request.approve',
+  'staff_request.refuse',
+  'staff_request.keep',
+  'staff_request.undo',
 ] as const
 
 export type OpType = (typeof OP_TYPES)[number]
@@ -88,7 +98,18 @@ const RECEIVER_PERMISSIONS: readonly ActionCode[] = [
   'stock.count',
   'stock.check',
   'device.register',
+  'device.manage',
   'numbers.reserve',
+  'service.save',
+  'product.save',
+  'clinic.save',
+  'bill.set_price',
+  'price_list.enter',
+  'price_list.confirm',
+  'price_list.refuse',
+  'price_list.take_back',
+  'price_list.let_count',
+  'staff_request.ask',
 ]
 
 export const ROLE_PERMISSIONS: Readonly<
@@ -157,6 +178,16 @@ export const ROLE_PERMISSIONS: Readonly<
     'product.save',
     'clinic.save',
     'issue.resolve',
+    'price_list.enter',
+    'price_list.confirm',
+    'price_list.refuse',
+    'price_list.take_back',
+    'price_list.let_count',
+    'staff_request.ask',
+    'staff_request.approve',
+    'staff_request.refuse',
+    'staff_request.keep',
+    'staff_request.undo',
     'ops.read',
     'reports.view',
     'staff.manage',
@@ -238,10 +269,7 @@ export function canReceiveCashWithFallback(
   if (canReceiveCashForClinic(roles, receiver)) return true
   const hasActive = (role: 'accountant' | 'treasurer') =>
     activeStaff.some(
-      (s) =>
-        s.active &&
-        s.id !== closingCashierId &&
-        s.roles.includes(role),
+      (s) => s.active && s.id !== closingCashierId && s.roles.includes(role),
     )
   if (receiver === 'accountant' && !hasActive('accountant')) {
     return roles.includes('treasurer')

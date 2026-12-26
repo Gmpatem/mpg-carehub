@@ -139,6 +139,8 @@ export function useNotifications(
       issues,
       billItems,
       payments,
+      priceLists,
+      staffRequests,
       localRefusedOps,
     ] = await Promise.all([
       db.staff.where('clinic_id').equals(clinicId).toArray(),
@@ -181,6 +183,26 @@ export function useNotifications(
         .where('[clinic_id+taken_at]')
         .between([clinicId, sinceIso], [clinicId, maxIso], true, true)
         .toArray(),
+      isStorePhone
+        ? Promise.resolve([])
+        : db.price_lists
+            .where('clinic_id')
+            .equals(clinicId)
+            .filter((p) => p.entered_at >= sinceIso || p.status === 'waiting')
+            .toArray(),
+      isStorePhone
+        ? Promise.resolve([])
+        : db.staff_requests
+            .where('clinic_id')
+            .equals(clinicId)
+            .filter(
+              (r) =>
+                r.asked_at >= sinceIso ||
+                r.status === 'waiting' ||
+                r.status === 'approved_away' ||
+                r.status === 'approved',
+            )
+            .toArray(),
       db.local_ops
         .where('status')
         .equals('rejected')
@@ -470,7 +492,112 @@ export function useNotifications(
       })
     }
 
-    // 10. Day report ready (yesterday) for office roles
+    // 10. Price lists waiting or decided (#12)
+    for (const pl of priceLists) {
+      if (pl.status === 'waiting') {
+        if (pl.entered_by !== staffId) {
+          events.push({
+            id: `pl_wait:${pl.id}`,
+            kind: 'price_list_waiting',
+            at: pl.entered_at,
+            actorId: pl.entered_by,
+            title: t('kinds.price_list_waiting'),
+            detail: t('details.askedBy', {
+              name: getName(pl.entered_by),
+              time: formatTime(pl.entered_at, lang, timeZone),
+            }),
+            route:
+              pl.kind === 'cash_receiver'
+                ? 'settings/hospital'
+                : 'settings/prices',
+            done: false,
+          })
+        }
+      } else if (
+        pl.status === 'confirmed' ||
+        pl.status === 'refused' ||
+        pl.status === 'unconfirmed'
+      ) {
+        const titleKey =
+          pl.status === 'confirmed'
+            ? 'kinds.price_list_decided_confirmed'
+            : pl.status === 'refused'
+              ? 'kinds.price_list_decided_refused'
+              : 'kinds.price_list_decided_unconfirmed'
+        events.push({
+          id: `pl_dec:${pl.id}:${pl.status}`,
+          kind: 'price_list_decided',
+          at: pl.decided_at ?? pl.entered_at,
+          actorId: pl.decided_by,
+          targetStaffId: pl.status === 'refused' ? pl.entered_by : undefined,
+          title: t(titleKey),
+          detail: pl.decision_reason ?? getName(pl.decided_by),
+          route:
+            pl.kind === 'cash_receiver'
+              ? 'settings/hospital'
+              : 'settings/prices',
+          done: true,
+          tone: pl.status === 'refused' ? 'bad' : 'ok',
+        })
+      }
+    }
+
+    // 11. Staff requests (#13)
+    for (const sr of staffRequests) {
+      if (sr.status === 'waiting') {
+        events.push({
+          id: `sr_wait:${sr.id}`,
+          kind: 'staff_request_waiting',
+          at: sr.asked_at,
+          actorId: sr.asked_by,
+          title: t('kinds.staff_request_waiting', { name: sr.full_name }),
+          detail: t('details.askedBy', {
+            name: getName(sr.asked_by),
+            time: formatTime(sr.asked_at, lang, timeZone),
+          }),
+          route: 'settings/staff',
+          done: false,
+        })
+      } else if (sr.status === 'approved_away') {
+        events.push({
+          id: `sr_away:${sr.id}`,
+          kind: 'staff_approved_away',
+          at: sr.asked_at,
+          actorId: sr.asked_by,
+          title: t('kinds.staff_approved_away', { name: sr.full_name }),
+          detail: t('details.addedBy', {
+            name: getName(sr.asked_by),
+            time: formatTime(sr.asked_at, lang, timeZone),
+          }),
+          route: 'settings/staff',
+          done: false,
+        })
+      } else if (
+        sr.status === 'approved' ||
+        sr.status === 'refused' ||
+        sr.status === 'undone'
+      ) {
+        events.push({
+          id: `sr_ans:${sr.id}:${sr.status}`,
+          kind: 'staff_request_answered',
+          at: sr.decided_at ?? sr.asked_at,
+          actorId: sr.decided_by,
+          targetStaffId: sr.asked_by,
+          title: t(
+            sr.status === 'approved'
+              ? 'kinds.staff_request_answered_yes'
+              : 'kinds.staff_request_answered_no',
+            { name: sr.full_name },
+          ),
+          detail: sr.decision_reason ?? getName(sr.decided_by),
+          route: `settings/staff?request=${sr.id}`,
+          done: sr.status !== 'approved',
+          tone: sr.status === 'approved' ? 'ok' : 'warn',
+        })
+      }
+    }
+
+    // 12. Day report ready (yesterday) for office roles
     if (
       !isStorePhone &&
       (roles.includes('accountant') ||

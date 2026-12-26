@@ -115,6 +115,12 @@ begin
 
   insert into public.app_errors (clinic_id, hospital_code, screen, error_code, app_version, occurred_at) values
     (v_cb, 'pgtap-b', 'cashier', 'ERR_TEST', '0.1.0', now());
+
+  insert into public.price_lists (id, clinic_id, kind, status, items, entered_by, created_by, seq) values
+    ('bbbbbbbb-0303-4303-8303-000000000001', v_cb, 'prices', 'waiting', '[]'::jsonb, v_sb_admin, v_sb_admin, 2);
+
+  insert into public.staff_requests (id, clinic_id, action, full_name, username, roles, status, asked_by, created_by, seq) values
+    ('bbbbbbbb-0404-4404-8404-000000000001', v_cb, 'add', 'Hospital B Candidate', 'hbcand', array['cashier'], 'waiting', v_sb_admin, v_sb_admin, 2);
 end $$;
 
 -- 1. Every table in public must have RLS enabled

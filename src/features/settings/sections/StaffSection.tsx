@@ -25,7 +25,8 @@ import {
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalStaffList } from '@/db/staff'
-import type { StaffRecord } from '@/db/types'
+import type { StaffRecord, StaffRequestRecord } from '@/db/types'
+import { StaffRequestsPanel } from '@/features/settings/components/StaffRequestsPanel'
 import { useSettingsSectionContext } from '@/features/settings/settingsContext'
 import { generateOneTimePassword } from '@/lib/oneTimePassword'
 import { useSubmitLock } from '@/lib/useSubmitLock'
@@ -36,6 +37,7 @@ import {
   isRemovingLastAdmin,
 } from '@/rules/staffUsername'
 import { useSyncSnapshot } from '@/sync/receiver'
+import { askStaffRequestOp } from '@/sync/officeDecisionsOps'
 import {
   defaultStaffAdminCaller,
   runStaffAdminAction,
@@ -72,14 +74,20 @@ export default function StaffSection({
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const { t } = useTranslation(['settings', 'common'])
-  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const outletCtx = useOutletContext<
+    { activeStaffId?: string; activeStaffRoles?: readonly string[] } | undefined
+  >()
   const { setHeaderAction } = useSettingsSectionContext()
   const staffRows = useHospitalStaffList(normalizedCode)
   const syncSnap = useSyncSnapshot(normalizedCode)
   const online = onlineOverride ?? syncSnap.online
 
   const [fallbackActorId, setFallbackActorId] = useState('')
+  const [fallbackRoles, setFallbackRoles] = useState<string[]>([])
   const actorStaffId = outletCtx?.activeStaffId || fallbackActorId
+  const actorRoles = outletCtx?.activeStaffRoles ?? fallbackRoles
+  const isDirectorActor =
+    actorRoles.includes('admin') || actorRoles.length === 0
   const { submitting, runLocked } = useSubmitLock()
 
   const [dialog, setDialog] = useState<StaffDialogState>({ kind: 'closed' })
@@ -115,6 +123,7 @@ export default function StaffSection({
       .then((staff) => {
         if (!cancelled && staff) {
           setFallbackActorId(staff.staff_id)
+          setFallbackRoles(staff.roles)
         }
       })
     return () => {
@@ -147,13 +156,19 @@ export default function StaffSection({
     }
   }, [online, openAddDialog, setHeaderAction, t])
 
+  const SIMPLE_ROLE_CODES: readonly RoleCode[] = [
+    'cashier',
+    'pharmacist',
+    'storekeeper',
+    'viewer',
+  ]
   const roleOptions: MultiChoiceOption<RoleCode>[] = useMemo(
     () =>
-      ROLES.map((role) => ({
+      (isDirectorActor ? ROLES : SIMPLE_ROLE_CODES).map((role) => ({
         value: role,
         label: t(`settings:staff.roleNames.${role}`),
       })),
-    [t],
+    [isDirectorActor, t],
   )
 
   const openEditDialog = useCallback((row: StaffRecord) => {
@@ -197,7 +212,7 @@ export default function StaffSection({
     }
   }
 
-  const handleCreateSubmit = () => {
+  const handleCreateSubmit = (mode: 'direct' | 'ask' | 'away' = 'direct') => {
     const trimmedName = addFullName.trim()
     const cleanUsername = addUsername.trim().toLowerCase()
 
@@ -232,6 +247,31 @@ export default function StaffSection({
     }
 
     setAddErrors({})
+    if (mode === 'ask') {
+      void runLocked(async () => {
+        const clinicId = staffList[0]?.clinic_id ?? ''
+        await askStaffRequestOp({
+          hospitalCode: normalizedCode,
+          clinicId,
+          fullName: trimmedName,
+          username: cleanUsername,
+          roles: addRoles.filter(
+            (r): r is 'cashier' | 'pharmacist' | 'storekeeper' | 'viewer' =>
+              r === 'cashier' ||
+              r === 'pharmacist' ||
+              r === 'storekeeper' ||
+              r === 'viewer',
+          ),
+          staffId: actorStaffId,
+        })
+        setDialog({ kind: 'closed' })
+        appFeedback.showToast({
+          tone: 'ok',
+          message: t('settings:staffRequests.sentToDirector'),
+        })
+      })
+      return
+    }
     void runLocked(async () => {
       const otp = generateOneTimePassword()
       const res = await runStaffAdminAction(
@@ -244,6 +284,7 @@ export default function StaffSection({
           password: otp,
           roles: [...addRoles],
           must_change_password: true,
+          ...(mode === 'away' ? { approve_away: true } : {}),
         },
         callStaffAdmin,
       )
@@ -251,6 +292,8 @@ export default function StaffSection({
         if (res.kind === 'username_taken') {
           setAddErrors({ username: t('settings:staff.usernameTakenGeneric') })
           addUsernameInputRef.current?.focus()
+        } else if (res.kind === 'simple_roles_only') {
+          setAddErrors({ server: t('settings:staffRequests.simpleRolesOnly') })
         } else {
           setAddErrors({ server: t('settings:staff.requestFailed') })
         }
@@ -532,6 +575,47 @@ export default function StaffSection({
         />
       ) : null}
 
+      <StaffRequestsPanel
+        hospitalCode={normalizedCode}
+        clinicId={staffList[0]?.clinic_id ?? ''}
+        activeStaffId={actorStaffId}
+        activeRoles={actorRoles}
+        onFulfillApprovedRequest={(req: StaffRequestRecord) => {
+          void runLocked(async () => {
+            const otp = generateOneTimePassword()
+            const res = await runStaffAdminAction(
+              normalizedCode,
+              actorStaffId,
+              {
+                action: 'create',
+                full_name: req.full_name,
+                username: req.username,
+                password: otp,
+                roles: [...req.roles],
+                must_change_password: true,
+                request_id: req.id,
+              },
+              callStaffAdmin,
+            )
+            if (res.ok) {
+              // One-time password is shown ONLY in this dialog (never toast/bell)
+              setDialog({
+                kind: 'otp',
+                mode: 'added',
+                fullName: req.full_name,
+                username: req.username,
+                password: otp,
+              })
+            } else {
+              appFeedback.showToast({
+                tone: 'bad',
+                message: t('settings:staff.requestFailed'),
+              })
+            }
+          })
+        }}
+      />
+
       <div className="min-h-0 flex-1 overflow-y-auto">
         <DataTable columns={columns} rows={staffList} />
       </div>
@@ -627,9 +711,30 @@ export default function StaffSection({
               >
                 {t('common:actions.cancel')}
               </Button>
-              <Button type="submit" variant="main" loading={submitting}>
-                {t('settings:staff.addStaff')}
-              </Button>
+              {isDirectorActor ? (
+                <Button type="submit" variant="main" loading={submitting}>
+                  {t('settings:staff.addStaff')}
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="other"
+                    disabled={submitting}
+                    onClick={() => handleCreateSubmit('away')}
+                  >
+                    {t('settings:staffRequests.approveAway')}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="main"
+                    loading={submitting}
+                    onClick={() => handleCreateSubmit('ask')}
+                  >
+                    {t('settings:staffRequests.askDirector')}
+                  </Button>
+                </>
+              )}
             </DialogFooter>
           </form>
         </DialogContent>

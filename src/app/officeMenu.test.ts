@@ -70,7 +70,9 @@ describe('officeMenu (#10)', () => {
     expect(accIds).toContain('office-stock-checks')
     expect(accIds).toContain('office-activity')
     expect(accIds).toContain('office-catalog')
-    expect(acc.find((e) => e.kind === 'group' && e.group.id === 'control')?.kind).toBe('group')
+    expect(
+      acc.find((e) => e.kind === 'group' && e.group.id === 'control')?.kind,
+    ).toBe('group')
 
     const tr = buildOfficeMenuEntries({ ...BASE_OPTS, roles: ['treasurer'] })
     const trIds = flattenIds(tr)
@@ -83,12 +85,15 @@ describe('officeMenu (#10)', () => {
     const trControl = tr.find(
       (e) => e.kind === 'group' && e.group.id === 'control',
     )
-    expect(trControl && trControl.kind === 'group' && trControl.group.label).toBe(
-      'common:menu.groupControl',
-    )
+    expect(
+      trControl && trControl.kind === 'group' && trControl.group.label,
+    ).toBe('common:menu.groupControl')
 
     // Director sees NO "To receive" while an active Accountant exists
-    const dirWithAcc = buildOfficeMenuEntries({ ...BASE_OPTS, roles: ['admin'] })
+    const dirWithAcc = buildOfficeMenuEntries({
+      ...BASE_OPTS,
+      roles: ['admin'],
+    })
     expect(flattenIds(dirWithAcc)).not.toContain('office-to-receive')
     expect(flattenIds(dirWithAcc)).toContain('office-catalog')
 
@@ -126,29 +131,57 @@ describe('officeMenu (#10)', () => {
 
     // Cashier
     const cashierMenu = menuFor(['cashier'])
-    expect(isSubPathAllowedForMenu('cashier', cashierMenu, ['cashier'])).toBe(true)
-    expect(isSubPathAllowedForMenu('reports', cashierMenu, ['cashier'])).toBe(false)
-    expect(isSubPathAllowedForMenu('settings/staff', cashierMenu, ['cashier'])).toBe(false)
+    expect(isSubPathAllowedForMenu('cashier', cashierMenu, ['cashier'])).toBe(
+      true,
+    )
+    expect(isSubPathAllowedForMenu('reports', cashierMenu, ['cashier'])).toBe(
+      false,
+    )
+    expect(
+      isSubPathAllowedForMenu('settings/staff', cashierMenu, ['cashier']),
+    ).toBe(false)
 
     // Pharmacist
     const pharmMenu = menuFor(['pharmacist'])
-    expect(isSubPathAllowedForMenu('pharmacy', pharmMenu, ['pharmacist'])).toBe(true)
-    expect(isSubPathAllowedForMenu('reports/overview', pharmMenu, ['pharmacist'])).toBe(false)
-    expect(isSubPathAllowedForMenu('settings/hospital', pharmMenu, ['pharmacist'])).toBe(false)
+    expect(isSubPathAllowedForMenu('pharmacy', pharmMenu, ['pharmacist'])).toBe(
+      true,
+    )
+    expect(
+      isSubPathAllowedForMenu('reports/overview', pharmMenu, ['pharmacist']),
+    ).toBe(false)
+    expect(
+      isSubPathAllowedForMenu('settings/hospital', pharmMenu, ['pharmacist']),
+    ).toBe(false)
 
     // Storekeeper
     const storeMenu = menuFor(['storekeeper'])
-    expect(isSubPathAllowedForMenu('stock', storeMenu, ['storekeeper'])).toBe(true)
-    expect(isSubPathAllowedForMenu('cashier', storeMenu, ['storekeeper'])).toBe(false)
-    expect(isSubPathAllowedForMenu('settings/prices', storeMenu, ['storekeeper'])).toBe(false)
+    expect(isSubPathAllowedForMenu('stock', storeMenu, ['storekeeper'])).toBe(
+      true,
+    )
+    expect(isSubPathAllowedForMenu('cashier', storeMenu, ['storekeeper'])).toBe(
+      false,
+    )
+    expect(
+      isSubPathAllowedForMenu('settings/prices', storeMenu, ['storekeeper']),
+    ).toBe(false)
 
     // Viewer
     const viewerMenu = menuFor(['viewer'])
-    expect(isSubPathAllowedForMenu('reports/overview', viewerMenu, ['viewer'])).toBe(true)
-    expect(isSubPathAllowedForMenu('reports/stock', viewerMenu, ['viewer'])).toBe(true)
-    expect(isSubPathAllowedForMenu('settings', viewerMenu, ['viewer'])).toBe(false)
-    expect(isSubPathAllowedForMenu('settings/staff', viewerMenu, ['viewer'])).toBe(false)
-    expect(isSubPathAllowedForMenu('cashier', viewerMenu, ['viewer'])).toBe(false)
+    expect(
+      isSubPathAllowedForMenu('reports/overview', viewerMenu, ['viewer']),
+    ).toBe(true)
+    expect(
+      isSubPathAllowedForMenu('reports/stock', viewerMenu, ['viewer']),
+    ).toBe(true)
+    expect(isSubPathAllowedForMenu('settings', viewerMenu, ['viewer'])).toBe(
+      false,
+    )
+    expect(
+      isSubPathAllowedForMenu('settings/staff', viewerMenu, ['viewer']),
+    ).toBe(false)
+    expect(isSubPathAllowedForMenu('cashier', viewerMenu, ['viewer'])).toBe(
+      false,
+    )
 
     // Accountant, Treasurer, Director all reach reports/* and settings/*
     for (const r of ['accountant', 'treasurer', 'admin']) {

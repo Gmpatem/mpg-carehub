@@ -48,13 +48,25 @@ describe('permissions rules', () => {
     expect(roleAllowsAction(['accountant'], 'reports.view')).toBe(true)
     expect(roleAllowsAction(['accountant'], 'cash.receive')).toBe(true)
     expect(roleAllowsAction(['accountant'], 'cash.close')).toBe(false)
-    expect(roleAllowsAction(['accountant'], 'service.save')).toBe(false)
+    expect(roleAllowsAction(['accountant'], 'service.save')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'product.save')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'clinic.save')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'device.manage')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'price_list.enter')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'staff_request.ask')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'staff_request.approve')).toBe(false)
 
     expect(roleAllowsAction(['treasurer'], 'ops.read')).toBe(true)
     expect(roleAllowsAction(['treasurer'], 'reports.view')).toBe(true)
     expect(roleAllowsAction(['treasurer'], 'cash.receive')).toBe(true)
     expect(roleAllowsAction(['treasurer'], 'cash.close')).toBe(false)
-    expect(roleAllowsAction(['treasurer'], 'service.save')).toBe(false)
+    expect(roleAllowsAction(['treasurer'], 'service.save')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'product.save')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'clinic.save')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'device.manage')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'price_list.enter')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'staff_request.ask')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'staff_request.approve')).toBe(false)
 
     expect(roleAllowsAction(['viewer'], 'ops.read')).toBe(true)
     expect(roleAllowsAction(['viewer'], 'reports.view')).toBe(true)
@@ -112,31 +124,65 @@ describe('permissions rules', () => {
 
     // Normal: accountant chosen, accountant active
     expect(
-      canReceiveCashWithFallback(['accountant'], 'accountant', [accountant, treasurer, cashier], 'cash-1'),
+      canReceiveCashWithFallback(
+        ['accountant'],
+        'accountant',
+        [accountant, treasurer, cashier],
+        'cash-1',
+      ),
     ).toBe(true)
     expect(
-      canReceiveCashWithFallback(['treasurer'], 'accountant', [accountant, treasurer, cashier], 'cash-1'),
+      canReceiveCashWithFallback(
+        ['treasurer'],
+        'accountant',
+        [accountant, treasurer, cashier],
+        'cash-1',
+      ),
     ).toBe(false)
 
     // Fallback: accountant chosen, no active accountant -> treasurer may receive
     expect(
-      canReceiveCashWithFallback(['treasurer'], 'accountant', [treasurer, cashier], 'cash-1'),
+      canReceiveCashWithFallback(
+        ['treasurer'],
+        'accountant',
+        [treasurer, cashier],
+        'cash-1',
+      ),
     ).toBe(true)
 
     // Fallback: treasurer chosen, no active treasurer -> accountant may receive
     expect(
-      canReceiveCashWithFallback(['accountant'], 'treasurer', [accountant, cashier], 'cash-1'),
+      canReceiveCashWithFallback(
+        ['accountant'],
+        'treasurer',
+        [accountant, cashier],
+        'cash-1',
+      ),
     ).toBe(true)
 
     // Fallback when the only accountant IS the closing's cashier
-    const accCashier = { id: 'ac-1', active: true, roles: ['accountant', 'cashier'] }
+    const accCashier = {
+      id: 'ac-1',
+      active: true,
+      roles: ['accountant', 'cashier'],
+    }
     expect(
-      canReceiveCashWithFallback(['treasurer'], 'accountant', [accCashier, treasurer], 'ac-1'),
+      canReceiveCashWithFallback(
+        ['treasurer'],
+        'accountant',
+        [accCashier, treasurer],
+        'ac-1',
+      ),
     ).toBe(true)
 
     // Admin always allowed
     expect(
-      canReceiveCashWithFallback(['admin'], 'accountant', [accountant, treasurer, cashier], 'cash-1'),
+      canReceiveCashWithFallback(
+        ['admin'],
+        'accountant',
+        [accountant, treasurer, cashier],
+        'cash-1',
+      ),
     ).toBe(true)
   })
 })

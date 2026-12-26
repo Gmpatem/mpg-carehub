@@ -13,6 +13,8 @@ export type StaffAdminRequestBody =
       password: string
       roles: string[]
       must_change_password?: boolean
+      approve_away?: boolean
+      request_id?: string
     }
   | {
       action: 'set_name'
@@ -48,6 +50,9 @@ export type StaffAdminResult =
         | 'last_admin'
         | 'username_taken'
         | 'invalid_username'
+        | 'simple_roles_only'
+        | 'cannot_change_own_roles'
+        | 'cannot_reset_office_password'
         | 'auth_ended'
         | 'offline_or_network'
         | 'error'
@@ -137,6 +142,15 @@ export const defaultStaffAdminCaller: StaffAdminCaller = async ({
   }
   if (errCode === 'invalid_username') {
     return { ok: false, kind: 'invalid_username' }
+  }
+  if (errCode === 'simple_roles_only') {
+    return { ok: false, kind: 'simple_roles_only' }
+  }
+  if (errCode === 'cannot_change_own_roles') {
+    return { ok: false, kind: 'cannot_change_own_roles' }
+  }
+  if (errCode === 'cannot_reset_office_password') {
+    return { ok: false, kind: 'cannot_reset_office_password' }
   }
   if (
     res.status === 401 ||

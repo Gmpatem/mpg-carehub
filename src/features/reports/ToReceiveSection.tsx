@@ -209,7 +209,17 @@ export function ToReceiveSection({
           ) : null,
       },
     ],
-    [activeStaffId, activeRoles, activeStaffList, clinic.cash_handover_receiver, currency, data, lang, t, timeZone],
+    [
+      activeStaffId,
+      activeRoles,
+      activeStaffList,
+      clinic.cash_handover_receiver,
+      currency,
+      data,
+      lang,
+      t,
+      timeZone,
+    ],
   )
 
   const dayColumns = useMemo<readonly DataTableColumn<DayReportSummaryRow>[]>(
@@ -397,7 +407,10 @@ export function ToReceiveSection({
                     label: t('cashier:closeDay.stepBringCash'),
                     state: 'current',
                   },
-                  { label: t('cashier:closeDay.stepReceived'), state: 'waiting' },
+                  {
+                    label: t('cashier:closeDay.stepReceived'),
+                    state: 'waiting',
+                  },
                 ]}
               />
               <ShiftReportCard

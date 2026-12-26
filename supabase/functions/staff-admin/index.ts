@@ -9,6 +9,8 @@ import {
 } from '../_shared/auth.ts'
 
 const USERNAME_RE = /^[a-z0-9][a-z0-9._-]{1,39}$/
+const SIMPLE_ROLES = new Set(['cashier', 'pharmacist', 'storekeeper', 'viewer'])
+const OFFICE_ROLES = new Set(['admin', 'accountant', 'treasurer'])
 
 type StaffAdminBody =
   | {
@@ -23,6 +25,8 @@ type StaffAdminBody =
       password: string
       roles: string[]
       must_change_password?: boolean
+      approve_away?: boolean
+      request_id?: string
     }
   | {
       action: 'set_roles'
@@ -196,15 +200,29 @@ Deno.serve(async (req) => {
     return jsonResponse(200, { staff: updated })
   }
 
-  const authResult = await authenticateStaffAction(
+  let authResult = await authenticateStaffAction(
     req,
     adminClient,
     'staff.manage',
   )
+  let isDirectorActor = true
   if (!authResult.ok) {
-    return authResult.response
+    // Allow Accountant/Treasurer with staff_request.ask to act on simple roles
+    const helperAuth = await authenticateStaffAction(
+      req,
+      adminClient,
+      'staff_request.ask',
+    )
+    if (!helperAuth.ok) {
+      return authResult.response
+    }
+    authResult = helperAuth
+    isDirectorActor = false
   }
   const { staff: actor, clinic } = authResult.context
+  if (actor.roles.includes('admin')) {
+    isDirectorActor = true
+  }
 
   if (body.action === 'create') {
     const fullName =
@@ -236,6 +254,41 @@ Deno.serve(async (req) => {
         error: 'invalid_roles',
         message: roleCheck.message,
       })
+    }
+
+    if (!isDirectorActor) {
+      const hasOfficeRole = roleCheck.roles.some((r) => !SIMPLE_ROLES.has(r))
+      if (hasOfficeRole) {
+        return jsonResponse(403, {
+          error: 'simple_roles_only',
+          message:
+            'Only Cashier, Pharmacist, Storekeeper and Viewer can be given this way.',
+        })
+      }
+      if (!body.approve_away && !body.request_id) {
+        return jsonResponse(403, {
+          error: 'forbidden',
+          message:
+            'Use approve_away or a Director-approved request to add staff.',
+        })
+      }
+      if (body.request_id) {
+        const { data: reqRow } = await adminClient
+          .from('staff_requests')
+          .select('id, clinic_id, status')
+          .eq('id', body.request_id)
+          .maybeSingle()
+        if (
+          !reqRow ||
+          reqRow.clinic_id !== clinic.id ||
+          reqRow.status !== 'approved'
+        ) {
+          return jsonResponse(400, {
+            error: 'request_already_answered',
+            message: 'Request is not approved or does not belong to this hospital.',
+          })
+        }
+      }
     }
 
     const email = `${username}.${clinic.code}@${staffEmailDomain}`
@@ -278,6 +331,35 @@ Deno.serve(async (req) => {
       })
     }
 
+    // Record approved_away request so Director sees Keep / Undo until answered
+    if (!isDirectorActor && body.approve_away && createdStaff?.id) {
+      const { data: seqRow } = await adminClient
+        .from('clinics')
+        .select('last_seq')
+        .eq('id', clinic.id)
+        .single()
+      const nextSeq = Number(seqRow?.last_seq ?? 0) + 1
+      await adminClient
+        .from('clinics')
+        .update({ last_seq: nextSeq })
+        .eq('id', clinic.id)
+      await adminClient.from('staff_requests').insert({
+        id: crypto.randomUUID(),
+        clinic_id: clinic.id,
+        action: 'add',
+        target_staff_id: createdStaff.id,
+        full_name: fullName,
+        username,
+        roles: roleCheck.roles,
+        status: 'approved_away',
+        asked_by: actor.id,
+        asked_at: new Date().toISOString(),
+        created_by: actor.id,
+        created_at: new Date().toISOString(),
+        seq: nextSeq,
+      })
+    }
+
     return jsonResponse(201, { staff: createdStaff })
   }
 
@@ -311,6 +393,20 @@ Deno.serve(async (req) => {
       })
     }
 
+    const targetRoles: string[] = Array.isArray(target.roles) ? target.roles : []
+    const targetIsOffice = targetRoles.some((r) => OFFICE_ROLES.has(r))
+
+    if (!isDirectorActor && targetIsOffice) {
+      return jsonResponse(403, {
+        error:
+          body.action === 'reset_password'
+            ? 'cannot_reset_office_password'
+            : 'simple_roles_only',
+        message:
+          'Only the Director can change or reset the password of a Director, Accountant or Treasurer.',
+      })
+    }
+
     if (body.action === 'set_roles') {
       const roleCheck = await validateRolesExist(adminClient, body.roles)
       if (!roleCheck.ok) {
@@ -318,6 +414,36 @@ Deno.serve(async (req) => {
           error: 'invalid_roles',
           message: roleCheck.message,
         })
+      }
+
+      if (!isDirectorActor) {
+        if (roleCheck.roles.some((r) => !SIMPLE_ROLES.has(r))) {
+          return jsonResponse(403, {
+            error: 'simple_roles_only',
+            message:
+              'Only Cashier, Pharmacist, Storekeeper and Viewer can be given this way.',
+          })
+        }
+      }
+
+      // Nobody changes their own roles, except a Director who is the ONLY active office person
+      if (actor.id === target.id) {
+        const { data: activeOfficeRows } = await adminClient
+          .from('staff')
+          .select('id, roles')
+          .eq('clinic_id', clinic.id)
+          .eq('active', true)
+          .eq('must_change_password', false)
+        const activeOfficeCount = (activeOfficeRows ?? []).filter((s) =>
+          Array.isArray(s.roles) &&
+          s.roles.some((r: string) => OFFICE_ROLES.has(r)),
+        ).length
+        if (!isDirectorActor || activeOfficeCount > 1) {
+          return jsonResponse(403, {
+            error: 'cannot_change_own_roles',
+            message: 'You cannot change your own roles.',
+          })
+        }
       }
 
       const { data: updated, error: rpcErr } = await adminClient.rpc(

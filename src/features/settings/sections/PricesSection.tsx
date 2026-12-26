@@ -28,6 +28,7 @@ import {
   saveProductOp,
 } from '@/features/settings/catalogHelpers'
 import { AddDrugDialog } from '@/features/settings/components/AddDrugDialog'
+import { PriceListsPanel } from '@/features/settings/components/PriceListsPanel'
 import { useSettingsSectionContext } from '@/features/settings/settingsContext'
 import { formatInteger } from '@/lib/format'
 import { uuidV5 } from '@/lib/uuidV5'
@@ -74,7 +75,9 @@ export default function PricesSection() {
   const { t, i18n } = useTranslation(['settings', 'common'])
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const outletCtx = useOutletContext<
+    { activeStaffId?: string; activeStaffRoles?: readonly string[] } | undefined
+  >()
   const { setHeaderAction } = useSettingsSectionContext()
   const clinic = useHospitalRecord(normalizedCode)
   const catalog = useHospitalCatalog(normalizedCode)
@@ -646,6 +649,14 @@ export default function PricesSection() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
+      <PriceListsPanel
+        hospitalCode={normalizedCode}
+        clinicId={clinic.id}
+        currency={clinic.currency}
+        timeZone={clinic.time_zone}
+        activeStaffId={staffId}
+        activeRoles={outletCtx?.activeStaffRoles ?? ['admin']}
+      />
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
           <Field

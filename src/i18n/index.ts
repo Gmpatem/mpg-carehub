@@ -79,10 +79,7 @@ async function loadNamespaceModules(
         import('./fr/notifications.json'),
       ])
     case 'home':
-      return Promise.all([
-        import('./en/home.json'),
-        import('./fr/home.json'),
-      ])
+      return Promise.all([import('./en/home.json'), import('./fr/home.json')])
   }
 }
 

@@ -22,12 +22,14 @@ import type {
   PaymentRecord,
   PaymentRequestRecord,
   PendingMarkRecord,
+  PriceListRecord,
   ProductBarcodeRecord,
   ProductRecord,
   ProductUnitRecord,
   ServerShadowRecord,
   ServiceRecord,
   StaffRecord,
+  StaffRequestRecord,
   StockDocumentRecord,
   StockCountLineRecord,
   StockCheckRecord,
@@ -66,6 +68,8 @@ export class CareHubDatabase extends Dexie {
   stock_movements!: Table<StockMovementRecord, string>
   stock_levels!: Table<StockLevelRecord, string>
   issues!: Table<IssueRecord, string>
+  price_lists!: Table<PriceListRecord, string>
+  staff_requests!: Table<StaffRequestRecord, string>
 
   local_ops!: Table<LocalOpRecord, string>
   pending_marks!: Table<PendingMarkRecord, string>
@@ -293,6 +297,12 @@ export class CareHubDatabase extends Dexie {
     // v14 adds local-only per-person notification read marks (new-layout #8)
     this.version(14).stores({
       notification_reads: '&key, staff_id, read_at',
+    })
+
+    // v15 adds synced price_lists and staff_requests (new-layout #12-#13)
+    this.version(15).stores({
+      price_lists: '&id, clinic_id, status, entered_at, seq',
+      staff_requests: '&id, clinic_id, status, asked_at, seq',
     })
 
     const notifiedTxs = new WeakSet<Transaction>()

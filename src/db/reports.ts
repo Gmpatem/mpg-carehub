@@ -1538,114 +1538,131 @@ export function usePharmacyShiftReportDetail(
   shiftId: string | null,
 ): { data: PharmacyShiftReportDetail | null; loading: boolean } {
   const code = normalizeHospitalCode(hospitalCode)
-  const data = useLiveQuery(async (): Promise<PharmacyShiftReportDetail | null> => {
-    if (!code || !clinicId || !shiftId) return null
-    const db = getHospitalDb(code)
-    const shift = await db.pharmacy_shifts.get(shiftId)
-    if (!shift || shift.clinic_id !== clinicId) return null
+  const data =
+    useLiveQuery(async (): Promise<PharmacyShiftReportDetail | null> => {
+      if (!code || !clinicId || !shiftId) return null
+      const db = getHospitalDb(code)
+      const shift = await db.pharmacy_shifts.get(shiftId)
+      if (!shift || shift.clinic_id !== clinicId) return null
 
-    const fromIso = shift.period_from ?? '1970-01-01T00:00:00.000Z'
-    const [dispenses, waitingTotals, staffRow, deviceRow] = await Promise.all([
-      db.dispenses
-        .where('[clinic_id+created_at]')
-        .between([clinicId, fromIso], [clinicId, shift.closed_at], true, true)
-        .filter((d) => d.created_by === shift.pharmacist_id)
-        .toArray(),
-      db.visit_totals
-        .where('clinic_id')
-        .equals(clinicId)
-        .filter((vt) => (vt.drugs_to_give ?? 0) > 0)
-        .limit(50)
-        .toArray(),
-      db.staff.get(shift.pharmacist_id),
-      db.devices.get(shift.device_id),
-    ])
+      const fromIso = shift.period_from ?? '1970-01-01T00:00:00.000Z'
+      const [dispenses, waitingTotals, staffRow, deviceRow] = await Promise.all(
+        [
+          db.dispenses
+            .where('[clinic_id+created_at]')
+            .between(
+              [clinicId, fromIso],
+              [clinicId, shift.closed_at],
+              true,
+              true,
+            )
+            .filter((d) => d.created_by === shift.pharmacist_id)
+            .toArray(),
+          db.visit_totals
+            .where('clinic_id')
+            .equals(clinicId)
+            .filter((vt) => (vt.drugs_to_give ?? 0) > 0)
+            .limit(50)
+            .toArray(),
+          db.staff.get(shift.pharmacist_id),
+          db.devices.get(shift.device_id),
+        ],
+      )
 
-    const itemIds = Array.from(new Set(dispenses.map((d) => d.bill_item_id)))
-    const billItems =
-      itemIds.length > 0 ? await db.bill_items.bulkGet(itemIds) : []
-    const itemById = new Map<string, (typeof billItems)[number]>()
-    for (const bi of billItems) {
-      if (bi) itemById.set(bi.id, bi)
-    }
-
-    const agg = new Map<
-      string,
-      { productName: string; unitName: string; givenOut: number; takenBack: number }
-    >()
-    let totalGiven = 0
-    let totalReturned = 0
-    for (const d of dispenses) {
-      const bi = itemById.get(d.bill_item_id)
-      const name = bi?.name ?? '—'
-      const unitName = bi?.unit_name ?? ''
-      const key = `${name}::${unitName}`
-      const cur = agg.get(key) ?? {
-        productName: name,
-        unitName,
-        givenOut: 0,
-        takenBack: 0,
+      const itemIds = Array.from(new Set(dispenses.map((d) => d.bill_item_id)))
+      const billItems =
+        itemIds.length > 0 ? await db.bill_items.bulkGet(itemIds) : []
+      const itemById = new Map<string, (typeof billItems)[number]>()
+      for (const bi of billItems) {
+        if (bi) itemById.set(bi.id, bi)
       }
-      if (d.kind === 'return') {
-        cur.takenBack += Math.abs(d.quantity)
-        totalReturned += Math.abs(d.quantity)
-      } else {
-        cur.givenOut += Math.abs(d.quantity)
-        totalGiven += Math.abs(d.quantity)
+
+      const agg = new Map<
+        string,
+        {
+          productName: string
+          unitName: string
+          givenOut: number
+          takenBack: number
+        }
+      >()
+      let totalGiven = 0
+      let totalReturned = 0
+      for (const d of dispenses) {
+        const bi = itemById.get(d.bill_item_id)
+        const name = bi?.name ?? '—'
+        const unitName = bi?.unit_name ?? ''
+        const key = `${name}::${unitName}`
+        const cur = agg.get(key) ?? {
+          productName: name,
+          unitName,
+          givenOut: 0,
+          takenBack: 0,
+        }
+        if (d.kind === 'return') {
+          cur.takenBack += Math.abs(d.quantity)
+          totalReturned += Math.abs(d.quantity)
+        } else {
+          cur.givenOut += Math.abs(d.quantity)
+          totalGiven += Math.abs(d.quantity)
+        }
+        agg.set(key, cur)
       }
-      agg.set(key, cur)
-    }
 
-    const waitingVisitIds = waitingTotals.map((vt) => vt.visit_id)
-    const waitingVisits =
-      waitingVisitIds.length > 0 ? await db.visits.bulkGet(waitingVisitIds) : []
-    const waitingPatientIds = Array.from(
-      new Set(
-        waitingVisits
-          .map((v) => v?.patient_id)
-          .filter((id): id is string => Boolean(id)),
-      ),
-    )
-    const waitingPatients =
-      waitingPatientIds.length > 0
-        ? await db.patients.bulkGet(waitingPatientIds)
-        : []
-    const patientById = new Map<string, PatientRecord>()
-    for (const pt of waitingPatients) {
-      if (pt) patientById.set(pt.id, pt)
-    }
-    const waiting: PharmacyShiftWaitingRow[] = []
-    for (let i = 0; i < waitingTotals.length; i += 1) {
-      const vt = waitingTotals[i]!
-      const v = waitingVisits[i]
-      if (!v) continue
-      const pt = v.patient_id ? patientById.get(v.patient_id) : undefined
-      waiting.push({
-        id: v.id,
-        visitId: v.id,
-        visitNumber: v.visit_number,
-        patientName: pt?.full_name || v.buyer_name || v.visit_number,
-        drugsToGive: vt.drugs_to_give ?? 0,
-      })
-    }
+      const waitingVisitIds = waitingTotals.map((vt) => vt.visit_id)
+      const waitingVisits =
+        waitingVisitIds.length > 0
+          ? await db.visits.bulkGet(waitingVisitIds)
+          : []
+      const waitingPatientIds = Array.from(
+        new Set(
+          waitingVisits
+            .map((v) => v?.patient_id)
+            .filter((id): id is string => Boolean(id)),
+        ),
+      )
+      const waitingPatients =
+        waitingPatientIds.length > 0
+          ? await db.patients.bulkGet(waitingPatientIds)
+          : []
+      const patientById = new Map<string, PatientRecord>()
+      for (const pt of waitingPatients) {
+        if (pt) patientById.set(pt.id, pt)
+      }
+      const waiting: PharmacyShiftWaitingRow[] = []
+      for (let i = 0; i < waitingTotals.length; i += 1) {
+        const vt = waitingTotals[i]!
+        const v = waitingVisits[i]
+        if (!v) continue
+        const pt = v.patient_id ? patientById.get(v.patient_id) : undefined
+        waiting.push({
+          id: v.id,
+          visitId: v.id,
+          visitNumber: v.visit_number,
+          patientName: pt?.full_name || v.buyer_name || v.visit_number,
+          drugsToGive: vt.drugs_to_give ?? 0,
+        })
+      }
 
-    const products: PharmacyShiftReportProductRow[] = Array.from(agg.entries())
-      .map(([id, row]) => ({ id, ...row }))
-      .sort((a, b) => a.productName.localeCompare(b.productName))
+      const products: PharmacyShiftReportProductRow[] = Array.from(
+        agg.entries(),
+      )
+        .map(([id, row]) => ({ id, ...row }))
+        .sort((a, b) => a.productName.localeCompare(b.productName))
 
-    return {
-      shiftId: shift.id,
-      pharmacistName: staffRow?.full_name ?? '—',
-      computerLabel: deviceRow?.label ?? '',
-      periodFrom: shift.period_from,
-      closedAt: shift.closed_at,
-      note: shift.note,
-      products,
-      totalGiven,
-      totalReturned,
-      waiting,
-    }
-  }, [code, clinicId, shiftId])
+      return {
+        shiftId: shift.id,
+        pharmacistName: staffRow?.full_name ?? '—',
+        computerLabel: deviceRow?.label ?? '',
+        periodFrom: shift.period_from,
+        closedAt: shift.closed_at,
+        note: shift.note,
+        products,
+        totalGiven,
+        totalReturned,
+        waiting,
+      }
+    }, [code, clinicId, shiftId])
 
   return { data: data ?? null, loading: Boolean(shiftId) && data === undefined }
 }
