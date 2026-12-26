@@ -499,6 +499,8 @@ test.describe('Stage 4: Keyboard flows (EN & FR), dedicated cases, and review sc
       ).toBeVisible({ timeout: 15_000 })
       await expect(page.getByLabel('Given date')).toBeVisible()
       await expect(page.getByLabel('Time')).toBeVisible()
+      // Set an earlier hospital day so the item is truly late (Item 26)
+      await page.getByLabel('Given date').fill('2026-12-24')
       await page
         .getByPlaceholder(/Search services or drugs/i)
         .fill('Blood Sugar Test')

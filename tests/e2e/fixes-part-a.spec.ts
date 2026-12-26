@@ -127,6 +127,7 @@ test.describe('Part A fixes', () => {
 
       // Receive 200 Albendazole and send 60 to pharmacy
       await page.getByRole('button', { name: 'Receive stock' }).click()
+      await page.getByRole('radio', { name: /Type by hand/i }).click()
       await page.getByLabel('Supplier', { exact: true }).fill('Fako')
       const recSearch = page.getByLabel('Add a product')
       await recSearch.fill('Albendazole')

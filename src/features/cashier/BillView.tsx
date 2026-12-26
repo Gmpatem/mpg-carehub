@@ -934,8 +934,7 @@ export function BillView() {
                 if (
                   row.kind === 'room' ||
                   row.takesBackItemId ||
-                  !row.givenAt ||
-                  !row.createdAt
+                  !row.givenAt
                 ) {
                   return null
                 }
@@ -944,7 +943,7 @@ export function BillView() {
                   timeZone,
                 )
                 const createdDay = todayIsoDateInTimeZone(
-                  new Date(row.createdAt),
+                  row.createdAt ? new Date(row.createdAt) : new Date(),
                   timeZone,
                 )
                 return givenDay < createdDay ? (
