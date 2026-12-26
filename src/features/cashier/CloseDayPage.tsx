@@ -38,6 +38,7 @@ import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import type { MethodTotalsRow } from '@/rules/cashier'
 import { closeCashDayOp } from '@/sync/cashierOps'
+import { useSyncSnapshot } from '@/sync/receiver'
 
 interface CloseDayOutletContext {
   activeStaffId?: string
@@ -129,6 +130,7 @@ function CloseDayPageContent() {
   )
   const cashHandoverEnabled = clinic?.cash_handover_enabled !== false
   const unfinishedDrafts = useUnfinishedBillDrafts(normalizedCode, staffId)
+  const syncSnap = useSyncSnapshot(normalizedCode)
 
   const [countedStr, setCountedStr] = useState('')
   const [note, setNote] = useState('')
@@ -158,12 +160,24 @@ function CloseDayPageContent() {
         render: (row) => paymentMethodLabel(t, row.method),
       },
       {
+        key: 'paymentCount',
+        header: t('cashier:closeDay.paymentsCount'),
+        align: 'right',
+        render: (row) => row.paymentCount ?? 0,
+      },
+      {
         key: 'received',
         header: t('cashier:columns.received'),
         align: 'right',
         render: (row) => (
           <Money amount={row.received} currency={currency} locale={lang} />
         ),
+      },
+      {
+        key: 'refundCount',
+        header: t('cashier:closeDay.refundsCount'),
+        align: 'right',
+        render: (row) => row.refundCount ?? 0,
       },
       {
         key: 'refunds',
@@ -489,9 +503,11 @@ function CloseDayPageContent() {
           <DialogHeader>
             <DialogTitle>{t('cashier:closeDay.doneTitle')}</DialogTitle>
             <DialogDescription>
-              {cashHandoverEnabled
-                ? t('cashier:closeDay.doneBodyHandover')
-                : t('cashier:closeDay.doneBody')}
+              {!syncSnap.online
+                ? t('cashier:closeDay.doneBodyOffline')
+                : cashHandoverEnabled
+                  ? t('cashier:closeDay.doneBodyHandover')
+                  : t('cashier:closeDay.doneBody')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -557,6 +573,8 @@ function CloseDayPageContent() {
               received: row.received,
               refunds: row.refunds,
               expected: row.expected,
+              paymentCount: row.paymentCount,
+              refundCount: row.refundCount,
             }))}
             correctionsRows={Object.entries(
               savedClosing.record.corrections_by_method ?? {},

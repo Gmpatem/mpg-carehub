@@ -50,6 +50,8 @@ export interface ReceiptPaperProps {
     received: number
     refunds: number
     expected: number
+    paymentCount?: number
+    refundCount?: number
   }>
   correctionsRows?: ReadonlyArray<{
     methodLabel: string
@@ -366,7 +368,13 @@ export function ReceiptPaper({
             <tbody>
               {closingRows.map((row) => (
                 <tr key={row.methodLabel}>
-                  <td>{row.methodLabel}</td>
+                  <td>
+                    {row.methodLabel}
+                    {typeof row.paymentCount === 'number' ||
+                    typeof row.refundCount === 'number'
+                      ? ` (${row.paymentCount ?? 0}/${row.refundCount ?? 0})`
+                      : ''}
+                  </td>
                   <td className="paper-num">{fmt(row.received)}</td>
                   <td className="paper-num">{fmt(row.refunds)}</td>
                   <td className="paper-num">{fmt(row.expected)}</td>

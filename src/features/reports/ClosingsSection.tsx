@@ -11,6 +11,7 @@ import { Money } from '@/components/shared/Money'
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
+import { ShiftReportCard } from '@/components/shared/ShiftReportCard'
 import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ import type {
   CashClosingRecord,
   CashHandoverRecord,
   ClinicRecord,
+  PaymentRecord,
 } from '@/db/types'
 import { paymentMethodLabel } from '@/lib/paymentMethod'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
@@ -35,14 +37,9 @@ import type { ExcelSheetSpec } from '@/lib/exportExcel'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { comparePaymentsOrder } from '@/rules/cashier'
 import { monthKeyFromDateKey, type NotClosedYetRow } from '@/rules/reports'
 import { receiveCashOp } from '@/sync/cashierOps'
-
-interface ClosingDetailRow {
-  id: string
-  label: string
-  byMethod: Record<string, number>
-}
 
 interface ReceiveDialogState {
   closing: CashClosingRecord
@@ -74,6 +71,26 @@ export function ClosingsSection({
   const [toDate, setToDate] = useState(todayDateKey)
   const [diffOnly, setDiffOnly] = useState(searchParams.get('diff') === '1')
   const [selected, setSelected] = useState<CashClosingRecord | null>(null)
+  const [selectedPayments, setSelectedPayments] = useState<PaymentRecord[]>([])
+  useEffect(() => {
+    if (!selected) {
+      setSelectedPayments([])
+      return
+    }
+    let cancelled = false
+    void getHospitalDb(hospitalCode)
+      .payments.where('closing_id')
+      .equals(selected.id)
+      .toArray()
+      .then((rows) => {
+        if (!cancelled) {
+          setSelectedPayments([...rows].sort(comparePaymentsOrder))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [hospitalCode, selected])
   const [printKey, setPrintKey] = useState<number | null>(null)
   const [slipPrintKey, setSlipPrintKey] = useState<number | null>(null)
   const [lastSlip, setLastSlip] = useState<{
@@ -492,29 +509,6 @@ export function ClosingsSection({
     ],
   )
 
-  const detailColumns = useMemo<readonly DataTableColumn<ClosingDetailRow>[]>(
-    () => [
-      {
-        key: 'label',
-        header: t('reports:closings.colMoney'),
-        render: (row) => <BodyText weight="semibold">{row.label}</BodyText>,
-      },
-      ...methods.map((m): DataTableColumn<ClosingDetailRow> => ({
-        key: m,
-        header: paymentMethodLabel(t, m),
-        align: 'right',
-        render: (row) => (
-          <Money
-            amount={row.byMethod[m] ?? 0}
-            currency={currency}
-            locale={lang}
-          />
-        ),
-      })),
-    ],
-    [currency, lang, methods, t],
-  )
-
   if (loading || !data) {
     return <LoadingRows rows={6} />
   }
@@ -631,87 +625,119 @@ export function ClosingsSection({
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-3">
-                <DataTable
-                  columns={detailColumns}
-                  rows={[
-                    {
-                      id: 'expected',
-                      label: t('reports:closings.expectedRow'),
-                      byMethod: selected.expected_by_method,
-                    },
-                    ...(selectedCorrections.length > 0
-                      ? [
-                          {
-                            id: 'corrections',
-                            label: t('reports:closings.correctionsEarlier'),
-                            byMethod: selected.corrections_by_method,
-                          },
-                        ]
-                      : []),
-                  ]}
+                <ShiftReportCard
+                  cashierName={
+                    data.staffById.get(selected.cashier_id)?.full_name ?? ''
+                  }
+                  computerLabel={
+                    data.deviceById.get(selected.device_id)?.label ?? ''
+                  }
+                  periodLabel={(() => {
+                    const fromAt =
+                      selectedPayments[0]?.created_at ??
+                      data.periodFromByClosing.get(selected.id)
+                    return fromAt
+                      ? t('cashier:closeDay.periodLabel', {
+                          from: formatDateTime(fromAt, lang, timeZone),
+                          to: formatDateTime(
+                            selected.closed_at,
+                            lang,
+                            timeZone,
+                          ),
+                        })
+                      : formatDateTime(selected.closed_at, lang, timeZone)
+                  })()}
+                  methods={methods.map((m) => {
+                    let paymentCount = 0
+                    let received = 0
+                    let refundCount = 0
+                    let refunds = 0
+                    for (const p of selectedPayments) {
+                      if (p.method !== m) continue
+                      if (p.kind === 'refund' || p.amount < 0) {
+                        refunds += Math.abs(p.amount)
+                        if (p.kind === 'refund') refundCount += 1
+                      } else {
+                        received += p.amount
+                        if (p.kind === 'payment' || p.kind === 'deposit') {
+                          paymentCount += 1
+                        }
+                      }
+                    }
+                    return {
+                      id: m,
+                      methodLabel: paymentMethodLabel(t, m),
+                      paymentCount,
+                      received,
+                      refundCount,
+                      refunds,
+                      expected: selected.expected_by_method[m] ?? 0,
+                    }
+                  })}
+                  corrections={selectedCorrections.map(([m, amount]) => ({
+                    id: m,
+                    methodLabel: paymentMethodLabel(t, m),
+                    amount,
+                  }))}
+                  expectedCash={selected.expected_by_method.cash ?? 0}
+                  countedCash={selected.counted_cash}
+                  difference={selected.difference}
+                  note={selected.note}
+                  transactions={selectedPayments.map((p) => ({
+                    id: p.id,
+                    timeLabel: formatTime(p.created_at, lang, timeZone),
+                    receiptNumber: p.receipt_number,
+                    methodLabel: paymentMethodLabel(t, p.method),
+                    amount: p.amount,
+                  }))}
+                  currency={currency}
+                  locale={lang}
+                  labels={{
+                    cashier: t('reports:closings.colCashier'),
+                    computer: t('reports:closings.colComputer'),
+                    period: t('reports:closings.colFrom'),
+                    method: t('cashier:columns.method'),
+                    paymentsCount: t('reports:closings.paymentsCount'),
+                    received: t('cashier:columns.received'),
+                    refundsCount: t('reports:closings.refundsCount'),
+                    refunds: t('cashier:columns.refunds'),
+                    expected: t('cashier:columns.expected'),
+                    correctionsTitle: t('reports:closings.correctionsEarlier'),
+                    expectedCash: t('reports:closings.cashExpected'),
+                    countedCash: t('reports:closings.cashCounted'),
+                    difference: t('reports:closings.difference'),
+                    note: t('reports:closings.note'),
+                    transactionsTitle: t('reports:closings.transactionsTitle'),
+                    time: t('reports:closings.colTime'),
+                    receipt: t('reports:closings.colReceipt'),
+                    amount: t('reports:closings.colAmount'),
+                    noTransactions: t('reports:closings.noTransactions'),
+                  }}
                 />
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
-                    <BodyText>{t('reports:closings.cashExpected')}</BodyText>
-                    <Money
-                      amount={selected.expected_by_method.cash ?? 0}
-                      currency={currency}
-                      locale={lang}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <BodyText>{t('reports:closings.cashCounted')}</BodyText>
-                    <Money
-                      amount={selected.counted_cash}
-                      currency={currency}
-                      locale={lang}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <BodyText weight="bold">
-                      {t('reports:closings.difference')}
+                {selectedHandovers.length > 0 ? (
+                  <div className="flex flex-col gap-1">
+                    <BodyText weight="semibold">
+                      {t('reports:closings.colReceived')}
                     </BodyText>
-                    <BodyText weight="bold" numeric>
-                      {selected.difference > 0 ? '+' : ''}
-                      <Money
-                        amount={selected.difference}
-                        currency={currency}
-                        locale={lang}
-                      />
-                    </BodyText>
+                    {selectedHandovers.map((h) => (
+                      <HelpText key={h.id}>
+                        {t('reports:closings.receivedByShort', {
+                          name:
+                            data.staffById.get(h.received_by)?.full_name ?? '—',
+                          when: formatDateTime(h.received_at, lang, timeZone),
+                          amount: formatMoney(
+                            h.amount_received,
+                            currency,
+                            lang,
+                          ),
+                        })}
+                        {h.difference !== 0 || h.reason
+                          ? ` (${h.difference > 0 ? '+' : ''}${formatMoney(h.difference, currency, lang)}${h.reason ? `: ${h.reason}` : ''})`
+                          : ''}
+                      </HelpText>
+                    ))}
                   </div>
-                  {selected.note ? (
-                    <div className="flex items-center justify-between">
-                      <BodyText>{t('reports:closings.note')}</BodyText>
-                      <BodyText>{selected.note}</BodyText>
-                    </div>
-                  ) : null}
-                  {selectedHandovers.length > 0 ? (
-                    <div className="mt-2 flex flex-col gap-1">
-                      <BodyText weight="semibold">
-                        {t('reports:closings.colReceived')}
-                      </BodyText>
-                      {selectedHandovers.map((h) => (
-                        <HelpText key={h.id}>
-                          {t('reports:closings.receivedByShort', {
-                            name:
-                              data.staffById.get(h.received_by)?.full_name ??
-                              '—',
-                            when: formatDateTime(h.received_at, lang, timeZone),
-                            amount: formatMoney(
-                              h.amount_received,
-                              currency,
-                              lang,
-                            ),
-                          })}
-                          {h.difference !== 0 || h.reason
-                            ? ` (${h.difference > 0 ? '+' : ''}${formatMoney(h.difference, currency, lang)}${h.reason ? `: ${h.reason}` : ''})`
-                            : ''}
-                        </HelpText>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
+                ) : null}
               </div>
               <DialogFooter>
                 {canReceiveCash &&
