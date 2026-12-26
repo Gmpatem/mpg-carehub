@@ -42,7 +42,8 @@
   "emptyBody": "Recevez du stock ou demandez à un administrateur d'ajouter des produits.",
   "units": {
     "box": "boîte",
-    "boxes": "boîtes"
+    "boxes": "boîtes",
+    "pieces": "unités"
   },
   "product": {
     "batchesHeading": "Lots",

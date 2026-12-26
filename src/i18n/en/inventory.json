@@ -42,7 +42,8 @@
   "emptyBody": "Receive stock or ask an Admin to add products in Settings.",
   "units": {
     "box": "box",
-    "boxes": "boxes"
+    "boxes": "boxes",
+    "pieces": "pieces"
   },
   "product": {
     "batchesHeading": "Batches",

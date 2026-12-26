@@ -20,7 +20,7 @@ export const stockCountPayloadSchema = z.strictObject({
   doc_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   location: z.enum(['store', 'pharmacy']),
   note: z.string().trim().max(500).nullable().optional(),
-  lines: z.array(stockCountLineSchema).min(1).max(100),
+  lines: z.array(stockCountLineSchema).min(1).max(1000),
 })
 
 export type StockCountPayload = z.infer<typeof stockCountPayloadSchema>

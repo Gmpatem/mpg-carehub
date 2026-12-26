@@ -13,7 +13,7 @@ export const stockGivePayloadSchema = z.strictObject({
   doc_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   department: z.enum(['ward', 'laboratory', 'theatre', 'emergency', 'other']),
   note: z.string().trim().max(500).nullable().optional(),
-  lines: z.array(stockGiveLineSchema).min(1).max(100),
+  lines: z.array(stockGiveLineSchema).min(1).max(1000),
 })
 
 export type StockGivePayload = z.infer<typeof stockGivePayloadSchema>

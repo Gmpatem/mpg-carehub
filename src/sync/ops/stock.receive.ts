@@ -18,7 +18,7 @@ export const stockReceivePayloadSchema = z.strictObject({
   supplier: z.string().trim().max(160).nullable().optional(),
   supplier_invoice: z.string().trim().max(80).nullable().optional(),
   note: z.string().trim().max(500).nullable().optional(),
-  lines: z.array(stockReceiveLineSchema).min(1).max(100),
+  lines: z.array(stockReceiveLineSchema).min(1).max(1000),
 })
 
 export type StockReceivePayload = z.infer<typeof stockReceivePayloadSchema>

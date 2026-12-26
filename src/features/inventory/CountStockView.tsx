@@ -682,38 +682,95 @@ export function CountStockView() {
                   key: 'counted',
                   header: t('inventory:count.columns.counted'),
                   align: 'right',
-                  render: (r) => (
-                    <InlineTextInput
-                      width="md"
-                      inputMode="numeric"
-                      align="right"
-                      ariaLabel={`${r.shortName} ${t('inventory:count.columns.counted')}`}
-                      value={r.countedStr}
-                      onChange={(val) => {
-                        const digits = val.replace(/\D+/g, '')
-                        if (r.isExtra) {
-                          const nextEx = extras.map((x) =>
-                            x.batchId === r.id
-                              ? { ...x, countedStr: digits }
-                              : x,
-                          )
-                          setExtras(nextEx)
-                          persistDraft(location, note, counts, nextEx)
-                        } else {
-                          const next = { ...counts }
-                          if (digits === '') delete next[r.id]
-                          else {
-                            next[r.id] = {
-                              countedStr: digits,
-                              expectedAtType: r.appQty,
-                            }
+                  render: (r) => {
+                    const updateTotal = (digits: string) => {
+                      if (r.isExtra) {
+                        const nextEx = extras.map((x) =>
+                          x.batchId === r.id ? { ...x, countedStr: digits } : x,
+                        )
+                        setExtras(nextEx)
+                        persistDraft(location, note, counts, nextEx)
+                      } else {
+                        const next = { ...counts }
+                        if (digits === '') delete next[r.id]
+                        else {
+                          next[r.id] = {
+                            countedStr: digits,
+                            expectedAtType: r.appQty,
                           }
-                          setCounts(next)
-                          persistDraft(location, note, next, extras)
                         }
-                      }}
-                    />
-                  ),
+                        setCounts(next)
+                        persistDraft(location, note, next, extras)
+                      }
+                    }
+
+                    if (!r.isExtra && r.packSize > 1) {
+                      const hasVal = r.countedStr !== ''
+                      const totalNum = hasVal
+                        ? Math.trunc(Number(r.countedStr))
+                        : 0
+                      const boxesVal = hasVal
+                        ? String(Math.floor(totalNum / r.packSize))
+                        : ''
+                      const piecesVal = hasVal
+                        ? String(totalNum % r.packSize)
+                        : ''
+                      return (
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <InlineTextInput
+                            width="xs"
+                            inputMode="numeric"
+                            align="right"
+                            placeholder={t('inventory:units.boxes')}
+                            ariaLabel={`${r.shortName} ${t('inventory:units.boxes')}`}
+                            value={boxesVal}
+                            onChange={(val) => {
+                              const bStr = val.replace(/\D+/g, '')
+                              if (bStr === '' && piecesVal === '') {
+                                updateTotal('')
+                                return
+                              }
+                              const b = Math.trunc(Number(bStr || '0'))
+                              const p = Math.trunc(Number(piecesVal || '0'))
+                              updateTotal(String(b * r.packSize + p))
+                            }}
+                          />
+                          <HelpText>+</HelpText>
+                          <InlineTextInput
+                            width="xs"
+                            inputMode="numeric"
+                            align="right"
+                            placeholder={t('inventory:units.pieces')}
+                            ariaLabel={`${r.shortName} ${t('inventory:units.pieces')}`}
+                            value={piecesVal}
+                            onChange={(val) => {
+                              const pStr = val.replace(/\D+/g, '')
+                              if (boxesVal === '' && pStr === '') {
+                                updateTotal('')
+                                return
+                              }
+                              const b = Math.trunc(Number(boxesVal || '0'))
+                              const p = Math.trunc(Number(pStr || '0'))
+                              updateTotal(String(b * r.packSize + p))
+                            }}
+                          />
+                        </div>
+                      )
+                    }
+
+                    return (
+                      <InlineTextInput
+                        width="md"
+                        inputMode="numeric"
+                        align="right"
+                        ariaLabel={`${r.shortName} ${t('inventory:count.columns.counted')}`}
+                        value={r.countedStr}
+                        onChange={(val) => {
+                          updateTotal(val.replace(/\D+/g, ''))
+                        }}
+                      />
+                    )
+                  },
                 },
                 {
                   key: 'difference',
