@@ -53,6 +53,7 @@ On the Close shift page, the printed summary and the shift report: "From 25/12/2
 This number stands alone. Build it in its own commits, after the numbers before it.
 
 - The menu item Close shift also shows for the Pharmacist, with only the pharmacy part: period, then each product with the quantity given out, taken back and removed from the pharmacy by this person on this computer since their last pharmacy shift. Removed shows its reason. No prices and no money.
+- In French, "Clôturer la caisse" speaks of cash. So for a person who is only Pharmacist, the menu item, title and button say "Terminer mon service". English stays "Close shift".
 - "Note for the next pharmacist (optional)", at most 500 characters, then the button Close shift. A summary can be printed.
 - New synced table pharmacy_shifts: pharmacist, device, from, closed at, note. Rows are never changed or deleted. New op pharmacy.close_shift, for the Pharmacist only and for their own shift. It changes no stock.
 - The last note shows on the Pharmacy page for the next pharmacist, with name and time, for 24 hours or until they close it on that computer.
