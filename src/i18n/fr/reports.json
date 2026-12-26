@@ -267,7 +267,7 @@
       "payment_record": "Paiement de {{amount}}, {{method}}, {{patient}}, {{receipt}}",
       "payment_refund": "Remboursement de {{amount}}, {{method}}, {{patient}}, {{receipt}}",
       "payment_correct": "A corrigé un paiement sur {{visit}} ({{receipt}})",
-      "cash_close": "A clôturé la journée, espèces comptées {{amount}}",
+      "cash_close": "A clôturé la caisse, espèces comptées {{amount}}",
       "dispense_record": "Médicaments délivrés à {{patient}}, {{visit}}",
       "dispense_return": "Médicaments repris de {{patient}}, {{visit}}",
       "stock_receive": "A reçu {{count}} produits de {{supplier}}",

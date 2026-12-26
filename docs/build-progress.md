@@ -96,3 +96,6 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 30. done (ProductStockView adds Low below, Packs and barcodes with Add barcode dialog, Edit product for Admin, combines transfer out/in into one row, and avoids repeating unit size numbers like Box of 10 10)
 - 31. done (ReportsPage subtitle always shows Updated HH:MM. All amounts in currency; MoneySection hides future days in month view and Excel; StockReportSection exports human-readable warning labels)
 - 32. done (stage5-stock.test.ts formatted and updated to 150/404/15/60; behaviour.spec.ts, offline.spec.ts, and pwa-update.spec.ts updated to expect heading Waiting for drugs; stage4-fixes.spec.ts and stage2b-perf timings verified in final check)
+
+## Next Build (`next-build`)
+- 1. done (renamed Close the day -> Close shift / Clôturer la caisse and matching shift wording in EN/FR i18n)
