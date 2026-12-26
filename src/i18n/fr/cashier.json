@@ -319,7 +319,7 @@
     "receiverBoth": "au comptable ou au trésorier",
     "doneBodyOffline": "Votre clôture est enregistrée. Le rapport sera envoyé au retour d'internet. Emportez les espèces et le ticket imprimé.",
     "paymentsCount": "Paiements",
-    "refundsCount": "Remb.",
+    "refundsCount": "Nombre de remb.",
     "lastClosingsHeading": "Vos dernières clôtures",
     "waitingHandover": "En attente des espèces",
     "receivedState": "Reçu",

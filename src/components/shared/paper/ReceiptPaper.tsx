@@ -372,7 +372,14 @@ export function ReceiptPaper({
                     {row.methodLabel}
                     {typeof row.paymentCount === 'number' ||
                     typeof row.refundCount === 'number'
-                      ? ` (${row.paymentCount ?? 0}/${row.refundCount ?? 0})`
+                      ? (() => {
+                          const pc = row.paymentCount ?? 0
+                          const rc = row.refundCount ?? 0
+                          const isFr = lang === 'fr'
+                          return isFr
+                            ? ` (${pc} ${pc === 1 ? 'paiement' : 'paiements'}, ${rc} ${rc === 1 ? 'remboursement' : 'remboursements'})`
+                            : ` (${pc} ${pc === 1 ? 'payment' : 'payments'}, ${rc} ${rc === 1 ? 'refund' : 'refunds'})`
+                        })()
                       : ''}
                   </td>
                   <td className="paper-num">{fmt(row.received)}</td>

@@ -286,7 +286,7 @@
     "expectedRow": "Expected",
     "correctionsEarlier": "Corrections of earlier closings",
     "paymentsCount": "Payments",
-    "refundsCount": "Refunds",
+    "refundsCount": "Number of refunds",
     "transactionsTitle": "Transactions",
     "colTime": "Time",
     "colReceipt": "Receipt",

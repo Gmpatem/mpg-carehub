@@ -319,7 +319,7 @@
     "receiverBoth": "the accountant or treasurer",
     "doneBodyOffline": "Your shift is saved. The report is sent when the internet is back. Take the cash and the printed summary with you.",
     "paymentsCount": "Payments",
-    "refundsCount": "Refunds",
+    "refundsCount": "Number of refunds",
     "lastClosingsHeading": "Your last closings",
     "waitingHandover": "Waiting for the cash",
     "receivedState": "Received",
