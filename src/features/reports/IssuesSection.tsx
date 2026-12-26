@@ -126,6 +126,17 @@ export function IssuesSection({
         .filter(Boolean)
         .join(' / ')
     }
+    if (issue.kind === 'transfer_confirmed_twice') {
+      const firstBy =
+        typeof issue.details?.first_confirmed_by === 'string'
+          ? (data.staffNameById.get(issue.details.first_confirmed_by) ?? '')
+          : ''
+      const secondBy =
+        typeof issue.details?.second_confirmed_by === 'string'
+          ? (data.staffNameById.get(issue.details.second_confirmed_by) ?? '')
+          : ''
+      return [firstBy, secondBy].filter(Boolean).join(' / ')
+    }
     const vid =
       typeof issue.details?.visit_id === 'string'
         ? issue.details.visit_id

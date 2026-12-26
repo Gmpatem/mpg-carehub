@@ -47,6 +47,15 @@
       "count": "Count with difference",
       "remove": "Stock removed",
       "return": "Return not reused"
+    },
+    "transferShort": "Sent {{sent}}, arrived {{arrived}}, missing {{missing}}",
+    "transferExtra": "Sent {{sent}}, arrived {{arrived}}, extra {{extra}}",
+    "transferUnconfirmed": "Sent {{sent}}, not confirmed",
+    "countReasons": {
+      "found_after_recount": "Found after recount",
+      "given_without_record": "Given without record",
+      "broken_or_expired": "Broken or expired",
+      "not_known": "Not known"
     }
   },
   "live": {
@@ -141,6 +150,7 @@
     "unpricedProducts_one": "{{count}} product has no price",
     "unpricedProducts_other": "{{count}} products have no price",
     "issuesToCheck": "Issues to check",
+    "openStockChecks": "Stock checks to look at",
     "closingsWithDiffMonth": "Cash closings with a difference this month",
     "productsOutOfStock": "Products out of stock",
     "productsLowStock": "Products low in stock",
@@ -453,7 +463,9 @@
       "clock_wrong_title": "Clock was wrong: {{subject}}",
       "clock_wrong_body": "This computer's date or time did not match the server when sending. Set the right date and time on that computer.",
       "cash_confirmed_twice_title": "Cash confirmed twice: {{subject}}",
-      "cash_confirmed_twice_body": "Two people confirmed the same cash closing. Check which confirmation is right and correct it if needed."
+      "cash_confirmed_twice_body": "Two people confirmed the same cash closing. Check which confirmation is right and correct it if needed.",
+      "transfer_confirmed_twice_title": "Transfer confirmed twice: {{subject}}",
+      "transfer_confirmed_twice_body": "Two people confirmed the same send-out from the store while offline. Stock was changed only once. Check the arrived quantities."
     }
   },
   "missingPrices": {

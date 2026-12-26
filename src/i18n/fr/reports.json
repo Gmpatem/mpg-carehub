@@ -47,6 +47,15 @@
       "count": "Comptage avec écart",
       "remove": "Retrait du stock",
       "return": "Retour non réutilisé"
+    },
+    "transferShort": "Envoyé {{sent}}, arrivé {{arrived}}, manquant {{missing}}",
+    "transferExtra": "Envoyé {{sent}}, arrivé {{arrived}}, en plus {{extra}}",
+    "transferUnconfirmed": "Envoyé {{sent}}, non confirmé",
+    "countReasons": {
+      "found_after_recount": "Trouvé après recomptage",
+      "given_without_record": "Donné sans enregistrement",
+      "broken_or_expired": "Cassé ou périmé",
+      "not_known": "Inconnu"
     }
   },
   "live": {
@@ -141,6 +150,7 @@
     "unpricedProducts_one": "{{count}} produit n'a pas de prix",
     "unpricedProducts_other": "{{count}} produits n'ont pas de prix",
     "issuesToCheck": "Anomalies à vérifier",
+    "openStockChecks": "Contrôles de stock à vérifier",
     "closingsWithDiffMonth": "Clôtures de caisse avec un écart ce mois-ci",
     "productsOutOfStock": "Produits en rupture",
     "productsLowStock": "Produits bientôt épuisés",
@@ -453,7 +463,9 @@
       "clock_wrong_title": "Horloge incorrecte : {{subject}}",
       "clock_wrong_body": "La date ou l'heure de cet ordinateur ne correspondait pas au serveur lors de l'envoi. Réglez l'heure de cet ordinateur.",
       "cash_confirmed_twice_title": "Espèces confirmées deux fois : {{subject}}",
-      "cash_confirmed_twice_body": "Deux personnes ont confirmé la même clôture. Vérifiez laquelle est exacte et corrigez si besoin."
+      "cash_confirmed_twice_body": "Deux personnes ont confirmé la même clôture. Vérifiez laquelle est exacte et corrigez si besoin.",
+      "transfer_confirmed_twice_title": "Transfert confirmé deux fois : {{subject}}",
+      "transfer_confirmed_twice_body": "Deux personnes ont confirmé le même envoi du magasin hors ligne. Le stock n'a changé qu'une fois. Vérifiez les quantités arrivées."
     }
   },
   "missingPrices": {

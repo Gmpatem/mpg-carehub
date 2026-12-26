@@ -165,11 +165,47 @@ export function StockChecksSection({
                 key: 'qty',
                 header: t('reports:stockChecks.colQty'),
                 align: 'right',
-                render: (row) => (
-                  <BodyText numeric>
-                    {formatInteger(row.quantity, lang)}
-                  </BodyText>
-                ),
+                render: (row) => {
+                  if (
+                    row.targetKind === 'transfer' &&
+                    row.sentQuantity !== undefined &&
+                    row.arrivedQuantity !== undefined
+                  ) {
+                    const diff = row.diffQuantity ?? 0
+                    const detail =
+                      diff < 0
+                        ? t('reports:stockChecks.transferShort', {
+                            sent: formatInteger(row.sentQuantity, lang),
+                            arrived: formatInteger(row.arrivedQuantity, lang),
+                            missing: formatInteger(Math.abs(diff), lang),
+                          })
+                        : diff > 0
+                          ? t('reports:stockChecks.transferExtra', {
+                              sent: formatInteger(row.sentQuantity, lang),
+                              arrived: formatInteger(row.arrivedQuantity, lang),
+                              extra: formatInteger(diff, lang),
+                            })
+                          : t('reports:stockChecks.transferUnconfirmed', {
+                              sent: formatInteger(row.sentQuantity, lang),
+                            })
+                    return <BodyText numeric>{detail}</BodyText>
+                  }
+                  if (row.targetKind === 'count') {
+                    const sign =
+                      row.quantity > 0 ? '+' : row.quantity < 0 ? '−' : ''
+                    return (
+                      <BodyText numeric>
+                        {sign}
+                        {formatInteger(Math.abs(row.quantity), lang)}
+                      </BodyText>
+                    )
+                  }
+                  return (
+                    <BodyText numeric>
+                      {formatInteger(row.quantity, lang)}
+                    </BodyText>
+                  )
+                },
               },
               {
                 key: 'value',
@@ -205,7 +241,13 @@ export function StockChecksSection({
                       </HelpText>
                     </div>
                   ) : (
-                    <HelpText>{row.reason || '—'}</HelpText>
+                    <HelpText>
+                      {row.reasonKey
+                        ? t(`reports:stockChecks.countReasons.${row.reasonKey}`, {
+                            defaultValue: row.reason,
+                          })
+                        : row.reason || '—'}
+                    </HelpText>
                   ),
               },
               {
