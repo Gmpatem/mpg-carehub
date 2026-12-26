@@ -265,17 +265,82 @@ async function finishDeviceRegistration(
     }
   }
 
-  await db.transaction('rw', [db.device_settings, db.devices], async () => {
-    await db.devices.put(savedDevice)
-    await db.device_settings.put({
-      key: 'reserved_numbers',
-      value: reserved,
+  const prevComputerEntry = await db.device_settings.get('computer')
+  const prevKind = (prevComputerEntry?.value as ComputerConfig | undefined)
+    ?.device_kind
+  const kindChanged = Boolean(prevKind && prevKind !== resolvedKind)
+
+  if (kindChanged) {
+    // Item 7: Changing device_kind wipes local hospital data before re-downloading.
+    await db.transaction(
+      'rw',
+      [
+        db.patients,
+        db.visits,
+        db.services,
+        db.bill_items,
+        db.payments,
+        db.bed_stays,
+        db.dispenses,
+        db.issues,
+        db.cash_closings,
+        db.cash_handovers,
+        db.pharmacy_shifts,
+        db.payment_requests,
+        db.visit_totals,
+        db.device_settings,
+        db.devices,
+      ],
+      async () => {
+        await Promise.all([
+          db.patients.clear(),
+          db.visits.clear(),
+          db.services.clear(),
+          db.bill_items.clear(),
+          db.payments.clear(),
+          db.bed_stays.clear(),
+          db.dispenses.clear(),
+          db.issues.clear(),
+          db.cash_closings.clear(),
+          db.cash_handovers.clear(),
+          db.pharmacy_shifts.clear(),
+          db.payment_requests.clear(),
+          db.visit_totals.clear(),
+        ])
+        await db.device_settings.put({
+          key: 'sync',
+          value: {
+            last_seq: 0,
+            initial_download_done: false,
+            last_sync_at: null,
+            current_table: null,
+            total_estimated_rows: 0,
+          },
+        })
+        await db.devices.put(savedDevice)
+        await db.device_settings.put({
+          key: 'reserved_numbers',
+          value: reserved,
+        })
+        await db.device_settings.put({
+          key: 'computer',
+          value: config,
+        })
+      },
+    )
+  } else {
+    await db.transaction('rw', [db.device_settings, db.devices], async () => {
+      await db.devices.put(savedDevice)
+      await db.device_settings.put({
+        key: 'reserved_numbers',
+        value: reserved,
+      })
+      await db.device_settings.put({
+        key: 'computer',
+        value: config,
+      })
     })
-    await db.device_settings.put({
-      key: 'computer',
-      value: config,
-    })
-  })
+  }
 
   notifyDeviceMetaChanged(code)
   if (resolvedKind === 'store_phone') {

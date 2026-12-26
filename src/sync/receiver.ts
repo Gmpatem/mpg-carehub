@@ -659,6 +659,12 @@ export class SyncEngine {
     skipFinalRefresh = false,
   ): Promise<'ok' | 'transient_error' | 'auth_ended'> {
     const db = getHospitalDb(this.hospitalCode)
+    // Item 7: Never download hospital data before this device has chosen its kind
+    // (computer vs. store_phone), otherwise a store phone downloads patients first.
+    const computerEntry = await db.device_settings.get('computer')
+    if (!computerEntry?.value) {
+      return 'ok'
+    }
     this.updateSnapshot({ phase: 'receiving', lastError: null })
 
     while (true) {
