@@ -718,6 +718,7 @@ export async function recordStockCountOp(
     await db.transaction(
       'rw',
       [
+        db.staff,
         db.batches,
         db.stock_documents,
         db.stock_count_lines,

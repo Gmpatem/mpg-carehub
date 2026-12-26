@@ -15,6 +15,7 @@ import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   listTestPhoneWaitingRequests,
   sendTestPhoneAnswer,
+  startSyncPollTimer,
   type TestPhoneWaitingRequest,
 } from '@/sync/mobileMoney'
 
@@ -64,12 +65,9 @@ function TestPhoneContent() {
 
   useEffect(() => {
     void load()
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void load()
-      }
-    }, 3000)
-    return () => window.clearInterval(timer)
+    return startSyncPollTimer(3000, () => {
+      void load()
+    })
   }, [load])
 
   const answer = (

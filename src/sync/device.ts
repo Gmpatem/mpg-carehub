@@ -279,7 +279,9 @@ async function finishDeviceRegistration(
 
   notifyDeviceMetaChanged(code)
   if (resolvedKind === 'store_phone') {
-    void import('@/lib/cameraScanner').then((m) => m.prefetchCameraReaderWasm())
+    void fetch('/wasm/zxing_reader.wasm', { credentials: 'same-origin' }).catch(
+      () => undefined,
+    )
   }
   return config
 }

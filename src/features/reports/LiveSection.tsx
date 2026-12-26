@@ -24,6 +24,7 @@ import {
   defaultDevicesServerFetcher,
   refreshDevicesFromServer,
 } from '@/sync/devicesAdmin'
+import { startSyncPollTimer } from '@/sync/mobileMoney'
 
 export function LiveSection({
   hospitalCode,
@@ -69,10 +70,7 @@ export function LiveSection({
       }
     }
     poll()
-    const timer = window.setInterval(poll, 60_000)
-    return () => {
-      window.clearInterval(timer)
-    }
+    return startSyncPollTimer(60_000, poll)
   }, [isOnline, hospitalCode, clinic.id, activeStaffId])
 
   if (loading || !data) {

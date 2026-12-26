@@ -1,4 +1,3 @@
-import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
@@ -29,6 +28,7 @@ import {
   useCashClosingData,
   useCashierRecentClosings,
   useUnfinishedBillDrafts,
+  useWaitingPaymentRequestsCount,
 } from '@/db/cashier'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
@@ -157,17 +157,10 @@ function CloseDayPageContent() {
   const cashHandoverEnabled = clinic?.cash_handover_enabled !== false
   const unfinishedDrafts = useUnfinishedBillDrafts(normalizedCode, staffId)
   const syncSnap = useSyncSnapshot(normalizedCode)
-  const waitingRequestsCount = useLiveQuery(
-    async () => {
-      if (!normalizedCode || !clinicId || !staffId) return 0
-      return getHospitalDb(normalizedCode)
-        .payment_requests.where('clinic_id')
-        .equals(clinicId)
-        .filter((r) => r.asked_by === staffId && r.state === 'waiting')
-        .count()
-    },
-    [normalizedCode, clinicId, staffId],
-    0,
+  const waitingRequestsCount = useWaitingPaymentRequestsCount(
+    normalizedCode,
+    clinicId,
+    staffId,
   )
 
   const [countedStr, setCountedStr] = useState('')

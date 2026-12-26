@@ -167,16 +167,3 @@ export async function loadCameraBarcodeDetector(): Promise<CameraBarcodeDetector
   })
   return detectorPromise
 }
-
-/**
- * Silently downloads zxing_reader.wasm into the Service Worker runtime cache
- * after a device is set up as "Phone for the store".
- */
-export async function prefetchCameraReaderWasm(): Promise<void> {
-  if (typeof window === 'undefined' || typeof fetch !== 'function') return
-  try {
-    await fetch(ZXING_WASM_URL, { credentials: 'same-origin' })
-  } catch {
-    // Offline or unavailable — will try again when camera opens.
-  }
-}

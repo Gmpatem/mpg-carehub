@@ -126,3 +126,21 @@ export async function sendTestPhoneAnswer(params: {
   )
   return { ok: true }
 }
+
+/**
+ * Starts a visibility-aware polling loop inside src/sync so screens never own timers.
+ */
+export function startSyncPollTimer(
+  intervalMs: number,
+  callback: () => void,
+): () => void {
+  if (typeof window === 'undefined') return () => {}
+  const timer = window.setInterval(() => {
+    if (document.visibilityState === 'visible') {
+      callback()
+    }
+  }, intervalMs)
+  return () => {
+    window.clearInterval(timer)
+  }
+}

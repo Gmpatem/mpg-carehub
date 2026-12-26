@@ -167,6 +167,15 @@ export function AppShell({
 
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
+  const waitingCashBadge = useWaitingCashBadgeCount(
+    normalizedCode,
+    clinicRecord,
+    Boolean(unlockedStaff) &&
+      canReceiveCashForClinic(
+        unlockedStaff?.roles ?? [],
+        clinicRecord?.cash_handover_receiver ?? 'both',
+      ),
+  )
   const [setupOpen, setSetupOpen] = useState(false)
   const [savedComputerConfig, setSavedComputerConfig] = useState<{
     code: string
@@ -1237,15 +1246,11 @@ export function AppShell({
       : undefined
 
   const activeStaffRoles = unlockedStaff?.roles ?? []
-  const isCashReceiver = canReceiveCashForClinic(
+  const _hasReceiverRole = canReceiveCashForClinic(
     activeStaffRoles,
     clinicRecord?.cash_handover_receiver ?? 'both',
   )
-  const waitingCashBadge = useWaitingCashBadgeCount(
-    normalizedCode,
-    clinicRecord,
-    Boolean(unlockedStaff) && isCashReceiver,
-  )
+  void _hasReceiverRole
 
   const renderNavLinks = (compact: boolean) => (
     <nav
