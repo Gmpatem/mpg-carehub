@@ -1015,20 +1015,31 @@ export function NewListView() {
                           }
                         }}
                         emptyText={t('pharmacy:newList.noPatientMatch')}
+                        footerAction={{
+                          label: t('pharmacy:newList.newPatientButton'),
+                          onClick: () => {
+                            setNpName(patientQuery.trim())
+                            setNpDupes([])
+                            setNpError('')
+                            setNewPatientOpen(true)
+                          },
+                        }}
                         autoFocus={false}
                       />
-                      <Button
-                        type="button"
-                        variant="other"
-                        onClick={() => {
-                          setNpName(patientQuery.trim())
-                          setNpDupes([])
-                          setNpError('')
-                          setNewPatientOpen(true)
-                        }}
-                      >
-                        {t('pharmacy:newList.newPatientButton')}
-                      </Button>
+                      {!patientQuery.trim() ? (
+                        <Button
+                          type="button"
+                          variant="other"
+                          onClick={() => {
+                            setNpName(patientQuery.trim())
+                            setNpDupes([])
+                            setNpError('')
+                            setNewPatientOpen(true)
+                          }}
+                        >
+                          {t('pharmacy:newList.newPatientButton')}
+                        </Button>
+                      ) : null}
                     </>
                   )}
                   {isAdmittedOrEmergencyOpen ? (

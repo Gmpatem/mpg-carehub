@@ -33,6 +33,8 @@ export interface SearchBoxProps {
   onSelect: (result: SearchBoxResult) => void
   /** Message shown when query is non-empty and results is empty. */
   emptyText: string
+  /** Optional action row always kept visible at the bottom of the dropdown (e.g. New patient). */
+  footerAction?: { label: string; onClick: () => void }
   /** Focus automatically when the page opens (default true). */
   autoFocus?: boolean
   /** Keep focus and clear value after selecting a result (default true). */
@@ -51,6 +53,7 @@ export function SearchBox({
   loading = false,
   onSelect,
   emptyText,
+  footerAction,
   autoFocus = true,
   clearOnSelect = true,
   className,
@@ -250,6 +253,21 @@ export function SearchBox({
             })
           ) : isFresh ? (
             <li className="px-3 py-3 text-base text-ink-quiet">{emptyText}</li>
+          ) : null}
+          {footerAction ? (
+            <li className="border-t border-line bg-page">
+              <button
+                type="button"
+                onMouseDown={(event) => {
+                  event.preventDefault()
+                  footerAction.onClick()
+                  setOpen(false)
+                }}
+                className="flex min-h-control w-full cursor-pointer items-center px-3 py-2 text-left text-base font-semibold text-main-dark outline-none hover:bg-main-soft focus-visible:outline-3 focus-visible:outline-focus focus-visible:-outline-offset-3"
+              >
+                {footerAction.label}
+              </button>
+            </li>
           ) : null}
         </ul>
       ) : null}
