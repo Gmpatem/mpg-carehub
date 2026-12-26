@@ -1,0 +1,236 @@
+import { useEffect, useId, useRef } from 'react'
+import type * as React from 'react'
+import { X } from 'lucide-react'
+import { cn } from 'cn'
+import { registerScannerClaim, type ScanEvent } from '@/lib/scanner'
+
+export type PopupSize = 'md' | 'admit' | 'discharge' | 'lg'
+
+export interface PopupProps {
+  open: boolean
+  title: string
+  subtitle?: React.ReactNode
+  /** Optional status or helper shown at the right side of the header before X. */
+  headerAside?: React.ReactNode
+  size?: PopupSize
+  closeLabel: string
+  /** Called by Escape or the X button. Keeps drafts; Cancel buttons handle discarding. */
+  onClose: () => void
+  /** Optional scan handler: while this pop-up is on top, scans route only here. */
+  onScan?: (event: ScanEvent) => void
+  /** Optional footer buttons aligned right. */
+  footer?: React.ReactNode
+  /** Optional left footer content (e.g. Discard draft link or total summary). */
+  footerStart?: React.ReactNode
+  /** Scroll body or let custom split layout manage its own scroll areas. */
+  bodyScroll?: boolean
+  bodyClassName?: string
+  className?: string
+  children: React.ReactNode
+}
+
+const SIZE_CLASSES: Record<PopupSize, string> = {
+  md: 'md:w-popup-md md:max-h-full',
+  admit: 'md:w-popup-admit md:h-popup-admit md:max-h-full',
+  discharge: 'md:w-popup-discharge md:h-popup-discharge md:max-h-full',
+  lg: 'md:w-popup-lg md:h-popup-lg md:max-h-full',
+}
+
+const popupStack: string[] = []
+
+function getFocusable(root: HTMLElement): HTMLElement[] {
+  const selector = [
+    'a[href]',
+    'button:not([disabled])',
+    'input:not([disabled]):not([type="hidden"])',
+    'select:not([disabled])',
+    'textarea:not([disabled])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(',')
+  return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => el.offsetParent !== null || el === document.activeElement,
+  )
+}
+
+/**
+ * Approved floating pop-up:
+ * - Click outside does nothing.
+ * - Escape / X closes (keeping draft) for only the topmost open pop-up.
+ * - Focus is trapped inside and restored to the opener when closed.
+ * - Barcode scans are claimed so only the topmost pop-up receives them.
+ */
+export function Popup({
+  open,
+  title,
+  subtitle,
+  headerAside,
+  size = 'md',
+  closeLabel,
+  onClose,
+  onScan,
+  footer,
+  footerStart,
+  bodyScroll = true,
+  bodyClassName,
+  className,
+  children,
+}: PopupProps) {
+  const popupId = useId()
+  const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const openerRef = useRef<HTMLElement | null>(null)
+  const onCloseRef = useRef(onClose)
+  const onScanRef = useRef(onScan)
+
+  useEffect(() => {
+    onCloseRef.current = onClose
+  }, [onClose])
+
+  useEffect(() => {
+    onScanRef.current = onScan
+  }, [onScan])
+
+  useEffect(() => {
+    if (!open) return
+    openerRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null
+    popupStack.push(popupId)
+
+    const releaseScan = registerScannerClaim({
+      onScan: (ev) => {
+        if (popupStack[popupStack.length - 1] !== popupId) return
+        onScanRef.current?.(ev)
+      },
+    })
+
+    const focusTimer = window.setTimeout(() => {
+      const root = dialogRef.current
+      if (!root) return
+      if (root.contains(document.activeElement)) return
+      const focusable = getFocusable(root)
+      const auto = root.querySelector<HTMLElement>('[data-autofocus="true"]')
+      if (auto) auto.focus()
+      else if (focusable[0]) focusable[0].focus()
+      else root.focus()
+    }, 0)
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (popupStack[popupStack.length - 1] !== popupId) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        onCloseRef.current()
+        return
+      }
+      if (e.key === 'Tab') {
+        const root = dialogRef.current
+        if (!root) return
+        const focusable = getFocusable(root)
+        if (focusable.length === 0) {
+          e.preventDefault()
+          return
+        }
+        const first = focusable[0]!
+        const last = focusable[focusable.length - 1]!
+        const active = document.activeElement
+        if (e.shiftKey) {
+          if (active === first || !root.contains(active)) {
+            e.preventDefault()
+            last.focus()
+          }
+        } else if (active === last || !root.contains(active)) {
+          e.preventDefault()
+          first.focus()
+        }
+      }
+    }
+
+    window.addEventListener('keydown', onKeyDown, true)
+
+    return () => {
+      window.clearTimeout(focusTimer)
+      window.removeEventListener('keydown', onKeyDown, true)
+      releaseScan()
+      const idx = popupStack.lastIndexOf(popupId)
+      if (idx !== -1) popupStack.splice(idx, 1)
+      const opener = openerRef.current
+      if (opener && opener.isConnected) {
+        opener.focus()
+      }
+    }
+  }, [open, popupId])
+
+  if (!open) return null
+
+  return (
+    <div
+      data-slot="popup-backdrop"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-veil p-0 md:p-3"
+    >
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        data-slot="popup"
+        data-size={size}
+        className={cn(
+          'flex h-full w-full max-h-full max-w-full flex-col overflow-hidden rounded-none bg-surface shadow-lg outline-none animate-dialog md:h-auto md:rounded-card',
+          SIZE_CLASSES[size],
+          className,
+        )}
+      >
+        <header className="flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3">
+          <div className="min-w-0 flex-1">
+            <h2
+              id={titleId}
+              className="truncate text-dialog font-bold text-ink"
+            >
+              {title}
+            </h2>
+            {subtitle ? (
+              <div className="mt-0.5 truncate text-table text-ink-quiet">
+                {subtitle}
+              </div>
+            ) : null}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {headerAside}
+            <button
+              type="button"
+              aria-label={closeLabel}
+              onClick={onClose}
+              className="flex h-control-sm w-control-sm items-center justify-center rounded-md text-ink-quiet outline-none hover:bg-page hover:text-ink focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+            >
+              <X className="h-5 w-5" aria-hidden />
+            </button>
+          </div>
+        </header>
+
+        <div
+          className={cn(
+            'min-h-0 flex-1',
+            bodyScroll
+              ? 'overflow-y-auto px-5 py-4'
+              : 'flex flex-col overflow-hidden',
+            bodyClassName,
+          )}
+        >
+          {children}
+        </div>
+
+        {footer || footerStart ? (
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-5 py-3">
+            <div className="flex min-w-0 items-center gap-2">{footerStart}</div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {footer}
+            </div>
+          </footer>
+        ) : null}
+      </div>
+    </div>
+  )
+}

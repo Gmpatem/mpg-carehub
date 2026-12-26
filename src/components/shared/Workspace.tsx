@@ -1,0 +1,116 @@
+import type * as React from 'react'
+import { cn } from 'cn'
+
+export interface WorkspaceProps {
+  children: React.ReactNode
+  /** Optional class override on the outer padded container. */
+  className?: string
+  /** Optional class override on the white card frame. */
+  cardClassName?: string
+  ariaLabel?: string
+}
+
+/**
+ * Approved workspace shell: one white rounded card 18 px from the edges,
+ * holding side-by-side WorkspacePanel columns separated by thin lines.
+ */
+export function Workspace({
+  children,
+  className,
+  cardClassName,
+  ariaLabel,
+}: WorkspaceProps) {
+  return (
+    <div
+      data-slot="workspace"
+      aria-label={ariaLabel}
+      className={cn(
+        'flex min-h-0 flex-1 flex-col overflow-hidden bg-page p-2 sm:p-3 lg:p-workspace-gap',
+        className,
+      )}
+    >
+      <div
+        className={cn(
+          'flex min-h-0 flex-1 flex-row overflow-hidden rounded-card border border-line bg-surface',
+          cardClassName,
+        )}
+      >
+        {children}
+      </div>
+    </div>
+  )
+}
+
+export interface WorkspacePanelProps {
+  /** Fixed top section of the panel (title, search, tabs). */
+  head?: React.ReactNode
+  /** Scrolling body section (scrolls independently of sibling panels). */
+  children: React.ReactNode
+  /** Fixed bottom section of the panel (pager, totals, main action). */
+  foot?: React.ReactNode
+  /** Adds a thin right divider between sibling panels. */
+  dividerRight?: boolean
+  /** Width/flex classes supplied by the screen layout. */
+  className?: string
+  headClassName?: string
+  bodyClassName?: string
+  footClassName?: string
+  ariaLabel?: string
+  /** Optional scroll ref on the panel body so screens can restore scroll position. */
+  bodyRef?: React.Ref<HTMLDivElement>
+  onBodyScroll?: React.UIEventHandler<HTMLDivElement>
+}
+
+export function WorkspacePanel({
+  head,
+  children,
+  foot,
+  dividerRight = false,
+  className,
+  headClassName,
+  bodyClassName,
+  footClassName,
+  ariaLabel,
+  bodyRef,
+  onBodyScroll,
+}: WorkspacePanelProps) {
+  return (
+    <section
+      data-slot="workspace-panel"
+      aria-label={ariaLabel}
+      className={cn(
+        'flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface',
+        dividerRight && 'border-r border-line',
+        className,
+      )}
+    >
+      {head ? (
+        <div
+          className={cn(
+            'shrink-0 border-b border-line px-4 py-3',
+            headClassName,
+          )}
+        >
+          {head}
+        </div>
+      ) : null}
+      <div
+        ref={bodyRef}
+        onScroll={onBodyScroll}
+        className={cn('min-h-0 flex-1 overflow-y-auto', bodyClassName)}
+      >
+        {children}
+      </div>
+      {foot ? (
+        <div
+          className={cn(
+            'shrink-0 border-t border-line px-4 py-3',
+            footClassName,
+          )}
+        >
+          {foot}
+        </div>
+      ) : null}
+    </section>
+  )
+}

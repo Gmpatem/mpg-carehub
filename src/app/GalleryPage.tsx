@@ -17,30 +17,39 @@ import {
   FeedbackViewport,
 } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
+import { Fold } from '@/components/shared/Fold'
 import { HomePage } from '@/components/shared/HomePage'
 import { HospitalMark } from '@/components/shared/HospitalMark'
 import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
+import { MethodTiles } from '@/components/shared/MethodTiles'
 import { Money } from '@/components/shared/Money'
 import { MoneyBar } from '@/components/shared/MoneyBar'
 import { Notice } from '@/components/shared/Notice'
 import { NotificationBell } from '@/components/shared/NotificationBell'
 import { NotificationPanel } from '@/components/shared/NotificationPanel'
 import { PageHeader } from '@/components/shared/PageHeader'
+import { Pager } from '@/components/shared/Pager'
 import { PinField } from '@/components/shared/PinField'
+import { Popup } from '@/components/shared/Popup'
 import { Quantity } from '@/components/shared/Quantity'
 import { QueueList } from '@/components/shared/QueueList'
 import { QueuePage } from '@/components/shared/QueuePage'
 import { Rail, RailCard, RailSection } from '@/components/shared/Rail'
 import { ReportPage } from '@/components/shared/ReportPage'
+import { RowList, RowListItem } from '@/components/shared/RowList'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
+import { Segment } from '@/components/shared/Segment'
 import { ShiftSteps } from '@/components/shared/ShiftSteps'
 import { SideMenu } from '@/components/shared/SideMenu'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
+import { Steps } from '@/components/shared/Steps'
 import { SyncStatus } from '@/components/shared/SyncStatus'
 import { Tabs as SegmentedTabs } from '@/components/shared/Tabs'
+import { ToneArea } from '@/components/shared/ToneArea'
 import { WorkPage } from '@/components/shared/WorkPage'
+import { Workspace, WorkspacePanel } from '@/components/shared/Workspace'
 import { YesCard } from '@/components/shared/YesCard'
 import {
   AlertDialog,
@@ -193,6 +202,11 @@ export function GalleryPage() {
   const [gQueueTab, setGQueueTab] = useState<'patients' | 'store'>('patients')
   const [gQueueId, setGQueueId] = useState('q1')
   const [gQueueQuery, setGQueueQuery] = useState('')
+  const [gPopupOpen, setGPopupOpen] = useState(false)
+  const [gSegment, setGSegment] = useState<'find' | 'new' | 'walkin'>('find')
+  const [gMethod, setGMethod] = useState<'cash' | 'mtn' | 'orange'>('cash')
+  const [gSelectedRow, setGSelectedRow] = useState('r1')
+  const [gPage, setGPage] = useState(1)
   const [phoneValue, setPhoneValue] = useState('')
   const [amountValue, setAmountValue] = useState('11250')
   const [notesValue, setNotesValue] = useState('')
@@ -1540,7 +1554,188 @@ export function GalleryPage() {
               </HomePage>
             </div>
           </section>
+
+          <section className="flex flex-col gap-4 rounded-card border border-line bg-surface p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-lg font-bold text-ink">
+                {t('gallery:workspace.title')}
+              </h2>
+              <Button
+                type="button"
+                variant="other"
+                size="sm"
+                onClick={() => setGPopupOpen(true)}
+              >
+                {t('gallery:workspace.openPopup')}
+              </Button>
+            </div>
+
+            <div className="flex flex-wrap gap-2">
+              <Status tone="ok" label={t('gallery:workspace.toneOk')} />
+              <Status tone="warn" label={t('gallery:workspace.toneWarn')} />
+              <Status tone="debt" label={t('gallery:workspace.toneDebt')} />
+              <Status tone="unpaid" label={t('gallery:workspace.toneUnpaid')} />
+              <Status tone="bad" label={t('gallery:workspace.toneBad')} />
+              <Status tone="info" label={t('gallery:workspace.toneInfo')} />
+              <Status
+                tone="disabled"
+                label={t('gallery:workspace.toneDisabled')}
+              />
+            </div>
+
+            <div className="grid gap-3 md:grid-cols-3">
+              <ToneArea tone="main" label={t('gallery:workspace.amountDue')}>
+                <div className="text-amount font-bold text-ink tabular-nums">
+                  <Money amount={6250} currency="XAF" locale={currentLang} />
+                </div>
+              </ToneArea>
+              <ToneArea tone="ok" label={t('gallery:workspace.changeToGive')}>
+                <div className="text-cash font-bold text-ok-area-ink tabular-nums">
+                  <Money amount={3750} currency="XAF" locale={currentLang} />
+                </div>
+              </ToneArea>
+              <ToneArea tone="warn" label={t('gallery:workspace.shortTitle')}>
+                <div className="text-table font-semibold text-warn-ink">
+                  {t('gallery:workspace.shortBody')}
+                </div>
+              </ToneArea>
+            </div>
+
+            <Workspace className="rounded-card border border-line">
+              <WorkspacePanel
+                dividerRight
+                className="w-ws-queue shrink-0"
+                head={
+                  <div className="flex flex-col gap-2">
+                    <div className="text-lg font-bold text-ink">
+                      {t('gallery:workspace.queueTitle')}
+                    </div>
+                    <Segment<'find' | 'new' | 'walkin'>
+                      ariaLabel={t('gallery:workspace.segmentLabel')}
+                      value={gSegment}
+                      onChange={setGSegment}
+                      options={[
+                        {
+                          value: 'find',
+                          label: t('gallery:workspace.segFind'),
+                        },
+                        { value: 'new', label: t('gallery:workspace.segNew') },
+                        {
+                          value: 'walkin',
+                          label: t('gallery:workspace.segWalkIn'),
+                        },
+                      ]}
+                    />
+                  </div>
+                }
+                foot={
+                  <Pager
+                    summary={t('gallery:workspace.pagerSummary', {
+                      page: gPage,
+                    })}
+                    hasPrev={gPage > 1}
+                    hasNext={gPage < 3}
+                    onPrev={() => setGPage((p) => Math.max(1, p - 1))}
+                    onNext={() => setGPage((p) => Math.min(3, p + 1))}
+                    prevLabel={t('gallery:workspace.prev')}
+                    nextLabel={t('gallery:workspace.next')}
+                  />
+                }
+              >
+                <RowList ariaLabel={t('gallery:workspace.queueTitle')}>
+                  {['r1', 'r2', 'r3'].map((id, idx) => (
+                    <RowListItem
+                      key={id}
+                      tall
+                      selected={gSelectedRow === id}
+                      onClick={() => setGSelectedRow(id)}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-item font-semibold text-ink">
+                          {t('gallery:table.patientPrefix', { index: idx + 1 })}
+                        </div>
+                        <div className="text-label text-ink-quiet">
+                          V-0187{idx}
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-item font-semibold text-debt-ink tabular-nums">
+                        {(idx + 1) * 2000}
+                      </span>
+                    </RowListItem>
+                  ))}
+                </RowList>
+              </WorkspacePanel>
+
+              <WorkspacePanel
+                className="flex-1"
+                bodyClassName="flex flex-col gap-4 p-4"
+                head={
+                  <div className="text-lg font-bold text-ink">
+                    {t('gallery:workspace.payTitle')}
+                  </div>
+                }
+              >
+                <MethodTiles<'cash' | 'mtn' | 'orange'>
+                  ariaLabel={t('gallery:workspace.methodsLabel')}
+                  value={gMethod}
+                  onChange={setGMethod}
+                  options={[
+                    { value: 'cash', label: t('gallery:v116.cash') },
+                    { value: 'mtn', label: t('gallery:v116.mtn') },
+                    { value: 'orange', label: t('gallery:v116.orange') },
+                  ]}
+                />
+                <Steps
+                  steps={[
+                    { label: t('gallery:v116.shiftClosed'), state: 'done' },
+                    { label: t('gallery:v116.reportSent'), state: 'current' },
+                    { label: t('gallery:v116.cashWaiting'), state: 'waiting' },
+                  ]}
+                />
+                <Fold
+                  title={t('gallery:workspace.foldTitle')}
+                  summary="2"
+                  defaultOpen
+                >
+                  <div className="px-1 text-table text-ink-quiet">
+                    {t('gallery:workspace.foldBody')}
+                  </div>
+                </Fold>
+              </WorkspacePanel>
+            </Workspace>
+          </section>
         </div>
+
+        <Popup
+          open={gPopupOpen}
+          title={t('gallery:workspace.popupTitle')}
+          subtitle={t('gallery:workspace.popupSub')}
+          size="md"
+          closeLabel={t('common:actions.close')}
+          onClose={() => setGPopupOpen(false)}
+          footer={
+            <>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setGPopupOpen(false)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button
+                type="button"
+                variant="main"
+                onClick={() => setGPopupOpen(false)}
+              >
+                {t('common:actions.save')}
+              </Button>
+            </>
+          }
+        >
+          <p className="text-table text-ink-quiet">
+            {t('gallery:workspace.popupBody')}
+          </p>
+        </Popup>
 
         <NotificationPanel
           open={gBellOpen}

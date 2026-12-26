@@ -1,6 +1,7 @@
 import { cn } from 'cn'
 
-export type StatusTone = 'ok' | 'warn' | 'bad' | 'info'
+export type StatusTone =
+  'ok' | 'warn' | 'bad' | 'info' | 'debt' | 'unpaid' | 'disabled'
 
 export interface StatusProps {
   /** Semantic tone that picks background and ink tokens. */
@@ -15,6 +16,9 @@ const toneClasses: Record<StatusTone, string> = {
   warn: 'bg-warn-bg text-warn-ink',
   bad: 'bg-bad-bg text-bad-ink',
   info: 'bg-info-bg text-info-ink',
+  debt: 'bg-debt-bg text-debt-ink',
+  unpaid: 'bg-unpaid-bg text-unpaid-ink',
+  disabled: 'bg-disabled-bg text-disabled-ink',
 }
 
 export function Status({ tone, label, className }: StatusProps) {
@@ -23,7 +27,7 @@ export function Status({ tone, label, className }: StatusProps) {
       data-slot="status"
       data-tone={tone}
       className={cn(
-        'inline-flex items-center rounded-sm px-2 py-0.5 text-sm font-bold whitespace-nowrap',
+        'inline-flex items-center rounded-label px-2 py-0.5 text-label font-semibold whitespace-nowrap',
         toneClasses[tone],
         className,
       )}
