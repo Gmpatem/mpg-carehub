@@ -19,6 +19,12 @@ import {
   preloadMenuRoute,
   type ModuleSettings,
 } from '@/app/modules'
+import {
+  buildOfficeMenuEntries,
+  hasOfficeRole,
+  readStoredMenuCollapsed,
+  writeStoredMenuCollapsed,
+} from '@/app/officeMenu'
 import { CenteredCard } from '@/components/shared/CenteredCard'
 import { ErrorState } from '@/components/shared/ErrorState'
 import { appFeedback, FeedbackViewport } from '@/components/shared/FeedbackHost'
@@ -45,7 +51,9 @@ import { countUnsentOpsForStaff, useAuthOverview } from '@/db/authStore'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import {
   resolveHospitalSettings,
+  useActiveReceiverRoles,
   useHospitalRecord,
+  useOpenIssuesBadgeCount,
   useWaitingCashBadgeCount,
 } from '@/db/hospital'
 import { useNotifications } from '@/db/notifications'
@@ -173,15 +181,51 @@ export function AppShell({
 
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
+  const activeReceiverRoles = useActiveReceiverRoles(
+    normalizedCode,
+    clinicRecord?.id ?? '',
+  )
   const waitingCashBadge = useWaitingCashBadgeCount(
     normalizedCode,
     clinicRecord,
     Boolean(unlockedStaff) &&
-      canReceiveCashForClinic(
+      (canReceiveCashForClinic(
         unlockedStaff?.roles ?? [],
-        clinicRecord?.cash_handover_receiver ?? 'both',
-      ),
+        clinicRecord?.cash_handover_receiver ?? 'accountant',
+      ) ||
+        Boolean(unlockedStaff?.roles?.includes('admin')) ||
+        (clinicRecord?.cash_handover_receiver === 'accountant' &&
+          !activeReceiverRoles?.hasAccountant &&
+          Boolean(unlockedStaff?.roles?.includes('treasurer'))) ||
+        (clinicRecord?.cash_handover_receiver === 'treasurer' &&
+          !activeReceiverRoles?.hasTreasurer &&
+          Boolean(unlockedStaff?.roles?.includes('accountant')))),
   )
+  const openIssuesBadge = useOpenIssuesBadgeCount(
+    normalizedCode,
+    clinicRecord?.id ?? '',
+    Boolean(unlockedStaff) && hasOfficeRole(unlockedStaff?.roles ?? []),
+  )
+  const [collapsedGroups, setCollapsedGroups] = useState<
+    Record<string, boolean>
+  >({})
+  const prevMenuOwnerRef = useRef<string>('')
+  useEffect(() => {
+    const owner = unlockedStaff
+      ? `${normalizedCode}:${unlockedStaff.staff_id}`
+      : ''
+    if (owner === prevMenuOwnerRef.current) return
+    prevMenuOwnerRef.current = owner
+    if (unlockedStaff) {
+      setCollapsedGroups(
+        readStoredMenuCollapsed(
+          normalizedCode,
+          unlockedStaff.staff_id,
+          unlockedStaff.roles,
+        ),
+      )
+    }
+  }, [normalizedCode, unlockedStaff])
   const [setupOpen, setSetupOpen] = useState(false)
   const [savedComputerConfig, setSavedComputerConfig] = useState<{
     code: string
@@ -1379,36 +1423,75 @@ export function AppShell({
     void navigate(to)
   }
 
-  const menuEntries: SideMenuEntry[] = enabledModules.map((mod) => {
-    const Icon = mod.Icon
-    const to = hospitalPath(normalizedCode, mod.path)
-    const cleanLoc = location.pathname.replace(/\/+$/, '')
-    const cleanTo = to.replace(/\/+$/, '')
-    const active = mod.hasNestedRoutes
-      ? cleanLoc === cleanTo || cleanLoc.startsWith(`${cleanTo}/`)
-      : cleanLoc === cleanTo
-    const label =
-      mod.id === 'close-day' &&
-      activeStaffRoles.includes('pharmacist') &&
-      !activeStaffRoles.includes('cashier')
-        ? t('common:menu.endShift')
-        : t(mod.labelKey)
-    return {
-      kind: 'item' as const,
-      item: {
-        id: mod.id,
-        label,
-        icon: <Icon />,
-        badge:
-          mod.id === 'reports' && waitingCashBadge > 0
-            ? waitingCashBadge
-            : undefined,
-        active,
-        href: to,
-        onSelect: () => handleMenuNavigate(to),
-      },
-    }
-  })
+  const isOfficeUser = hasOfficeRole(activeStaffRoles)
+  const handleToggleMenuGroup = (groupId: string) => {
+    setCollapsedGroups((prev) => {
+      const next = { ...prev, [groupId]: !prev[groupId] }
+      if (unlockedStaff) {
+        writeStoredMenuCollapsed(normalizedCode, unlockedStaff.staff_id, next)
+      }
+      return next
+    })
+  }
+
+  const frontlineMenuEntries: SideMenuEntry[] = enabledModules
+    .filter((mod) => {
+      if (!isOfficeUser) return true
+      // For office users, Reports and Settings expand into grouped items below.
+      return mod.id !== 'reports' && mod.id !== 'settings'
+    })
+    .map((mod) => {
+      const Icon = mod.Icon
+      const to = hospitalPath(normalizedCode, mod.path)
+      const cleanLoc = location.pathname.replace(/\/+$/, '')
+      const cleanTo = to.replace(/\/+$/, '')
+      const active = mod.hasNestedRoutes
+        ? cleanLoc === cleanTo || cleanLoc.startsWith(`${cleanTo}/`)
+        : cleanLoc === cleanTo
+      const label =
+        mod.id === 'close-day' &&
+        activeStaffRoles.includes('pharmacist') &&
+        !activeStaffRoles.includes('cashier')
+          ? t('common:menu.endShift')
+          : t(mod.labelKey)
+      return {
+        kind: 'item' as const,
+        item: {
+          id: mod.id,
+          label,
+          icon: <Icon />,
+          active,
+          href: to,
+          onSelect: () => handleMenuNavigate(to),
+        },
+      }
+    })
+
+  const officeMenuEntries: SideMenuEntry[] = isOfficeUser
+    ? buildOfficeMenuEntries({
+        roles: activeStaffRoles,
+        hasPharmacy: effectiveModules.pharmacy,
+        cashHandoverEnabled: clinicRecord?.cash_handover_enabled !== false,
+        cashHandoverReceiver:
+          clinicRecord?.cash_handover_receiver ?? 'accountant',
+        hasActiveAccountant: activeReceiverRoles?.hasAccountant ?? false,
+        hasActiveTreasurer: activeReceiverRoles?.hasTreasurer ?? false,
+        waitingCashCount: waitingCashBadge,
+        openIssuesCount: openIssuesBadge,
+        collapsedGroups,
+        onToggleGroup: handleToggleMenuGroup,
+        currentPath: location.pathname,
+        toHref: (sub) => hospitalPath(normalizedCode, sub),
+        onNavigate: (sub) =>
+          handleMenuNavigate(hospitalPath(normalizedCode, sub)),
+        t,
+      })
+    : []
+
+  const menuEntries: SideMenuEntry[] = [
+    ...frontlineMenuEntries,
+    ...officeMenuEntries,
+  ]
 
   const activeModule = enabledModules.find((mod) => {
     const to = hospitalPath(normalizedCode, mod.path).replace(/\/+$/, '')

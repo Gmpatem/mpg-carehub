@@ -29,6 +29,7 @@ import {
 } from '@/features/reports/reportsContext'
 import { Button } from '@/components/ui/button'
 import { useI18nNamespaces } from '@/i18n'
+import { useAppHeader } from '@/lib/appHeaderContext'
 import { exportReportToExcel } from '@/lib/exportExcel'
 import {
   formatLastSyncRelative,
@@ -139,6 +140,7 @@ function ReportsPageContent() {
   const location = useLocation()
   const navigate = useNavigate()
   const outletCtx = useOutletContext<ReportsOutletContext | undefined>()
+  const { hasAppHeader, setHeader } = useAppHeader()
 
   const clinic = useHospitalRecord(normalizedCode)
   const clinicId = clinic?.id ?? ''
@@ -150,6 +152,10 @@ function ReportsPageContent() {
   const meta = useReportsStaffAndSyncMeta(normalizedCode, clinicId)
 
   const [heading, setHeading] = useState(t('reports:title'))
+  useEffect(() => {
+    if (!hasAppHeader) return
+    setHeader({ title: heading })
+  }, [hasAppHeader, heading, setHeader])
   const [exportSpec, setExportSpec] = useState<ReportsExportSpec | null>(null)
   const [exporting, setExporting] = useState(false)
   const [browserOnline, setBrowserOnline] = useState(() =>
@@ -288,14 +294,16 @@ function ReportsPageContent() {
           ) : undefined
         }
         controls={
-          <Choice<ReportsTab>
-            ariaLabel={t('reports:title')}
-            options={tabOptions}
-            value={activeTab}
-            onChange={(next) =>
-              void navigate(hospitalPath(normalizedCode, `reports/${next}`))
-            }
-          />
+          hasAppHeader ? undefined : (
+            <Choice<ReportsTab>
+              ariaLabel={t('reports:title')}
+              options={tabOptions}
+              value={activeTab}
+              onChange={(next) =>
+                void navigate(hospitalPath(normalizedCode, `reports/${next}`))
+              }
+            />
+          )
         }
       >
         {!isOnline ? (

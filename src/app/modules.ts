@@ -247,7 +247,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'settings',
     module: 'settings',
-    allowedRoles: ['admin'],
+    allowedRoles: ['admin', 'accountant', 'treasurer'],
     hasNestedRoutes: true,
     path: 'settings',
     labelKey: 'common:menu.settings',

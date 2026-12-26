@@ -207,9 +207,9 @@ describe('SettingsPage frame and routing (Stage 3 Step 3)', () => {
       />,
     )
 
-    expect(await screen.findByRole('radio', { name: 'Staff' })).toHaveAttribute(
-      'aria-checked',
-      'true',
+    expect(await screen.findByRole('link', { name: 'Staff' })).toHaveAttribute(
+      'aria-current',
+      'page',
     )
     expect(window.location.pathname).toBe(`/h/${CODE_PHARM}/settings/staff`)
   })
