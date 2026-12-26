@@ -80,9 +80,14 @@ function MenuRow({
           {item.icon}
         </span>
       ) : null}
-      <span className="min-w-0 flex-1 truncate">{item.label}</span>
+      <span data-side-part="label" className="min-w-0 flex-1 truncate">
+        {item.label}
+      </span>
       {showBadge ? (
-        <span className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-badge px-1.5 py-0.5 text-label font-bold text-badge-ink tabular-nums">
+        <span
+          data-side-part="badge"
+          className="inline-flex min-w-5 shrink-0 items-center justify-center rounded-full bg-badge px-1.5 py-0.5 text-label font-bold text-badge-ink tabular-nums"
+        >
           {item.badge! > 99 ? '99+' : item.badge}
         </span>
       ) : null}
@@ -91,6 +96,7 @@ function MenuRow({
   if (item.href) {
     return (
       <a
+        data-side-part="row"
         href={item.href}
         aria-current={item.active ? 'page' : undefined}
         onClick={(e) => {
@@ -113,6 +119,7 @@ function MenuRow({
   }
   return (
     <button
+      data-side-part="row"
       type="button"
       aria-current={item.active ? 'page' : undefined}
       onClick={item.onSelect}
@@ -148,9 +155,12 @@ export function SideMenu({
         className,
       )}
     >
-      <div className="shrink-0 px-3 pt-4 pb-3">{brand}</div>
+      <div data-side-part="brand" className="shrink-0 px-3 pt-4 pb-3">
+        {brand}
+      </div>
 
       <nav
+        data-side-part="nav"
         aria-label={ariaLabel}
         className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-2.5 py-1.5"
       >
@@ -203,8 +213,12 @@ export function SideMenu({
         })}
       </nav>
 
-      <div className="flex shrink-0 flex-col gap-2.5 border-t border-surface/15 px-3 pt-3 pb-3.5">
+      <div
+        data-side-part="footer"
+        className="flex shrink-0 flex-col gap-2.5 border-t border-surface/15 px-3 pt-3 pb-3.5"
+      >
         <button
+          data-side-part="footer-btn"
           type="button"
           onClick={onConnectionClick}
           className="flex w-full items-start gap-2 rounded-md px-1 py-1 text-left text-label text-main-soft outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
@@ -216,7 +230,10 @@ export function SideMenu({
               connectionOk ? 'bg-online' : 'bg-badge',
             )}
           />
-          <span className="flex min-w-0 flex-1 flex-col">
+          <span
+            data-side-part="footer-text"
+            className="flex min-w-0 flex-1 flex-col"
+          >
             <span className="truncate font-semibold text-surface">
               {connectionLabel}
             </span>
@@ -229,6 +246,7 @@ export function SideMenu({
         </button>
 
         <button
+          data-side-part="footer-btn"
           type="button"
           onClick={onPersonClick}
           className="flex w-full items-center gap-2.5 rounded-md px-1 py-1 text-left outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
@@ -236,7 +254,10 @@ export function SideMenu({
           <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-main-soft text-label font-bold text-main-dark">
             {personInitials}
           </span>
-          <span className="flex min-w-0 flex-1 flex-col">
+          <span
+            data-side-part="footer-text"
+            className="flex min-w-0 flex-1 flex-col"
+          >
             <span className="truncate text-item font-semibold text-surface">
               {personName}
             </span>
@@ -247,12 +268,15 @@ export function SideMenu({
         </button>
 
         <button
+          data-side-part="footer-btn"
           type="button"
           onClick={onSignOut}
           className="flex min-h-control-sm w-full items-center justify-center gap-2 rounded-md border border-main-soft/35 bg-transparent px-3 text-item font-semibold text-surface transition-colors duration-[var(--time-press)] outline-none hover:bg-surface/10 focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
         >
           <LogOut className="h-4 w-4 shrink-0" aria-hidden />
-          <span className="truncate">{signOutLabel}</span>
+          <span data-side-part="footer-text" className="truncate">
+            {signOutLabel}
+          </span>
         </button>
       </div>
     </aside>

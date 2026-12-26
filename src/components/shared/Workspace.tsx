@@ -59,6 +59,8 @@ export interface WorkspacePanelProps {
   /** Optional scroll ref on the panel body so screens can restore scroll position. */
   bodyRef?: React.Ref<HTMLDivElement>
   onBodyScroll?: React.UIEventHandler<HTMLDivElement>
+  /** Optional data-slot identifier for responsive panel styling. */
+  slot?: string
 }
 
 export function WorkspacePanel({
@@ -73,10 +75,11 @@ export function WorkspacePanel({
   ariaLabel,
   bodyRef,
   onBodyScroll,
+  slot = 'workspace-panel',
 }: WorkspacePanelProps) {
   return (
     <section
-      data-slot="workspace-panel"
+      data-slot={slot}
       aria-label={ariaLabel}
       className={cn(
         'flex min-h-0 min-w-0 flex-col overflow-hidden bg-surface',

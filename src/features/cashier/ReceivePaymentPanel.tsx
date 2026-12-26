@@ -70,6 +70,9 @@ export interface ReceivePaymentPanelProps {
   onDispenseNow: () => void
   onPayLater: () => void
   onBackToQueue: () => void
+  /** Optional header back button (used on tablet 900-1099 "Back to queue" and phone "Back to bill"). */
+  headerBackLabel?: string
+  onHeaderBack?: () => void
   onReturnToAdmitted?: () => void
   className?: string
 }
@@ -108,6 +111,8 @@ export function ReceivePaymentPanel({
   onDispenseNow,
   onPayLater,
   onBackToQueue,
+  headerBackLabel,
+  onHeaderBack,
   onReturnToAdmitted,
   className,
 }: ReceivePaymentPanelProps) {
@@ -283,16 +288,29 @@ export function ReceivePaymentPanel({
     })
   }
 
-  const panelClass = className ?? 'w-full shrink-0 lg:w-ws-pay'
+  const panelClass = className
+  const headerNode = (
+    <div className="flex items-center justify-between gap-2">
+      <PanelTitle>
+        {depositMode
+          ? t('cashier:ws.receiveDeposit')
+          : t('cashier:ws.receivePayment')}
+      </PanelTitle>
+      {headerBackLabel && onHeaderBack ? (
+        <ActionLink onClick={onHeaderBack}>{headerBackLabel}</ActionLink>
+      ) : null}
+    </div>
+  )
 
   if (savedState) {
     const pay = savedState.payment
     const remaining = Math.max(0, effectiveDue)
     return (
       <WorkspacePanel
+        slot="ws-pay"
         ariaLabel={t('cashier:ws.receivePayment')}
         className={panelClass}
-        head={<PanelTitle>{t('cashier:ws.receivePayment')}</PanelTitle>}
+        head={headerNode}
         bodyClassName="flex flex-col gap-3 p-4"
         footClassName="flex flex-col gap-2 p-4"
         foot={
@@ -430,9 +448,10 @@ export function ReceivePaymentPanel({
   if (isWaitingActive && waitingRequest) {
     return (
       <WorkspacePanel
+        slot="ws-pay"
         ariaLabel={t('cashier:ws.receivePayment')}
         className={panelClass}
-        head={<PanelTitle>{t('cashier:ws.receivePayment')}</PanelTitle>}
+        head={headerNode}
         bodyClassName="flex flex-col gap-3 p-4"
         footClassName="flex flex-col items-center gap-2 p-4"
         foot={
@@ -502,9 +521,10 @@ export function ReceivePaymentPanel({
   if (missingPriceCount > 0) {
     return (
       <WorkspacePanel
+        slot="ws-pay"
         ariaLabel={t('cashier:ws.receivePayment')}
         className={panelClass}
-        head={<PanelTitle>{t('cashier:ws.receivePayment')}</PanelTitle>}
+        head={headerNode}
         bodyClassName="flex flex-col gap-3 p-4"
       >
         <ToneArea tone="warn">
@@ -525,9 +545,10 @@ export function ReceivePaymentPanel({
   if (effectiveDue <= 0 && !depositMode && !isAdmitted) {
     return (
       <WorkspacePanel
+        slot="ws-pay"
         ariaLabel={t('cashier:ws.receivePayment')}
         className={panelClass}
-        head={<PanelTitle>{t('cashier:ws.receivePayment')}</PanelTitle>}
+        head={headerNode}
         bodyClassName="flex flex-col gap-3 p-4"
         footClassName="flex flex-col gap-2 p-4"
         foot={
@@ -558,15 +579,10 @@ export function ReceivePaymentPanel({
 
   return (
     <WorkspacePanel
+      slot="ws-pay"
       ariaLabel={t('cashier:ws.receivePayment')}
       className={panelClass}
-      head={
-        <PanelTitle>
-          {depositMode
-            ? t('cashier:ws.receiveDeposit')
-            : t('cashier:ws.receivePayment')}
-        </PanelTitle>
-      }
+      head={headerNode}
       bodyClassName="flex flex-col gap-3 p-4"
       footClassName="flex flex-col gap-2 px-4 py-3"
       foot={

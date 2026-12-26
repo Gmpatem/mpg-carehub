@@ -185,9 +185,10 @@ export function BillingQueuePanel({
 
   return (
     <WorkspacePanel
+      slot="ws-queue"
       dividerRight
       ariaLabel={t('cashier:ws.billingQueue')}
-      className={className ?? 'w-full shrink-0 lg:w-ws-queue'}
+      className={className}
       headClassName="flex flex-col gap-3 px-4 pt-3.5 pb-2.5"
       bodyClassName="overflow-hidden"
       footClassName="px-4 py-2.5"

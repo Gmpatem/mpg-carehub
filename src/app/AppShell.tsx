@@ -1601,7 +1601,10 @@ export function AppShell({
     <AppHeaderContext.Provider value={headerContextValue}>
       <div className="flex h-screen overflow-hidden bg-page text-ink">
         {/* Desktop & tablet landscape dark side menu */}
-        <div className="hidden h-full shrink-0 md:flex">
+        <div
+          data-slot="side-menu-desktop"
+          className="hidden h-full shrink-0 md:flex"
+        >
           <SideMenu
             brand={
               <HospitalMark

@@ -93,6 +93,8 @@ export interface BillDetailsPanelProps {
   onOpenEarlierVisit: (visitId: string) => void
   onViewDebt: () => void
   addItemInputRef?: React.RefObject<HTMLInputElement | null>
+  /** Shown as a bottom button on phones to advance from Bill details to Receive payment. */
+  onGoToPayment?: () => void
   className?: string
 }
 
@@ -150,6 +152,7 @@ export function BillDetailsPanel({
   onOpenEarlierVisit,
   onViewDebt,
   addItemInputRef,
+  onGoToPayment,
   className,
 }: BillDetailsPanelProps) {
   const { t } = useTranslation(['cashier', 'common'])
@@ -381,9 +384,10 @@ export function BillDetailsPanel({
 
   return (
     <WorkspacePanel
+      slot="ws-bill"
       dividerRight={!readOnly}
       ariaLabel={t('cashier:ws.billDetails')}
-      className={className ?? 'min-w-0 flex-1'}
+      className={className}
       headClassName="flex items-center justify-between gap-2 px-5 py-3"
       bodyClassName="flex flex-col gap-4 px-5 py-4"
       footClassName="px-5 py-2.5"
@@ -420,18 +424,33 @@ export function BillDetailsPanel({
         </>
       }
       foot={
-        olderDebtTotal > 0 ? (
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-1.5">
-              <SharedIcon name="alert-circle" />
-              <WsText weight="semibold" tone="debt">
-                {t('cashier:ws.olderDebt', { amount: fmt(olderDebtTotal) })}
-              </WsText>
-            </div>
-            {oldestDebtVisitId ? (
-              <ActionLink trailingChevron onClick={onViewDebt}>
-                {t('cashier:ws.viewDebt')}
-              </ActionLink>
+        olderDebtTotal > 0 || onGoToPayment ? (
+          <div className="flex flex-col gap-2">
+            {olderDebtTotal > 0 ? (
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <SharedIcon name="alert-circle" />
+                  <WsText weight="semibold" tone="debt">
+                    {t('cashier:ws.olderDebt', { amount: fmt(olderDebtTotal) })}
+                  </WsText>
+                </div>
+                {oldestDebtVisitId ? (
+                  <ActionLink trailingChevron onClick={onViewDebt}>
+                    {t('cashier:ws.viewDebt')}
+                  </ActionLink>
+                ) : null}
+              </div>
+            ) : null}
+            {onGoToPayment ? (
+              <Button
+                type="button"
+                variant="main"
+                size="lg"
+                onClick={onGoToPayment}
+                className="w-full"
+              >
+                {t('cashier:ws.receivePayment')}
+              </Button>
             ) : null}
           </div>
         ) : undefined

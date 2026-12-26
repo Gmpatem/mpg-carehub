@@ -233,11 +233,23 @@ export function CashierWorkspace({
   const [activeTab, setActiveTab] = useState<QueueTab>('to_pay')
   const [sort, setSort] = useState<QueueSort>('newest')
   const [queueQuery, setQueueQuery] = useState('')
-  const [isPhoneWidth, setIsPhoneWidth] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 900 : false,
-  )
+  const [viewportMode, setViewportMode] = useState<
+    'phone' | 'tablet' | 'desktop'
+  >(() => {
+    if (typeof window === 'undefined') return 'desktop'
+    if (window.innerWidth < 900) return 'phone'
+    if (window.innerWidth < 1100) return 'tablet'
+    return 'desktop'
+  })
+  const [phoneStep, setPhoneStep] = useState<'queue' | 'bill' | 'pay'>('bill')
+  const isPhoneWidth = viewportMode === 'phone'
+  const isTabletSplit = viewportMode === 'tablet'
   useEffect(() => {
-    const onResize = () => setIsPhoneWidth(window.innerWidth < 900)
+    const onResize = () => {
+      if (window.innerWidth < 900) setViewportMode('phone')
+      else if (window.innerWidth < 1100) setViewportMode('tablet')
+      else setViewportMode('desktop')
+    }
     window.addEventListener('resize', onResize)
     return () => window.removeEventListener('resize', onResize)
   }, [])
@@ -718,13 +730,16 @@ export function CashierWorkspace({
         goNewBill()
       } else if (e.key === 'F4' && selectedVisitId) {
         e.preventDefault()
-        cashInputRef.current?.focus()
-        cashInputRef.current?.select()
+        if (isPhoneWidth) setPhoneStep('pay')
+        window.setTimeout(() => {
+          cashInputRef.current?.focus()
+          cashInputRef.current?.select()
+        }, 0)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [isReadOnlyViewer, goNewBill, selectedVisitId])
+  }, [isReadOnlyViewer, goNewBill, selectedVisitId, isPhoneWidth])
 
   // Barcode scan routing: inside "Add service or scan" adds to bill; elsewhere asks "Start walk-in sale".
   useEffect(() => {
@@ -937,6 +952,7 @@ export function CashierWorkspace({
       : null
 
   const handleSelectBill = (visitId: string) => {
+    setPhoneStep('bill')
     void navigate(hospitalPath(normalizedCode, `cashier/bill/${visitId}`))
   }
 
@@ -1165,9 +1181,9 @@ export function CashierWorkspace({
           onSelectDraft={handleSelectBill}
           onSelectPatient={(pid) => void handleSelectPatientFromSearch(pid)}
           className={
-            isPhoneWidth && selectedVisitId
+            (isPhoneWidth || isTabletSplit) && selectedVisitId
               ? 'hidden'
-              : 'w-full shrink-0 lg:w-ws-queue'
+              : undefined
           }
         />
 
@@ -1178,7 +1194,15 @@ export function CashierWorkspace({
           backLabel={isPhoneWidth ? t('cashier:ws.backToQueue') : undefined}
           onBack={
             isPhoneWidth
-              ? () => void navigate(hospitalPath(normalizedCode, 'cashier'))
+              ? () => {
+                  setPhoneStep('bill')
+                  void navigate(hospitalPath(normalizedCode, 'cashier'))
+                }
+              : undefined
+          }
+          onGoToPayment={
+            isPhoneWidth && selectedVisitId && canTakePayment
+              ? () => setPhoneStep('pay')
               : undefined
           }
           visit={visit}
@@ -1306,7 +1330,9 @@ export function CashierWorkspace({
           }}
           addItemInputRef={addItemInputRef}
           className={
-            isPhoneWidth && !selectedVisitId ? 'hidden' : 'min-w-0 flex-1'
+            isPhoneWidth && (!selectedVisitId || phoneStep === 'pay')
+              ? 'hidden'
+              : undefined
           }
         />
 
@@ -1484,8 +1510,23 @@ export function CashierWorkspace({
                 else void navigate(hospitalPath(normalizedCode, 'cashier'))
               })
             }}
+            headerBackLabel={
+              isPhoneWidth
+                ? t('cashier:ws.billDetails')
+                : isTabletSplit
+                  ? t('cashier:ws.backToQueue')
+                  : undefined
+            }
+            onHeaderBack={
+              isPhoneWidth
+                ? () => setPhoneStep('bill')
+                : isTabletSplit
+                  ? () => void navigate(hospitalPath(normalizedCode, 'cashier'))
+                  : undefined
+            }
             onBackToQueue={() => {
               setSavedState(null)
+              setPhoneStep('queue')
               void navigate(hospitalPath(normalizedCode, 'cashier'))
             }}
             onReturnToAdmitted={
@@ -1499,7 +1540,9 @@ export function CashierWorkspace({
                     )
                 : undefined
             }
-            className={isPhoneWidth ? 'hidden' : 'w-full shrink-0 lg:w-ws-pay'}
+            className={
+              isPhoneWidth && phoneStep !== 'pay' ? 'hidden' : undefined
+            }
           />
         ) : null}
       </Workspace>
