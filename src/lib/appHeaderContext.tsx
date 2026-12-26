@@ -5,6 +5,8 @@ export interface AppHeaderOverride {
   title?: string
   detail?: React.ReactNode
   actions?: React.ReactNode
+  /** When true, main outlet fills edge-to-edge with no outer padding (QueuePage / HomePage). */
+  flush?: boolean
 }
 
 export interface AppHeaderContextValue {

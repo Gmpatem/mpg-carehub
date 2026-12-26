@@ -57,6 +57,23 @@
   "printBlankFormsHelp": "For writing on paper when the power is out.",
   "unknownPatient": "Unknown patient",
   "walkIn": "Walk-in",
+  "queue": {
+    "tabPatients": "Patients",
+    "tabStore": "From the store",
+    "groupReady": "Ready to give",
+    "groupUnpaid": "Not paid yet",
+    "groupDeliveries": "Deliveries to confirm",
+    "groupRequests": "Requests to the store",
+    "nothingWaits": "Nothing waits. New work comes here by itself.",
+    "backToList": "Back to the list",
+    "drugsCount_one": "{{count}} drug",
+    "drugsCount_other": "{{count}} drugs",
+    "noStoreItems": "No deliveries or requests from the store.",
+    "statusWaiting": "Waiting",
+    "statusSent": "Sent",
+    "statusClosed": "Closed",
+    "statusToConfirm": "To confirm"
+  },
   "status": {
     "paid": "Paid",
     "part_paid": "Part-paid",

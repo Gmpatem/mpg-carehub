@@ -11,7 +11,7 @@ import { Outlet, useLocation, useNavigate, useParams } from 'react-router'
 import {
   AppHeaderContext,
   type AppHeaderOverride,
-} from '@/app/appHeaderContext'
+} from '@/lib/appHeaderContext'
 import {
   getEnabledMenuItems,
   isSubPathAllowedForMenu,
@@ -1474,8 +1474,14 @@ export function AppShell({
 
           {/* Scrollable page area + floating drawer & feedback overlay */}
           <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            <main className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              <div className="flex min-h-0 flex-1 flex-col gap-4 p-4 md:p-6">
+            <main className="flex min-h-0 flex-1 flex-col overflow-hidden">
+              <div
+                className={
+                  headerOverride?.flush
+                    ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+                    : 'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6'
+                }
+              >
                 {syncSnap.staleOver4HoursCount > 0 ? (
                   <Notice
                     tone="warn"
