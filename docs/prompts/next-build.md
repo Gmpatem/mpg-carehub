@@ -1,0 +1,200 @@
+# Next build: close shift, camera scanning and stock control
+
+Start only when the 32 numbers of docs/prompts/fixes-and-pharmacy.md are finished and pushed. This builds on them.
+
+Read docs/SPEC.md again: Close shift, The shift report, Cash handover, Close shift for the pharmacist, Inventory, Stock control, Barcode scanner, Scanning with a camera, Reports and the list of ops. Where docs/DESIGN.md or the 32 numbers say something else, this file wins. Use the existing components and look. Do the numbers in order.
+
+# PART A. CLOSE SHIFT
+
+What stays as it is: the money rules. A closing already takes all open payments of that person on that computer, at any hour. Do not change the operation cash.close, older closings or the page address.
+
+## 1. New words
+
+- "Close the day" becomes "Close shift". French: "Clôturer la caisse".
+- "The day is closed" becomes "Your shift is closed". French: "Votre caisse est clôturée".
+- "Take a payment first, then come back to close your shift." French: "Encaissez d'abord un paiement, puis revenez clôturer la caisse."
+- Refund notice: "The refund counts in your current shift." French: "Le remboursement compte dans votre caisse en cours."
+- Any text that says a payment is in a day already closed: "This payment is in a shift that is already closed." French: "Ce paiement est dans une caisse déjà clôturée."
+- Help under corrections: "Not part of the cash expected now." French: "Ne fait pas partie des espèces attendues."
+- Activity log: "Closed a shift, cash counted 85,000 XAF". French: "A clôturé la caisse, espèces comptées 85 000 XAF".
+- Search both languages for any other text that says a cashier closes a day, and change it the same way.
+
+## 2. The period
+
+On the Close shift page, the printed summary and the shift report: "From 25/12/2026 18:02 to 26/12/2026 07:10". From is the time the first payment, refund or correction in that closing was entered. To is the time of closing, or now while it is open. Work it out from the payments, with no new field. In Reports, Closings, add the column "From" before "Closed", also in the Excel file. "Since" under Not closed yet uses the same time.
+
+## 3. The shift report
+
+- One shared view, worked out from the closing and its payments: cashier, computer, period; for each payment method the number of payments and refunds and their totals; corrections of earlier closings; cash expected, counted and difference; the cashier's note; and the list of the transactions with time, receipt number, method and amount.
+- The numbers of payments and refunds also stand on the Close shift page before closing and on the printed summary. The list is not printed.
+- It is sent by the normal sync. There is no email or SMS. After closing, the dialog says "Your report is sent to the accountant or treasurer. Take the cash to them." With no internet: "Your shift is saved. The report is sent when the internet is back. Take the cash and the printed summary with you."
+
+## 4. Two states, and a remark
+
+- "Waiting for the cash" / "En attente des espèces", then "Received" / "Reçu". They replace "Waiting to be handed over". The state is worked out from cash_handovers, never stored in the closing.
+- After closing, the cashier can lock, leave or start a new shift. Waiting never blocks a new payment or a new closing.
+- With no cash expected and none counted, the state is "No cash to bring" / "Pas d'espèces à remettre". Nobody confirms it, and the report still reaches the receiver.
+- The Receive cash dialog gets "Remark (optional)" / "Remarque (facultatif)", at most 300 characters, saved in cash_handovers and shown to the cashier and in Closings and its Excel file. The reason stays required only when the amount received differs from the cash counted.
+
+## 5. Who receives
+
+- New role treasurer, "Treasurer" / "Trésorier", with exactly the rights of the Accountant. Keep one shared list of rights for both. Find every place that names the roles, as in number 19 of the 32.
+- Settings, Hospital, under Cash handover: "Who receives the cash and the reports?" with Accountant, Treasurer or Both. It is Both at first. Under it, a warn notice when no active person has the chosen role: "No active person has this role. An Admin can confirm the cash." The choice is hidden while Cash handover is off.
+- The choice decides who sees the page of number 6, its count in the menu and the button Receive cash. An Admin always sees them. The server accepts cash.receive from an Accountant, a Treasurer or an Admin whatever the choice is, so that work saved offline before a change is not lost. All other checks of number 19 of the 32 stay.
+- Texts name the chosen receiver: "the accountant", "the treasurer" or "the accountant or treasurer".
+
+## 6. The page of the receiver
+
+- Reports gets the section "To receive" / "À recevoir". For a person who receives, Reports opens on it, and the menu shows the number of shifts that wait. Move "Cash to receive" from Closings to this section, so that it is in one place. Closings keeps the full list with its state.
+- First part, "Waiting for the cash": cashier, period, cash counted, Receive cash. A press on the row opens the shift report. New rows appear by themselves without moving the row in use.
+- Second part, "Day reports": the last 14 finished hospital days, newest first, with received for each method, the total, and the number of people with money not closed from that day. A press opens Reports, Money, for that day. Nothing is stored or sent, and it works from the synced data on that computer. Use the calculation that Reports, Money already has, so the numbers are always equal.
+- When a computer in use on that day has not synced since the day ended, say it: "May be incomplete: Cashier 2 last synced 14:10."
+- Help line: "Each payment counts on its own date, so a night shift shows on two days. A day can still change when something is typed late." French: "Chaque paiement compte à sa propre date. Un service de nuit apparaît donc sur deux jours. Une journée peut encore changer si une saisie est tardive."
+- When Cash handover is off, the first part is hidden, and Accountant, Treasurer and Admin see the Day reports.
+
+## 7. Close shift for the pharmacist
+
+Build it in its own commits.
+
+- The menu item Close shift also shows for the Pharmacist, with only the pharmacy part: period, then each product with the quantity given out, taken back and removed from the pharmacy by this person on this computer since their last pharmacy shift. Removed shows its reason. No prices and no money.
+- In French, "Clôturer la caisse" speaks of cash. So for a person who is only Pharmacist, the menu item, title and button say "Terminer mon service". English stays "Close shift".
+- "Note for the next pharmacist (optional)", at most 500 characters, then the button Close shift. A summary can be printed.
+- New synced table pharmacy_shifts: pharmacist, device, from, closed at, note. Rows are never changed or deleted. New op pharmacy.close_shift, for the Pharmacist only and for their own shift. It changes no stock.
+- The last note shows on the Pharmacy page for the next pharmacist, with name and time, for 24 hours or until they close it on that computer.
+- The receiver sees it in To receive as a third part, "Pharmacy shifts", for reading only. Nobody confirms it.
+- A person who is Cashier and Pharmacist sees both parts on one page, with one button that saves both in one step.
+- With nothing given out, taken back or removed, the pharmacy part says "Nothing to close".
+
+# PART B. SCANNING STOCK WITH A CAMERA
+
+Read Scanning with a camera and Barcode scanner in docs/SPEC.md.
+
+## 8. The reader
+
+- One package: barcode-detector 3.2.6, imported from "barcode-detector/ponyfill" (MIT, it brings zxing-wasm 3.1.9). Pin the version. Use it in every browser, also where the browser has its own reader, so that results are the same.
+- By default this package loads its .wasm file from an outside address. Do not let it. Put zxing_reader.wasm from the installed zxing-wasm in our own build and point prepareZXingModule at it with locateFile. A test proves that no request goes to another address.
+- Load the package and the .wasm file only when the camera opens for the first time. The first file of the app stays under its limit of 300 KB. Keep the .wasm file for offline use: it is not in globPatterns of the service worker now, so add a rule that saves it at first use. On a phone set up for the store (number 11), fetch it in the background after setup.
+- Formats: ean_13, ean_8, upc_a, upc_e, code_128, itf, data_matrix, qr_code. Accept an ordinary barcode only after the same result in two pictures. Accept itf only with 14 digits and a correct check digit. A upc_e code becomes its 12 digit form first.
+- The camera gives its text to the same code as the USB scanner: the same parsing in src/lib/gs1.ts and the same claims in src/lib/scanner.ts, through one new function there. No second set of rules. The mark between two parts (character 29) must reach the parser.
+
+## 9. The camera panel, one shared component
+
+- Button "Scan with camera" / "Scanner avec la caméra" on Receive stock, Send out stock, Count stock and the first counts. It is shown on every screen size, if the browser has a camera interface.
+- Phone: the camera is at the top, the result under it. Computer: a panel in the page with the webcam. The back camera is asked first. A light button where the camera has a light. "Change camera" if there is more than one.
+- One box at a time. After a reading: a short vibration where possible, the camera stops reading, and the result shows the product with its boxes to fill in. Next saves the row in the draft and starts the camera again. Close goes back to the list of rows. Nothing typed is lost when the phone locks or the page closes.
+- Receive stock: unit, quantity, batch, expiry, cost. The cursor is in the first empty box. A square code fills batch and expiry, with "From the scan. Compare it with the box." The same product and batch again opens its row with one more, by the rule of the USB scanner. Another batch makes a new row.
+- Send out stock: unit and quantity. Count stock and first counts: the batches of the product, then boxes and pieces. A scan never changes a count.
+- An unknown code: link it to a product, or Add a new product, as they work with the USB scanner.
+- Refused: "The camera is blocked. Allow it in the settings of the browser, or search by name." No camera and a page without https have their own short text. Search is always there.
+- Stop the camera, and its light, when the panel closes, the page changes, the app goes to the background or the screen locks. Reading counts as using the app, so the automatic lock waits. Never save or send a picture.
+- The USB scanner works while the panel is open, and gives the same result.
+
+## 10. The stock pages on a phone
+
+- Stock, Receive stock, Send out stock, Count stock, first counts, Requests and Deliveries must be easy at 360 x 740: no sideways scrolling, one row as a card, buttons at least 44 px high, input text at least 16 px, the main button always visible. A number box opens the number keys.
+- Do not change how these pages look on a computer.
+
+## 11. A phone for the store
+
+- Setup asks what the device is for. Add "Phone for the store" / "Téléphone du magasin". Save it as a kind on devices, so that Settings, Computers shows it.
+- Such a phone receives only: clinics, staff, devices, products, product_units, product_barcodes, batches, stock_documents, stock_movements, stock_levels, stock_requests and the new stock tables of part C. pull_changes gets one optional parameter for this, and the server leaves the other tables out. Old versions without the parameter work as before. No patient, visit, bill, payment or issue is ever in its local database.
+- The menu shows only Stock, for people whose roles allow it. Another person sees "This phone is for the store. Use a computer for your work." Receipt numbers are not reserved for it.
+- Changing the kind later means setting up the device again, with an empty local database, after everything waiting is sent.
+
+## 12. Trying it
+
+- In "pnpm try", http://localhost works with a webcam at once.
+- Write docs/try-on-a-phone.md, at most one page: an Android phone on a USB cable, Chrome on the PC, chrome://inspect, Port forwarding, for the port of the app (4173) and of the local Supabase (54321), then open the same localhost address on the phone. Test the steps as far as you can and say what you could not test.
+
+# PART C. CLOSING THE LOOPHOLES IN THE STOCK
+
+Read Stock control in docs/SPEC.md. No step here blocks a delivery, a send-out or giving drugs to a patient. All new records can be made offline, except a count, which keeps its present rule.
+
+## 13. Three faults in Count stock
+
+- Saving more than 100 rows at once is refused, because op, form and server allow 100. A full count is bigger. Allow 1,000 rows for stock.count, stock.receive, stock.transfer and stock.give, in the Zod files and the database, and test a count of 400 rows.
+- The page says "Type a name or scan a box", but no scan arrives there. Let a scan jump to the row of the product, and on Stock list open the product. The first counts take a scan too.
+- Counting is in single pieces only, which is slow and gives mistakes. Give each row two boxes, boxes and pieces, when the product has a pack. The app adds them up.
+
+## 14. A count that is not copied
+
+- Hide "App says" and "Difference" until Compare / "Comparer" is pressed. Rows that are right say so. Each row that differs shows expected and difference, and asks: "Count it again, then choose a reason." Reasons: Found after counting again, Given without a record, Broken or expired, Not known.
+- Save works only after Compare, when each row that still differs has a reason. The first number typed is kept in the draft at the first Compare and cannot be changed after it.
+- New synced table stock_count_lines: document, product, batch, location, expected, first counted, counted, reason. One line for every row that was counted, also when it is right. Movements stay for differences only. An op from an older version without the new fields still works.
+- stock.count also for Admin, Accountant and Treasurer. They reach the page from Reports, Stock. If the person is Storekeeper and counts the main store, or is Pharmacist and counts the pharmacy, the record is marked "Counted by the person who keeps this stock".
+- "Count this week", at the top of Count stock, for each place: 10 products not counted in the last 7 days. Six by value moved in the last 30 days, or with a difference in the last 90 days, then four not counted for the longest time. One tested function.
+
+## 15. What left the store and what arrived
+
+- After a send-out to the pharmacy, stock moves at once, as now. The Pharmacy page shows "From the store, 3 products" with Open. The pharmacist presses All arrived, or types what arrived in a row.
+- New op stock.confirm_transfer for the Pharmacist, once for each send-out. A difference is written as new transfer movements that put the missing pieces back in the count of the main store, or take the extra ones from it. So a real loss is found at the next count there. Earlier movements do not change. Two confirmations from offline computers: the first on the server counts, the second is kept and flagged, and changes no stock.
+- The sender cannot confirm. If one person is alone in both roles, no confirmation is asked, and the send-out says "Sent and received by the same person".
+
+## 16. Who took it
+
+- Send out stock to a department asks "Who takes it?" / "Qui le prend ?", a name of at most 80 characters, needed. It offers the names used before for that department. New field on stock_documents. Ops from older versions without it are accepted.
+- Reports, Stock gets "Given to departments": a month, by department, product, quantity and person, beside the month before, with Excel.
+
+## 17. Losses
+
+- Remove from stock: Lost, Damaged and Other need a note. After saving, for Damaged and Expired: "Keep the boxes until someone has checked them."
+- The value of a loss uses the cost. When the cost is not known, it uses the selling price, marked "at selling price". The same for count differences, which now have no value.
+
+## 18. Stock checks
+
+- New section in Reports for Admin, Accountant and Treasurer: Stock checks / "Contrôles du stock", To check and Checked, with the count in Overview, Needs a look. A Viewer can read it.
+- It holds: each delivery, "Compare with the supplier's paper", with all its rows; corrected deliveries, with before and after; send-outs that differ, or that nobody confirmed for 24 hours; counts with a difference, one entry for each count; stock removed as lost, damaged or other; returns that could not be used again. Each shows who, when, what, quantity, value and reason.
+- Two buttons: It is right / "C'est exact", and Something is wrong / "Il y a un problème", which needs a remark. New op stock.check and new synced table stock_checks. It changes no stock. A second check of the same thing is a new row, and the newest counts.
+- Nobody checks their own work. The server refuses it. If a hospital has only one person who could check, the entry stays and says "Another person must check this."
+- Only work saved after this version is on the list. Old records do not appear.
+
+## 19. Everybody can see what happened
+
+- Now only the Storekeeper can open a product and its movements. In Reports, Stock, every product can be searched and opened by Viewer, Accountant, Treasurer and Admin, for reading only.
+- Product history gets the column "Left after", for the store and the pharmacy, a filter by kind and by person, the bill or delivery number, the reason, and Excel. No patient name. The headers "Date", "What" and "Who" in ProductStockView.tsx are fixed English words: put them in both language files.
+- When the day typed is more than one day before the day it was saved, show "Typed on 24/12/2026".
+- Activity log: say what and how many, not only a number of products. "Counted 12 products in the main store, 2 differ". "Removed 20 Amoxicillin 500 mg from the pharmacy, lost". For product.save, when the price changes: "Changed the price of Paracetamol 500 mg, 50 to 40 XAF".
+- Count differences in Reports, Stock can be opened for any month, not only this one.
+
+## 20. Two jobs in one hand
+
+- In Settings, Staff, when one person gets Storekeeper together with Pharmacist or Cashier, an info notice: "This person can receive, give out and count alone. Let another person do the counts." It never blocks.
+- An issue that a person caused themselves and marks as checked says "Checked by the same person".
+
+# PART D. FINISHING
+
+## 21. Sample hospital
+
+Add treasurer1, one closing of a night shift (payments from 19:00 to 06:30, closed at 07:00) that still waits, one received with a remark, and one pharmacy shift with a note. Also: one send-out where 2 boxes less arrived, one count with a difference, one delivery to check, one lost item, one supply given to the ward with a name, and three products with real check digits for their barcodes. Write a printable page docs/test-barcodes.html with an ordinary barcode for each of the three and one square code with batch and expiry.
+
+## 22. Tests, with a fixed clock
+
+For part A:
+- Payments at 22:00 and 02:00, closed at 07:00: one closing with both, the right period and counts, and each payment on its own date in the day report.
+- The same cashier closes twice in one day: the second has only the newer payments. The first may still wait.
+- A correction after the closing goes to the next closing, under Corrections of earlier closings.
+- Two cashiers on one computer: closing one leaves the other's money open.
+- In the browser: cashier1 closes on one computer; treasurer1 on another sees the report without a reload, receives the cash with a remark; cashier1 sees "Received" and the remark. The same with cashier1 offline, sent later.
+- The setting on Treasurer: accountant1 sees no Receive cash, treasurer1 and admin do. A confirmation made offline by accountant1 before the change is accepted.
+- In the database: treasurer allowed; cashier, pharmacist, storekeeper and viewer refused; own closing refused; another hospital refused; a difference without a reason refused.
+- A shift with only mobile money never waits.
+- The Day report equals Reports, Money, for the same day.
+- Pharmacist: the summary has only their own movements on that computer since the last shift, stock does not change, and another role is refused.
+
+For part B:
+- A fake camera in Chromium (its options for a fake video file) shows an ordinary barcode, then a square code: both give the same row as the USB scanner with the same code. A box held in view for 5 seconds gives one row, once.
+- Camera refused, and no camera: the text appears and search works. After the panel closes, every camera track has stopped.
+- Offline after first use, the camera still reads. No request goes to an outside address.
+- A phone for the store, after a full sync, has no patient, visit, bill or payment in its local database. The server test proves the same for the answer of pull_changes.
+- Receive stock at 360 x 740 from scan to saved delivery, with real key events for the typed boxes.
+
+For part C:
+- A count: nothing shows the expected number before Compare; the first number typed is kept; a right row leaves a line; 400 rows are saved; an op of the old form still works.
+- A send-out of 100 of which 80 arrive: store and pharmacy are right, also when some were already given to a patient before the confirmation. The sender is refused. Two offline confirmations change stock once.
+- stock.check: each role allowed or refused, own work refused, another hospital refused, stock unchanged, rows cannot be changed.
+- A Viewer opens a product history and sees "Left after" equal to the stock level at the end, and no patient name.
+- Change old tests only where they look for old words, moved lists or the count page before Compare. Say which ones.
+
+## At the end
+
+Run pnpm check, pnpm test:db and pnpm test:e2e once in full, then only what failed. Commit and push after each number. Open a pull request from next-build into fixes-before-trial, and do not merge it. Never commit secrets or real patient data. Report in a few lines: each number done or not, the test results, and anything you decided yourself.

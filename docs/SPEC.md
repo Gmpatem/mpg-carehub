@@ -74,6 +74,8 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `stock_documents` | kind (`delivery`, `transfer`, `count` or `opening`), date, supplier, supplier invoice, location, note. Stage 5 adds the kinds “given”, with an optional department, and “removed”, with a reason. |
 | `stock_movements` | product, batch, location (`store` or `pharmacy`), quantity (plus or minus), kind (`delivery`, `transfer`, `dispense`, `return`, `count` or `opening`), document, dispense. Stage 5 adds the kinds “given” and “removed”. |
 | `stock_requests` | asked by, asked at, lines (product, quantity in single pieces), note, status (`open`, `sent` or `closed`), closed by, closed at, reason, the stock document that answered it. A request never changes stock. |
+| `stock_count_lines` | document, product, batch, expected, first counted, counted, reason. Also for rows that are right. Never edited or deleted |
+| `stock_checks` | what was checked, result, remark, by, at. Never edited or deleted |
 | `stock_levels` | product, batch, location, quantity. Only the server changes it, in the same step as the movement. |
 | `dispenses` | visit, bill item, quantity, kind (`dispense` or `return`), given at, reason |
 
@@ -117,7 +119,10 @@ The server checks every action. Hiding a button is only for tidiness.
 | Dispense and take returns |  | Yes |  |  |  |  |
 | Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |  |
 | Ask the store for stock |  | Yes |  |  |  |  |
-| Receive, transfer, count and remove stock, and give supplies to departments |  |  | Yes |  |  |  |
+| Receive, transfer and remove stock, and give supplies to departments |  |  | Yes |  |  |  |
+| Count stock |  |  | Yes |  | Yes | Yes |
+| Confirm what arrived from the store |  | Yes |  |  |  |  |
+| Check stock work of another person |  |  |  |  | Yes | Yes |
 | Add a new product without a price while receiving a delivery |  |  | Yes |  |  |  |
 | Open reports and the activity log |  |  |  | Yes | Yes | Yes |
 | Resolve flagged issues |  |  |  |  | Yes |  |
@@ -136,7 +141,7 @@ The server checks every action. Hiding a button is only for tidiness.
 
 Access follows the person, never the computer. Any staff member can use any of the hospital’s computers and sees everything their roles allow. The computer’s department is only a name and a first screen.
 
-1. **What each computer keeps:** every computer holds all of the hospital’s synced data, so anyone can work on it offline. The activity log, error reports and login details of others are never copied to it. A stolen computer therefore holds patient data, so each one needs a Windows password.
+1. **What each computer keeps:** every computer holds all of the hospital’s synced data, so anyone can work on it offline. The one exception is a phone for the store, see Scanning with a camera. The activity log, error reports and login details of others are never copied to it. A stolen computer therefore holds patient data, so each one needs a Windows password.
 2. **First login on a computer:** username and password, with the internet. The person then chooses a 4-digit PIN for that computer.
 3. **Changing person:** press **Lock**, tap a name, type the PIN. It takes under 3 seconds and works offline. The lock screen lists only people who have logged in on that computer.
 4. **Unfinished work stays with its owner.** A bill draft or half-filled form is saved under that person’s name, and is there when they unlock. Nobody else sees it as their own.
@@ -204,9 +209,11 @@ Every button that changes something creates one action, called an op. The app ap
 | `stock.transfer` | Storekeeper | Moves stock from the store to the pharmacy, or back. It can name the request it answers, and then closes it |
 | `stock.request` | Pharmacist | Asks the store for products and quantities. Changes no stock |
 | `stock.close_request` | Pharmacist, Storekeeper | Closes a request that will not be sent, with a reason |
+| `stock.confirm_transfer` | Pharmacist | Confirms what arrived from the store. A difference goes back to the count of the main store |
+| `stock.check` | Accountant, Treasurer, Admin | Marks stock work of another person as right or wrong, with a remark. It changes no stock |
 | `stock.give` | Storekeeper | Gives supplies from the main store to a department. Built in Stage 5 |
 | `stock.remove` | Storekeeper | Takes expired, damaged or lost stock out, with a reason. Built in Stage 5 |
-| `stock.count` | Storekeeper | Corrects stock to the counted quantity. It sends the count that was shown and the count typed, and the server adds the difference, so work saved meanwhile on another computer is not lost. Needs the internet and no waiting ops. |
+| `stock.count` | Storekeeper, Accountant, Treasurer, Admin | Corrects stock to the counted quantity. It sends the count that was shown and the count typed, and the server adds the difference, so work saved meanwhile on another computer is not lost. Needs the internet and no waiting ops. |
 | `stock.opening` | Admin | Loads opening stock, typed by hand. A Storekeeper can also send it |
 | `barcode.link` | Pharmacist, Storekeeper, Admin | Links a barcode to a product and pack. Only an Admin can remove or move one |
 | `service.save`, `product.save`, `clinic.save` | Admin | Adds or edits prices, products and settings |
@@ -337,13 +344,28 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 - **Sent back to the supplier:** a reason in Remove from stock, with the supplier in the note. The Stock report shows it on its own line, not as a loss.
 - **A product that is not in the list:** the Storekeeper adds it from Receive stock, from the ready drug list or by name, with its smallest unit and pack, and the delivery goes on. It has no price until an Admin sets one. Until then it cannot go on an ordinary bill, but admitted and emergency patients can get it, with the price added later.
 - **Send out stock:** one button and one page for the next two actions. The first choice is where the stock goes: the pharmacy, a department, or back to the main store from the pharmacy. Nothing is chosen at first. If the main store shows less than the quantity typed, the app warns and the Storekeeper can continue, because the count may be wrong. The server saves it and flags it, as it does for the pharmacy.
-- **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, with no confirmation step.
+- **Send to pharmacy:** choose products and quantities. Pharmacy stock rises at once, so nothing waits. The pharmacist then confirms what arrived, see Stock control.
 - **Requests from the pharmacy:** the Stock page shows each open request with its products. Open fills Send out stock with them, and the Storekeeper can change the quantities before sending. Sending closes the request in the same step, also when less was sent. A request that cannot be met is closed with a reason, and the pharmacy sees it. Two computers answering the same request offline are both saved, because the goods have moved.
-- **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, with an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
-- **Count stock:** choose a location, type counted quantities, see the differences, then save with a note. A batch on the shelf that the app does not list can be added with its number and expiry. If a count changes elsewhere after it was typed, that row asks to count it again.
-- **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost, Sent back to the supplier or Other. Other needs a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.
+- **Give to department (Stage 5):** choose the department (Ward, Laboratory, Theatre, Emergency or Other), then products and quantities, the name of the person who takes them, and an optional note. It is for supplies the staff use up, such as gloves and syringes. Drugs for a patient still come from the pharmacy. The main store count falls at once, earliest expiry first, and nothing goes on a bill. The department does not become a stock place: the product page keeps the date, department, quantity and who gave it. A mistake is put right with Count stock.
+- **Count stock:** choose a location, type counted quantities in boxes and pieces, press Compare to see the differences, give each one a reason, then save. How it stays honest is under Stock control. A batch on the shelf that the app does not list can be added with its number and expiry. If a count changes elsewhere after it was typed, that row asks to count it again.
+- **Remove from stock (Stage 5):** opened from a batch on the product page. The Storekeeper types the quantity and chooses a reason: Expired, Damaged, Lost, Sent back to the supplier or Other. Lost, Damaged and Other need a short note. It works for the store and the pharmacy, and without internet. The count falls at once, and the loss shows in the Stock report. If the count is lower than the quantity typed, the app warns as in Send out stock, with its own last line from docs/DESIGN.md, and the Storekeeper can continue. A mistake is put right with Count stock.
 - **Unfinished delivery, send-out or count:** kept on that computer under the name of the person who started it, and never synced. Only that person sees the notice on the Stock page, with Open and Discard.
 - **First counts:** while a chosen drug still needs its first count, the Stock page says how many and opens Prices and stock.
+
+### Stock control
+
+Asked for by Malcom on December 26, 2026: fast work, no differences, no theft, and everyone can see what happened. Nothing here makes care or a delivery wait. Checks come after the work.
+
+1. **A count is not copied from the screen.** The count page does not show what the app expects. After Compare, only the rows that differ show it. The person counts those again and chooses a reason: found after counting again, given without a record, broken or expired, or not known. The first number typed is kept beside the last one.
+2. **Every count stays on record,** also when it is right: who, when, where, expected and counted. A count of up to 1,000 rows can be saved.
+3. **Another person can count.** An Admin, Accountant or Treasurer can count both places. The Storekeeper can count both too, because a small hospital may have one. A count by the person who keeps that stock says so: a Storekeeper in the main store, or someone who is also Pharmacist in the pharmacy.
+4. **A short count each week.** The Stock page offers 10 products for each place: those that moved the most value, those that differed before, and some not counted for the longest time.
+5. **From the store to the pharmacy.** Stock moves at once. The pharmacist then presses All arrived, or types what arrived for a product. The difference goes back to the count of the main store as its own entry, with both names. A send-out that nobody confirmed for 24 hours appears in Stock checks. The sender cannot confirm it. Someone who is alone in both roles needs no confirmation, and the record says so.
+6. **Stock checks.** One list in Reports for an Admin, Accountant or Treasurer: deliveries to compare with the supplier’s paper, corrected deliveries, send-outs that differ or were not confirmed, count differences, stock removed as lost, damaged or other, and returns that could not be used again. Each has who, when, how much and its value. They press It is right, or Something is wrong with a remark. A check changes no stock, is never edited, and nobody checks their own work.
+7. **Everyone who reads the reports can follow a product:** every movement of it, with the quantity left after it, the person and the bill or delivery number. No patient name is shown there. A day typed much later than it happened says so.
+8. **Losses have a value,** at cost, or at the selling price when the cost is not known, and the report says which.
+
+**What software cannot prevent:** an item handed out or sold without any record, two people who agree to hide something, a supplier and a storekeeper who agree on a wrong delivery, or a PIN given to someone else. A surprise count by another person, locked rooms and own PINs are the answer to these.
 
 ### Barcode scanner
 
@@ -357,6 +379,7 @@ A USB scanner works like a keyboard: plug it in and scan. The browser cannot tel
 | Dispense, emergency or admitted patient | Marks the drug, or adds it as a new row if it is not on the bill |
 | Receive stock | Picks the product and pack, then moves to quantity, batch and expiry. Scanning it again adds one pack to the same unsaved row. A square code with another batch makes a new row. |
 | Count stock | Jumps to the product’s row. It never changes the count. |
+| Send out stock | Adds the product. Scanning it again adds one of the same unit |
 | Stock list | Opens the product |
 | Cashier home | Offers to start a walk-in sale with that product |
 | Any other page or dialog | Does nothing, and says where scanning works |
@@ -390,6 +413,19 @@ The same page shows short steps as plain text for a scanner that does not work: 
 
 A scan shows its result within 100 milliseconds, offline too.
 
+### Scanning with a camera
+
+Asked for by Malcom on December 26, 2026, for stock work: Receive stock, Send out stock, Count stock and the first counts. A USB scanner, the camera and typing all fill the same rows and follow the same rules, and a person can mix them.
+
+1. **On a phone,** the person logs in as on a computer and opens the page. It is not linked to a computer. **Scan with camera** also works with a webcam on a computer.
+2. **One box at a time.** The camera reads, stops, and shows the product with the boxes to fill in. **Next** starts it again. A box that stays in front of the camera is therefore never counted twice.
+3. An ordinary barcode gives only the product, so batch and expiry are typed. A square code fills them in, and the person compares them with the box.
+4. Pictures are never saved or sent. The camera is off as soon as the page, the app or the screen is left.
+5. It works without internet after the first use. The app must be opened over https, or on the computer itself.
+6. If the camera is refused or missing, the page says how to allow it, and search and the USB scanner go on working.
+
+**A stock phone.** When a phone is set up as **Phone for the store**, it receives only stock data: products, batches, movements, deliveries, requests and staff names. It never receives patients, bills or payments, so a lost phone holds no patient data. It shows only the Stock pages, for a person whose roles allow them. It is the one exception to “every computer holds all data”.
+
 ### Reports
 
 All reports use the synced local data, state when it was last updated, and export to Excel.
@@ -404,6 +440,9 @@ All reports use the synced local data, state when it was last updated, and expor
 | Closings | Money not closed yet, for each person and computer, then every cash closing with its period and its difference, and whether its cash was received, by whom and how much |
 | To receive | For the accountant or treasurer, and an Admin: the shifts whose cash still waits, each with its shift report, and the report of each finished day. The day report makes itself, and nobody sends or closes it |
 | Stock | Stock value where cost is known, low, expiring, count differences, and stock removed this month for each reason, with its value where cost is known |
+| Stock checks | Stock work that waits for the look of another person, see Stock control |
+| Product history | Every movement of one product, with what was left after it |
+| Given to departments | For a month, by department, product and person who took it, beside the month before |
 | Activity log | Who did what and when, by date, person, patient, receipt or bill. Needs the internet. |
 | Issues | Flagged problems, which an Admin can mark as checked, or open again |
 
@@ -578,11 +617,11 @@ The test version is for one hospital in Cameroon. These choices are made now bec
 3. **One place for bill amounts.** Every total goes through one calculation, so tax or a legal discount can be added there later.
 4. **No code tests for a country, currency or business by name.** Phone numbers and addresses are not forced into a Cameroon format.
 
-**Later list, not to be built:** a Nurse role, scanning with a phone or tablet camera, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
+**Later list, not to be built:** a Nurse role, a label that shows when the last scan worked, a true connected or disconnected label for scanners set to a serial or non-keyboard USB mode that Chrome can open after someone allows it, filling in a delivery from a photo of a printed or handwritten receipt with a person confirming before it saves, Inventory as a separate product, a pharmacy-only or dentist version, tax, discounts required by law, receipts approved by a tax office, card and other mobile payments, more languages, switching modules from the app, and businesses outside Cameroon.
 
 **Two ideas for the later list from Malcom, December 25, 2026.** They wait for what the hospital says about scanners, and about phones or computers for nurses and doctors.
 
-1. **A phone as barcode scanner,** for the pharmacy and the store. A scanning page on the phone is linked once to one computer by a square code on its screen. The phone shows no patient data. Its scans are treated like those of a USB scanner, with the same rules. It needs the internet on both, so search by name stays the way to work without it.
+1. **A phone linked to a pharmacy computer as its scanner.** For stock, the camera is in the next build, see Scanning with a camera. This idea is only for the pharmacy’s own computer.
 2. **Doctors and nurses send items to the bill.** They pick drugs and services for a patient, with no diagnosis or notes. The list waits for the cashier to check before it goes on the bill, and the waiting never holds up care. It could use the Nurse role on the later list, and a Doctor role added the same way.
 
 ### To confirm with the hospital, do not build yet
