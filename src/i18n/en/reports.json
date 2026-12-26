@@ -413,6 +413,8 @@
       "dispensed_twice_body": "Two computers gave out the same bill line. Check what was handed to the patient and take back the extra if needed.",
       "overpaid_title": "Paid too much: {{subject}}",
       "overpaid_body": "Two computers took payments for the same bill. A Cashier compares the bill with the receipts and gives back the extra.",
+      "overpaid_phone_after_cash_body": "A mobile money payment arrived after the bill was already paid in another way. A Cashier compares the bill with the receipts and gives back the extra.",
+      "overpaid_phone_late_body": "A mobile money payment arrived after the request had timed out. A Cashier checks the bill and gives back the extra if needed.",
       "payment_changed_twice_title": "Payment changed twice: {{subject}}",
       "payment_changed_twice_body": "Two computers changed the same payment. A Cashier compares the bill with the receipts and corrects it.",
       "clock_wrong_title": "Clock was wrong: {{subject}}",

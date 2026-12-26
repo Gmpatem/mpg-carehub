@@ -413,6 +413,8 @@
       "dispensed_twice_body": "Deux ordinateurs ont délivré la même ligne. Vérifiez ce qui a été remis au patient et reprenez le surplus si besoin.",
       "overpaid_title": "Trop-perçu : {{subject}}",
       "overpaid_body": "Deux ordinateurs ont encaissé la même facture. Un caissier compare la facture aux reçus et rembourse le surplus.",
+      "overpaid_phone_after_cash_body": "Un paiement mobile money est arrivé après que la facture a déjà été payée autrement. Un caissier compare la facture aux reçus et rembourse le surplus.",
+      "overpaid_phone_late_body": "Un paiement mobile money est arrivé après l'expiration de la demande. Un caissier vérifie la facture et rembourse le surplus si besoin.",
       "payment_changed_twice_title": "Paiement modifié deux fois : {{subject}}",
       "payment_changed_twice_body": "Deux ordinateurs ont modifié le même paiement. Un caissier compare la facture aux reçus et le corrige.",
       "clock_wrong_title": "Horloge incorrecte : {{subject}}",

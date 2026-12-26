@@ -189,7 +189,15 @@ export function IssuesSection({
                   {t(`issues.kinds.${row.kind}_title`, { subject })}
                 </BodyText>
               )}
-              <HelpText>{t(`issues.kinds.${row.kind}_body`)}</HelpText>
+              <HelpText>
+                {row.kind === 'overpaid' &&
+                row.details?.cause === 'phone_late_after_timeout'
+                  ? t('issues.kinds.overpaid_phone_late_body')
+                  : row.kind === 'overpaid' &&
+                      row.details?.cause === 'phone_after_cash'
+                    ? t('issues.kinds.overpaid_phone_after_cash_body')
+                    : t(`issues.kinds.${row.kind}_body`)}
+              </HelpText>
               {row.resolved_at ? (
                 <HelpText>
                   {t('issues.checkedBy', {

@@ -50,6 +50,7 @@ import {
   useBillDetail,
   useCatalogSearchForBill,
   usePendingBillPatientInfo,
+  useVisitPaymentRequests,
   type CatalogBillItemOption,
   type PrintBillSnapshot,
 } from '@/db/cashier'
@@ -102,7 +103,11 @@ import {
   saveDraftAndRecordPaymentOp,
   setBillItemPriceOp,
 } from '@/sync/cashierOps'
-import { startMobileMoneyRequest } from '@/sync/mobileMoney'
+import {
+  checkMobileMoneyRequest,
+  startMobileMoneyRequest,
+  waitForVisitOpsSynced,
+} from '@/sync/mobileMoney'
 import { useSyncSnapshot } from '@/sync/receiver'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { getHospitalSyncEngine } from '@/sync/receiver'
@@ -243,6 +248,78 @@ export function BillView() {
     clinicId,
     visitId,
   )
+  const paymentRequests = useVisitPaymentRequests(normalizedCode, visitId)
+  const waitingRequest =
+    paymentRequests.find((r) => r.state === 'waiting') ?? null
+  const latestRequest = paymentRequests[0] ?? null
+  const [stoppedWaitingIds, setStoppedWaitingIds] = useState<string[]>([])
+  const [checkingReq, setCheckingReq] = useState(false)
+  const seenWaitingReqIdsRef = useRef<Set<string>>(new Set())
+  const autoOpenedPaidReqIdsRef = useRef<Set<string>>(new Set())
+  const requestSectionRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!waitingRequest) return
+    seenWaitingReqIdsRef.current.add(waitingRequest.id)
+  }, [waitingRequest])
+
+  // Load persisted "Stop waiting" muted ids for this computer
+  useEffect(() => {
+    if (!normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .device_settings.get('mm-stopped-waiting')
+      .then((rec) => {
+        if (!cancelled && Array.isArray(rec?.value)) {
+          setStoppedWaitingIds(rec.value.filter((x) => typeof x === 'string'))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedCode])
+
+  // When a waiting request turns paid while viewing this bill, open PaymentSavedDialog + receipt
+  useEffect(() => {
+    if (!detail?.payments) return
+    for (const req of paymentRequests) {
+      if (
+        req.state === 'paid' &&
+        req.payment_id &&
+        seenWaitingReqIdsRef.current.has(req.id) &&
+        !autoOpenedPaidReqIdsRef.current.has(req.id)
+      ) {
+        const pay = detail.payments.find((p) => p.id === req.payment_id)
+        if (pay) {
+          autoOpenedPaidReqIdsRef.current.add(req.id)
+          setSavedPayment(pay)
+        }
+      }
+    }
+  }, [paymentRequests, detail?.payments])
+
+  const handleStopWaiting = async (reqId: string) => {
+    const next = Array.from(new Set([...stoppedWaitingIds, reqId]))
+    setStoppedWaitingIds(next)
+    await getHospitalDb(normalizedCode).device_settings.put({
+      key: 'mm-stopped-waiting',
+      value: next,
+    })
+  }
+
+  const handleCheckRequestNow = async (reqId: string) => {
+    if (!staffId || checkingReq) return
+    setCheckingReq(true)
+    try {
+      await checkMobileMoneyRequest({
+        hospitalCode: normalizedCode,
+        staffId,
+        requestId: reqId,
+      })
+    } finally {
+      setCheckingReq(false)
+    }
+  }
   const bedData = useVisitBedStays(normalizedCode, visitId)
   const dayTick = useHospitalDayTick(timeZone)
   const openPaymentOnMount = Boolean(
@@ -1292,6 +1369,17 @@ export function BillView() {
                   })}
                 </HelpText>
               ) : null}
+              {row.provider || row.payment_request_id ? (
+                <div className="flex flex-col gap-0.5">
+                  <Status
+                    tone="info"
+                    label={t('cashier:bill.mobileMoney.confirmedByProvider')}
+                  />
+                  <HelpText>
+                    {t('cashier:bill.mobileMoney.providerRefundByHand')}
+                  </HelpText>
+                </div>
+              ) : null}
             </div>
           )
         },
@@ -1893,6 +1981,141 @@ export function BillView() {
             )}
           </SectionCard>
 
+          <div ref={requestSectionRef}>
+            {latestRequest ? (
+              (() => {
+                const isWaiting = latestRequest.state === 'waiting'
+                const isStopped = stoppedWaitingIds.includes(latestRequest.id)
+                const ageMs =
+                  Date.now() - Date.parse(latestRequest.asked_at)
+                const under5m = isWaiting && ageMs < 5 * 60 * 1000
+                const fmtReqAmt = formatMoney(
+                  latestRequest.amount,
+                  currency,
+                  lang,
+                  true,
+                )
+                const methodName = paymentMethodLabel(t, latestRequest.method)
+                if (isWaiting && isStopped) {
+                  return (
+                    <Notice
+                      tone="info"
+                      title={t('cashier:bill.mobileMoney.stoppedWaiting')}
+                      action={
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="other"
+                            size="sm"
+                            loading={checkingReq}
+                            onClick={() =>
+                              void handleCheckRequestNow(latestRequest.id)
+                            }
+                          >
+                            {t('cashier:bill.mobileMoney.checkAgain')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="other"
+                            size="sm"
+                            onClick={() => setTakePayOpen(true)}
+                          >
+                            {t('cashier:bill.mobileMoney.payAnotherWay')}
+                          </Button>
+                        </div>
+                      }
+                    />
+                  )
+                }
+                if (isWaiting) {
+                  return (
+                    <Notice
+                      tone="info"
+                      title={t('cashier:bill.mobileMoney.waitingTitle', {
+                        amount: fmtReqAmt,
+                      })}
+                      body={`${t('cashier:bill.mobileMoney.waitingBody')} (${methodName} · ${latestRequest.phone_masked})${under5m ? ` ${t('cashier:bill.mobileMoney.wait5mHint')}` : ''}`}
+                      action={
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="other"
+                            size="sm"
+                            loading={checkingReq}
+                            onClick={() =>
+                              void handleCheckRequestNow(latestRequest.id)
+                            }
+                          >
+                            {t('cashier:bill.mobileMoney.checkAgain')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="other"
+                            size="sm"
+                            onClick={() =>
+                              void handleStopWaiting(latestRequest.id)
+                            }
+                          >
+                            {t('cashier:bill.mobileMoney.stopWaiting')}
+                          </Button>
+                        </div>
+                      }
+                    />
+                  )
+                }
+                if (latestRequest.state === 'paid') {
+                  return (
+                    <Notice
+                      tone="ok"
+                      title={t('cashier:bill.mobileMoney.answerPaid', {
+                        amount: fmtReqAmt,
+                        method: methodName,
+                      })}
+                    />
+                  )
+                }
+                const reasonText =
+                  latestRequest.state === 'refused'
+                    ? t('cashier:bill.mobileMoney.answerRefused')
+                    : latestRequest.reason === 'not_enough_money'
+                      ? t('cashier:bill.mobileMoney.answerNotEnough')
+                      : latestRequest.reason === 'no_account'
+                        ? t('cashier:bill.mobileMoney.answerNoAccount')
+                        : latestRequest.state === 'no_answer'
+                          ? t('cashier:bill.mobileMoney.answerNoAnswer')
+                          : t('cashier:bill.mobileMoney.answerNotPossible')
+                return (
+                  <Notice
+                    tone="warn"
+                    title={reasonText}
+                    action={
+                      liveBalance > 0 ? (
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            type="button"
+                            variant="main"
+                            size="sm"
+                            onClick={() => setTakePayOpen(true)}
+                          >
+                            {t('cashier:bill.mobileMoney.tryAgain')}
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="other"
+                            size="sm"
+                            onClick={() => setTakePayOpen(true)}
+                          >
+                            {t('cashier:bill.mobileMoney.payAnotherWay')}
+                          </Button>
+                        </div>
+                      ) : undefined
+                    }
+                  />
+                )
+              })()
+            ) : null}
+          </div>
+
           <SectionCard title={t('cashier:bill.paymentsHeading')}>
             <DataTable
               columns={paymentColumns}
@@ -1914,6 +2137,11 @@ export function BillView() {
           isOnline={syncSnap.online}
           isSample={Boolean(clinic?.is_sample)}
           patientPhone={detail?.patient?.phone ?? null}
+          waitingRequest={waitingRequest}
+          onOpenWaitingRequest={() => {
+            setTakePayOpen(false)
+            requestSectionRef.current?.scrollIntoView({ behavior: 'smooth' })
+          }}
           amountDue={liveBalance}
           isWalkIn={isWalkIn}
           isEmergency={isEmergency}
@@ -1924,8 +2152,21 @@ export function BillView() {
             phone,
             confirmReplace,
           }) => {
+            const friendlyErr = (codeKey: string) =>
+              t(`cashier:bill.mobileMoney.errors.${codeKey}`, {
+                defaultValue: t('cashier:bill.mobileMoney.errors.request_failed'),
+              })
             const devId = outletCtx?.activeDeviceId ?? ''
-            if (!devId) return { ok: false, error: 'missing_device' }
+            if (!devId) return { ok: false, error: friendlyErr('missing_device') }
+
+            if (!visit || draftItems.length > 0) {
+              await saveDraftItemsOnly()
+            }
+            const synced = await waitForVisitOpsSynced(normalizedCode, visitId)
+            if (!synced.ok) {
+              return { ok: false, error: friendlyErr(synced.error) }
+            }
+
             const res = await startMobileMoneyRequest({
               id: crypto.randomUUID(),
               hospitalCode: normalizedCode,
@@ -1938,6 +2179,7 @@ export function BillView() {
               confirmReplace,
             })
             if (res.ok) {
+              seenWaitingReqIdsRef.current.add(res.request.id)
               setTakePayOpen(false)
               appFeedback.showToast({
                 message: t('cashier:bill.mobileMoney.waitingTitle', {
@@ -1946,7 +2188,7 @@ export function BillView() {
               })
               return { ok: true }
             }
-            return { ok: false, error: res.error }
+            return { ok: false, error: friendlyErr(res.error) }
           }}
           onSavePayment={async ({ amount, method, reference, takenAtIso }) => {
             await flushAndCancelPendingDraftWrites()

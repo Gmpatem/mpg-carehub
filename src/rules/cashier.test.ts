@@ -292,6 +292,21 @@ describe('cashier rules', () => {
     ).toBe(false)
   })
 
+  it('last-round 2h: provider-confirmed payments allow Refund but never Correct', () => {
+    const pay = {
+      id: 'pm-1',
+      kind: 'payment',
+      amount: 5000,
+      corrects_payment_id: null,
+      provider: 'test',
+      payment_request_id: 'req-1',
+    }
+    const elig = computePaymentRefundEligibility(pay, [pay])
+    expect(elig.canRefund).toBe(true)
+    expect(elig.canCorrect).toBe(false)
+    expect(elig.remainingRefundable).toBe(5000)
+  })
+
   it('Point 7: open corrections net cleanly instead of showing as Received + Refunds on Close the day', () => {
     // 5,000 cash corrected to 500 cash -> Received 500, Refunds 0, Expected 500
     const case500 = computeCashClosingPreview(

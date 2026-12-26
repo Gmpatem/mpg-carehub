@@ -333,6 +333,12 @@ export function CashierHomeView() {
               {row.totals.missing_prices > 0 ? (
                 <Status tone="warn" label={t('cashier:status.price_needed')} />
               ) : null}
+              {row.has_waiting_payment_request ? (
+                <Status
+                  tone="info"
+                  label={t('cashier:bill.mobileMoney.waitingBadge')}
+                />
+              ) : null}
               {row.has_rejected ? (
                 <Status tone="bad" label={t('cashier:status.not_saved')} />
               ) : row.has_pending ? (

@@ -51,6 +51,7 @@ import {
   useWaitingCashBadgeCount,
 } from '@/db/hospital'
 import { canReceiveCashForClinic } from '@/rules/permissions'
+import { startWaitingRequestsPoller } from '@/sync/mobileMoney'
 import { requestPersistentStorage } from '@/db/persistence'
 import type { ComputerConfig, LocalStaffAuthRecord } from '@/db/types'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
@@ -461,6 +462,32 @@ export function AppShell({
     unlockedStaff?.staff_id,
     authOverview?.knownPeople,
     resolvedHospital?.id,
+  ])
+
+  // Adaptive background polling for waiting mobile money requests on any cashier computer.
+  useEffect(() => {
+    if (
+      !validSyntax ||
+      initialUnlockedStaff ||
+      !unlockedStaff ||
+      !resolvedHospital?.id ||
+      !unlockedStaff.roles.includes('cashier') ||
+      (clinicRecord?.payment_request_methods?.length ?? 0) === 0
+    ) {
+      return
+    }
+    return startWaitingRequestsPoller({
+      hospitalCode: normalizedCode,
+      clinicId: resolvedHospital.id,
+      staffId: unlockedStaff.staff_id,
+    })
+  }, [
+    validSyntax,
+    initialUnlockedStaff,
+    unlockedStaff,
+    resolvedHospital?.id,
+    normalizedCode,
+    clinicRecord?.payment_request_methods,
   ])
 
   // Point 3: Lock this window immediately if the signed-in person is deactivated

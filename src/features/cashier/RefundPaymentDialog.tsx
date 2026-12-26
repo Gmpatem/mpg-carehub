@@ -95,6 +95,12 @@ export function RefundPaymentDialog({
           </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          {payment.provider || payment.payment_request_id ? (
+            <Notice
+              tone="warn"
+              title={t('cashier:bill.mobileMoney.providerRefundByHand')}
+            />
+          ) : null}
           {payment.closing_id !== null ? (
             <Notice tone="info" title={t('cashier:refund.closedDayNotice')} />
           ) : null}

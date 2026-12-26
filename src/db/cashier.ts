@@ -12,6 +12,7 @@ import type {
   DispenseRecord,
   PatientRecord,
   PaymentRecord,
+  PaymentRequestRecord,
   ProductBarcodeRecord,
   ProductRecord,
   ProductUnitRecord,
@@ -45,6 +46,7 @@ export interface CashierTodayBillRow {
   totals: VisitTotalsRecord
   has_pending: boolean
   has_rejected: boolean
+  has_waiting_payment_request?: boolean
 }
 
 export function useCashierTodayBills(
@@ -81,10 +83,16 @@ export function useCashierTodayBills(
     if (totalsList.length === 0) return []
 
     const visitIds = totalsList.map((t) => t.visit_id)
-    const [visitsRaw, marksRaw] = await Promise.all([
+    const [visitsRaw, marksRaw, waitingReqRows] = await Promise.all([
       db.visits.bulkGet(visitIds),
       db.pending_marks.where('record_id').anyOf(visitIds).toArray(),
+      db.payment_requests
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((r) => r.state === 'waiting')
+        .toArray(),
     ])
+    const waitingVisitIds = new Set(waitingReqRows.map((r) => r.visit_id))
     const visits = visitsRaw.filter((v): v is VisitRecord => Boolean(v))
     const visitById = new Map(visits.map((v) => [v.id, v]))
 
@@ -154,6 +162,7 @@ export function useCashierTodayBills(
         totals,
         has_pending: pendingVisitIds.has(visit.id),
         has_rejected: rejectedVisitIds.has(visit.id),
+        has_waiting_payment_request: waitingVisitIds.has(visit.id),
       })
     }
     return rows
@@ -1083,6 +1092,24 @@ export function useCashierRecentClosings(
     limit,
   ])
 
+  return rows ?? []
+}
+
+export function useVisitPaymentRequests(
+  code: string,
+  visitId: string,
+): PaymentRequestRecord[] {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(visitId)
+  const rows = useLiveQuery(async () => {
+    if (!valid) return []
+    const list = await getHospitalDb(normalized)
+      .payment_requests.where('visit_id')
+      .equals(visitId)
+      .toArray()
+    list.sort((a, b) => b.asked_at.localeCompare(a.asked_at))
+    return list
+  }, [normalized, valid, visitId])
   return rows ?? []
 }
 
