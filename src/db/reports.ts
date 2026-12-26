@@ -1382,3 +1382,105 @@ export function useToReceiveData(
 
   return { data: data ?? null, loading: data === undefined }
 }
+
+export interface DepartmentGiftReportRow {
+  id: string
+  department: string
+  productId: string
+  productName: string
+  quantity: number
+  prevQuantity: number
+  muchMore: boolean
+  people: string[]
+}
+
+export function useDepartmentGiftsReport(
+  hospitalCode: string,
+  clinicId: string,
+  monthKey: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  return useLiveQuery(async (): Promise<DepartmentGiftReportRow[]> => {
+    if (!code || !clinicId || !/^\d{4}-\d{2}$/.test(monthKey)) return []
+    const db = getHospitalDb(code)
+    const [year, month] = monthKey.split('-').map(Number)
+    const prevDate = new Date(Date.UTC(year, month - 2, 1))
+    const prevMonthKey = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}`
+    const [docs, movs, products] = await Promise.all([
+      db.stock_documents
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter(
+          (d) =>
+            d.kind === 'given' &&
+            (d.doc_date.startsWith(monthKey) ||
+              d.doc_date.startsWith(prevMonthKey)),
+        )
+        .toArray(),
+      db.stock_movements
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((m) => m.kind === 'given')
+        .toArray(),
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const docById = new Map(docs.map((d) => [d.id, d]))
+    const prodById = new Map(
+      products.map((p) => [
+        p.id,
+        [p.name, p.strength].filter(Boolean).join(' '),
+      ]),
+    )
+    const curAgg = new Map<
+      string,
+      {
+        department: string
+        productId: string
+        qty: number
+        people: Set<string>
+      }
+    >()
+    const prevAgg = new Map<string, number>()
+
+    for (const m of movs) {
+      if (!m.document_id) continue
+      const d = docById.get(m.document_id)
+      if (!d || !d.department) continue
+      const key = `${d.department}:${m.product_id}`
+      const qty = Math.abs(m.quantity)
+      if (d.doc_date.startsWith(monthKey)) {
+        const entry = curAgg.get(key) ?? {
+          department: d.department,
+          productId: m.product_id,
+          qty: 0,
+          people: new Set<string>(),
+        }
+        entry.qty += qty
+        if (d.taken_by?.trim()) entry.people.add(d.taken_by.trim())
+        curAgg.set(key, entry)
+      } else if (d.doc_date.startsWith(prevMonthKey)) {
+        prevAgg.set(key, (prevAgg.get(key) ?? 0) + qty)
+      }
+    }
+
+    return Array.from(curAgg.entries())
+      .map(([id, e]) => {
+        const prevQty = prevAgg.get(id) ?? 0
+        return {
+          id,
+          department: e.department,
+          productId: e.productId,
+          productName: prodById.get(e.productId) ?? e.productId,
+          quantity: e.qty,
+          prevQuantity: prevQty,
+          muchMore: prevQty > 0 && e.qty > prevQty * 1.5,
+          people: Array.from(e.people).sort((a, b) => a.localeCompare(b)),
+        }
+      })
+      .sort((a, b) => {
+        const byDept = a.department.localeCompare(b.department)
+        if (byDept !== 0) return byDept
+        return a.productName.localeCompare(b.productName)
+      })
+  }, [code, clinicId, monthKey])
+}

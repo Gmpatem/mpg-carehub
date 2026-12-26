@@ -125,6 +125,39 @@ export function SendOutStockView() {
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
 
   const [target, setTarget] = useState<SendOutTarget>('')
+  const [takenBy, setTakenBy] = useState('')
+  const [takenByError, setTakenByError] = useState('')
+  const [prevTakenByNames, setPrevTakenByNames] = useState<string[]>([])
+  useEffect(() => {
+    if (
+      !clinicId ||
+      !target ||
+      target === 'pharmacy' ||
+      target === 'to_store'
+    ) {
+      setPrevTakenByNames([])
+      return
+    }
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .stock_documents.where('clinic_id')
+      .equals(clinicId)
+      .and(
+        (d) =>
+          d.kind === 'given' && d.department === target && Boolean(d.taken_by),
+      )
+      .toArray()
+      .then((docs) => {
+        if (cancelled) return
+        const names = Array.from(
+          new Set(docs.map((d) => d.taken_by!.trim()).filter(Boolean)),
+        ).sort((a, b) => a.localeCompare(b))
+        setPrevTakenByNames(names)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedCode, clinicId, target])
   const cameraLabels = useCameraLabels()
   const [cameraOpen, setCameraOpen] = useState(false)
   const [cameraLineId, setCameraLineId] = useState<string | null>(null)
@@ -466,6 +499,7 @@ export function SendOutStockView() {
           payload: {
             document_id: docId,
             department: target as StockDepartment,
+            taken_by: takenBy.trim() || null,
             doc_date: docDate,
             note: note.trim() || null,
             lines: giveLines,
@@ -563,7 +597,39 @@ export function SendOutStockView() {
                 ]}
               />
               {target && target !== 'pharmacy' && target !== 'to_store' ? (
-                <HelpText>{t('inventory:sendOut.deptHint')}</HelpText>
+                <div className="flex flex-col gap-2">
+                  <HelpText>{t('inventory:sendOut.deptHint')}</HelpText>
+                  <div className="max-w-sm">
+                    <Field
+                      label={t('inventory:sendOut.takenByLabel')}
+                      maxLength={80}
+                      value={takenBy}
+                      error={takenByError || undefined}
+                      onChange={(val) => {
+                        setTakenBy(val)
+                        if (takenByError) setTakenByError('')
+                      }}
+                    />
+                    {prevTakenByNames.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {prevTakenByNames.slice(0, 6).map((name) => (
+                          <Button
+                            key={name}
+                            type="button"
+                            variant="other"
+                            size="sm"
+                            onClick={() => {
+                              setTakenBy(name)
+                              setTakenByError('')
+                            }}
+                          >
+                            {name}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
               ) : null}
             </div>
 
@@ -703,7 +769,14 @@ export function SendOutStockView() {
                   type="button"
                   variant="main"
                   size="lg"
-                  disabled={submitting || !target || lines.length === 0}
+                  disabled={
+                    submitting ||
+                    !target ||
+                    lines.length === 0 ||
+                    (target !== 'pharmacy' &&
+                      target !== 'to_store' &&
+                      !takenBy.trim())
+                  }
                   onClick={handleConfirm}
                 >
                   {confirmLabel}

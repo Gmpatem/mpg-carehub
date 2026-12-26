@@ -158,6 +158,8 @@
       "to_store": "Retour au magasin"
     },
     "deptHint": "Pour le matériel utilisé par le personnel. Les médicaments d'un patient viennent de la pharmacie.",
+    "takenByLabel": "Qui le prend ?",
+    "takenByRequired": "Saisissez le nom de la personne qui prend le stock.",
     "chooseFirst": "Choisissez pour qui.",
     "addProductLabel": "Ajouter un produit",
     "addProductPlaceholder": "Tapez un nom ou scannez une boîte",

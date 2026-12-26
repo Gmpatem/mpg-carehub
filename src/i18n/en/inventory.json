@@ -158,6 +158,8 @@
       "to_store": "Back to main store"
     },
     "deptHint": "For supplies the staff use up. Drugs for a patient come from the pharmacy.",
+    "takenByLabel": "Who takes it?",
+    "takenByRequired": "Enter who takes these items.",
     "chooseFirst": "Choose where it goes.",
     "addProductLabel": "Add a product",
     "addProductPlaceholder": "Type a name or scan a box",

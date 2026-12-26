@@ -545,6 +545,7 @@ export async function recordStockGiveOp(
           supplier_invoice: null,
           location: 'store',
           department: input.payload.department,
+          taken_by: input.payload.taken_by ?? null,
           reason: null,
           note: input.payload.note ?? null,
           created_by: maker.staffId,

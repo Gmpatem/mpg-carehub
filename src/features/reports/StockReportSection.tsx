@@ -8,11 +8,12 @@ import { Money } from '@/components/shared/Money'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText } from '@/components/shared/Text'
-import { useStockReportData } from '@/db/reports'
+import { useDepartmentGiftsReport, useStockReportData } from '@/db/reports'
 import type { ClinicRecord } from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import type { ExcelSheetSpec } from '@/lib/exportExcel'
 import { formatDate, formatInteger } from '@/lib/format'
+import { Field } from '@/components/shared/Field'
 import type {
   StockReportCountDiffRow,
   StockReportProductRow,
@@ -45,11 +46,17 @@ export function StockReportSection({
       ? rawFilter
       : 'all'
   const [filter, setFilter] = useState<StockFilter>(initialFilter)
+  const [giftsMonth, setGiftsMonth] = useState(todayDateKey.slice(0, 7))
 
   const { data, loading } = useStockReportData(
     hospitalCode,
     clinic,
     todayDateKey,
+  )
+  const giftsRows = useDepartmentGiftsReport(
+    hospitalCode,
+    clinic.id,
+    giftsMonth,
   )
   const currency = clinic.currency
   const timeZone = clinic.time_zone
@@ -124,9 +131,31 @@ export function StockReportSection({
             ],
           ],
         },
+        {
+          sheetName: t('stock.giftsHeading'),
+          title: t('stock.giftsHeading'),
+          periodLabel: giftsMonth,
+          hospitalName: clinic.name,
+          columns: [
+            { header: t('stock.giftsColDept'), width: 18 },
+            { header: t('stock.giftsColProduct'), width: 28 },
+            { header: t('stock.giftsColQty'), width: 18 },
+            { header: t('stock.giftsColPrev'), width: 14, format: '#,##0' },
+            { header: t('stock.giftsColPerson'), width: 24 },
+          ],
+          rows: (giftsRows ?? []).map((r) => [
+            r.department,
+            r.productName,
+            r.muchMore
+              ? `${r.quantity} (${t('stock.giftsMuchMore')})`
+              : r.quantity,
+            r.prevQuantity,
+            r.people.join(', '),
+          ]),
+        },
       ],
     }
-  }, [data, clinic.name, t, todayDateKey])
+  }, [data, clinic.name, t, todayDateKey, giftsMonth, giftsRows])
 
   useEffect(() => {
     setExportSpec(exportSpec)
@@ -393,6 +422,72 @@ export function StockReportSection({
           </SectionCard>
         </div>
       </div>
+
+      <SectionCard title={t('stock.giftsHeading')}>
+        <div className="flex flex-col gap-3">
+          <div className="max-w-xs">
+            <Field
+              label={t('stock.giftsMonth')}
+              type="text"
+              maxLength={7}
+              value={giftsMonth}
+              onChange={setGiftsMonth}
+            />
+          </div>
+          {!giftsRows || giftsRows.length === 0 ? (
+            <HelpText>{t('stock.giftsEmpty')}</HelpText>
+          ) : (
+            <DataTable
+              mobileCards
+              rows={giftsRows}
+              columns={[
+                {
+                  key: 'department',
+                  header: t('stock.giftsColDept'),
+                  render: (r) => r.department,
+                },
+                {
+                  key: 'product',
+                  header: t('stock.giftsColProduct'),
+                  render: (r) => (
+                    <BodyText weight="semibold">{r.productName}</BodyText>
+                  ),
+                },
+                {
+                  key: 'qty',
+                  header: t('stock.giftsColQty'),
+                  align: 'right',
+                  render: (r) => (
+                    <div className="flex items-center justify-end gap-2">
+                      <BodyText numeric>
+                        {formatInteger(r.quantity, lang)}
+                      </BodyText>
+                      {r.muchMore ? (
+                        <Status tone="warn" label={t('stock.giftsMuchMore')} />
+                      ) : null}
+                    </div>
+                  ),
+                },
+                {
+                  key: 'prev',
+                  header: t('stock.giftsColPrev'),
+                  align: 'right',
+                  render: (r) => (
+                    <BodyText numeric>
+                      {formatInteger(r.prevQuantity, lang)}
+                    </BodyText>
+                  ),
+                },
+                {
+                  key: 'person',
+                  header: t('stock.giftsColPerson'),
+                  render: (r) => r.people.join(', ') || '—',
+                },
+              ]}
+            />
+          )}
+        </div>
+      </SectionCard>
     </div>
   )
 }
