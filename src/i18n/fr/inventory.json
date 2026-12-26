@@ -142,7 +142,8 @@
     "rowHint": "Deux lots d'un produit font deux lignes. Le coût correspond à l'unité choisie.",
     "save": "Enregistrer la livraison",
     "backToStock": "Retour au stock",
-    "savedToast": "Livraison enregistrée. {{count}} produits.",
+    "savedToast_one": "Livraison enregistrée. {{count}} produit.",
+    "savedToast_other": "Livraison enregistrée. {{count}} produits.",
     "modeLabel": "Comment ajouter des produits",
     "modeScan": "Scanner les boîtes",
     "modeType": "Saisir à la main",
@@ -191,9 +192,12 @@
     "confirmDept": "Donner au service",
     "confirmBack": "Renvoyer",
     "backToStock": "Retour au stock",
-    "sentPharmacyToast": "Envoyé à la pharmacie. {{count}} produits.",
-    "givenDeptToast": "Donné : {{department}}. {{count}} produits.",
-    "sentBackToast": "Renvoyé au magasin principal. {{count}} produits."
+    "sentPharmacyToast_one": "Envoyé à la pharmacie. {{count}} produit.",
+    "sentPharmacyToast_other": "Envoyé à la pharmacie. {{count}} produits.",
+    "givenDeptToast_one": "Donné : {{department}}. {{count}} produit.",
+    "givenDeptToast_other": "Donné : {{department}}. {{count}} produits.",
+    "sentBackToast_one": "Renvoyé au magasin principal. {{count}} produit.",
+    "sentBackToast_other": "Renvoyé au magasin principal. {{count}} produits."
   },
   "count": {
     "title": "Compter le stock",
@@ -227,7 +231,8 @@
     "noteOptional": "Remarque (facultatif)",
     "save": "Enregistrer le comptage",
     "backToStock": "Retour au stock",
-    "savedToast": "Comptage enregistré. {{count}} écarts.",
+    "savedToast_one": "Comptage enregistré. {{count}} écart.",
+    "savedToast_other": "Comptage enregistré. {{count}} écarts.",
     "offlineNotice": "Connectez-vous à internet sans modifications en attente pour enregistrer un comptage."
   },
   "prices": {

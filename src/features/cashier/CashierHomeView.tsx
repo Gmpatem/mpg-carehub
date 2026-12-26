@@ -213,7 +213,7 @@ export function CashierHomeView() {
           name: `${r.visit.visit_number} — ${name}`,
           meta: formatDate(r.visit.opened_at, lang, timeZone),
           trailing: r.totals
-            ? formatMoney(r.totals.balance, currency, lang)
+            ? formatMoney(r.totals.total, currency, lang)
             : undefined,
         })
       }
@@ -511,7 +511,7 @@ export function CashierHomeView() {
             placeholder={t('cashier:searchPlaceholder')}
             value={query}
             onChange={setQuery}
-            results={searchBoxResults}
+            results={/^V-?\d/i.test(query.trim()) ? [] : searchBoxResults}
             onSelect={handleSearchSelect}
             emptyText={t('cashier:noSearchMatches', { query })}
             autoFocus

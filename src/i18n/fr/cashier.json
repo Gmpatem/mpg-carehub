@@ -360,6 +360,8 @@
     "paid": "Payé",
     "balance": "Solde",
     "credit": "Avoir à rendre",
+    "leftFromDeposit": "Reste de la caution",
+    "dateRange": "{{start}} au {{end}}",
     "countedCash": "Espèces comptées",
     "expectedCash": "Espèces attendues",
     "difference": "Écart",

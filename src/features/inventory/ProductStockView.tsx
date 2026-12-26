@@ -31,6 +31,7 @@ import { formatDate, formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
+  formatBoxesAndPieces,
   formatExpiryMonthYear,
   type StockLocation,
   type StockRemovalReason,
@@ -108,6 +109,19 @@ export function ProductStockView() {
     (s, b) => s + b.pharmacyQty,
     0,
   )
+  const packUnit = useMemo(() => {
+    const units = detail?.units ?? []
+    const multi = units.filter((u) => u.size > 1)
+    if (multi.length === 0) return null
+    return multi[multi.length - 1]
+  }, [detail?.units])
+  const formatStockQty = (qty: number) =>
+    packUnit && packUnit.size > 1
+      ? formatBoxesAndPieces(qty, packUnit.size, {
+          box: t('inventory:units.box'),
+          boxes: t('inventory:units.boxes'),
+        })
+      : formatInteger(qty, lang)
 
   const batchColumns = useMemo<
     readonly DataTableColumn<ProductBatchRow & { id: string }>[]
@@ -155,7 +169,7 @@ export function ProductStockView() {
         header: t('inventory:product.store'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.storeQty, lang)}</BodyText>
+          <BodyText numeric>{formatStockQty(row.storeQty)}</BodyText>
         ),
       },
       {
@@ -163,7 +177,7 @@ export function ProductStockView() {
         header: t('inventory:product.pharmacy'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.pharmacyQty, lang)}</BodyText>
+          <BodyText numeric>{formatStockQty(row.pharmacyQty)}</BodyText>
         ),
       },
       {
@@ -520,11 +534,11 @@ export function ProductStockView() {
             facts={[
               {
                 label: t('inventory:product.store'),
-                value: formatInteger(totalStore, lang),
+                value: formatStockQty(totalStore),
               },
               {
                 label: t('inventory:product.pharmacy'),
-                value: formatInteger(totalPharmacy, lang),
+                value: formatStockQty(totalPharmacy),
               },
               {
                 label: t('inventory:product.lowBelow'),

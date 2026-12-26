@@ -207,7 +207,20 @@ export function IssuesSection({
                   : row.kind === 'overpaid' &&
                       row.details?.cause === 'phone_after_cash'
                     ? t('issues.kinds.overpaid_phone_after_cash_body')
-                    : t(`issues.kinds.${row.kind}_body`)}
+                    : row.kind === 'stock_below_zero' &&
+                        data?.stockBelowZeroDetailById.has(row.id)
+                      ? (() => {
+                          const d = data.stockBelowZeroDetailById.get(row.id)!
+                          return t(
+                            'issues.kinds.stock_below_zero_detail_body',
+                            {
+                              given: d.given,
+                              had: d.had,
+                              now: d.now,
+                            },
+                          )
+                        })()
+                      : t(`issues.kinds.${row.kind}_body`)}
               </HelpText>
               {row.resolved_at ? (
                 <HelpText>

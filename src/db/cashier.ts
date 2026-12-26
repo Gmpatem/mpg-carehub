@@ -341,6 +341,38 @@ export function useCashierSearch(
     for (const t of rTotalsRaw) {
       if (t) rTotalsMap.set(t.visit_id, t)
     }
+    const missingTotalVisitIds = pVisitIds.filter((id) => !rTotalsMap.has(id))
+    if (missingTotalVisitIds.length > 0) {
+      const [mItems, mPays] = await Promise.all([
+        db.bill_items.where('visit_id').anyOf(missingTotalVisitIds).toArray(),
+        db.payments.where('visit_id').anyOf(missingTotalVisitIds).toArray(),
+      ])
+      const itemsByV = new Map<string, BillItemRecord[]>()
+      const paysByV = new Map<string, PaymentRecord[]>()
+      for (const it of mItems) {
+        const list = itemsByV.get(it.visit_id) ?? []
+        list.push(it)
+        itemsByV.set(it.visit_id, list)
+      }
+      for (const p of mPays) {
+        const list = paysByV.get(p.visit_id) ?? []
+        list.push(p)
+        paysByV.set(p.visit_id, list)
+      }
+      for (const id of missingTotalVisitIds) {
+        const v = rVisitMap.get(id)
+        if (!v) continue
+        rTotalsMap.set(id, {
+          ...computeVisitSummaryRecord(
+            v,
+            itemsByV.get(id) ?? [],
+            paysByV.get(id) ?? [],
+          ),
+          clinic_id: v.clinic_id,
+          patient_id: v.patient_id,
+        })
+      }
+    }
 
     const patients: CashierSearchPatientHit[] = patientRows.map((patient) => {
       const visitsForPt = ptVisits
@@ -432,14 +464,15 @@ export async function readBillSnapshotForPrint(
   const visit = await db.visits.get(visitId)
   if (!visit) return null
   const isCurrentlyAdmitted = Boolean(visit.admitted_at && !visit.discharged_at)
+  const hasAdmission = Boolean(visit.admitted_at)
   const [patient, billItems, payments, cachedTotals, clinic, bedStays] =
     await Promise.all([
       visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
       db.bill_items.where('visit_id').equals(visitId).toArray(),
       db.payments.where('visit_id').equals(visitId).toArray(),
       db.visit_totals.get(visitId),
-      isCurrentlyAdmitted ? db.clinics.get(visit.clinic_id) : undefined,
-      isCurrentlyAdmitted
+      hasAdmission ? db.clinics.get(visit.clinic_id) : undefined,
+      hasAdmission
         ? db.bed_stays.where('visit_id').equals(visitId).toArray()
         : Promise.resolve([]),
     ])
@@ -448,7 +481,7 @@ export async function readBillSnapshotForPrint(
 
   let roomLines: RoomChargeLine[] = []
   let roomSoFarTotal = 0
-  if (isCurrentlyAdmitted && visit.admitted_at && bedStays.length > 0) {
+  if (hasAdmission && visit.admitted_at && bedStays.length > 0) {
     const roomServiceIds = Array.from(
       new Set(bedStays.map((s) => s.room_service_id)),
     )
@@ -460,7 +493,9 @@ export async function readBillSnapshotForPrint(
     }
     const charges = computeRoomCharges({
       admittedAt: visit.admitted_at,
-      leavingAt: new Date().toISOString(),
+      leavingAt: isCurrentlyAdmitted
+        ? new Date().toISOString()
+        : (visit.discharged_at ?? new Date().toISOString()),
       rule: (visit.room_charge_rule ??
         clinic?.room_charge_rule ??
         'per_night') as RoomChargeRule,
@@ -471,7 +506,9 @@ export async function readBillSnapshotForPrint(
       })),
     })
     roomLines = charges.lines
-    roomSoFarTotal = charges.totalAmount
+    if (isCurrentlyAdmitted) {
+      roomSoFarTotal = charges.totalAmount
+    }
   }
 
   const baseTotals: VisitTotalsRecord = cachedTotals ?? {

@@ -14,11 +14,24 @@ export interface PaperBillLine {
   id: string
   name: string
   unitLabel: string
+  unitSize?: number
   quantity: number
   unitPrice: number | null
   amount: number | null
   cancelled?: boolean
   isRoom?: boolean
+  isProduct?: boolean
+}
+
+function formatPaperUnitSuffix(line: PaperBillLine): string {
+  if (line.isRoom || !line.isProduct) return ''
+  const unit = line.unitLabel.trim()
+  const size = line.unitSize ?? 1
+  if (size > 1) {
+    return /\d/.test(unit) ? ` (${unit})` : ` (${unit} ${size})`
+  }
+  if (!unit || /^(piece|pièce|unit|unité)$/i.test(unit)) return ''
+  return ` (${unit})`
 }
 
 export interface ReceiptPaperProps {
@@ -231,6 +244,7 @@ export function ReceiptPaper({
                 <tr key={line.id}>
                   <td>
                     {line.name}
+                    {formatPaperUnitSuffix(line)}
                     {!line.isRoom && line.quantity > 1
                       ? ` × ${line.quantity}`
                       : ''}
@@ -292,7 +306,11 @@ export function ReceiptPaper({
               {typeof balance === 'number' ? (
                 <div className="paper-receipt-total">
                   <span>
-                    {balance < 0 ? t('paper.credit') : t('paper.balance')}
+                    {balance < 0
+                      ? notFinalNote
+                        ? t('paper.leftFromDeposit')
+                        : t('paper.credit')
+                      : t('paper.balance')}
                   </span>
                   <span>
                     {formatMoney(Math.abs(balance), currency, lang, true)}
@@ -345,7 +363,11 @@ export function ReceiptPaper({
           {typeof balance === 'number' ? (
             <div className="paper-receipt-total">
               <span>
-                {balance < 0 ? t('paper.credit') : t('paper.balance')}
+                {balance < 0
+                  ? notFinalNote
+                    ? t('paper.leftFromDeposit')
+                    : t('paper.credit')
+                  : t('paper.balance')}
               </span>
               <span>{fmt(Math.abs(balance))}</span>
             </div>

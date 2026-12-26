@@ -286,12 +286,21 @@ export function StockListView() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="other"
+            variant="main"
             onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/deliveries'))
+              navigate(hospitalPath(normalizedCode, 'stock/receive'))
             }
           >
-            {t('inventory:deliveries.button')}
+            {t('inventory:receiveStock')}
+          </Button>
+          <Button
+            type="button"
+            variant="other"
+            onClick={() =>
+              navigate(hospitalPath(normalizedCode, 'stock/send-out'))
+            }
+          >
+            {t('inventory:sendOutStock')}
           </Button>
           <Button
             type="button"
@@ -306,19 +315,10 @@ export function StockListView() {
             type="button"
             variant="other"
             onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/send-out'))
+              navigate(hospitalPath(normalizedCode, 'stock/deliveries'))
             }
           >
-            {t('inventory:sendOutStock')}
-          </Button>
-          <Button
-            type="button"
-            variant="main"
-            onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/receive'))
-            }
-          >
-            {t('inventory:receiveStock')}
+            {t('inventory:deliveries.button')}
           </Button>
         </div>
       }

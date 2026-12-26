@@ -360,6 +360,8 @@
     "paid": "Paid",
     "balance": "Balance",
     "credit": "Credit to give back",
+    "leftFromDeposit": "Left from the deposit",
+    "dateRange": "{{start}} to {{end}}",
     "countedCash": "Counted cash",
     "expectedCash": "Expected cash",
     "difference": "Difference",

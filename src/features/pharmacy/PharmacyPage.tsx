@@ -8,7 +8,7 @@ import { PharmacyWaitingView } from '@/features/pharmacy/PharmacyWaitingView'
 import { useI18nNamespaces } from '@/i18n'
 
 export function PharmacyPage() {
-  const i18nReady = useI18nNamespaces(['pharmacy'])
+  const i18nReady = useI18nNamespaces(['pharmacy', 'cashier'])
   if (!i18nReady) {
     return <LoadingRows rows={6} />
   }

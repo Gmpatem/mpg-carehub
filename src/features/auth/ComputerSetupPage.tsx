@@ -98,6 +98,7 @@ export function ComputerSetupPage({
   )
   const displayName = nameEditedManually ? manualName : suggestedName
 
+  const isPhone = deviceKind === 'store_phone'
   const saveComputerNow = async (
     trimmedLabel: string,
   ): Promise<ComputerConfig | null> => {
@@ -128,7 +129,9 @@ export function ComputerSetupPage({
   const validateName = (): string | null => {
     const trimmed = displayName.trim()
     if (!trimmed) {
-      setNameError(t('auth:computerNameRequired'))
+      setNameError(
+        t(isPhone ? 'auth:phoneNameRequired' : 'auth:computerNameRequired'),
+      )
       nameInputRef.current?.focus()
       return null
     }
@@ -195,7 +198,7 @@ export function ComputerSetupPage({
   return (
     <CenteredCard
       width="dialog"
-      title={t('auth:setupComputerTitle')}
+      title={t(isPhone ? 'auth:setupPhoneTitle' : 'auth:setupComputerTitle')}
       footer={BRAND.productName}
     >
       <HelpText>{t('auth:setupComputerSubtitle')}</HelpText>
@@ -203,7 +206,11 @@ export function ComputerSetupPage({
       <form className="flex flex-col gap-4" onSubmit={handleFormSubmit}>
         <Choice
           columns={2}
-          ariaLabel={t('auth:setupDepartmentsAria')}
+          ariaLabel={t(
+            isPhone
+              ? 'auth:setupPhoneDepartmentsAria'
+              : 'auth:setupDepartmentsAria',
+          )}
           value={deviceKind === 'store_phone' ? 'store_phone' : department}
           onChange={(nextChoice) => {
             if (nextChoice === 'store_phone') {
@@ -233,7 +240,7 @@ export function ComputerSetupPage({
 
         <Field
           inputRef={nameInputRef}
-          label={t('auth:computerNameLabel')}
+          label={t(isPhone ? 'auth:phoneNameLabel' : 'auth:computerNameLabel')}
           value={displayName}
           error={nameError}
           onChange={(nextValue) => {
@@ -246,7 +253,12 @@ export function ComputerSetupPage({
         />
 
         {saveError ? (
-          <Notice tone="bad" title={t('auth:computerSaveError')} />
+          <Notice
+            tone="bad"
+            title={t(
+              isPhone ? 'auth:phoneSaveError' : 'auth:computerSaveError',
+            )}
+          />
         ) : null}
 
         {effectiveMode === 'installed' ? (

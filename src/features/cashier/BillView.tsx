@@ -89,7 +89,7 @@ import {
   computeRoomCharges,
   type RoomChargeRule,
 } from '@/rules/admission'
-import { computePaymentRefundEligibility } from '@/rules/cashier'
+import { computePaymentRefundEligibility, isUnpaidWalkIn } from '@/rules/cashier'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
 import { computeLeftToDispense, resolveUnitSellingPrice } from '@/rules/stock'
@@ -506,6 +506,63 @@ export function BillView() {
     // dayTick triggers automatic refresh at hospital midnight
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmitted, visit?.admitted_at, bedData, roomRule, timeZone, dayTick])
+  const dischargedRoomCharges = useMemo(() => {
+    if (!isDischarged || !visit?.admitted_at || !visit?.discharged_at || !bedData) {
+      return null
+    }
+    return computeRoomCharges({
+      admittedAt: visit.admitted_at,
+      leavingAt: visit.discharged_at,
+      rule: roomRule,
+      timeZone,
+      bedStays: bedData.stays.map((s) => ({
+        ...s,
+        room_name: bedData.roomNames.get(s.room_service_id) ?? '',
+      })),
+    })
+  }, [isDischarged, visit?.admitted_at, visit?.discharged_at, bedData, roomRule, timeZone])
+  const formatSavedRoomItemName = useCallback(
+    (
+      item: BillItemRecord,
+      lines: readonly {
+        room_service_id: string
+        bed_label: string
+        room_name: string
+        unit_name: string
+        quantity: number
+        started_at: string
+        ended_at: string | null
+      }[],
+    ): string => {
+      if (item.kind !== 'room' || lines.length === 0) return item.name
+      const match =
+        lines.find(
+          (l) =>
+            l.room_service_id === item.service_id &&
+            l.quantity === item.quantity &&
+            [l.room_name, l.bed_label].filter(Boolean).join(', ') === item.name,
+        ) ??
+        lines.find(
+          (l) =>
+            l.room_service_id === item.service_id &&
+            l.quantity === item.quantity,
+        ) ??
+        lines.find((l) => l.room_service_id === item.service_id)
+      if (!match) return item.name
+      const unitLabel =
+        match.unit_name === 'night'
+          ? t('cashier:bill.nights', { count: item.quantity })
+          : t('cashier:bill.days', { count: item.quantity })
+      const startStr = formatDate(match.started_at, lang, timeZone)
+      const endStr = formatDate(
+        match.ended_at ?? item.given_at ?? new Date().toISOString(),
+        lang,
+        timeZone,
+      )
+      return `${item.name} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`
+    },
+    [t, lang, timeZone],
+  )
   const pendingPatientInfo = usePendingBillPatientInfo(
     normalizedCode,
     clinicId,
@@ -919,7 +976,10 @@ export function BillView() {
         id: it.id,
         isDraft: false,
         kind: it.kind,
-        name: it.name,
+        name:
+          it.kind === 'room'
+            ? formatSavedRoomItemName(it, dischargedRoomCharges?.lines ?? [])
+            : it.name,
         unitName: it.unit_name,
         unitSize: it.unit_size,
         quantity: it.quantity,
@@ -986,7 +1046,7 @@ export function BillView() {
           id: `room-live-${line.bed_stay_id}`,
           isDraft: false,
           kind: 'room',
-          name: `${roomLabel} — ${unitLabel} (${startStr} – ${endStr})`,
+          name: `${roomLabel} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`,
           unitName: line.unit_name,
           unitSize: 1,
           quantity: line.quantity,
@@ -1013,6 +1073,11 @@ export function BillView() {
     isDischarged,
     admittedViewMode,
     liveRoomCharges,
+    dischargedRoomCharges,
+    formatSavedRoomItemName,
+    t,
+    lang,
+    timeZone,
   ])
 
   const existingDrugNames = useMemo(() => {
@@ -1752,13 +1817,25 @@ export function BillView() {
             }
             status={
               hasAnyBillItems || paidTotal > 0
-                ? {
-                    tone:
-                      effectiveBillStatus === 'price_needed'
-                        ? 'warn'
-                        : billStatusTone(liveStatus),
-                    label: t(`cashier:status.${effectiveBillStatus}`),
-                  }
+                ? visit && isUnpaidWalkIn(visit, paidTotal)
+                  ? {
+                      tone: 'warn',
+                      label: t('cashier:status.waitingForPayment'),
+                    }
+                  : effectivePendingVisit?.is_walk_in &&
+                      paidTotal === 0 &&
+                      liveBalance > 0
+                    ? {
+                        tone: 'warn',
+                        label: t('cashier:status.waitingForPayment'),
+                      }
+                    : {
+                        tone:
+                          effectiveBillStatus === 'price_needed'
+                            ? 'warn'
+                            : billStatusTone(liveStatus),
+                        label: t(`cashier:status.${effectiveBillStatus}`),
+                      }
                 : {
                     tone: 'info',
                     label: t('cashier:status.no_items'),
@@ -2566,41 +2643,50 @@ export function BillView() {
               const origPay = pay.corrects_payment_id
                 ? snap.payments.find((p) => p.id === pay.corrects_payment_id)
                 : null
-              const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
-                (line) => {
-                  const unitLabel =
-                    line.unit_name === 'night'
-                      ? t('cashier:bill.nights', { count: line.quantity })
-                      : t('cashier:bill.days', { count: line.quantity })
-                  const startStr = formatDate(line.started_at, lang, timeZone)
-                  const endStr = formatDate(
-                    line.ended_at ?? new Date().toISOString(),
-                    lang,
-                    timeZone,
-                  )
-                  return {
-                    id: `room-so-far:${line.bed_stay_id}`,
-                    name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${startStr} – ${endStr})`,
-                    unitLabel: line.unit_name,
-                    quantity: line.quantity,
-                    unitPrice: line.unit_price,
-                    amount: line.amount,
-                    cancelled: false,
-                    isRoom: true,
-                  }
-                },
+              const snapIsAdmitted = Boolean(
+                snap.visit.admitted_at && !snap.visit.discharged_at,
               )
+              const snapRoomItems: PaperBillLine[] = snapIsAdmitted
+                ? snap.roomLines.map((line) => {
+                    const unitLabel =
+                      line.unit_name === 'night'
+                        ? t('cashier:bill.nights', { count: line.quantity })
+                        : t('cashier:bill.days', { count: line.quantity })
+                    const startStr = formatDate(line.started_at, lang, timeZone)
+                    const endStr = formatDate(
+                      line.ended_at ?? new Date().toISOString(),
+                      lang,
+                      timeZone,
+                    )
+                    return {
+                      id: `room-so-far:${line.bed_stay_id}`,
+                      name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`,
+                      unitLabel: line.unit_name,
+                      quantity: line.quantity,
+                      unitPrice: line.unit_price,
+                      amount: line.amount,
+                      cancelled: false,
+                      isRoom: true,
+                    }
+                  })
+                : []
               const snapItems: PaperBillLine[] = [
                 ...snap.billItems
                   .filter((it) => !it.cancelled_at)
                   .map((it) => ({
                     id: it.id,
-                    name: it.name,
+                    name:
+                      it.kind === 'room'
+                        ? formatSavedRoomItemName(it, snap.roomLines)
+                        : it.name,
                     unitLabel: it.unit_name,
+                    unitSize: it.unit_size,
                     quantity: it.quantity,
                     unitPrice: it.unit_price,
                     amount: it.amount,
                     cancelled: Boolean(it.cancelled_at),
+                    isRoom: it.kind === 'room',
+                    isProduct: it.kind === 'product',
                   })),
                 ...snapRoomItems,
               ]
@@ -2654,6 +2740,7 @@ export function BillView() {
                       ? undefined
                       : snapItems
                   }
+                  notFinalNote={snapIsAdmitted}
                   total={snap.totals.total}
                   paid={paidUpToNow}
                   balance={balanceAtPrint}
@@ -2663,44 +2750,57 @@ export function BillView() {
           : printJob?.kind === 'bill'
             ? (() => {
                 const snap = printJob.snapshot
+                const snapIsAdmitted = Boolean(
+                  snap.visit.admitted_at && !snap.visit.discharged_at,
+                )
                 const snapPatientLabel = snap.visit.is_walk_in
                   ? snap.visit.buyer_name?.trim() || t('cashier:status.walk_in')
                   : snap.patient?.is_unknown_patient
                     ? t('cashier:newPatient.unknownPatient')
                     : (snap.patient?.full_name ?? snap.visit.visit_number)
-                const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
-                  (line) => {
-                    const unitLabel =
-                      line.unit_name === 'night'
-                        ? t('cashier:bill.nights', { count: line.quantity })
-                        : t('cashier:bill.days', { count: line.quantity })
-                    const startStr = formatDate(line.started_at, lang, timeZone)
-                    const endStr = formatDate(
-                      line.ended_at ?? new Date().toISOString(),
-                      lang,
-                      timeZone,
-                    )
-                    return {
-                      id: `room-so-far:${line.bed_stay_id}`,
-                      name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${startStr} – ${endStr})`,
-                      unitLabel: line.unit_name,
-                      quantity: line.quantity,
-                      unitPrice: line.unit_price,
-                      amount: line.amount,
-                      cancelled: false,
-                      isRoom: true,
-                    }
-                  },
-                )
+                const snapRoomItems: PaperBillLine[] = snapIsAdmitted
+                  ? snap.roomLines.map((line) => {
+                      const unitLabel =
+                        line.unit_name === 'night'
+                          ? t('cashier:bill.nights', { count: line.quantity })
+                          : t('cashier:bill.days', { count: line.quantity })
+                      const startStr = formatDate(
+                        line.started_at,
+                        lang,
+                        timeZone,
+                      )
+                      const endStr = formatDate(
+                        line.ended_at ?? new Date().toISOString(),
+                        lang,
+                        timeZone,
+                      )
+                      return {
+                        id: `room-so-far:${line.bed_stay_id}`,
+                        name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`,
+                        unitLabel: line.unit_name,
+                        quantity: line.quantity,
+                        unitPrice: line.unit_price,
+                        amount: line.amount,
+                        cancelled: false,
+                        isRoom: true,
+                      }
+                    })
+                  : []
                 const snapItems: PaperBillLine[] = [
                   ...snap.billItems.map((it) => ({
                     id: it.id,
-                    name: it.name,
+                    name:
+                      it.kind === 'room'
+                        ? formatSavedRoomItemName(it, snap.roomLines)
+                        : it.name,
                     unitLabel: it.unit_name,
+                    unitSize: it.unit_size,
                     quantity: it.quantity,
                     unitPrice: it.unit_price,
                     amount: it.amount,
                     cancelled: Boolean(it.cancelled_at),
+                    isRoom: it.kind === 'room',
+                    isProduct: it.kind === 'product',
                   })),
                   ...snapRoomItems,
                 ]
@@ -2721,9 +2821,7 @@ export function BillView() {
                     cashierName={staffName}
                     currency={currency}
                     items={snapItems}
-                    notFinalNote={Boolean(
-                      snap.visit.admitted_at && !snap.visit.discharged_at,
-                    )}
+                    notFinalNote={snapIsAdmitted}
                     total={snap.totals.total}
                     paid={snap.totals.paid}
                     balance={snap.totals.balance}

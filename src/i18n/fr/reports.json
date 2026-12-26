@@ -452,6 +452,7 @@
     "kinds": {
       "stock_below_zero_title": "Stock négatif : {{subject}}",
       "stock_below_zero_body": "Il en a été sorti plus que le stock compté. Demandez au magasinier de compter ce produit.",
+      "stock_below_zero_detail_body": "{{given}} sortis alors qu'il y en avait {{had}} (maintenant {{now}}). Demandez au magasinier de compter ce produit.",
       "dispensed_twice_title": "Médicaments délivrés deux fois : {{subject}}",
       "dispensed_twice_body": "Deux ordinateurs ont délivré la même ligne. Vérifiez ce qui a été remis au patient et reprenez le surplus si besoin.",
       "overpaid_title": "Trop-perçu : {{subject}}",

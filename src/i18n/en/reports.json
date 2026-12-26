@@ -452,6 +452,7 @@
     "kinds": {
       "stock_below_zero_title": "Stock below zero: {{subject}}",
       "stock_below_zero_body": "More was given out than the count on hand. Ask the Storekeeper to count this product.",
+      "stock_below_zero_detail_body": "{{given}} given out when there were {{had}} (now {{now}}). Ask the Storekeeper to count this product.",
       "dispensed_twice_title": "Drugs given out twice: {{subject}}",
       "dispensed_twice_body": "Two computers gave out the same bill line. Check what was handed to the patient and take back the extra if needed.",
       "overpaid_title": "Paid too much: {{subject}}",

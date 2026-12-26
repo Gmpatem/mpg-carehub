@@ -771,6 +771,83 @@ export function useIssuesReportData(
     const sorted = [...issues].sort((a, b) =>
       b.created_at.localeCompare(a.created_at),
     )
+    const stockIssueProductIds = Array.from(
+      new Set(
+        sorted
+          .filter((i) => i.kind === 'stock_below_zero')
+          .map((i) =>
+            typeof i.details?.product_id === 'string'
+              ? i.details.product_id
+              : i.record_id,
+          )
+          .filter(Boolean),
+      ),
+    )
+    const stockBelowZeroDetailById = new Map<
+      string,
+      { given: number; had: number; now: number }
+    >()
+    if (stockIssueProductIds.length > 0) {
+      const mvs = await db.stock_movements
+        .where('product_id')
+        .anyOf(stockIssueProductIds)
+        .toArray()
+      for (const iss of sorted) {
+        if (iss.kind !== 'stock_below_zero') continue
+        const pid =
+          typeof iss.details?.product_id === 'string'
+            ? iss.details.product_id
+            : iss.record_id
+        const bid =
+          typeof iss.details?.batch_id === 'string'
+            ? iss.details.batch_id
+            : null
+        const loc =
+          typeof iss.details?.location === 'string'
+            ? iss.details.location
+            : null
+        const nowQty =
+          typeof iss.details?.quantity === 'number'
+            ? iss.details.quantity
+            : typeof iss.details?.balance === 'number'
+              ? iss.details.balance
+              : null
+        if (
+          typeof iss.details?.given === 'number' &&
+          typeof iss.details?.had === 'number' &&
+          nowQty !== null
+        ) {
+          stockBelowZeroDetailById.set(iss.id, {
+            given: iss.details.given,
+            had: iss.details.had,
+            now: nowQty,
+          })
+          continue
+        }
+        if (nowQty === null) continue
+        const issMs = Date.parse(iss.created_at)
+        const matchingMv = mvs
+          .filter(
+            (m) =>
+              m.product_id === pid &&
+              m.quantity < 0 &&
+              (!bid || m.batch_id === bid) &&
+              (!loc || m.location === loc) &&
+              Date.parse(m.created_at) <= issMs + 5000,
+          )
+          .sort(
+            (a, b) =>
+              Math.abs(Date.parse(a.created_at) - issMs) -
+              Math.abs(Date.parse(b.created_at) - issMs),
+          )[0]
+        if (matchingMv) {
+          const given = Math.abs(matchingMv.quantity)
+          const had = nowQty + given
+          stockBelowZeroDetailById.set(iss.id, { given, had, now: nowQty })
+        }
+      }
+    }
+
     const openIssues: IssueRecord[] = []
     const checkedIssues: IssueRecord[] = []
     for (const iss of sorted) {
@@ -791,6 +868,7 @@ export function useIssuesReportData(
       visitById: new Map(visits.map((v) => [v.id, v])),
       patientById,
       deviceLabelById: new Map(devices.map((d) => [d.id, d.label])),
+      stockBelowZeroDetailById,
     }
   }, [code, clinicId])
 
