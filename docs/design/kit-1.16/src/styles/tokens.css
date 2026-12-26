@@ -1,0 +1,180 @@
+/* CareHub design values. This is the only file where a colour, size, corner,
+   shadow or time may be written as a value. Rules: docs/DESIGN.md */
+
+/* Brand colours. Each hospital picks one of these sets in Settings. The html
+   element carries its code: data-brand="blue". Teal is the standard, and is
+   used when the code is missing or unknown. A set has exactly these six
+   values, and check-design.mjs tests that every set is easy to read. */
+:root,
+[data-brand='teal'] {
+  --main: #0b6e6e; /* main button, search box edge, selected edge */
+  --main-dark: #0a5757; /* hover, pressed, links, current menu text */
+  --main-soft: #ddefed; /* selected choice, text in the menu */
+  --main-glow: #bfe0dc; /* start colour of a row that just changed */
+  --field-ring: #9ccfcb; /* ring round the field in use */
+  --side: #0c4144; /* the menu, and the page behind the sign-in box */
+}
+
+[data-brand='blue'] {
+  --main: #1f5fa8;
+  --main-dark: #174a85;
+  --main-soft: #e0ebf7;
+  --main-glow: #c3d9f0;
+  --field-ring: #a3c4e6;
+  --side: #133a66;
+}
+
+[data-brand='green'] {
+  --main: #2b6e3a;
+  --main-dark: #20562c;
+  --main-soft: #e1efe3;
+  --main-glow: #c3dfc8;
+  --field-ring: #a3cdab;
+  --side: #1b4426;
+}
+
+[data-brand='purple'] {
+  --main: #65499f;
+  --main-dark: #4e377f;
+  --main-soft: #ebe6f5;
+  --main-glow: #d6cceb;
+  --field-ring: #bfb0de;
+  --side: #3b2a61;
+}
+
+[data-brand='plum'] {
+  --main: #8c3563;
+  --main-dark: #6e274c;
+  --main-soft: #f5e5ed;
+  --main-glow: #e9cbdb;
+  --field-ring: #dbacc5;
+  --side: #521e39;
+}
+
+[data-brand='slate'] {
+  --main: #44586a;
+  --main-dark: #334453;
+  --main-soft: #e5eaee;
+  --main-glow: #ccd6de;
+  --field-ring: #b0beca;
+  --side: #2a3844;
+}
+
+/* Everything below is the same for every hospital. */
+:root {
+  /* Text */
+  --ink: #14262b;
+  --ink-menu: #33484d;
+  --ink-quiet: #4a5e63;
+  --on-main: #ffffff; /* text on main, danger and ink */
+
+  /* Backgrounds */
+  --page: #f3f7f7;
+  --surface: #ffffff;
+  --veil: rgba(20, 38, 43, 0.6);
+
+  /* Lines */
+  --line: #d5dedf;
+  --line-soft: #e3eaea;
+  --line-strong: #c9d5d6;
+  --control: #6f868a; /* field and button edges */
+
+  /* Meaning */
+  --ok-bg: #e2f3e6;
+  --ok-ink: #1d5b32;
+  --warn-bg: #fff1d6;
+  --warn-ink: #6b3a00;
+  --bad-bg: #fde8e6;
+  --bad-ink: #9b1c1c;
+  --info-bg: #e6ecec;
+  --info-ink: #33484d;
+  --danger: #b3261e;
+
+  --online: #5bd08a; /* dot in the menu */
+  --badge: #ffc55c; /* number of things that wait */
+  --badge-ink: #3b2300;
+
+  /* The three ways of paying, in the money bar */
+  --chart-cash: #00897b;
+  --chart-mtn: #c2760c;
+  --chart-orange: #5b57c7;
+
+  /* Keyboard position */
+  --focus: #b45f00; /* buttons, links, choices */
+  --field-ring-bad: #f2b8b5;
+
+  /* Type: size / line */
+  --font: 'Public Sans', 'Segoe UI', system-ui, sans-serif;
+  --size-tiny: 13px;
+  --line-tiny: 18px;
+  --size-small: 14px;
+  --line-small: 20px;
+  --size-normal: 15px;
+  --line-normal: 22px;
+  --size-input: 15px;
+  --size-section: 18px;
+  --line-section: 24px;
+  --size-page: 24px;
+  --line-page: 32px;
+  --size-money: 36px;
+  --line-money: 44px;
+
+  /* Shape */
+  --corner: 8px;
+  --corner-small: 4px;
+  --float: 0 0 0 1px rgba(20, 38, 43, 0.12), 0 10px 28px rgba(20, 38, 43, 0.22);
+
+  /* Heights, with a mouse. Touch screens: see the end of this file. */
+  --high-small: 34px; /* controls inside table rows */
+  --high: 40px; /* fields and buttons */
+  --high-large: 48px; /* large main button */
+  --high-row: 46px;
+  --high-heading: 34px;
+  --high-menu: 32px; /* one item in the menu */
+  --high-header: 64px;
+  --high-scan: 64px;
+
+  /* Widths */
+  --wide-menu: 224px;
+  --wide-queue: 368px; /* the list on the left */
+  --wide-panel: 320px; /* the rail on the right */
+  --wide-notes: 400px; /* notifications */
+  --wide-toast: 380px;
+  --wide-dialog: 600px;
+  --wide-login: 400px;
+  --wide-content: 1392px;
+  --wide-scan: 720px;
+
+  /* Times */
+  --time-press: 100ms;
+  --time-page: 120ms;
+  --time-dialog: 160ms;
+  --time-notes: 180ms;
+  --time-toast: 220ms;
+  --time-tick: 220ms;
+  --time-ring: 800ms;
+  --time-glow: 1200ms;
+  --time-breathe: 1400ms;
+}
+
+/* Tablet lying down */
+@media (max-width: 1199px) {
+  :root {
+    --wide-menu: 196px;
+    --wide-queue: 310px;
+    --wide-panel: 272px;
+  }
+}
+
+/* Touch screens: nothing to press is smaller than 44 px, and 16 px keeps a
+   phone from zooming into a field. */
+@media (pointer: coarse) {
+  :root {
+    --high-small: 44px;
+    --high: 48px;
+    --high-large: 52px;
+    --high-row: 52px;
+    --high-menu: 44px;
+    --size-input: 16px;
+  }
+}

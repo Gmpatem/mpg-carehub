@@ -1,6 +1,6 @@
 # CareHub design system: Clear desk
 
-Version 1.15. Locked on 24 December 2026.
+Version 1.16. Layout, navigation and notifications are new since 26 December 2026, approved by Malcom. The rest is locked since 24 December 2026.
 
 This file is the only source for how CareHub looks and is worded. `docs/SPEC.md` decides what the app does. If a screen is not described here, build it from the page layouts and components below. Do not invent a new look.
 
@@ -14,7 +14,9 @@ This file is the only source for how CareHub looks and is worded. `docs/SPEC.md`
 ## 1. Principles
 
 - One screen, one job, one main button.
-- The main button is always in the same place: at the bottom of the right panel on work pages, or at the top right on list pages.
+- The main button is always in the same place: at the bottom right of the open item, at the bottom of the rail on work pages, or at the top right on list pages.
+- What waits is on the left, what is open is on the right. Nobody goes back and forth between a list and a page.
+- Use the whole window. Panes with a thin line between them, never a box inside a box, and never a coloured bar across the page.
 - Money is the largest thing on the screen.
 - Say it in words. Colour only supports the word.
 - Only what changed moves. Everything else stays exactly where it was.
@@ -27,7 +29,7 @@ Five finished files come with this document. Copy them as they are. If one is mi
 
 | File | Holds |
 |---|---|
-| `src/styles/tokens.css` | Every colour, size, corner, shadow, width and time. The only place values are written. |
+| `src/styles/tokens.css` | New in 1.16: menu colour, sizes and widths. Every colour, size, corner, shadow, width and time. The only place values are written. |
 | `src/styles/theme.css` | Connects the tokens to Tailwind and shadcn/ui names. It also removes Tailwind's own colours, text sizes, corners, shadows and animations, so a class such as `bg-red-500` does nothing. |
 | `src/styles/motion.css` | All movement, using the times in `tokens.css` |
 | `src/styles/states.css` | How open, checked and selected states of shadcn/ui parts are recognised, such as `data-open:` and `data-checked:`. Without it they silently lose their look. |
@@ -43,7 +45,11 @@ There is no dark mode.
 |---|---|---|
 | `main` | The main button, search box edge, selected choice edge, progress bar | Decoration, large areas |
 | `main-dark` | Main button when hovered or pressed, links, current menu text | |
-| `main-soft` | Current menu item, selected choice, highlighted search result | |
+| `side` | The menu, and the page behind the sign-in and names boxes | Anything inside a page |
+| `main-soft` | Selected choice, highlighted search result, text in the menu, round picture of a person | |
+| `page` | Panes beside the work: the list on the left, the rail on the right | The work itself, which is `surface` |
+| `badge` | The number of things that wait, in the menu and in tabs | Notifications: the bell uses `danger` |
+| `chart-cash`, `chart-mtn`, `chart-orange` | Cash, MTN MoMo and Orange Money in the money bar, always these three | Buttons, text, or anything else |
 | `ink-quiet` | Labels, table headings, second lines, placeholder text | Amounts owed, warnings |
 | `control` | Edges of fields, buttons and quantity controls | Box edges |
 | `line`, `line-soft`, `line-strong` | Box edges, row lines, line under table headings | Fields and buttons |
@@ -52,7 +58,7 @@ There is no dark mode.
 
 ### Hospital colours
 
-Each hospital picks one main colour in Settings from this tested set. The hospital's record stores the code, never a colour value.
+Each hospital picks one main colour in Administration, Hospital, from this tested set. The hospital's record stores the code, never a colour value.
 
 | Code | English | French |
 |---|---|---|
@@ -64,7 +70,7 @@ Each hospital picks one main colour in Settings from this tested set. The hospit
 | `slate` | Slate | Gris ardoise |
 
 - `data-brand` on the `html` element switches the colour, such as `data-brand="blue"`. A missing or unknown code shows teal.
-- Each set has the same five tokens in `tokens.css`: `main`, `main-dark` (hover), `main-soft` (tint), `main-glow` and `field-ring`. Nothing else changes with the hospital: text, backgrounds, status colours, keyboard focus, font, sizes and layout stay the same.
+- Each set has the same six tokens in `tokens.css`: `main`, `main-dark` (hover), `main-soft` (tint), `main-glow`, `field-ring` and `side` (the dark menu). Nothing else changes with the hospital: text, backgrounds, status colours, keyboard focus, font, sizes and layout stay the same.
 - In every set, text passes 4.5:1 and edges pass 3:1. `check:design` tests each set.
 - There is no red, orange or yellow, because those mean errors, money owed and keyboard focus. A hospital with a red logo can use Plum or Slate. There is no free colour picker.
 - Set the code before the first paint, so the standard colour never flashes. When it changes, update `data-brand` and the title-bar colour in place, without a reload or fade.
@@ -75,22 +81,23 @@ The font is Public Sans, saved inside the app (`public-sans-latin-wght-normal.wo
 
 | Role | Size / line | Weight |
 |---|---|---|
-| Balance and change | 40 / 48 | 700 |
-| Page title, dialog title | 24 / 32 | 700 |
-| Section title, totals, large button | 18 / 24 | 700 for titles and buttons, 600 for amounts |
-| Normal text, fields, table cells | 16 / 24 | 400; 600 for labels and first table column |
-| Table headings, help, status labels, top strip | 14 / 20 | 600 or 700; 400 for help |
+| The one large amount of a page | 36 / 44 | 700 |
+| Page title, name of the open item, dialog title | 24 / 32 | 700 |
+| Section title, large button | 18 / 24 | 700 |
+| Normal text, fields, table cells | 15 / 22 | 400; 600 for labels, buttons and the first table column |
+| Second lines, help, table headings, status | 14 / 20 | 400; 600 for headings and status |
+| Menu group names, numbers in a badge, small labels, times | 13 / 18 | 400; 700 in badges and labels |
 
-Nothing is smaller than 14 px. No italics and no words in all capitals, except `TEST DATA` and `COPY`.
+Nothing is smaller than 13 px. Input text is at least 16 px on touch screens. No italics and no words in all capitals, except `TEST DATA` and `COPY`.
 
 ### Space, shape and size
 
-- Spacing steps: 4, 8, 12, 16, 24, 32 px. Nothing between.
-- Corners: 6 px for boxes, fields and buttons. 4 px for status labels and key hints.
-- Boxes have a 1 px `line` edge and no shadow. Only things that float (dialogs, open search results, short confirmations) have one: `0 8px 24px rgba(20, 38, 43, 0.24)`.
-- Fields and normal buttons: 48 px high. Large main button: 56 px. Small controls inside table rows: 44 px, the smallest allowed.
-- Table rows: 52 px. Table heading: 40 px.
-- Icons: 20 px outline icons from `lucide-react`, only in the menu and the remove button. Import them one by one.
+- Spacing steps: 4, 8, 12, 16, 24, 28 px. 28 px is the space at the sides of a page.
+- Corners: 8 px for fields, buttons and dialogs. 4 px for labels and key hints. Round only for people, notification icons and badges.
+- Panes touch each other with a 1 px `line` between them and have no corners, gaps or shadow. Boxes with an edge are only for things that can be pressed, such as the cards in the rail.
+- Only things that float (dialogs, search results, notifications, short messages) have the shadow `--float`.
+- Heights with a mouse: fields and buttons 40 px, large main button 48 px, controls in table rows 34 px, table rows 46 px, menu items 32 px. On a touch screen (`pointer: coarse`) all of them grow to at least 44 px. `tokens.css` does this in one place.
+- Icons: 20 px outline icons from `lucide-react`, in the menu, notifications, short messages, the rail, and the close and search marks. Import them one by one.
 
 ### Motion
 
@@ -99,7 +106,9 @@ Motion shows what changed. It never makes anyone wait: the person can type or cl
 | What moves | How | Time |
 |---|---|---|
 | Button hover and press | Background changes; the button moves down 1 px when pressed | 100 ms |
-| New page | Content fades in. The menu and top strip never move. | 120 ms |
+| New page | Content fades in. The menu and the header never move. | 120 ms |
+| Notifications open | The panel fades in and moves 40 px from the right | 180 ms |
+| Short message appears | Fades in and rises 16 px | 220 ms |
 | Dialog opens | Backdrop fades, box fades in and rises 8 px | 160 ms |
 | Dialog closes | At once | 0 |
 | Item just added, or bill just changed | The row starts `main-glow` and fades to normal | 1.2 s |
@@ -114,38 +123,58 @@ Motion shows what changed. It never makes anyone wait: the person can type or cl
 
 ## 3. Page frame
 
-Every screen after login uses this frame.
+Every screen after sign-in uses this frame. The drawing is "The new layout, working", on the drawings page "New layout".
 
 ```
-+-----------+--------------------------------------------------+
-| [Logo]    | TEST DATA...                 Online. Last sync.. |  top strip
-| Hospital  +--------------------------------------------------+
-|           | Page title   details                    [Button] |
-| Menu item |                                                  |
-| Menu item |  page content                                    |
-|           |                                                  |
-| Name      |                                                  |
-| Lock      |                                                  |
-| EN | FR   |                                                  |
-+-----------+--------------------------------------------------+
++------------+----------------------------------------------------+
+| [L] Name   | Page title  details  TEST DATA     [Button] [Main] (bell) |
+|            +------------------+---------------------------------+
+| Home       | list             | open item                       |
+| Live       | of what          |                                 |
+| Group    v | waits            |                                 |
+|  Item    2 |                  |                                 |
+| Group    > |                  |                                 |
+| o Online   |                  +---------------------------------+
+| (JT) Name  |                  | one line of help     [Main btn] |
+| [Sign out] |                  |                                 |
++------------+------------------+---------------------------------+
 ```
 
-- **Menu top:** the hospital's logo, then its short name in 16 px bold `ink`, on up to two lines. The rules are in "Hospital identity" below.
-- **Menu:** 208 px wide, white, 1 px `line` on the right. Items are 48 px high with an icon and a word. The current item has a `main-soft` background, `main-dark` bold text and `aria-current="page"`.
-- **Menu items, in this order, showing only what the business uses and the person's roles allow:** Cashier, Patients, Admitted, Close shift, Pharmacy, Stock, Reports, Settings.
-- **Menu bottom:** the person's name as a button, with the computer's name under it, then **Lock**, then the English and Français buttons.
-- **Top strip:** 28 px, 14 px bold text. The test notice is on the left. The connection status is on the right and opens the sync details when clicked. In the test version the strip is `warn-bg`. In live use it is `surface`, and turns `warn-bg` when offline or when something needs attention.
-- **Page content:** 24 px space at the sides and bottom, 16 px between parts.
+**Menu:** 224 px, `side` background, text in `main-soft`. Items are an icon, a word and, when work waits, its number in a `badge`. The current item is `surface` with `main-dark` bold text and `aria-current="page"`.
+
+- **Groups** have a name in 13 px and an arrow. Pressing it folds the group. A folded group shows the sum of its numbers. The group of the current page is never folded by itself. What each person folded is remembered on that computer.
+- The number counts work that waits, not notifications. It falls when the work is done, by anybody.
+- **Bottom of the menu:** the connection line, the person (round initials, name, role and computer) as a button, then **Sign out**. Language is in the person's dialog.
+- The menu scrolls between the hospital's name and the connection line, when it must. At 1366 × 700 no menu scrolls while Administration is folded.
+
+| Who | Menu, in this order |
+|---|---|
+| Cashier | Cashier, Patients, Admitted, Close shift |
+| Pharmacist | Pharmacy, Admitted, Close shift |
+| Storekeeper | Stock and everything on it, as today |
+| Accountant | Home, Live. **Cash and money:** To receive*, Shift reports, Day reports, Money, Debts. **Stock and control:** Stock, Stock checks, To check, Activity log. **Administration** (folded) |
+| Treasurer | Home, Live. **Cash and money**, as above. **Control:** To check. **Administration** (folded) |
+| Director | Home, Live. **Administration** (open). **Cash and money** and **Stock and control** (both folded) |
+| Viewer | Like the Director, without Administration and without buttons |
+
+\* Only for a person who may receive the cash. For the Director only while no active Accountant or Treasurer can receive it.
+
+**Administration** holds Staff, Prices, Services and drugs (one page with two tabs), Computers, Hospital. A person with several roles gets each item once, in the order of the table. There is no Reports or Settings item any more, and no row of report buttons. The addresses of the pages stay as they are.
+
+**Header:** 64 px, white, a `line` below. From the left: page title, one short detail in `ink-quiet`, the label TEST DATA in the test version, then at the right the page's buttons with the main one last, and the bell.
+
+- **TEST DATA** is a small `warn` label. It is on every page, also on dialogs that print, and never a bar.
+- **No internet since 09:20** is a second small `warn` label. It appears only while there is no internet.
+- Online, sending and the last sync are only in the connection line of the menu.
 
 ### Hospital identity
 
-The app looks like the hospital's own. The product name (`src/config/brand.ts`) appears only as one small line on the login page, on the hospital code page and in Settings. Each hospital has its own address, so its look is there from the first visit.
+The app looks like the hospital's own. The product name (`src/config/brand.ts`) appears only as one small line on the login page, on the hospital code page and under About. Each hospital has its own address, so its look is there from the first visit.
 
 | Where | With a logo | Without a logo |
 |---|---|---|
-| Menu | Logo in a space 160 × 48 px, short name under it | Short name only, 18 px bold in `main` |
-| Menu at 104 px (small tablet) | Logo in 80 × 40 px, no name | Short name, 14 px bold, up to three lines |
-| Upright tablet, beside the menu button | Short name | Short name |
+| Menu, logo up to twice as wide as it is high | Logo in a white square, 34 × 34 px, corners 8 px, short name beside it in 15 px bold white, up to two lines | White square with the initials in `main`, short name beside it |
+| Menu, wider logo | Logo in a white field, 192 × 44 px, short name under it in 14 px | The same as above |
 | Login | Logo in 240 × 72 px, full name under it at 24 px, product name at the bottom in 14 px `ink-quiet` | Full name at 24 px, product name at the bottom |
 | Installed app: icon, window title and Start menu | Icon made from the logo, short name | Icon with initials, short name |
 | Receipts and other papers | Full name, address and phone, without the logo | The same |
@@ -153,8 +182,8 @@ The app looks like the hospital's own. The product name (`src/config/brand.ts`) 
 **Logo rules**
 
 - PNG or JPG, any shape. The app makes it at most 400 px wide and 50 KB before saving. If it cannot, say "This picture is too detailed. Try a simpler one."
-- It always fits inside its space whole: never cropped, stretched, enlarged beyond its own size, recoloured, rounded or framed. In the menu it lines up on the left. On login it is centred.
-- It always sits on white. Transparent parts become white when it is saved.
+- It always fits inside its space whole: never cropped, stretched, enlarged beyond its own size, recoloured, rounded or framed. On login it is centred.
+- It always sits on white, also in the dark menu. Transparent parts become white when it is saved.
 - The space has a fixed height, so nothing moves when the logo appears.
 - Its text for screen readers is empty where the name is beside it, and the short name where the name is not shown.
 - With no logo, show the name only. Never show a grey box or a sample logo. Initials are only for the app icon.
@@ -173,8 +202,8 @@ The app makes the icon when the hospital's profile is saved, as PNG at 192 × 19
 - **Initials:** the first letters of the first two words of the short name, in white bold capitals on the hospital's `main`. The letters are 40% of the square's height. Skip small words such as "of", "the", "de", "la" and "du". One-word names use one letter. "Palm Valley Hospital" gives PV.
 - **Phones and tablets that cut icons into a circle:** make one more 512 × 512 px icon marked `maskable`. The logo stays in the middle 56% of the square, so no corner is cut. Initials stay the same size.
 - The square has no rounded corners, edge or shadow. The device adds its own.
-- The preview in Settings shows the icon at 48 px, so the Admin sees it before saving.
-- After a new icon, short name or colour is saved, one Notice in Settings says: "Computers that already have the app keep the old icon until someone opens the app's menu and chooses Review app update."
+- The preview in Hospital shows the icon at 48 px, so the Admin sees it before saving.
+- After a new icon, short name or colour is saved, one Notice on that page says: "Computers that already have the app keep the old icon until someone opens the app's menu and chooses Review app update."
 
 **Names:** the short name has at most 30 letters and is used on screen. The full name is used on login and paper, and wraps instead of being cut.
 
@@ -188,17 +217,17 @@ The app makes the icon when the hospital's profile is saved, as PNG at 192 × 19
 - An unknown hospital address opens this same page, with the notice "This address is not correct. Enter your hospital code." above the field.
 - It never lists or suggests hospitals.
 
-**Settings, Hospital:** the Admin edits the full name, short name, logo, main colour, address, phone and receipt message on one page. The six colours are choice buttons, each with a dot of its colour and its name. A preview of the menu and the receipt on the right follows each change. The rest of the app changes only after **Save**. "Remove logo" can be undone from the short confirmation.
+**Hospital (in Administration):** the Admin edits the full name, short name, logo, main colour, address, phone and receipt message on one page. The six colours are choice buttons, each with a dot of its colour and its name. A preview of the menu and the receipt on the right follows each change. The rest of the app changes only after **Save**. "Remove logo" can be undone from the short message.
 
 ### Setting up a new hospital
 
-The spec decides the steps and rules ("Setting up a new hospital"). The Admin fills in the normal Settings pages, in any order. There is no setup guide. Typing uses the `EntryTable` in section 4.
+The spec decides the steps and rules ("Setting up a new hospital"). The Admin fills in the normal pages of Administration, in any order. There is no setup guide. Typing uses the `EntryTable` in section 4.
 
 With one Admin only, a Notice on the Staff page says "Add a second Admin, so the hospital is never locked out."
 
-**Settings, Hospital:** the preview follows each change at once, but the app itself changes only after **Save**. Above Save, one line says "Not saved yet." or "Everything is saved." Leaving the page with changes asks "Save your changes?", with **Do not save** and **Save**.
+**Hospital:** the preview follows each change at once, but the app itself changes only after **Save**. Above Save, one line says "Not saved yet." or "Everything is saved." Leaving the page with changes asks "Save your changes?", with **Do not save** and **Save**.
 
-**Settings, Staff:** columns Name, Username, Roles, Status and an **Edit** button.
+**Staff:** columns Name, Work, Last seen, State and a **Change** button. The form shows the username, which can never be changed.
 
 - The username fills itself in from the first name, and follows the name until someone types in it. If it is taken, the message offers a free one: "Daniel Ashu already uses this. Try daniel.l." It cannot be changed later, so Edit shows it as plain text.
 - Under the role buttons, one line for each chosen role says what it allows, such as "Cashier: patients, bills and payments."
@@ -225,12 +254,12 @@ With one Admin only, a Notice on the Staff page says "Add a second Admin, so the
 - After installing: a tick and "Installed. Open Palm Valley Hospital from the desktop."
 - **Continue without installing** is always there as an `other` button. The app also works in a normal Chrome tab.
 
-**Settings, Computers:** a normal table.
+**Computers:** a normal table.
 
 - Above it, in one line: "On each computer, open this address in Chrome and log in.", then the address in 18 px bold with a **Copy** button.
 - Columns: Computer, Department, Last sync, and a **Change** button, which opens a dialog with the name and department. Test scanner and the sound choice for this computer are on the same page.
 
-**Services, drugs and stock by hand:** typing, and ticking from the ready drug list, are the only ways to enter them. They are three of the sections in Settings: Services, Drugs, Prices and stock. Without a pharmacy, only Services is there. An Admin finds them in Settings, and a Storekeeper finds Prices and stock under Stock, with the price as plain text.
+**Services, drugs and stock by hand:** typing, and ticking from the ready drug list, are the only ways to enter them. They are in Administration: Services and drugs (two tabs), and Prices. Pack sizes are on the drug. Counts and expiry are only under Stock. Without a pharmacy, only Services is there. An Admin finds them in Settings, and a Storekeeper finds Prices and stock under Stock, with the price as plain text.
 
 - **Services:** a search box, then an `EntryTable` with Name, Category, Price and a **Stop using** button. Nothing is ever deleted: a stopped service leaves the list and cannot be added to a new bill, while old bills keep it. The confirmation offers Undo. A third filter, "Stopped", appears when there is at least one, and its rows have **Use again**.
 - **Drugs:** a search box, then a list with a tick box, drug, strength and form. Rows are 52 px high and the whole row can be pressed. Two choice buttons filter it: "All" and "Chosen", with the number chosen. Each tick is saved at once. Taking a tick away stops the drug in the same way. If some are still counted in stock, the tick stays and a dialog says how many: "Use them up or remove them from stock first." When nothing matches, the last row is **Add "Coartem 20/120"**, which opens a dialog for name, strength and form.
@@ -238,15 +267,15 @@ With one Admin only, a Notice on the Staff page says "Add a second Admin, so the
 - **What is built when:** Stage 3 builds Price and Pack of. The columns for counts and expiry, and the page under Stock for a Storekeeper, come with opening stock in Stage 5.
 - One line above the table says what is left: "18 drugs still need a price. 22 still need a count." It counts down as rows are finished, and at the end says "All drugs have a price and a count." Choice buttons filter the rows: All, Price needed, Count needed. A finished row stays in view until the filter is pressed again, so nothing jumps while typing.
 
-**About, in Settings:** product name, version, and this line in 14 px: "The drug list is based on the electronic WHO Model List of Essential Medicines (World Health Organization, CC BY 3.0 IGO) and was changed for this app. WHO does not endorse this product." The licence name is a link. Never show the WHO logo.
+**About, a link at the bottom of Hospital:** product name, version, and this line in 14 px: "The drug list is based on the electronic WHO Model List of Essential Medicines (World Health Organization, CC BY 3.0 IGO) and was changed for this app. WHO does not endorse this product." The licence name is a link. Never show the WHO logo.
 
-### Changing person: lock and PIN
+### Changing person: Sign out and PIN
 
 Computers are shared. Any person can use any computer, and changing person takes a few seconds, also without internet.
 
-**Lock:** a **Lock** button sits at the bottom of the menu, under the person's name. It locks at once, without a question. The app also locks after 10 minutes without use.
+**Sign out:** the button at the bottom of the menu. It opens the names page at once, without a question, also without internet. The PIN opens the app again, and unsent work stays safe. In the code this is the lock of today: only the word changed, because people look for "Sign out". The app does the same by itself after 10 minutes without use.
 
-**Lock screen:** one centred white box, 560 px wide, with the hospital's logo and name as on the login page. It replaces the whole page, so no patient or amount can be read behind it.
+**Names page:** one centred white box, 560 px wide, on `side`, with the hospital's logo and name as on the login page. It replaces the whole page, so no patient, amount or notification can be read behind it. Under the title: "Mercy is signed out. The work is kept."
 
 1. **Names:** "Who is working?", then one button for each person who has logged in on this computer: 56 px high, two in a row, name in bold and roles in 14 px under it. The last person to use the computer comes first and has the focus. With more than 8 people, the list scrolls inside the box. The last button is **Someone else**, which opens the normal login page.
 2. **PIN:** the person's name, then the PIN field (`PinField`). The app checks it when the fourth digit is typed, so there is no button. Links under it: **Forgot PIN?** and **Back to names**. `Esc` also goes back.
@@ -264,26 +293,38 @@ Computers are shared. Any person can use any computer, and changing person takes
 
 **Choosing a PIN:** after the first login on a computer, and after a new staff member has set their own password. One centred white box, 400 px wide: "Choose a PIN for this computer", the help text "4 digits. You will use it each time you unlock.", a PIN field, then "Type it again". The second field appears in its reserved space after the first is full. If they differ: "The PINs are not the same. Type it again.", and both empty. It saves when they match.
 
-**Unfinished work:** after unlocking, the person is exactly where they were: same page, open dialog, typed text, scroll and focus. If another person unlocks, they see their own page and never the first person's draft. A save that has started always finishes. The working state never blocks Lock.
+**Unfinished work:** after unlocking, the person is exactly where they were: same page, open dialog, typed text, scroll and focus. If another person unlocks, they see their own page and never the first person's draft. A save that has started always finishes. The working state never blocks Sign out.
 
-**The person's name in the menu** is a button. It opens a dialog with **Change PIN**, **Change password** and **Sign out of this computer**. Sign out removes the person's name from the lock screen. If work has not been sent yet, the dialog says "2 changes are not sent yet. Connect to the internet before signing out. You can lock the computer now." with **Lock** as the main button.
+**The person in the menu** is a button. It opens a dialog with **Change PIN**, **Change password**, the language, and **Remove me from this computer**. Removing takes the name off the names page, and the next time needs the password and internet. If work has not been sent yet, the dialog says "2 changes are not sent yet. Connect to the internet before removing yourself. You can sign out now." with **Sign out** as the main button.
 
-**One menu for all roles:** a person with several roles sees one menu with everything their roles allow, each item once, in the usual order. There is no role switch. Buttons they may not use are not shown. The first page is the computer's department if their roles include it, or else the first item in their menu.
+**One menu for all roles:** a person with several roles sees one menu with everything their roles allow, each item once, in the usual order. There is no role switch. Buttons they may not use are not shown. The first page is the computer's department if their roles include it, or else the first item in their menu, which is Home for Accountant, Treasurer and Director.
 
-### Four page layouts. Every screen uses one of them.
+### Five page layouts. Every screen uses one of them.
 
 | Layout | Structure | Screens |
 |---|---|---|
-| **Work page** | Left: search box, then the table or form. Right: a 304 px panel with the facts and, at its bottom, the main button and up to two other buttons. | Bill, New patient, Dispense, Admit, Discharge, Receive stock, Send out stock, Count stock, New list, Ask the store, Delivery, Stock check, Close shift |
-| **List page** | Title with the main button at the top right, then the search box and filters, then one table across the page. | Cashier home, Patients, Admitted, Pharmacy waiting list, Stock, Staff, Services, Products, Debts, Closings |
-| **Report page** | Title with Export to Excel, then date and report choice, then one row of key figures, then tables. No charts in the test version. | Overview, Money, Stock report |
-| **Dialog** | One short task over the current page. | Take payment, Refund, Correct, Cancel item, Return, Add or edit staff, price or product |
+| **Queue page** (`QueuePage`) | Left, 368 px on `page`: up to two tabs, the search box, then groups of rows. Right: the open item, and at its bottom the action bar with one line of help and the buttons. | Pharmacy, From the store, Cashier, To receive, Stock checks, To check, Deliveries |
+| **Work page** (`WorkPage`) | The form or table on `surface`, and at the right a rail of 320 px on `page` with the facts and, at its bottom, the main button and up to two other buttons. | New patient, Bill with new items, New list, Admit, Discharge, Receive stock, Send out stock, Count stock, Ask the store, Close shift |
+| **Home page** (`HomePage`) | Main part with 2 to 4 sections, and the rail with "Waiting for you" and "Happening now". | Home of Accountant, Treasurer, Director |
+| **List page** (`ListPage`) | Header with the main button, one row of figures or filters if it has them, then one table to the edges of the page. | Patients, Admitted, Stock, Staff, Prices, Services and drugs, Computers, Money, Debts, Shift reports, Day reports, Activity log, Live (three panes) |
+| **Dialog** | One short task over the current page. | Take payment, Refund, Correct, Cancel item, Return, Add a person |
 
-- Detail pages (Patient, Product) use the work page layout, with the facts and buttons in the right panel.
-- On a Work page, the right panel stays in place while a long table scrolls, so its main button is always there.
-- The Admin's settings sections and the reports use one row of choice buttons (section 4), not extra menu items. Settings: Hospital, Staff, Services, Drugs, Prices and stock, Computers, About. Reports: To receive (only for who receives), Overview, Live, Money, Debts, Closings, Stock, Stock checks, Activity log, Issues. A date field comes after the row, so the buttons stay in the same place.
-- Login, the hospital code page, setting a password and choosing a PIN use one centred white box, 400 px wide, without the menu. The lock screen and "What is this computer mainly for?" use the same box at 560 px.
-- When a table is longer than the screen, the table area scrolls. The right panel, its buttons and the search box stay visible.
+**Queue page, rules**
+
+- The first row is open when the page opens. Up and Down in the search box move through the rows, Enter presses the item's main button. The address changes with the item, so Back, a link and a notification lead to it.
+- When the open item is finished, it leaves the list and the next one opens. New rows follow "Only the changed thing changes" in section 5: the open item never changes by itself, and the list never jumps.
+- Groups say what can be done: "Ready to give", "Not paid yet". Each has its count. An emergency is always first, with its label in `bad-ink`.
+- A row has the name and the time, then the number and the status with a dot. Never more than two lines.
+- What the person must know about the open item is one line of 14 px bold text under its name, such as "This bill is not paid. You can still give the drugs." It is not a coloured bar.
+- An empty list says so in the open item's place: "Nothing waits. New work comes here by itself."
+- The item in Pharmacy is the Dispense page of before, with the same rules. The item in Cashier shows the lines, Still to pay, Paid with, then Take payment `F4`, which opens the dialog as before. **Open bill** is beside it for adding or changing items.
+
+**Other rules**
+
+- On a Work page the rail stays in place while the table scrolls, so its main button is always there.
+- Live has three panes side by side, not cards: place, person, the figure, the last actions.
+- Login, the hospital code page, setting a password and choosing a PIN use one centred white box, 400 px wide, on `side`. The names page and "What is this computer mainly for?" use the same box at 560 px.
+- When a table is longer than the screen, the table area scrolls. The header, the search box, the rail and the action bar stay.
 
 ### Screen sizes
 
@@ -292,22 +333,23 @@ The first size to design and test is 1366 × 768. The space left inside the app 
 | Width | What changes |
 |---|---|
 | 1200 px and more | As drawn |
-| 900 to 1199 px (10-inch tablet, lying down) | The menu becomes 104 px wide, with the word under the icon. The name and Lock stay, and language moves into the person's dialog. The Bill table hides the Price column. The right panel stays. |
-| 600 to 899 px (tablet, upright) | The menu becomes a button at the top left. The right panel moves under the content, and its main button stays fixed at the bottom with the balance. |
-| Below 600 px (phone) | Reports and the Stock pages must work. Stock rows become cards, with buttons at least 44 px high, input text of at least 16 px and the main button always in view. The menu becomes a short bar at the top with the hospital, Reports, Settings for an Admin, and Lock. Key figures stand two in a row. Tables scroll sideways inside their box, and the first column stays in place. |
+| 900 to 1199 px (10-inch tablet, lying down) | Menu 196 px, list 310 px, rail 272 px. The steps of a shift hide on the home page. |
+| Below 900 px (tablet upright, phone) | The menu becomes a button at the top left and opens over the page, 270 px wide. A Queue page shows the list first, and the item opens over the full width with **Back to the list**. The rail goes under the main part. The action bar stays at the bottom of the screen. Tables scroll sideways inside their place, and the first column stays. |
 
-On screens wider than 1600 px, the page content stops growing at 1392 px and stays on the left.
+The home pages, Prices and Staff, Live, the reports and the Stock pages must work at 390 px. Yes and No are then side by side at full width, 52 px high.
+
+On screens wider than 1600 px, the content of List and Home pages stops growing at 1392 px and stays on the left. The panes keep their widths.
 
 ## 4. Components
 
-Build each once. Restyled shadcn/ui parts (button, dialog, select) live in `src/components/ui/`. Our own parts (Field, Choice, SearchBox, DataTable, Quantity, Money, SidePanel, Status, SyncStatus, Notice, Toast, HospitalMark, EntryTable, PinField, ScanResult) and the page layouts (WorkPage, ListPage, ReportPage) live in `src/components/shared/`. Screens may not restyle them.
+Build each once. Restyled shadcn/ui parts (button, dialog, select) live in `src/components/ui/`. Our own parts (SideMenu, PageHeader, QueueList, ActionBar, Rail, NotificationBell, NotificationPanel, ShiftSteps, YesCard, MoneyBar, DayColumns, Tabs, Field, Choice, SearchBox, DataTable, Quantity, Money, SidePanel, Status, SyncStatus, Notice, Toast, HospitalMark, EntryTable, PinField, ScanResult) and the page layouts (QueuePage, WorkPage, HomePage, ListPage) live in `src/components/shared/`. Screens may not restyle them.
 
 ### Button (`Button`)
 
 | Kind | Look | Rule |
 |---|---|---|
 | `main` | `main` background, white 700 text | One per screen or dialog |
-| `main`, large | As above, 56 px high, 18 px text | In the right panel and on login |
+| `main`, large | As above, 48 px high, 18 px text | In the action bar, the rail and on login |
 | `other` | White, 1 px `control` edge, 600 text | Everything else |
 | `danger` | `danger` background, white 700 text | Only inside a confirming dialog |
 
@@ -319,7 +361,7 @@ Build each once. Restyled shadcn/ui parts (button, dialog, select) live in `src/
 ### Field (`Field`)
 
 - The label is always above the field, 16 px, weight 600. Placeholder text never replaces a label.
-- 48 px high, white, 1 px `control` edge, 12 px side space.
+- 40 px high, white, 1 px `control` edge, 12 px side space.
 - Focused: 2 px `main` edge with a 3 px `field-ring` ring. With an error: `danger` edge with a 3 px `field-ring-bad` ring.
 - Help text: 14 px `ink-quiet` below.
 - Error: 2 px `danger` edge and 14 px bold `bad-ink` text below that says how to fix it. Connect it with `aria-describedby` and set `aria-invalid`.
@@ -330,11 +372,15 @@ Build each once. Restyled shadcn/ui parts (button, dialog, select) live in `src/
 
 ### Choice buttons (`Choice`)
 
-For two to seven short options, such as sex, payment method, filters and report choice. 48 px buttons in a row, 8 px apart. Selected: 2 px `main` edge, `main-soft` background and bold text. Use a drop-down only for more than seven options. Payment methods come from the business's own list, never from the screen's code.
+For two to seven short options, such as sex, payment method, filters and report choice. 40 px buttons in a row, 8 px apart. Selected: `main` background with white bold text. Use a drop-down only for more than seven options. Payment methods come from the business's own list, never from the screen's code.
+
+### Tabs (`Tabs`)
+
+For two or three views of the same page, such as Patients and From the store, Day and Month, and for Paid with. One grey field, `info-bg`, with the current one as a white button on it. A tab can carry a `badge`. More than three views are pages in the menu, never tabs.
 
 ### Search box (`SearchBox`)
 
-- A field with a 2 px `main` edge. It is focused when the page opens.
+- A field with a search mark in front. It is focused when the page opens.
 - Results open below it, at most 8 rows of 48 px: name (bold), then stock or type, then price.
 - The first result is highlighted with `main-soft`. Up and Down move, Enter chooses, Escape clears.
 - After an item is added, the box empties and keeps the focus.
@@ -344,7 +390,7 @@ For two to seven short options, such as sex, payment method, filters and report 
 
 ### Table (`DataTable`)
 
-- White box with a 1 px `line` edge. Heading: 14 px, 600, `ink-quiet`, with a `line-strong` line below. Rows have a `line-soft` line below. No striped rows.
+- No box around it: the table stands on the page. Heading: 14 px, 600, `ink-quiet`, with a `line-strong` line below. Rows have a `line-soft` line below. No striped rows.
 - Text columns are on the left, numbers on the right, quantity controls in the centre. The first column is bold.
 - A list row opens with a click or Enter. The name is a real link with an underline.
 - Totals are the last row, in bold.
@@ -352,7 +398,7 @@ For two to seven short options, such as sex, payment method, filters and report 
 
 ### Typing table (`EntryTable`)
 
-For typing many rows: services, prices and opening stock. It looks like the normal table, but its cells are fields 44 px high.
+For typing many rows: services, prices and opening stock. It looks like the normal table, but its cells are fields 34 px high.
 
 - `Enter` or `Tab` goes to the next cell, and at the end of a row to the first cell of the next row. `Shift` and `Tab` goes back. The arrow keys up and down stay in the same column.
 - There is always one empty row at the bottom for a new entry, where new rows are allowed.
@@ -363,7 +409,7 @@ For typing many rows: services, prices and opening stock. It looks like the norm
 
 ### Quantity control (`Quantity`)
 
-Minus, number, plus, each 44 × 44 px. The number can also be typed. The lowest value is 1. On a bill, only items that are not saved yet have it. Saved items show the quantity as plain text.
+Minus, number, plus in one field with one edge, 38 px high. The number can also be typed. The lowest value is 1. On a bill, only items that are not saved yet have it. Saved items show the quantity as plain text.
 
 ### Money (`Money`)
 
@@ -373,13 +419,13 @@ Minus, number, plus, each 44 × 44 px. The number can also be typed. The lowest 
 - Show `XAF` after the balance, in messages, and on paper. In tables, leave it out and say "All amounts in XAF" once where needed.
 - Refunds and corrections use a minus sign: `−2,000`. Never use red alone or brackets.
 
-### Right panel (`SidePanel`)
+### Rail and right panel (`Rail`, `SidePanel`)
 
-White box, 16 px inside. From the top: title and status label, lines of facts at 18 px, a `line-strong` line, the large amount, warnings, then buttons at the bottom. The bill panel always shows Total, Paid and Balance to pay in that order. Older debt is on its own line in `warn-ink` and is never added to this bill's balance.
+A pane on `page`, 320 px wide, 16 px inside, with a `line` on its left. From the top: title and status label, lines of facts at 18 px, a `line-strong` line, the large amount, warnings, then buttons at the bottom. The bill panel always shows Total, Paid and Balance to pay in that order. Older debt is on its own line in `warn-ink` and is never added to this bill's balance.
 
 ### Status label (`Status`)
 
-14 px, 700, 4 px corners. The word is always there.
+Two looks, with the same words and colours. In a list row: a dot and the word, 14 px, 600, without a background. On an open item or in a table: a label, 13 px, 700, 4 px corners. The word is always there.
 
 | Look | English | French |
 |---|---|---|
@@ -399,7 +445,7 @@ A cancelled bill item stays in the table with its words struck through and the l
 | Offline | Offline. Saved on this computer. 3 changes waiting | Hors ligne. Enregistré sur cet ordinateur. 3 modifications en attente |
 | Problem | 1 change needs attention | 1 modification à vérifier |
 
-Below 1200 px, leave out "Saved on this computer" and "Last sync".
+It is one line at the bottom of the menu, with a dot in front: green online, `badge` for the other three. In the menu, use the short form: "Online, last sync 10:42", "Offline. Work is saved here", "1 change needs attention". The full text is in the dialog.
 
 Losing the internet never opens a dialog and never blocks work.
 
@@ -411,25 +457,60 @@ Losing the internet never opens a dialog and never blocks work.
 
 ### Message (`Notice`)
 
-A soft coloured box with a bold first line and one line that says what to do. It appears at the top of the page content and stays until the next action. Use it for anything the person must read or act on, including reopening a bill that was not finished.
+For something that belongs to this page and that the person must act on here, such as reopening a bill that was not finished. It is as wide as the text column it belongs to, at most 720 px, never the whole page, and there is at most one on a page. A bold first line, and one line that says what to do.
 
-- ok: "Payment saved. Receipt C1-00042 is ready to print."
-- warn: "This bill is not fully paid. You can still give the drugs."
+- ok: "Your report is sent. Take the cash to the accountant."
+- warn: "2 changes are not sent yet."
 - bad: "The receipt did not print. Check that the printer is on, then press Print again."
 
-### Short confirmation (`Toast`)
+Never use a Notice for the test version, for being online, for what came from the store, for a closed request, or for anything that another person did. Those are a label, a line in the menu, a tab with a number, or a notification. Where older parts of this file say "a warn Notice" about the open item, use the one line of bold text under its name.
 
-- A dark `ink` bar at the bottom centre, white 600 text, one line. One at a time. Announced with `role="status"`.
-- Only for good news that needs no action, such as "Bill saved. 3,000 XAF still to pay." It leaves after 4 seconds.
-- After an unsaved item is removed: "Injection removed." with an **Undo** button, for 6 seconds.
-- Never for errors, payments or offline news.
+### Short message (`Toast`)
+
+The answer to what I just did, and a new notification while I am at the computer.
+
+- White, 380 px wide, `--float`, at the bottom right, 16 px from the edge and above the action bar, so it never covers a main button. Icon in a round coloured field, bold first line, one line under it, at most one button, and a cross.
+- Up to three, the newest at the bottom. `ok`, `info` and `warn` leave after 4 seconds, and stay while the mouse or the keyboard is on them. With **Undo**: 6 seconds.
+- **Something failed:** `bad`, with the reason in words and one button, such as **Try again** or **Look at the bill**. It stays until it is closed. "8,700 XAF not received. Paul Mbarga: not enough money on the phone."
+- `role="status"` for good news, `role="alert"` for a failure.
+- Never for a one-time password, a printed paper that must be fetched, or anything that must be read later: those are a dialog or a notification.
+- A change of person closes them all.
+- Saved offline is good news: "Saved. It is sent when the internet is back."
+
+### Notifications (`NotificationBell`, `NotificationPanel`)
+
+What others did. The spec decides who gets which line.
+
+- **Bell:** 44 px, at the right end of the header, with the number of new lines in `danger`. More than 99 is "99+".
+- **Panel:** 400 px wide, from the top to the bottom at the right, over the page. Title "Notifications", **Mark all as read**, a cross. Escape and a click on the bell close it. It does not cover the menu, and the page behind keeps its place.
+- **A line:** a round icon, what happened in bold, who or how much, the time, and at most one small button that opens the thing or does the work, such as **Receive cash**. New lines have a `main-soft` tint. Groups: Today, Earlier.
+- Opening the panel marks nothing. Pressing a line does. When the work is done by anybody, the line becomes quiet, its button goes and its second line says who: "Received by Claudine Mba, 18:20".
+- Without internet the panel says at the top: "No internet since 09:20. New notifications come when it is back." After an outage there is one short message: "6 new notifications", with **Open**.
+- Nothing at all: "Nothing new. Messages from the other rooms come here."
+- No sound. No browser notification.
+
+### Steps of a shift (`ShiftSteps`)
+
+Three dots on a line: Shift closed, Report sent, Cash received. Done is green (`ok-ink`), the current one is `warn-ink` and says what it waits for: "Working", "Waiting for cash". For a pharmacist the last one says "Nothing to hand over". It is the same picture on Close shift, on To receive and on the home pages, so cashier and accountant see the same thing.
+
+### Waiting for a yes (`YesCard`)
+
+One row for each question: round icon, what is asked in bold, who asked and when, and two buttons, the main one first here because it stands beside its question: **Yes** and **No**, or **Keep** and **Undo**. Here alone "Yes" is allowed as a button, because the question stands beside it. For prices the row shows every change: name, old price struck through, new price in bold; more than six show the first six and **See all**. For the Director the buttons are 48 px high.
+
+### Money bar and day columns (`MoneyBar`, `DayColumns`)
+
+The only two charts. They stand on the home pages, beside the amounts they show.
+
+- **MoneyBar:** the amount received today at 36 px, a line that compares it with yesterday, then one bar 14 px high in three parts with 2 px between them: Cash, MTN MoMo, Orange Money, always in this order and colour. Under it each has its name and amount as text. A part of 0 is left out of the bar, not of the text.
+- **DayColumns:** seven columns, 24 px wide, 100 px high at most, `field-ring` for the past days and `main` for today. The day under each, the amount on hover and on keyboard focus. The Money page is its table.
+- Both are plain HTML and CSS. Do not install a chart package.
 
 ### Scan result (`ScanResult`)
 
 A large bar that answers every scan. The person is looking at the box in their hand, so it must be readable from the corner of the eye.
 
-- It floats at the bottom left of the page content, 24 px from the edges: 64 px high, up to 720 px wide, 24 px bold text, with an icon in front and a second line in 16 px where needed. It never covers the right panel or its buttons, and it moves nothing.
-- It appears at once and disappears at once. A new scan replaces it. It takes the place of a short confirmation, so the two never show together.
+- It floats at the bottom left of the open item or the page content, above the action bar: 64 px high, up to 720 px wide, 24 px bold text, with an icon in front and a second line in 16 px where needed. It never covers the right panel or its buttons, and it moves nothing.
+- It appears at once and disappears at once. A new scan replaces it. Short messages about the same scan are left out, so the two never say the same thing.
 - It never takes the focus and needs no click.
 
 | Kind | Look | Stays |
@@ -439,11 +520,11 @@ A large bar that answers every scan. The person is looking at the box in their h
 | Wrong | `danger` with white text, a cross | 8 seconds, or until the next scan |
 
 - Announce Right and Nothing to do with `role="status"`, and Wrong with `role="alert"`.
-- **Sound:** one short high tone (880 Hz, 80 ms) for Right, two low tones (220 Hz, 120 ms each) for the other two kinds. It is on at first, and each computer can turn it off in Settings, Computers. Make the tones in the browser, with no sound file. Sound is never the only sign.
+- **Sound:** one short high tone (880 Hz, 80 ms) for Right, two low tones (220 Hz, 120 ms each) for the other two kinds. It is on at first, and each computer can turn it off in Administration, Computers. Make the tones in the browser, with no sound file. Sound is never the only sign.
 
 ### Dialog (`Dialog`)
 
-- White, up to 560 px wide, 24 px inside, over `rgba(20, 38, 43, 0.6)`.
+- White, up to 600 px wide, 24 px inside, over `rgba(20, 38, 43, 0.6)`.
 - Title says the task. Buttons are at the bottom right: the other button first, the main button last.
 - Escape closes it. A click outside does nothing, so typed work is not lost. Focus stays inside and returns to the button that opened it.
 - Never open a dialog from a dialog.
@@ -451,7 +532,7 @@ A large bar that answers every scan. The person is looking at the box in their h
 
 ### Empty, loading and error
 
-- **Empty:** a white box with one bold line, one line that says what to do, and the button to do it. "No bills yet today. Press New bill when the first patient arrives."
+- **Empty:** one bold line, one line that says what to do, and the button to do it. "No bills yet today. Press New bill when the first patient arrives."
 - **Loading:** see section 5.
 - **Error:** say what happened and what to do. Never show codes alone, and never blame the person.
 
@@ -471,7 +552,9 @@ Saving happens on the computer, so step 2 is rare. Never add a false delay.
 |---|---|
 | Add an item | New row lights up, total changes at once, search box is empty and ready |
 | Save a payment | Dialog with the tick, "Payment saved", receipt number, change to give in large numbers, and what is still owed |
-| Save anything else | Return to the list, with the changed row lit up and a short confirmation |
+| Finish an item on a Queue page | It leaves the list, the next one opens, and a short message says what was done |
+| Save anything else | Return to the list, with the changed row lit up and a short message |
+| Anything that fails | The typed work stays, and a short message gives the reason and one way on |
 
 After a payment, the receipt prints. The dialog offers Print again, New bill and Back to Cashier, which is the main button. If the person is also a pharmacist and the bill has drugs left to give, **Dispense now** becomes the main button and opens the Dispense page for that bill. New bill is then left out of the dialog, but `F2` still works.
 
@@ -547,7 +630,7 @@ The spec decides what a scan does ("Barcode scanner"). This table says what the 
 - **Unknown barcode, for a Cashier only:** Nothing to do: "No product has this barcode. Search by name."
 - **Never say that a scanner is connected or missing.** The browser cannot know.
 
-**Test scanner**, in Settings under Computers: a dialog that says "Scan any box."
+**Test scanner**, in Administration under Computers: a dialog that says "Scan any box."
 
 | What was read | The dialog says |
 |---|---|
@@ -586,6 +669,8 @@ Typed work always stays. The message says what happened and what to do, and the 
 
 ## 7. Flow of the main tasks
 
+Where a text below says "the right panel", it means the rail. Where it says Settings or Reports, the page is now in the menu, see section 3.
+
 The working drawing "Cashier flow, working" shows the first three. Build them to behave the same way.
 
 **New patient with payment.** `F2`, type name, phone, sex and age, Enter, type an item, Enter, `F4`, type the cash given, Enter. The receipt prints and the cashier is back at the start.
@@ -614,7 +699,7 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - **No internet:** a warn Notice, "No internet. The request cannot be sent.", and the form with Reference.
 - **Waiting:** the amount at 32 px, the method, the short number (6 77 .. .. 12), three quiet moving dots with "Waiting, 12 seconds", and "The patient confirms with their own PIN on their phone." One button, **Close**. There is no Cancel, because a sent request cannot be called back. Before that it can say "Sending the bill first", then "Sending the request".
 - **Bill and Cashier home** show a `warn` line, "Waiting for the phone, 5,000 XAF", which opens the dialog again.
-- **Paid:** an open dialog changes to "Payment saved" with "Confirmed by the provider" and the reference. A closed one gives a short confirmation, "Florence Mokube paid 5,000 XAF", with **Print receipt**, for 9 seconds.
+- **Paid:** an open dialog changes to "Payment saved" with "Confirmed by the provider" and the reference. A closed one gives a short message, "Florence Mokube paid 5,000 XAF", with **Print receipt**, for 9 seconds.
 - **Not paid:** a `bad` Notice with the reason and what to do: "The patient refused", "Not enough money on this phone. Take a smaller amount, or pay another way.", "This number has no MTN MoMo account. Choose Orange Money or another number." Buttons: Close, Pay another way, and **Try again** as the main one. On the bill and on Cashier home the line turns `bad`: "Refused on the phone", "Not enough money on the phone", "No account on this number" or "No answer on the phone". It opens the dialog again, and goes away with Close or when the bill is paid. A walk-in sale is paid in full, so with too little money it says only "Pay another way."
 - **After 5 minutes:** the title is "No answer yet", with "The patient can still confirm." Buttons: Close, Stop waiting, and **Check again** as the main one.
 - **Another payment while one waits:** cash shows a warn Notice, "A request for 5,000 XAF still waits. If it is paid too, the bill is paid too much." For another request in the first 10 minutes, an info Notice says "A request for 5,000 XAF still waits. Another one is possible after its answer, or 10 minutes after it was sent. Cash is possible now.", with **Open the request**. After 10 minutes there is one question: "The first request can still be paid. Send another one?"
@@ -639,22 +724,23 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - Help under the field: "Count the drawer, without the change you started with."
 - Under the difference: "The cash is right.", or "There is 500 XAF less than expected. You can still close." in `warn-ink`.
 - Before the cash is typed, Counted says "Not typed yet" and the main button is not available. No cash at all is typed as 0.
-- The summary prints, and a dialog says "Your shift is closed" with the three amounts and "Your report is sent to the accountant or treasurer. Take the cash to them." Then Print again, Lock and **Close**. Close is the main button.
+- The summary prints, and a dialog says "Your shift is closed" with the three amounts and "Your report is sent to the accountant or treasurer. Take the cash to them." Then Print again, Sign out and **Close**. Close is the main button.
 - Without internet it says: "Your shift is saved. The report is sent when the internet is back. Take the cash and the printed summary with you."
 - The states are "Waiting for the cash" (`warn`), "Received" (`ok`) and "No cash to bring" (`info`). Waiting never blocks a new payment or the next closing.
 - A correction of a payment from a closed shift has its own line under Expected: "Corrections of earlier closings", with "Not part of the cash expected now." below it. It never changes Expected or Difference. It is left out when there is none.
 - A payment request that still waits shows an info Notice: "1 payment request still waits. If it is paid, it counts in your next shift."
 - With no payment and no such correction since the last closing, the page says "Nothing to close".
 
-**Shift report.** Work page, for reading. Left: the same money table, with two more rows for mobile money, "Confirmed by the provider" and "Typed by hand", then every payment with time, receipt, method and amount. Panel: Expected, Counted, Difference, the cashier's note, and who received the cash with any remark.
+**Shift report.** Opened from a list, for reading. Left: the same money table, with two more rows for mobile money, "Confirmed by the provider" and "Typed by hand", then every payment with time, receipt, method and amount. Panel: Expected, Counted, Difference, the cashier's note, and who received the cash with any remark.
 
-**Receiving the cash.** Reports opens on "To receive" for the person chosen in Settings, Hospital, "Who receives the cash and the reports?" (Accountant, Treasurer, Both).
+**Receiving the cash.** "To receive" is in the menu of each person who may receive it, and first on the Accountant's home page, with the three steps of each shift. Closing a shift gives each of them a notification with **Receive cash**.
 
-- "Waiting for the cash" has one row for each shift: cashier, period, cash counted and a small main button **Receive cash**. The row opens the shift report. Under it, "Day reports" has the last 14 days, and "Pharmacy shifts" are for reading only.
-- The dialog shows expected and counted, then "Amount received", empty at first, and "Remark (optional)". Only when the amount is not the cash counted, "Reason" appears and is needed. Mobile money is one line: "Not to receive, for information".
+- Queue page: "Waiting for the cash" and "Received". The open item shows the steps, Expected, Counted by the cashier, Mobile money "for information", then "Amount received", empty at first, with the focus. The main button is **Confirm**, and Enter presses it.
+- Under the amount: "The cash is right." or "Difference −4,200 XAF". Only with a difference, "Reason for the difference" appears beside it and is needed. The remark is optional.
+- After Confirm the slip prints for both, the cashier gets a notification with any difference, and the line in everybody's bell becomes quiet.
 - Your own shift has no button, but the text "Another person must confirm this."
 
-**Close shift for a pharmacist.** The same page without money: each product with Given out, Taken back and Removed, then "Note for the next pharmacist (optional)". The note stands at the top of the Pharmacy page for 24 hours. A person who is both sees both parts on one page, with one button.
+**Close shift for a pharmacist.** The report goes to the Accountant by itself, with a notification, and has its own page under Shift reports. The same page without money: each product with Given out, Taken back and Removed, then "Note for the next pharmacist (optional)". The note stands at the top of the Pharmacy page for 24 hours. A person who is both sees both parts on one page, with one button.
 
 **Admit.** Press **Admit** on the bill. The Admit page asks for the room and the bed, and Enter saves.
 
@@ -705,7 +791,7 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 
 **Finding an older bill.** The search on Cashier home and in Pharmacy finds every bill, also months old and not paid, by receipt, bill number, patient number or name. The line under the field says "Search finds every bill, also months old or not paid." and then "2 bills found, all dates". A bill that nobody came for leaves the pharmacy list after 7 days. When it is opened later, an info Notice says "Nobody came for this in 18 days".
 
-**Dispense.** Open the bill, check the quantities, Enter. The list returns with the row gone and a short confirmation. If something is left to give, the row stays and the confirmation says "1 still to give."
+**Dispense.** Open the bill, check the quantities, Enter. The list returns with the row gone and a short message. If something is left to give, the row stays and the confirmation says "1 still to give."
 
 - The Batch column shows which box to take, earliest expiry first. If one batch is not enough, it shows each on its own line with its quantity: "PC1103, 12" and "PC1147, 8". The Expiry column has the matching lines.
 - Expired batches are never offered. The row then says "An expired batch is left out" in `warn-ink`.
@@ -725,7 +811,7 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - With a department chosen, a line under the choice buttons says "For supplies the staff use up. Drugs for a patient come from the pharmacy.", and the right panel has the field "Note (optional)". The line and the field have reserved space, so nothing moves.
 - The right panel shows the place and the number of products. No prices.
 - If the store count is lower than a quantity typed, the "Count is lower" dialog opens first (see below).
-- After saving, the Stock list returns with the new store counts and a short confirmation: "Sent to the pharmacy. 3 products." or "Given to Laboratory. 3 products." Rows glow as in section 5.
+- After saving, the Stock list returns with the new store counts and a short message: "Sent to the pharmacy. 3 products." or "Given to Laboratory. 3 products." Rows glow as in section 5.
 
 **Count is lower.** The same dialog on Dispense and Send out stock. It opens when the main button is pressed and a count is lower than the quantity typed. Title: "The count is lower than what you typed". One line for each such product: "Gloves: 4 in stock, 10 typed." Then "The count may be wrong. Continue only if you have them in your hand." Buttons: Go back, Continue. Go back changes nothing and puts the cursor in the first such quantity.
 
@@ -782,11 +868,33 @@ A paid walk-in sale stays in Today's bills as "Walk-in", with its receipt number
 - After saving Damaged or Expired: "Keep the boxes until someone has checked them."
 - Buttons: Cancel and **Remove from stock** (`danger`).
 
-If the count is lower, the same dialog changes to the "Count is lower" text and buttons. Its last line is then "The count may be wrong. Continue only if the quantity you typed is right.", because lost stock is not in anyone's hand. After saving, the batch row and the new movement glow, with a short confirmation.
+If the count is lower, the same dialog changes to the "Count is lower" text and buttons. Its last line is then "The count may be wrong. Continue only if the quantity you typed is right.", because lost stock is not in anyone's hand. After saving, the batch row and the new movement glow, with a short message.
 
-**Reading the reports.** Overview answers "Is everything all right today?". Each figure and each row on it opens the report behind it, so nobody has to search.
+**Home pages.** First what waits for me, then today's numbers. Each figure and row opens the page behind it.
 
-- **Overview:** four figures with a second line to compare with: Received today, with yesterday; Received this month, with the month before; Owed by patients, with the number of patients; Admitted now, with what they owe so far. Below are "Needs a look", with only what needs one, and "Largest debts". When all is well, it says "Nothing needs a look".
+- **Accountant:** Cash from the cashiers with the steps and **Receive cash**, then "Waiting for your yes" if there is any, Received today, Largest debts. Rail: Waiting for you (cash, stock checks, to check), Happening now.
+- **Treasurer:** Waiting for your yes, Cash from the cashiers, Received today, Day reports. If only the Accountant receives, the section says "The accountant receives it" and has no buttons.
+- **Director:** for somebody who rarely uses a computer. Waiting for your yes with large buttons, Received today, Who is working. Rail: "Run the hospital" with Add a person, Prices, Who receives the cash, Computers, then Happening now. Nothing on it is needed for the daily work.
+- An empty section is left out. When nothing waits, the rail says "Nothing waits for you."
+
+**New prices.** Administration, Prices: one table with Name, Kind, Price now and New price. **Enter new prices** turns New price into fields and shows "Agreed in the meeting of" above. Type only the prices that change, then **Send for a second yes**.
+
+- Until the second yes, the page shows one quiet pane at the top: "Your new prices wait for a second yes. Another of director, accountant and treasurer confirms. The old prices count until then." with **Take back** and **Confirm here with a PIN**. The new price stands in bold beside the old one in the table.
+- The other person sees "New prices wait for your yes", who entered them, and **Refuse** and **Confirm**. Refuse asks for a reason.
+- **Confirm here with a PIN** is for the same computer right after the meeting: a dialog with the names of the others who may confirm, then the PIN of that person. It is not offered when that person never signed in on this computer.
+- After 3 days without an answer, the person who entered them also has **Let them count**. The pane says "Nobody answered for 3 days." The dialog asks once: "Let these prices count without a second yes? They are marked Not confirmed, and the others are told."
+- A filter "Price missing" with its count shows drugs that were given out without a price, with the bills they are on. **Set price** fills those bills.
+
+**Staff.** The Director has one button, **Add**. The Accountant and the Treasurer see the same form with the roles they may give, the line "The director decides. If the director is not here, approve it now: the director sees it later and can undo it.", and the buttons **Director not here, approve now** and **Ask the director** (main). The one-time password is shown in a dialog until **Done**.
+
+- Asked: the Director's home page has "Add Linda Kome", with Yes and No. After Yes, the person who asked gets the password by notification, and only there.
+- Approved while the director was away: the label "Approved by Claudine" in the table, and Keep or Undo on the Director's home page.
+
+**Who receives the cash.** Administration, Hospital: Accountant and Treasurer with a switch each, at least one of them on. A change waits for a second yes, as with prices.
+
+**Reading the reports.** The home pages take the place of Overview: its four figures and "Needs a look" are there or one press away. The other reports are pages in the menu. Each figure and each row on it opens the report behind it, so nobody has to search.
+
+- **Money, when the day is today,** starts with the four figures of the former Overview, with a second line to compare with: Received today, with yesterday; Received this month, with the month before; Owed by patients, with the number of patients; Admitted now, with what they owe so far.
 - **Money:** **Day** or **Month**, with one arrow back and one forward. The forward arrow is off on the current day or month. Under the month, "Day by day" has one row per day, and a day opens on its own. A month is always the sum of its days.
 - What counts when: an item on the day it was given, room charges on the day the patient left, a payment on the day it was taken, a refund on the day it was given back, and a correction on the day of the payment it corrects. One help line under the figures says so in short: "Billed is the care given in this time. Received is the money taken in this time, also for older bills. Something typed late counts on the day it happened, so a past day can still change. A closing never does."
 - **Debts:** the largest first, with the phone number and the age of the oldest unpaid visit. Filters: All, Older than 30 days, Still admitted. A name opens a dialog with the unpaid visits, inside Reports, also for a Viewer.
@@ -799,7 +907,7 @@ If the count is lower, the same dialog changes to the "Count is lower" text and 
 
 - **Live:** three cards side by side, Cashier, Pharmacy and Store, for reading only. Each card has its people with "Working" (`ok`) or "Last action 09:10", its figures, the last 5 actions, and **Open**. A new action slides in at the top and glows once, and only its figure changes. A place without contact for 15 minutes shows a warn line: "Not connected since 14:10. Work done there appears later." Open leads to one place, and a name to one person, each with a day and the full list. A line opens what is behind it, for reading. On a phone the cards stand under each other. The Cashier card also shows mobile money confirmed and typed by hand, and the requests sent with their result.
 - **Stock checks:** "To check" and "Checked" as choice buttons, each with its count. One row for each delivery, corrected delivery, send-out that differs, count with a difference, loss and return: What, Who, When, Value and a label. It opens as a Work page with the rows, and in the panel the value, the reason, what to compare, then **It is right** as the main button and **Something is wrong**, which asks for a remark. Own work has no button: "This is your own work. Another person must check this." A check never changes stock.
-- **Product history,** from Reports, Stock: every product can be searched. Columns: Date, What, Store, Pharmacy, Left after for both places, Who. Filters by kind and by person. "Typed on 26/12/2026" stands under the date when it was typed more than a day later. No patient name, only the number of the bill or delivery.
+- **Product history,** from Stock: every product can be searched. Columns: Date, What, Store, Pharmacy, Left after for both places, Who. Filters by kind and by person. "Typed on 26/12/2026" stands under the date when it was typed more than a day later. No patient name, only the number of the bill or delivery.
 - **Given to departments:** one month by department, product and person, beside the month before. More than 1.5 times the month before has the label Much more (`warn`). Nothing is marked when the month before has no gifts.
 - **Prices that are missing:** Overview says "4 given items have no price" and "2 products have no price", only when there are some. The first opens a list with **Set price** in each row for an Admin. The field starts with the price the product has today, and the dialog says "This changes this bill only." Everyone else sees the label Price needed. The second opens Prices and stock with the filter Price needed.
 
@@ -811,41 +919,45 @@ After every task the person lands on their own main list, with the search box re
 
 | Screen | Must follow |
 |---|---|
-| Cashier home | List page. Main button New bill `F2`. Columns: Patient, Number, Total, Paid, Balance, Status. The search box is "Find a patient or bill", and finds every bill of any age. It opens today's bill if the patient has one, otherwise the patient's page. A receipt number opens its bill. Under the table: **Print blank forms**, with "For writing on paper when the power is out." The Pharmacy list has the same button. |
+| Cashier home | Queue page. Main button New bill `F2`. Columns: Patient, Number, Total, Paid, Balance, Status. The search box is "Find a patient or bill", and finds every bill of any age. It opens today's bill if the patient has one, otherwise the patient's page. A receipt number opens its bill. Under the table: **Print blank forms**, with "For writing on paper when the power is out." The Pharmacy list has the same button. |
 | New patient | Work page. Four fields only. At the top right, as `other` buttons: Walk-in sale, then Emergency, open bill now. A possible match appears in the right panel as "Is this the same person?", with "Yes, open this record" as the main button. Without a match, the main button is "Save and open bill". In Stage 3, before bills exist, the main button is **Save patient**, which opens the patient's page, and the two buttons at the top right are left out. |
 | Patients | List page. Main button **New patient** `F2`. Columns: Patient, Number, Sex, Age, Phone, Last visit, Balance. When a search finds nobody, the box offers **Register "Grace Eyong"**, and the typed name goes into the form. Enter opens the patient when only one is left. |
 | Bill | Work page. Title is the patient's name, followed by number, sex, age and phone. Columns: Item, Quantity, Price, Amount, remove. Print bill is at the top right. Panel: Payment, then Take payment `F4`, Pay later and Admit. An unfinished bill found when the app opens is offered in a Notice on Cashier home, with an Open bill button. |
 | Take payment | Dialog. Amount to pay now, Paid with, Cash given, Change to give at 40 px. Main button "Save and print receipt". For mobile money, Cash given becomes "Phone that pays" with Send request, or "Reference (optional)" when it is typed by hand. Below, as a small `other` button: Taken earlier, on paper. |
-| Pharmacy waiting list | List page. Main button **New list** `F2`. Emergency and Ask the store stand beside it as `other` buttons. A paid walk-in sale shows the name "Walk-in" and its receipt number in the Number column. Columns: Patient, Number, Drugs to give, Last change, Payment. The labels Admitted and Emergency stand before the payment label. |
-| Dispense | Work page. Columns: Drug, Left to give, Batch, Expiry, Give now. Main button "Dispense all". It becomes "Dispense" when a quantity is lowered. After a scan, the drug shows how many are checked. "Given out" is under it. See section 7. |
+| Pharmacy waiting list | Queue page. Main button **New list** `F2`. Emergency and Ask the store stand beside it as `other` buttons. A paid walk-in sale shows the name "Walk-in" and its receipt number in the Number column. Columns: Patient, Number, Drugs to give, Last change, Payment. The labels Admitted and Emergency stand before the payment label. |
+| Dispense | The open item of the Pharmacy page. Columns: Drug, Left to give, Batch, Expiry, Give now. Main button "Dispense all". It becomes "Dispense" when a quantity is lowered. After a scan, the drug shows how many are checked. "Given out" is under it. See section 7. |
 | Stock | List page. Filters: All, Low, Expiring, Expired, Out of stock, each with its count. A stopped drug that still has stock stays in the list with the `info` label "Stopped". It can be counted, removed, sent out, or given if it is already on a bill. Low compares the store and the pharmacy together with the product's level. Buttons: Count stock, Send out stock and the main one, Receive stock. |
 | Product | Work page. Shows batches, movements, pack sizes and barcodes. A movement line for a department shows the date, "Given to Ward", the quantity as a minus, who gave it, and the note if there is one. A removal shows "Removed, damaged" in the same way. Each batch has a **Remove from stock** button. Each barcode has its pack size and, for an Admin, a **Remove** button. **Add barcode** opens a dialog: "Scan the box, or type the code", then the pack size. A code in use says "This barcode belongs to Paracetamol 500 mg." Stage 3 builds it with packs, prices and barcodes, and Edit product for an Admin. Batches, movements and the stock buttons follow in Stage 5. |
 | Receive stock | Work page. Supplier, Supplier invoice and Delivery date, then the search box, then rows with Unit, Quantity, Batch, Expiry and Cost (optional). See section 7. |
 | Send out stock | Work page, one page for both Send to pharmacy and Give to department. Left: "Where to?" as choice buttons (Pharmacy, Ward, Laboratory, Theatre, Emergency, Other, Back to main store), then "Who takes it?" for a department, then the search box, then rows with Product, In store, In pharmacy, Unit, Quantity and remove. See "Send out stock" in section 7. |
-| Overview | Report page. Received today, Received this month, Owed by patients, Admitted now. Then Needs a look and Largest debts. See "Reading the reports" in section 7. |
-| Money | Report page, for one day or one month. Key figures: Billed, Received, Refunds, Received less refunds. Tables: Received by cashier, with a column for each payment method, Billed by type, Refunds, and for a month Day by day. |
+| Money | List page, for one day or one month. Key figures: Billed, Received, Refunds, Received less refunds. Tables: Received by cashier, with a column for each payment method, Billed by type, Refunds, and for a month Day by day. |
 | Patient | Work page. Left: Visits, then Payments. Panel: details, Total owed, then New bill `F2` and Edit details. While a visit is open, the main button is **Open bill** instead. An admitted patient has the label "Admitted" with the room and bed beside the name. Facts nobody gave say "Not given". In Edit details, a phone number that another patient has is only a remark, never an error, because families share phones. |
 | Bill, payments | Under the items, a Payments table with **Print**, **Refund** and **Correct** in each row. Print gives the same receipt with COPY at the top. When the bill is in credit, the panel says "To give back" and Take payment is not available. When the pharmacy took back part of a drug, its row shows the label "2 returned" and a **Take off bill** button. Pressing it adds a line under the item with minus 2, and the first line does not change. |
 | Close shift | Work page. Left: the money table, Cash counted, Note (optional), Your last shifts. Panel: Expected, Counted, Difference, then Close shift. A pharmacist sees products and no money. See section 7. |
 | Shift report | Work page, for reading. See section 7. |
-| To receive | List page inside Reports. Waiting for the cash, Day reports, Pharmacy shifts. See section 7. |
-| Live | Report page with three cards. See "Reading the reports" in section 7. |
+| Home, for Accountant, Treasurer and Director | Home page. See "Home pages" in section 7. |
+| Notifications | Panel over any page. See section 4. |
+| To receive | Queue page. Waiting for the cash, Received. See section 7. |
+| Shift reports | List page. Who, Shift, Counted, Difference, State. Pharmacists have "No cash" and the label "Pharmacy report". A row opens the report. |
+| Day reports | List page. Day, Cash, Mobile money, Received, State: "Complete" or "Pharmacy 1 missing after 16:05". A row opens Money for that day. |
+| Prices | List page. Name, Kind, Price now, New price. See "New prices" in section 7. |
+| Live | List page with three panes. See "Reading the reports" in section 7. |
 | New list | Work page like Bill. See section 7. |
 | Ask the store | Work page like Send out stock, with the main button Send request. |
-| Deliveries | List page. Columns: Date, Supplier, Invoice, Typed by, Products. A row opens the delivery, a Work page with Put it right. |
+| Deliveries | Queue page. Columns: Date, Supplier, Invoice, Typed by, Products. A row opens the delivery, a Work page with Put it right. |
 | Scan with camera | On a phone, the camera above and the product with its fields below. On a computer, a panel in the page. See section 7. |
-| Stock checks | List page inside Reports, then a Work page for one check. See "Reading the reports". |
-| Product history | Report page. See "Reading the reports". |
+| Stock checks | Queue page. The item shows the lines of the delivery, count or removal, then What to do, **Something is wrong** and **It is right** (main). See "Reading the reports". |
+| Product history | List page. See "Reading the reports". |
 | Test phone | Only in the sample hospital. The newest requests as plain messages with Confirm, Refuse and Not enough money. Always says "TEST. No real money moves. Not a page of MTN or Orange." |
 | Admitted | List page. Columns: Patient, Room and bed, Since, Nights, Total, Paid, Balance. Search by name, number or bed. Filters: All, one for each room with patients in it, and Discharged today, each with its count. A minus under Balance is money left from a deposit. A row opens the bill. A Pharmacist sees Drugs to give instead of the four last columns, and a row opens Dispense. |
 | Admit | Work page. Room, Bed, Admitted at. Panel: Owed now, Room so far, After admitting. See section 7. |
 | Discharge | Work page. Warnings first, then Left at, then every item with the room nights. Panel: the payment, then Discharge and print bill, which asks once, Take payment and Back to the bill. See section 7. |
 | Count stock | Work page. "Main store" or "Pharmacy" as choice buttons, then rows with Boxes, Pieces and Add batch, one for each batch. Expected, Difference and Reason appear after Compare. Batches that are not counted stay as they are. See section 7. |
-| Stock report | Report page. Key figures: Stock value, Products, Without a known cost, Expired. Tables: Products to look at, with filters; Count differences this month; Removed this month, with Reason, Products and Value, and a total. |
-| Debts | List page inside Reports. Key figures: Owed by patients, Patients who owe, Older than 30 days. Columns: Patient, Number, Phone, Oldest unpaid visit, Owed. |
-| Closings | List page inside Reports. Not closed yet, then Closed with Expected, Counted, Difference and Note. |
-| Activity log | List page inside Reports. Date, Who and About, then Time, Who, Computer and What. No Export. |
-| Issues | Report page. "To check" and "Checked" as choice buttons. Each row says what happened, what to do first, when and who, with a **Checked** button for an Admin. |
+| Stock report | List page. Key figures: Stock value, Products, Without a known cost, Expired. Tables: Products to look at, with filters; Count differences this month; Removed this month, with Reason, Products and Value, and a total. |
+| Debts | List page. Key figures: Owed by patients, Patients who owe, Older than 30 days. Columns: Patient, Number, Phone, Oldest unpaid visit, Owed. |
+| Not closed yet | A part of Shift reports, on top. Not closed yet, then Closed with Expected, Counted, Difference and Note. |
+| Activity log | List page. Date, Who and About, then Time, Who, Computer and What. No Export. |
+| To check | Queue page, called Issues before. The item says what happened, when and who, then What to do, with **Checked** (main) for the Director. |
 
 ## 9. Words
 
@@ -928,7 +1040,61 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Install | Installer |
 | What is this computer mainly for? | À quoi sert surtout cet ordinateur ? |
 | Who is working? | Qui travaille ? |
-| Lock | Verrouiller |
+| Sign out | Se déconnecter |
+| Mercy is signed out. The work is kept. | Mercy est déconnectée. Le travail est gardé. |
+| Remove me from this computer | Me retirer de cet ordinateur |
+| Home, Live | Accueil, En direct |
+| Cash and money | Caisse et argent |
+| Stock and control | Stock et contrôle |
+| Control | Contrôle |
+| Administration | Administration |
+| To receive, Shift reports, Day reports | À recevoir, Rapports de service, Rapports du jour |
+| To check | À vérifier |
+| Services and drugs | Services et médicaments |
+| Notifications | Notifications |
+| Mark all as read | Tout marquer comme lu |
+| Today, Earlier | Aujourd'hui, Plus tôt |
+| Nothing new. Messages from the other rooms come here. | Rien de nouveau. Les messages des autres services arrivent ici. |
+| No internet since 09:20 | Pas d'internet depuis 09:20 |
+| New notifications come when it is back. | Les nouvelles notifications arriveront à son retour. |
+| 6 new notifications | 6 nouvelles notifications |
+| Saved. It is sent when the internet is back. | Enregistré. Ce sera envoyé au retour d'internet. |
+| 2 products from the store | 2 produits du magasin |
+| Peter Che has paid. 2 drugs to give | Peter Che a payé. 2 médicaments à donner |
+| 8,700 XAF not received | 8 700 XAF non reçus |
+| Mercy Abanda closed the shift. Cash to receive: 93,200 XAF | Mercy Abanda a clôturé sa caisse. Espèces à recevoir : 93 200 XAF |
+| Received by Claudine Mba, 18:20 | Reçu par Claudine Mba, 18:20 |
+| Your cash is confirmed | Vos espèces sont confirmées |
+| Shift closed, Report sent, Cash received | Service terminé, Rapport envoyé, Espèces reçues |
+| Nothing to hand over | Rien à remettre |
+| Cash from the cashiers | Espèces des caisses |
+| Waiting for you, Happening now | En attente pour vous, En ce moment |
+| Nothing waits for you. | Rien n'attend de votre part. |
+| Waiting for your yes | En attente de votre accord |
+| Yes, No, Keep, Undo | Oui, Non, Garder, Annuler |
+| Received today, Last 7 days | Reçu aujourd'hui, 7 derniers jours |
+| 17,400 more than yesterday, 17,400 less than yesterday | 17 400 de plus qu'hier, 17 400 de moins qu'hier |
+| Who is working | Qui travaille maintenant |
+| Run the hospital | Gérer l'hôpital |
+| Ready to give, Not paid yet | Prêts à donner, Pas encore payés |
+| Price now, New price | Prix actuel, Nouveau prix |
+| Enter new prices | Saisir de nouveaux prix |
+| Agreed in the meeting of | Décidé à la réunion du |
+| Type only the prices that change. | Saisissez seulement les prix qui changent. |
+| Send for a second yes | Envoyer pour un deuxième accord |
+| The old prices count until then. | Les anciens prix restent valables d'ici là. |
+| New prices wait for your yes | De nouveaux prix attendent votre accord |
+| Take back, Refuse, Confirm | Retirer, Refuser, Confirmer |
+| Confirm here with a PIN | Confirmer ici avec un PIN |
+| Nobody answered for 3 days. Let them count | Personne n'a répondu depuis 3 jours. Les appliquer |
+| Not confirmed | Non confirmé |
+| Add a person | Ajouter une personne |
+| Ask the director | Demander au directeur |
+| Director not here, approve now | Directeur absent, approuver maintenant |
+| Approved by Claudine | Approuvé par Claudine |
+| Linda Kome was added while you were away | Linda Kome a été ajoutée en votre absence |
+| One-time password. It is shown only once. | Mot de passe à usage unique. Il n'est affiché qu'une fois. |
+| Who receives the cash | Qui reçoit les espèces |
 | Someone else | Quelqu'un d'autre |
 | No product has this barcode. Search by name. | Aucun produit n'a ce code-barres. Cherchez par nom. |
 | Not on this bill | Pas sur cette facture |
@@ -1171,7 +1337,6 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 | Given to departments, Much more | Donné aux services, Beaucoup plus |
 | 4 given items have no price, 2 products have no price | 4 articles donnés sans prix, 2 produits sans prix |
 | This changes this bill only. | Ceci ne change que cette facture. |
-| Sign out | Se déconnecter |
 | TEST DATA. Do not enter real patients. | DONNÉES DE TEST. N'entrez pas de vrais patients. |
 
 - Plain words, sentence case, short sentences. No exclamation marks.
@@ -1189,9 +1354,10 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 
 ## 11. Checklist for every screen
 
-- [ ] Uses one of the four layouts and only components from section 4
-- [ ] Has exactly one main button
-- [ ] Fits 1366 × 700 without the page scrolling sideways, and works at 1024 × 700
+- [ ] Uses one of the five layouts and only components from section 4
+- [ ] Has exactly one main button, not counting rows on a home page
+- [ ] Has no bar across the page, no box in a box, and no short message over a button
+- [ ] Fits 1366 × 700 without the page scrolling sideways, and works at 1024 × 700. Home, Prices, Staff, reports and Stock also at 390 px
 - [ ] Can be used from start to finish without a mouse
 - [ ] Has its empty, loading, saving, success, error and offline states, as in sections 4 and 5
 - [ ] Lets care go on without payment, name or internet
@@ -1204,7 +1370,7 @@ Amounts and "XAF" below are examples. The app fills in the amount with the busin
 
 ## 12. When the design may change
 
-The design is locked from 24 December 2026 until the hospital trial ends.
+The design is locked from 24 December 2026 until the hospital trial ends. Malcom opened it once, on 26 December 2026, for the layout, the navigation and the components of version 1.16. It is closed again.
 
 **Change now, only for one of these reasons**
 
@@ -1241,7 +1407,7 @@ If a screen seems to need one of these, stop and ask.
 | Version | Date | What changed | Reason |
 |---|---|---|---|
 | 1.0 | 24 December 2026 | First locked version, Clear desk | Chosen by Malcom |
-| 1.1 | 24 December 2026 | Added motion, loading, button answers, short confirmations, task flows, Emergency, Pay later and Walk-in sale | Malcom asked for the full experience to be settled before building, and decided that payment must never hold up care |
+| 1.1 | 24 December 2026 | Added motion, loading, button answers, short messages, task flows, Emergency, Pay later and Walk-in sale | Malcom asked for the full experience to be settled before building, and decided that payment must never hold up care |
 | 1.2 | 24 December 2026 | Values moved to token files, one home for each thing, edit map, automatic design check and screenshots. No change to the look. | Malcom asked for a modular UI that is safe to change for years |
 | 1.3 | 24 December 2026 | Only the changed thing changes: rules for updates, focus, scrolling and changes from other computers, with a stillness test. Currency, payment methods and menu items come from each business's settings. | Malcom's earlier system refreshed whole pages after each action, and Malcom hopes to sell abroad later |
 | 1.4 | 24 December 2026 | Each hospital can have its own logo, name and one of six main colours, also on its login page and app icon. Teal stays the standard. The layout does not change. | Malcom wants hospitals that subscribe to make the app their own |
@@ -1256,6 +1422,7 @@ If a screen seems to need one of these, stop and ask.
 | 1.13 | 25 December 2026 | Pharmacy and Stock completed before Stage 5: which box to take, none in date, Take back, delivery date and cost, back to the main store, counting by batch, unfinished work kept. A correction follows the payment it corrects. The look does not change. | Asked for by Malcom |
 | 1.14 | 25 December 2026 | Admission completed before Stage 6 and Reports before Stage 7: choosing a room and bed, the bill of an admitted patient, change bed, discharge and its undo. The Daily report is now Money, for a day or a month. Overview opens every report behind it, and Reports work on a phone. An emergency stays in the pharmacy's list for 24 hours, and unfinished stock work belongs to the person who started it. The look does not change. | Asked for by Malcom |
 | 1.15 | 26 December 2026 | The missing flows: the pharmacist's own list, piece or box, another batch, older bills, Close shift with its report and receiver, a payment request to the patient's phone, asking the store, what arrived, putting a delivery right, a new product in a delivery, scanning stock with a camera, counting without seeing the app's number, Live, Stock checks, product history and missing prices. Stock pages work on a phone. The look does not change. | Asked for by Malcom |
+| 1.16 | 26 December 2026 | New layout: dark menu with groups and own workspaces, queue pages, home pages, a rail instead of boxes, denser sizes. Notifications and short messages. Labels instead of wide yellow bars. Lock is called Sign out. New prices with a second yes, staff with "Ask the director", two small charts on the home pages. | Asked for and approved by Malcom |
 
 ## 13. Changing the UI safely
 
@@ -1265,20 +1432,23 @@ Everything has one home. Change it there and the whole app follows.
 
 | To change | Edit only | What follows |
 |---|---|---|
-| The main colour of one hospital | Settings in the app. No code. | That hospital only |
+| The main colour of one hospital | Administration, Hospital, in the app. No code. | That hospital only |
 | A colour in the set, or a new one | Its block in `src/styles/tokens.css`, the `brandColours` list in `src/config/brand.ts` (same codes, same order), and its name in the language files | Every hospital that picked it |
 | The standard colour | The teal block in `tokens.css`, and `themeColor` in `brand.ts` | Every hospital that has not picked another |
-| Where the logo and name appear | `HospitalMark` in `src/components/shared/` | Menu, login and lock screen |
+| Where the logo and name appear | `HospitalMark` in `src/components/shared/` | Menu, login and names page |
 | Any other colour, text size, corner, height or width | `src/styles/tokens.css` | Everything that uses it |
 | Font | `--font` in `tokens.css`, the font file in `public/fonts/`, and `@font-face` in `index.css` | All text on screen |
 | Speed of a movement | The Times lines in `tokens.css` | Every place with that movement |
 | How a movement looks | `src/styles/motion.css` | Every place with that movement |
 | How a button, field, table, label or message looks | Its one file in `src/components/ui/` or `src/components/shared/` | Every screen that uses it |
-| Where things sit on a type of page | `WorkPage`, `ListPage` or `ReportPage` in `src/components/shared/` | Every page of that type |
-| Menu items and their order | The menu list in `src/app/` | The menu for every role |
+| Where things sit on a type of page | `QueuePage`, `WorkPage`, `HomePage` or `ListPage` in `src/components/shared/` | Every page of that type |
+| Menu items, groups and their order | The menu list in `src/app/` | The menu for every role |
+| Who gets which notification, and its words | The list of notification kinds in `src/features/notifications/` | The bell and the short messages |
+| What a home page shows | Its file in `src/features/home/` | That role only |
+| How dense the app is | The Heights lines in `tokens.css` | Every button, field, row and menu item |
 | A word, in English or French | `src/i18n/en/` and `src/i18n/fr/`, in the file for that area | Every place with that word |
-| Product name | `src/config/brand.ts` | Login, the hospital code page and Settings |
-| Hospital name, logo or receipt message | Settings in the app. No code. | That hospital only |
+| Product name | `src/config/brand.ts` | Login, the hospital code page and About |
+| Hospital name, logo or receipt message | Administration, Hospital, in the app. No code. | That hospital only |
 | Receipts and other papers | `src/components/shared/paper/` and `src/styles/print.css` | Every printed paper |
 | What one screen contains | Its file in `src/features/<area>/` | That screen only |
 
@@ -1304,7 +1474,7 @@ They run on every pull request, and nothing is merged until they pass.
   - a colour pair that is too hard to read, in any hospital colour
   - a hospital colour with a missing value, or a list of codes that does not match
 - **Gallery page:** `/gallery` shows every shared component in every state, in both languages and in every hospital colour. It exists only in development and test builds. A new component or kind is not finished until it is there.
-- **Stillness test:** a Playwright test for Cashier home, Bill, Waiting list and Stock. It scrolls the table, types half a word in the search box, then applies one change from "another computer". It passes only if:
+- **Stillness test:** a Playwright test for Cashier, Bill, Pharmacy, Stock and the Accountant's home page, also while a notification arrives. It scrolls the table, types half a word in the search box, then applies one change from "another computer". It passes only if:
   - the text, focus and scroll position are the same
   - the changed row shows the new value and is the only one that glows
   - the other rows are the same page elements as before, not rebuilt ones
