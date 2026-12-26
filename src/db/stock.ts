@@ -1705,3 +1705,119 @@ export function useCountThisWeek(
     return pickedIds.map((id) => ({ id, name: prodNameById.get(id) ?? id }))
   }, [normalized, valid, clinicId, location])
 }
+
+export interface PendingPharmacyTransfer {
+  documentId: string
+  docDate: string
+  createdAt: string
+  createdBy: string
+  senderName: string
+  senderSameAsViewer: boolean
+  isSoloBothRoles: boolean
+  lines: Array<{
+    productId: string
+    batchId: string
+    name: string
+    batchNumber: string
+    sentQuantity: number
+  }>
+}
+
+export function usePendingTransfersForPharmacy(
+  code: string,
+  clinicId: string,
+  currentStaffId: string,
+) {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+  return useLiveQuery(async (): Promise<PendingPharmacyTransfer[]> => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const [docs, movements, products, batches, staff] = await Promise.all([
+      db.stock_documents
+        .where('clinic_id')
+        .equals(clinicId)
+        .and(
+          (d) =>
+            d.kind === 'transfer' &&
+            d.location === 'pharmacy' &&
+            !d.transfer_confirmed_at,
+        )
+        .toArray(),
+      db.stock_movements.where('clinic_id').equals(clinicId).toArray(),
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+      db.batches.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    if (docs.length === 0) return []
+    const prodById = new Map(products.map((p) => [p.id, p]))
+    const batchById = new Map(batches.map((b) => [b.id, b]))
+    const staffById = new Map(staff.map((s) => [s.id, s]))
+    const activePharmacists = staff.filter(
+      (s) => s.active !== false && s.roles.includes('pharmacist'),
+    )
+    const isSoloBoth =
+      activePharmacists.length === 1 &&
+      activePharmacists[0].roles.includes('storekeeper')
+    const movsByDoc = new Map<string, StockMovementRecord[]>()
+    for (const m of movements) {
+      if (
+        !m.document_id ||
+        m.kind !== 'transfer' ||
+        m.location !== 'pharmacy'
+      ) {
+        continue
+      }
+      const list = movsByDoc.get(m.document_id) ?? []
+      list.push(m)
+      movsByDoc.set(m.document_id, list)
+    }
+    return docs
+      .sort((a, b) => b.created_at.localeCompare(a.created_at))
+      .map((d) => {
+        const lineMovs = movsByDoc.get(d.id) ?? []
+        const agg = new Map<
+          string,
+          { productId: string; batchId: string; sentQuantity: number }
+        >()
+        for (const m of lineMovs) {
+          if (m.quantity <= 0) continue
+          const key = `${m.product_id}:${m.batch_id}`
+          const prev = agg.get(key)
+          if (prev) prev.sentQuantity += m.quantity
+          else {
+            agg.set(key, {
+              productId: m.product_id,
+              batchId: m.batch_id,
+              sentQuantity: m.quantity,
+            })
+          }
+        }
+        const lines = Array.from(agg.values()).map((a) => {
+          const p = prodById.get(a.productId)
+          const b = batchById.get(a.batchId)
+          return {
+            ...a,
+            name: p
+              ? [p.name, p.strength].filter(Boolean).join(' ')
+              : a.productId,
+            batchNumber: b?.batch_number ?? '—',
+          }
+        })
+        return {
+          documentId: d.id,
+          docDate: d.doc_date,
+          createdAt: d.created_at,
+          createdBy: d.created_by,
+          senderName: staffById.get(d.created_by)?.full_name ?? '—',
+          senderSameAsViewer: Boolean(
+            currentStaffId && d.created_by === currentStaffId,
+          ),
+          isSoloBothRoles:
+            isSoloBoth && d.created_by === activePharmacists[0]?.id,
+          lines,
+        }
+      })
+      .filter((t) => t.lines.length > 0)
+  }, [normalized, valid, clinicId, currentStaffId])
+}

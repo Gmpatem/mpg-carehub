@@ -18,6 +18,22 @@
     "printSummary": "Imprimer le résumé",
     "paperTitle": "Résumé de service pharmacie"
   },
+  "confirmTransfer": {
+    "notice_one": "Du magasin, {{count}} produit",
+    "notice_other": "Du magasin, {{count}} produits",
+    "samePerson": "Envoyé et reçu par la même personne",
+    "open": "Ouvrir",
+    "title": "Confirmer le transfert du magasin",
+    "sentBy": "Envoyé par {{name}}",
+    "colProduct": "Produit",
+    "colSent": "Envoyé",
+    "colArrived": "Arrivé",
+    "noteOptional": "Remarque (facultatif)",
+    "allArrived": "Tout est arrivé",
+    "saveQty": "Enregistrer les quantités arrivées",
+    "savedToast": "Transfert confirmé.",
+    "ownTransferError": "Une autre personne doit confirmer votre propre envoi."
+  },
   "title": "En attente de délivrance",
   "countBills_one": "{{count}} facture",
   "countBills_other": "{{count}} factures",

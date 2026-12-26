@@ -46,6 +46,7 @@ export type StockOpType =
   | 'stock.receive'
   | 'stock.fix_delivery'
   | 'stock.transfer'
+  | 'stock.confirm_transfer'
   | 'stock.request'
   | 'stock.close_request'
   | 'stock.give'
@@ -1352,6 +1353,175 @@ export async function recordBillTakeOffReturnOp(
  * Opens an emergency visit for a Pharmacist (or Cashier).
  * When creating an unknown patient, sends BOTH placeholder patient and visit in ONE visit.open op.
  */
+export async function confirmStockTransferOp(input: {
+  hospitalCode: string
+  clinicId: string
+  staffId: string
+  deviceId?: string
+  documentId: string
+  note?: string | null
+  lines: Array<{
+    productId: string
+    batchId: string
+    sentQuantity: number
+    arrivedQuantity: number
+  }>
+}): Promise<{ alreadyConfirmed: boolean; totalDiff: number }> {
+  const code = normalizeHospitalCode(input.hospitalCode)
+  const db = getHospitalDb(code)
+  const { maker, deviceId } = await resolveActor(
+    code,
+    input.staffId,
+    input.deviceId,
+  )
+  const nowIso = new Date().toISOString()
+  let alreadyConfirmed = false
+  let totalDiff = 0
+  const payloadLines = input.lines.map((l) => {
+    const diff = l.arrivedQuantity - l.sentQuantity
+    totalDiff += diff
+    return {
+      product_id: l.productId,
+      batch_id: l.batchId,
+      sent_quantity: l.sentQuantity,
+      arrived_quantity: l.arrivedQuantity,
+      out_movement_id: diff !== 0 ? crypto.randomUUID() : null,
+      in_movement_id: diff !== 0 ? crypto.randomUUID() : null,
+    }
+  })
+
+  beginLocalSave()
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.stock_documents,
+        db.stock_movements,
+        db.issues,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+      ],
+      async () => {
+        const doc = await db.stock_documents.get(input.documentId)
+        if (!doc) throw new Error('document_not_found')
+        if (doc.created_by === maker.staffId) {
+          throw new Error('own_transfer_forbidden')
+        }
+        const affected: AffectedRecordRef[] = []
+        if (doc.transfer_confirmed_at) {
+          alreadyConfirmed = true
+          const issueId = crypto.randomUUID()
+          await saveShadowIfAbsent(db, 'issues', issueId, undefined)
+          await db.issues.put({
+            id: issueId,
+            clinic_id: input.clinicId,
+            kind: 'transfer_confirmed_twice',
+            record_id: doc.id,
+            details: {
+              document_id: doc.id,
+              first_confirmed_by: doc.transfer_confirmed_by,
+              second_confirmed_by: maker.staffId,
+            },
+            resolved_at: null,
+            resolved_by: null,
+            created_by: maker.staffId,
+            created_at: nowIso,
+            seq: 0,
+          })
+          affected.push({ table: 'issues', id: issueId })
+        } else {
+          await saveShadowIfAbsent(
+            db,
+            'stock_documents',
+            doc.id,
+            doc as unknown as Record<string, unknown>,
+          )
+          await db.stock_documents.update(doc.id, {
+            transfer_confirmed_by: maker.staffId,
+            transfer_confirmed_at: nowIso,
+            transfer_confirmed_note: input.note?.trim() || null,
+            transfer_confirm_diff: totalDiff,
+          })
+          affected.push({ table: 'stock_documents', id: doc.id })
+
+          for (const pl of payloadLines) {
+            const diff = pl.arrived_quantity - pl.sent_quantity
+            if (diff === 0 || !pl.out_movement_id || !pl.in_movement_id) {
+              continue
+            }
+            const storeMov: StockMovementRecord = {
+              id: pl.out_movement_id,
+              clinic_id: input.clinicId,
+              product_id: pl.product_id,
+              batch_id: pl.batch_id,
+              location: 'store',
+              quantity: -diff,
+              kind: 'transfer',
+              document_id: doc.id,
+              dispense_id: null,
+              note: input.note?.trim() || null,
+              created_by: maker.staffId,
+              created_at: nowIso,
+              seq: 0,
+            }
+            const pharmMov: StockMovementRecord = {
+              id: pl.in_movement_id,
+              clinic_id: input.clinicId,
+              product_id: pl.product_id,
+              batch_id: pl.batch_id,
+              location: 'pharmacy',
+              quantity: diff,
+              kind: 'transfer',
+              document_id: doc.id,
+              dispense_id: null,
+              note: input.note?.trim() || null,
+              created_by: maker.staffId,
+              created_at: nowIso,
+              seq: 0,
+            }
+            await saveShadowIfAbsent(
+              db,
+              'stock_movements',
+              storeMov.id,
+              undefined,
+            )
+            await db.stock_movements.put(storeMov)
+            await saveShadowIfAbsent(
+              db,
+              'stock_movements',
+              pharmMov.id,
+              undefined,
+            )
+            await db.stock_movements.put(pharmMov)
+            affected.push({ table: 'stock_movements', id: storeMov.id })
+            affected.push({ table: 'stock_movements', id: pharmMov.id })
+          }
+        }
+
+        await finalizeStockOp(db, {
+          type: 'stock.confirm_transfer',
+          deviceId,
+          maker,
+          createdAt: nowIso,
+          payload: {
+            document_id: input.documentId,
+            note: input.note?.trim() || null,
+            lines: payloadLines,
+          },
+          affected,
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(code).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
+  return { alreadyConfirmed, totalDiff }
+}
+
 export async function closePharmacyShiftOp(params: {
   hospitalCode: string
   clinicId: string

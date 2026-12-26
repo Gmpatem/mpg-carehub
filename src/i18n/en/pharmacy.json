@@ -18,6 +18,22 @@
     "printSummary": "Print summary",
     "paperTitle": "Pharmacy shift summary"
   },
+  "confirmTransfer": {
+    "notice_one": "From the store, {{count}} product",
+    "notice_other": "From the store, {{count}} products",
+    "samePerson": "Sent and received by the same person",
+    "open": "Open",
+    "title": "Confirm transfer from the store",
+    "sentBy": "Sent by {{name}}",
+    "colProduct": "Product",
+    "colSent": "Sent",
+    "colArrived": "Arrived",
+    "noteOptional": "Note (optional)",
+    "allArrived": "All arrived",
+    "saveQty": "Save arrived quantities",
+    "savedToast": "Transfer confirmed.",
+    "ownTransferError": "Another person must confirm what you sent out."
+  },
   "title": "Waiting for drugs",
   "countBills_one": "{{count}} bill",
   "countBills_other": "{{count}} bills",

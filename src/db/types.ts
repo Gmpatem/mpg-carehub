@@ -459,6 +459,7 @@ export interface IssueRecord {
     | 'payment_changed_twice'
     | 'clock_wrong'
     | 'cash_confirmed_twice'
+    | 'transfer_confirmed_twice'
   record_id: string
   details: Record<string, unknown>
   resolved_at: string | null
