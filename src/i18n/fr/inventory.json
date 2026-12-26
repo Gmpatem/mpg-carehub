@@ -223,7 +223,7 @@
     "counted": "Compté",
     "different": "Écart",
     "notCountedYet": "Non compté",
-    "summaryHint": "Les lots non comptés restent inchangés. Comptez en unités simples.",
+    "summaryHint": "Les lots non comptés restent inchangés. Saisissez les boîtes et les unités restantes, ou les unités seules.",
     "noteOptional": "Remarque (facultatif)",
     "save": "Enregistrer le comptage",
     "backToStock": "Retour au stock",
