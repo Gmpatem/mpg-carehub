@@ -41,6 +41,30 @@ function isTestModeEnabled(): boolean {
   return (Deno.env.get('MOBILE_MONEY_TEST') ?? '').trim() === 'on'
 }
 
+function maskPhoneNumber(phone: string): string {
+  const digits = String(phone ?? '').replace(/[^0-9]/g, '')
+  const len = digits.length
+  if (len <= 4) return `.. ${digits}`
+  if (len >= 9) {
+    return `${digits.slice(len - 9, len - 8)} ${digits.slice(len - 8, len - 6)} .. .. ${digits.slice(len - 2)}`
+  }
+  return `${digits.slice(0, 2)} .. ${digits.slice(len - 2)}`
+}
+
+function toPublicPaymentRequest(
+  row: Record<string, unknown>,
+  fallbackPhone?: string | null,
+): Record<string, unknown> {
+  const { phone, phone_masked, ...rest } = row
+  const masked =
+    typeof phone_masked === 'string' && phone_masked.trim().length > 0
+      ? phone_masked
+      : maskPhoneNumber(
+          typeof phone === 'string' ? phone : String(fallbackPhone ?? ''),
+        )
+  return { ...rest, phone_masked: masked }
+}
+
 function hasAnyRole(roles: string[], allowed: string[]): boolean {
   return allowed.some((r) => roles.includes(r))
 }
@@ -163,7 +187,7 @@ Deno.serve(async (req) => {
     const { data: existing, error: fetchErr } = await admin
       .from('payment_requests')
       .select(
-        'id, clinic_id, visit_id, method, amount, state, reason, asked_by, device_id, asked_at, answered_at, last_checked_at, provider, provider_ref, payment_id, seq',
+        'id, clinic_id, visit_id, method, amount, phone, state, reason, asked_by, device_id, asked_at, answered_at, last_checked_at, provider, provider_ref, payment_id, seq',
       )
       .eq('id', body.request_id)
       .eq('clinic_id', clinicId)
@@ -173,7 +197,9 @@ Deno.serve(async (req) => {
     }
 
     if (existing.state !== 'waiting') {
-      return jsonResponse(200, { request: existing })
+      return jsonResponse(200, {
+        request: toPublicPaymentRequest(existing, existing.phone),
+      })
     }
 
     // Expire waiting requests after 24 hours.
@@ -184,7 +210,12 @@ Deno.serve(async (req) => {
         p_reason: 'no_answer',
         p_provider_ref: existing.provider_ref,
       })
-      return jsonResponse(200, { request: expired ?? existing })
+      return jsonResponse(200, {
+        request: toPublicPaymentRequest(
+          (expired ?? existing) as Record<string, unknown>,
+          existing.phone,
+        ),
+      })
     }
 
     // Rate-limit provider polls to at most once every 3 seconds.
@@ -192,7 +223,9 @@ Deno.serve(async (req) => {
       existing.last_checked_at &&
       Date.now() - Date.parse(existing.last_checked_at) < CHECK_RATE_LIMIT_MS
     ) {
-      return jsonResponse(200, { request: existing })
+      return jsonResponse(200, {
+        request: toPublicPaymentRequest(existing, existing.phone),
+      })
     }
 
     if (existing.provider === 'test' && testAllowed) {
@@ -237,7 +270,12 @@ Deno.serve(async (req) => {
           p_reason: null,
           p_provider_ref: checkRes.providerRef ?? existing.provider_ref,
         })
-        return jsonResponse(200, { request: finalized ?? existing })
+        return jsonResponse(200, {
+          request: toPublicPaymentRequest(
+            (finalized ?? existing) as Record<string, unknown>,
+            existing.phone,
+          ),
+        })
       }
       if (
         checkRes.state === 'refused' ||
@@ -250,7 +288,12 @@ Deno.serve(async (req) => {
           p_reason: checkRes.reason ?? null,
           p_provider_ref: checkRes.providerRef ?? existing.provider_ref,
         })
-        return jsonResponse(200, { request: finalized ?? existing })
+        return jsonResponse(200, {
+          request: toPublicPaymentRequest(
+            (finalized ?? existing) as Record<string, unknown>,
+            existing.phone,
+          ),
+        })
       }
     }
 
@@ -262,7 +305,10 @@ Deno.serve(async (req) => {
       .eq('clinic_id', clinicId)
 
     return jsonResponse(200, {
-      request: { ...existing, last_checked_at: nowIso },
+      request: toPublicPaymentRequest(
+        { ...existing, last_checked_at: nowIso },
+        existing.phone,
+      ),
     })
   }
 

@@ -47,10 +47,13 @@ jobs:
             echo "APP_URL=http://localhost:4173"
             echo "STAFF_EMAIL_DOMAIN=staff.mpgcarehub.local"
             echo "ALLOW_REMOTE_SUPABASE=false"
+            echo "MOBILE_MONEY_TEST=on"
             echo "DB_URL=${DB_URL}"
           } > .env.scripts.local
 
       - name: Serve Edge Functions locally
+        env:
+          MOBILE_MONEY_TEST: 'on'
         run: |
           nohup pnpm supabase:functions > /tmp/supabase-functions.log 2>&1 &
           for i in $(seq 1 30); do
@@ -112,10 +115,13 @@ jobs:
             echo "APP_URL=http://localhost:4173"
             echo "STAFF_EMAIL_DOMAIN=staff.mpgcarehub.local"
             echo "ALLOW_REMOTE_SUPABASE=false"
+            echo "MOBILE_MONEY_TEST=on"
             echo "DB_URL=${DB_URL}"
           } > .env.scripts.local
 
       - name: Serve Edge Functions locally
+        env:
+          MOBILE_MONEY_TEST: 'on'
         run: |
           nohup pnpm supabase:functions > /tmp/supabase-functions.log 2>&1 &
           for i in $(seq 1 30); do

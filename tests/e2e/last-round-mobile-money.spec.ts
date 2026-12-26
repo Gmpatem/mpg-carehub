@@ -92,6 +92,14 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
         phonePage.getByText(/TEST\. No real money moves/i),
       ).toBeVisible({ timeout: 15_000 })
 
+      // 1b: Cashier search with no match shows its message once
+      const cashierSearch = cashierPage.getByRole('combobox').first()
+      await cashierSearch.fill('zzzznomatch')
+      await expect(
+        cashierPage.getByText(/No patients or receipts match/i),
+      ).toHaveCount(1, { timeout: 10_000 })
+      await cashierSearch.fill('')
+
       // --- Flow 1: Unsaved bill -> Cash 2,000 + MTN MoMo 2,000 + Orange Money 2,000 ---
       await cashierPage
         .getByRole('button', { name: 'New bill', exact: true })
@@ -134,6 +142,17 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       await expect(
         cashierPage.getByText(/Could not check|error|crash|failed/i),
       ).toHaveCount(0)
+
+      // 1a: Wait 5 seconds after the request (past polling check) -> masked phone must still be shown, never undefined or full number
+      await cashierPage.waitForTimeout(5_000)
+      await cashierPage.getByRole('button', { name: /Check again/i }).click()
+      await expect(
+        cashierPage.getByText(/MTN MoMo · 6 70 \.\. \.\. 11/i),
+      ).toBeVisible({
+        timeout: 10_000,
+      })
+      await expect(cashierPage.getByText(/undefined/i)).toHaveCount(0)
+      await expect(cashierPage.getByText('670000111')).toHaveCount(0)
 
       // Test phone must display "MTN MoMo" (never raw "mtn_momo")
       await expect(phonePage.getByText('MTN MoMo')).toBeVisible({
