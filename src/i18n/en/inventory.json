@@ -122,7 +122,17 @@
     "rowHint": "Two batches of one product are two rows. Cost is for the unit you chose, such as one box.",
     "save": "Save delivery",
     "backToStock": "Back to Stock",
-    "savedToast": "Delivery saved. {{count}} products."
+    "savedToast": "Delivery saved. {{count}} products.",
+    "modeLabel": "How to add products",
+    "modeScan": "Scan boxes",
+    "modeType": "Type by hand",
+    "scanHint": "Scan a box. The same box again adds one more. For many equal boxes, scan one and type the quantity.",
+    "fromScanHint": "From the scan. Compare it with the box.",
+    "scanAdded": "{{name}} added.",
+    "scanRaised": "{{name}}, quantity raised to {{qty}}.",
+    "scanUnknown": "No product has barcode {{code}}.",
+    "scanBadCode": "This is not a product barcode.",
+    "addNewProduct": "Add a new product"
   },
   "sendOut": {
     "title": "Send out stock",

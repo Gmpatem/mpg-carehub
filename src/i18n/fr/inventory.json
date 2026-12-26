@@ -122,7 +122,17 @@
     "rowHint": "Deux lots d'un produit font deux lignes. Le coût correspond à l'unité choisie.",
     "save": "Enregistrer la livraison",
     "backToStock": "Retour au stock",
-    "savedToast": "Livraison enregistrée. {{count}} produits."
+    "savedToast": "Livraison enregistrée. {{count}} produits.",
+    "modeLabel": "Comment ajouter des produits",
+    "modeScan": "Scanner les boîtes",
+    "modeType": "Saisir à la main",
+    "scanHint": "Scannez une boîte. La même boîte ajoute 1 de plus. Pour plusieurs boîtes identiques, scannez-en une et tapez la quantité.",
+    "fromScanHint": "Lu sur le scan. Comparez avec la boîte.",
+    "scanAdded": "{{name}} ajouté.",
+    "scanRaised": "{{name}}, quantité passée à {{qty}}.",
+    "scanUnknown": "Aucun produit n'a le code-barres {{code}}.",
+    "scanBadCode": "Ce n'est pas un code-barres de produit.",
+    "addNewProduct": "Ajouter un nouveau produit"
   },
   "sendOut": {
     "title": "Sortir du stock",

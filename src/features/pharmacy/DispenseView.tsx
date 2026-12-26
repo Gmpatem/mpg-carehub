@@ -518,6 +518,34 @@ export function DispenseView() {
             }
             const matchingRow = rows.find((r) => r.productId === hit.product.id)
             if (matchingRow) {
+              // Item 15: GS1 square code selects its batch if known in pharmacy; expired batch refuses with red scan result
+              if (event.batchNumber) {
+                const targetBatchNum = event.batchNumber.trim().toUpperCase()
+                const candidates =
+                  detail.batchesByProduct.get(matchingRow.productId) ?? []
+                const foundBatch = candidates.find(
+                  (b) =>
+                    !b.is_not_known &&
+                    (b.batch_number ?? '').trim().toUpperCase() ===
+                      targetBatchNum,
+                )
+                if (foundBatch) {
+                  if (
+                    foundBatch.expiry_date &&
+                    foundBatch.expiry_date < todayIso
+                  ) {
+                    appFeedback.showScan({
+                      kind: 'bad',
+                      title: `${matchingRow.name} (${targetBatchNum}) — ${t('pharmacy:dispense.expiredTag')}`,
+                    })
+                    return
+                  }
+                  setBatchOverrides((prev) => ({
+                    ...prev,
+                    [matchingRow.id]: foundBatch.batch_id,
+                  }))
+                }
+              }
               setAnyScanUsed(true)
               const step = Math.max(1, hit.unit.size)
               const current = checkedCounts[matchingRow.id] ?? 0

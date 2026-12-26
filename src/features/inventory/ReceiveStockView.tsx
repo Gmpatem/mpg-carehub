@@ -36,14 +36,17 @@ import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeBatchId,
+  formatExpiryMonthYear,
   isExpiryPassed,
   packsToSmallest,
   parseExpiryMonthYear,
 } from '@/rules/stock'
+import { Choice } from '@/components/shared/Choice'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { recordStockReceiveOp } from '@/sync/stockApply'
 
 const DRAFT_SCREEN = 'stock.receive'
+const RECEIVE_MODE_STORAGE_KEY = 'mpg_receive_mode'
 
 interface ReceiveLineDraft {
   lineId: string
@@ -55,6 +58,8 @@ interface ReceiveLineDraft {
   batchNumber: string
   expiryStr: string
   costStr: string
+  batchFromScan?: boolean
+  expiryFromScan?: boolean
 }
 
 export function ReceiveStockView() {
@@ -113,6 +118,14 @@ export function ReceiveStockView() {
   const [showErrors, setShowErrors] = useState(false)
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null)
   const [unknownSearch, setUnknownSearch] = useState('')
+  const [inputMode, setInputMode] = useState<'scan' | 'type'>(() => {
+    try {
+      const saved = localStorage.getItem(RECEIVE_MODE_STORAGE_KEY)
+      return saved === 'type' ? 'type' : 'scan'
+    } catch {
+      return 'scan'
+    }
+  })
   const { submitting, runLocked } = useSubmitLock()
 
   const draftLoadedRef = useRef('')
@@ -179,44 +192,124 @@ export function ReceiveStockView() {
   )
 
   const addProductLine = useCallback(
-    (opt: StockCatalogProductOption, preferredUnitId?: string) => {
+    (
+      opt: StockCatalogProductOption,
+      preferredUnitId?: string,
+      scanMeta?: {
+        fromScan?: boolean
+        batchNumber?: string | null
+        expiryDate?: string | null
+      },
+    ) => {
       if (opt.units.length === 0) return
       const chosen =
         opt.units.find((u) => u.id === preferredUnitId) ??
         opt.units.find((u) => u.size > 1) ??
         opt.units[0]
-      const next: ReceiveLineDraft[] = [
-        ...lines,
-        {
-          lineId: crypto.randomUUID(),
-          productId: opt.product.id,
-          name: [opt.product.name, opt.product.strength]
-            .filter(Boolean)
-            .join(' '),
-          units: opt.units,
-          unitId: chosen.id,
-          qtyStr: '1',
-          batchNumber: '',
-          expiryStr: '',
-          costStr: '',
-        },
-      ]
-      setLines(next)
-      persistDraft(supplier, invoice, docDate, next)
+      const cleanBatch = scanMeta?.batchNumber?.trim().toUpperCase() ?? ''
+      const formattedExpiry = scanMeta?.expiryDate
+        ? formatExpiryMonthYear(scanMeta.expiryDate)
+        : ''
+      const displayName = [opt.product.name, opt.product.strength]
+        .filter(Boolean)
+        .join(' ')
+
+      setLines((prev) => {
+        const matchIdx = scanMeta?.fromScan
+          ? prev.findIndex(
+              (l) =>
+                l.productId === opt.product.id &&
+                l.unitId === chosen.id &&
+                l.batchNumber.trim().toUpperCase() === cleanBatch &&
+                l.expiryStr.trim() === formattedExpiry,
+            )
+          : -1
+        let next: ReceiveLineDraft[]
+        if (matchIdx >= 0) {
+          const curQty = Math.trunc(
+            Number(prev[matchIdx].qtyStr.replace(/\D+/g, '') || '0'),
+          )
+          const nextQty = curQty + 1
+          next = prev.map((l, i) =>
+            i === matchIdx ? { ...l, qtyStr: String(nextQty) } : l,
+          )
+          appFeedback.showScan({
+            kind: 'ok',
+            title: t('inventory:receive.scanRaised', {
+              name: displayName,
+              qty: nextQty,
+            }),
+          })
+        } else {
+          const newLineId = crypto.randomUUID()
+          next = [
+            ...prev,
+            {
+              lineId: newLineId,
+              productId: opt.product.id,
+              name: displayName,
+              units: opt.units,
+              unitId: chosen.id,
+              qtyStr: '1',
+              batchNumber: cleanBatch,
+              expiryStr: formattedExpiry,
+              costStr: '',
+              batchFromScan: Boolean(cleanBatch),
+              expiryFromScan: Boolean(formattedExpiry),
+            },
+          ]
+          if (scanMeta?.fromScan) {
+            appFeedback.showScan({
+              kind: 'ok',
+              title: t('inventory:receive.scanAdded', { name: displayName }),
+            })
+            globalThis.setTimeout(() => {
+              const targetField = cleanBatch
+                ? t('inventory:receive.columns.quantity')
+                : t('inventory:receive.columns.batch')
+              const targetLabel = `${displayName} ${targetField}`.toLowerCase()
+              const inputs = Array.from(
+                document.querySelectorAll<HTMLInputElement>('input[aria-label]'),
+              )
+              const el = inputs.find(
+                (inp) =>
+                  (inp.getAttribute('aria-label') ?? '').toLowerCase() ===
+                  targetLabel,
+              )
+              el?.focus()
+              el?.select()
+            }, 30)
+          }
+        }
+        persistDraft(supplier, invoice, docDate, next)
+        return next
+      })
     },
-    [lines, supplier, invoice, docDate, persistDraft],
+    [supplier, invoice, docDate, persistDraft, t],
   )
 
   useEffect(() => {
     if (!clinicId) return
     return registerScannerClaim({
       onScan: (event) => {
-        if (!event.ok) return
+        if (!event.ok) {
+          appFeedback.showScan({
+            kind: 'bad',
+            title: t('inventory:receive.scanBadCode'),
+          })
+          return
+        }
         void findProductUnitByBarcodeForStock(normalizedCode, event.code).then(
           (hit) => {
             if (!hit) {
               setUnknownBarcode(event.code)
               setUnknownSearch('')
+              appFeedback.showScan({
+                kind: 'bad',
+                title: t('inventory:receive.scanUnknown', {
+                  code: event.code,
+                }),
+              })
               return
             }
             addProductLine(
@@ -230,12 +323,17 @@ export function ReceiveStockView() {
                 pharmacyBatches: [],
               },
               hit.unit.id,
+              {
+                fromScan: true,
+                batchNumber: event.batchNumber,
+                expiryDate: event.expiryDate,
+              },
             )
           },
         )
       },
     })
-  }, [clinicId, normalizedCode, addProductLine])
+  }, [clinicId, normalizedCode, addProductLine, t])
 
   const updateLine = (lineId: string, patch: Partial<ReceiveLineDraft>) => {
     setLines((prev) => {
@@ -423,20 +521,45 @@ export function ReceiveStockView() {
                 }}
               />
             </div>
-            <SearchBox
-              label={t('inventory:receive.addProductLabel')}
-              placeholder={t('inventory:receive.addProductPlaceholder')}
-              value={searchQuery}
-              onChange={setSearchQuery}
-              results={searchResults}
-              resultsQuery={catalogResolvedQuery}
-              onSelect={(res) => {
-                const found = catalog.find((c) => c.product.id === res.id)
-                if (found) addProductLine(found)
-              }}
-              emptyText={t('inventory:emptyTitle')}
-              autoFocus
-            />
+            <div className="flex flex-col gap-2">
+              <Choice
+                ariaLabel={t('inventory:receive.modeLabel')}
+                value={inputMode}
+                onChange={(v) => {
+                  const next = v as 'scan' | 'type'
+                  setInputMode(next)
+                  try {
+                    localStorage.setItem(RECEIVE_MODE_STORAGE_KEY, next)
+                  } catch {
+                    // ignore storage errors
+                  }
+                }}
+                options={[
+                  { value: 'scan', label: t('inventory:receive.modeScan') },
+                  { value: 'type', label: t('inventory:receive.modeType') },
+                ]}
+              />
+              {inputMode === 'scan' ? (
+                <div className="flex min-h-11 items-center px-1">
+                  <HelpText>{t('inventory:receive.scanHint')}</HelpText>
+                </div>
+              ) : (
+                <SearchBox
+                  label={t('inventory:receive.addProductLabel')}
+                  placeholder={t('inventory:receive.addProductPlaceholder')}
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  results={searchResults}
+                  resultsQuery={catalogResolvedQuery}
+                  onSelect={(res) => {
+                    const found = catalog.find((c) => c.product.id === res.id)
+                    if (found) addProductLine(found)
+                  }}
+                  emptyText={t('inventory:emptyTitle')}
+                  autoFocus
+                />
+              )}
+            </div>
           </div>
         }
         panel={
@@ -485,6 +608,7 @@ export function ReceiveStockView() {
           {lines.length === 0 ? (
             <HelpText>{t('inventory:receive.addProductPlaceholder')}</HelpText>
           ) : (
+            <div className="overflow-x-auto">
             <DataTable
               rows={lines.map((l) => ({ ...l, id: l.lineId }))}
               columns={
@@ -546,13 +670,21 @@ export function ReceiveStockView() {
                       return (
                         <div className="flex flex-col gap-0.5">
                           <InlineTextInput
-                            width="md"
+                            width="sm"
                             ariaLabel={`${line.name} ${t('inventory:receive.columns.batch')}`}
                             value={line.batchNumber}
                             onChange={(val) =>
-                              updateLine(line.lineId, { batchNumber: val })
+                              updateLine(line.lineId, {
+                                batchNumber: val,
+                                batchFromScan: false,
+                              })
                             }
                           />
+                          {line.batchFromScan ? (
+                            <HelpText>
+                              {t('inventory:receive.fromScanHint')}
+                            </HelpText>
+                          ) : null}
                           {showErrors && v.batchError ? (
                             <ToneText tone="bad">{v.batchError}</ToneText>
                           ) : null}
@@ -568,14 +700,22 @@ export function ReceiveStockView() {
                       return (
                         <div className="flex flex-col gap-0.5">
                           <InlineTextInput
-                            width="md"
+                            width="sm"
                             placeholder={t('inventory:expiryPlaceholder')}
                             ariaLabel={`${line.name} ${t('inventory:receive.columns.expiry')}`}
                             value={line.expiryStr}
                             onChange={(val) =>
-                              updateLine(line.lineId, { expiryStr: val })
+                              updateLine(line.lineId, {
+                                expiryStr: val,
+                                expiryFromScan: false,
+                              })
                             }
                           />
+                          {line.expiryFromScan ? (
+                            <HelpText>
+                              {t('inventory:receive.fromScanHint')}
+                            </HelpText>
+                          ) : null}
                           {showErrors && v.expError ? (
                             <ToneText tone="bad">{v.expError}</ToneText>
                           ) : null}
@@ -593,7 +733,7 @@ export function ReceiveStockView() {
                       return (
                         <div className="flex flex-col gap-0.5">
                           <InlineTextInput
-                            width="md"
+                            width="sm"
                             inputMode="numeric"
                             align="right"
                             ariaLabel={`${line.name} ${t('inventory:receive.columns.cost')}`}
@@ -629,6 +769,7 @@ export function ReceiveStockView() {
                 >[]
               }
             />
+            </div>
           )}
         </SectionCard>
       </WorkPage>

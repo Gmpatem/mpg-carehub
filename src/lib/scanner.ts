@@ -1,4 +1,8 @@
-import { hasValidGs1CheckDigit, normalizeBarcodeForStorage } from '@/lib/gs1'
+import {
+  GS1_SEPARATOR,
+  normalizeBarcodeForStorage,
+  parseGs1ElementString,
+} from '@/lib/gs1'
 
 export const SCAN_FAST_GAP_MS = 50
 export const SCAN_NO_ENTER_PAUSE_MS = 100
@@ -18,6 +22,9 @@ export type ScanEvent =
       hadTerminator: boolean
       hadEnter: boolean
       reason: 'ok' | 'no_enter'
+      batchNumber?: string | null
+      expiryDate?: string | null
+      batchAmbiguous?: boolean
     }
   | {
       ok: false
@@ -153,13 +160,19 @@ export function extractScannedBarcode(
   raw: string,
   wrongCharDetected = false,
 ):
-  | { ok: true; code: string; rawCode: string }
+  | {
+      ok: true
+      code: string
+      rawCode: string
+      batchNumber?: string | null
+      expiryDate?: string | null
+      batchAmbiguous?: boolean
+    }
   | { ok: false; reason: ScanRejectReason; rawCode: string } {
-  const stripped = raw
+  const withoutPrefix = raw
     .replace(/^\]d2|^\]Q3|^\]C1|^\]e0|^\]E0/i, '')
-    .split(String.fromCharCode(29))
-    .join('')
     .trim()
+  const stripped = withoutPrefix.split(GS1_SEPARATOR).join('').trim()
 
   if (wrongCharDetected) {
     return { ok: false, reason: 'wrong_chars', rawCode: stripped }
@@ -174,9 +187,16 @@ export function extractScannedBarcode(
   }
 
   // GS1 DataMatrix / QR starting with AI 01 + 14-digit GTIN and trailing AI data
-  const gs1Match = /^01(\d{14})(?:10|11|13|15|17|21|30|37).+/.exec(stripped)
-  if (gs1Match && hasValidGs1CheckDigit(gs1Match[1])) {
-    return { ok: true, code: gs1Match[1], rawCode: stripped }
+  const gs1 = parseGs1ElementString(withoutPrefix)
+  if (gs1) {
+    return {
+      ok: true,
+      code: gs1.gtin,
+      rawCode: stripped,
+      batchNumber: gs1.batchNumber,
+      expiryDate: gs1.expiryDate,
+      batchAmbiguous: gs1.batchAmbiguous,
+    }
   }
 
   if (
@@ -274,6 +294,9 @@ export function createBarcodeScannerListener(
           hadTerminator,
           hadEnter,
           reason: hadTerminator ? 'ok' : 'no_enter',
+          batchNumber: parsed.batchNumber,
+          expiryDate: parsed.expiryDate,
+          batchAmbiguous: parsed.batchAmbiguous,
         }
       : {
           ok: false,
@@ -319,6 +342,22 @@ export function createBarcodeScannerListener(
       resetDiagBuffer()
       return
     }
+    const ts =
+      Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : Date.now()
+
+    // Handle GS1 Group Separator (character 29 / Ctrl+]) without breaking the scan
+    if (
+      e.key === GS1_SEPARATOR ||
+      (e.ctrlKey && !e.metaKey && !e.altKey && e.key === ']')
+    ) {
+      const gap = ts - fastLastTime
+      if (fastChars.length > 0 && gap <= SCAN_FAST_GAP_MS) {
+        e.preventDefault()
+        fastChars.push(GS1_SEPARATOR)
+        fastLastTime = ts
+      }
+      return
+    }
     if (
       e.ctrlKey ||
       e.metaKey ||
@@ -329,8 +368,6 @@ export function createBarcodeScannerListener(
       return
     }
 
-    const ts =
-      Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : Date.now()
     const isTerminator = e.key === 'Enter' || e.key === 'Tab'
 
     if (isTerminator) {
