@@ -2,7 +2,7 @@
 
 Start only when the 32 numbers of docs/prompts/fixes-and-pharmacy.md are finished and pushed. This builds on them.
 
-Read docs/SPEC.md again: Close shift, The shift report, Cash handover, Close shift for the pharmacist, Inventory, Stock control, Barcode scanner, Scanning with a camera, Reports, Live, Payment request to a phone and the list of ops. Where docs/DESIGN.md or the 32 numbers say something else, this file wins. Use the existing components and look. Do the numbers in order.
+Read docs/SPEC.md again: Close shift, The shift report, Cash handover, Close shift for the pharmacist, Inventory, Stock control, Barcode scanner, Scanning with a camera, Reports, Live, Payment request to a phone and the list of ops. Read docs/DESIGN.md again too: it is version 1.15 now and has all screens of this build with their words in English and French. Pictures of each step are in docs/design/new-flows, with a README. Read it first: the dark bar at the bottom is not part of the app. Where docs/DESIGN.md, a picture or the 32 numbers say something else, this file wins, then DESIGN.md. Use the existing components and look. Do the numbers in order.
 
 # PART A. CLOSE SHIFT
 
