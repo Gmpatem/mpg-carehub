@@ -437,12 +437,11 @@ export function BillView() {
     }
   }, [isOlderOrDischargedVisit, givenDate, timeZone])
 
-  const catalogOptions = useCatalogSearchForBill(
-    normalizedCode,
-    clinicId,
-    searchQuery,
-    { onlyProducts: isWalkIn, limit: 24 },
-  )
+  const { options: catalogOptions, resolvedQuery: catalogResolvedQuery } =
+    useCatalogSearchForBill(normalizedCode, clinicId, searchQuery, {
+      onlyProducts: isWalkIn,
+      limit: 24,
+    })
 
   const addOptionToDraft = useCallback(
     (opt: CatalogBillItemOption, opts?: { skipStockWarn?: boolean }) => {
@@ -1439,6 +1438,7 @@ export function BillView() {
               value={searchQuery}
               onChange={setSearchQuery}
               results={searchResults}
+              resultsQuery={catalogResolvedQuery}
               onSelect={(selected) => {
                 const opt = catalogOptions.find((o) => o.key === selected.id)
                 if (opt) addOptionToDraft(opt)

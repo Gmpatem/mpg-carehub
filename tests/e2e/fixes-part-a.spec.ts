@@ -595,4 +595,102 @@ test.describe('Part A fixes', () => {
       await deleteE2eHospital(code)
     }
   })
+
+  test('4: Typing a non-matching barcode fast and pressing Enter does not add Shared ward', async ({
+    browser,
+  }) => {
+    test.setTimeout(90_000)
+    const code = `fx4e-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Fix 4 Hospital',
+      shortName: 'FX4',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const staffId = hosp.staff[0].staffId
+    await admin.from('services').insert([
+      {
+        id: randomUUID(),
+        clinic_id: hosp.clinicId,
+        name: 'Shared ward',
+        category: 'room',
+        price: 5000,
+        active: true,
+        created_by: staffId,
+        seq: 2,
+      },
+      {
+        id: randomUUID(),
+        clinic_id: hosp.clinicId,
+        name: 'General consult',
+        category: 'consultation',
+        price: 2000,
+        active: true,
+        created_by: staffId,
+        seq: 3,
+      },
+    ])
+    await admin.from('clinics').update({ last_seq: 3 }).eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+    const page = await ctx.newPage()
+    try {
+      const pw = hosp.staff.find((s) => s.username === 'cashier1')!.password
+      await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
+
+      await page
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
+      await page.getByLabel('Full name').fill('Jean Paul')
+      await page.getByRole('radio', { name: 'Male', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Age' }).fill('30')
+      await page.getByRole('button', { name: /Save and open bill/i }).click()
+
+      const billSearch = page.getByRole('combobox').first()
+      await expect(billSearch).toBeVisible({ timeout: 15_000 })
+      // Wait for initial empty-query dropdown results ("Shared ward") to populate
+      await billSearch.click()
+      await expect(
+        page.getByRole('option', { name: /Shared ward/i }),
+      ).toHaveCount(0)
+      await billSearch.type('a', { delay: 10 })
+      await expect(
+        page.getByRole('option', { name: /Shared ward/i }),
+      ).toBeVisible({ timeout: 10_000 })
+
+      // Rapidly replace with a non-matching barcode and press Enter immediately (before async search resolves)
+      await billSearch.fill('6291234567890')
+      await page.keyboard.press('Enter')
+      await page.waitForTimeout(600)
+
+      // Shared ward must NOT be added to the bill
+      await expect(
+        page.locator('table tbody tr', { hasText: 'Shared ward' }),
+      ).toHaveCount(0)
+
+      // Rapidly type 'cons' and hit Enter immediately -> must add General consult, NOT Shared ward
+      await billSearch.fill('cons')
+      await page.keyboard.press('Enter')
+      await expect(
+        page.locator('table tbody tr', { hasText: 'General consult' }),
+      ).toBeVisible({ timeout: 10_000 })
+      await expect(
+        page.locator('table tbody tr', { hasText: 'Shared ward' }),
+      ).toHaveCount(0)
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })

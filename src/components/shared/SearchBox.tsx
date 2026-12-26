@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { cn } from 'cn'
 
 export interface SearchBoxResult {
@@ -23,6 +23,10 @@ export interface SearchBoxProps {
   onChange: (value: string) => void
   /** Up to 8 matching results shown below the box. */
   results: readonly SearchBoxResult[]
+  /** Query string that produced `results`. When provided, Enter waits until it matches `value`. */
+  resultsQuery?: string
+  /** Whether results for the current `value` are still loading. */
+  loading?: boolean
   /** Called when the user picks a result via click or Enter. */
   onSelect: (result: SearchBoxResult) => void
   /** Message shown when query is non-empty and results is empty. */
@@ -40,6 +44,8 @@ export function SearchBox({
   value,
   onChange,
   results,
+  resultsQuery,
+  loading = false,
   onSelect,
   emptyText,
   autoFocus = true,
@@ -49,27 +55,54 @@ export function SearchBox({
   const inputId = useId()
   const listId = useId()
   const inputRef = useRef<HTMLInputElement>(null)
+  const pendingEnterQueryRef = useRef<string | null>(null)
+  const lastPointerRef = useRef<{ x: number; y: number } | null>(null)
   const [activeIndex, setActiveIndex] = useState(0)
   const [open, setOpen] = useState(false)
 
-  const visibleResults = results.slice(0, 8)
+  const visibleResults = useMemo(() => results.slice(0, 8), [results])
   const hasQuery = value.trim().length > 0
   const showDropdown = open && hasQuery
+  const isFresh =
+    !loading && (resultsQuery === undefined ? true : resultsQuery === value)
   const safeActiveIndex = activeIndex < visibleResults.length ? activeIndex : 0
 
-  const choose = (result: SearchBoxResult) => {
-    onSelect(result)
-    if (clearOnSelect) {
-      onChange('')
+  const choose = React.useCallback(
+    (result: SearchBoxResult) => {
+      pendingEnterQueryRef.current = null
+      onSelect(result)
+      if (clearOnSelect) {
+        onChange('')
+      }
+      setOpen(false)
+      inputRef.current?.focus()
+    },
+    [onSelect, clearOnSelect, onChange],
+  )
+
+  useEffect(() => {
+    const waitingQuery = pendingEnterQueryRef.current
+    if (waitingQuery === null) return
+    if (waitingQuery !== value) {
+      pendingEnterQueryRef.current = null
+      return
     }
-    setOpen(false)
-    inputRef.current?.focus()
-  }
+    if (!hasQuery) {
+      pendingEnterQueryRef.current = null
+      return
+    }
+    if (!isFresh) return
+    pendingEnterQueryRef.current = null
+    if (visibleResults[0]) {
+      choose(visibleResults[0])
+    }
+  }, [isFresh, value, hasQuery, visibleResults, choose])
 
   const handleKeyDown: React.KeyboardEventHandler<HTMLInputElement> = (
     event,
   ) => {
     if (!hasQuery) {
+      pendingEnterQueryRef.current = null
       if (event.key === 'Escape' && value) {
         onChange('')
         setOpen(false)
@@ -91,11 +124,18 @@ export function SearchBox({
           ? (prev - 1 + visibleResults.length) % visibleResults.length
           : 0,
       )
-    } else if (event.key === 'Enter' && visibleResults[safeActiveIndex]) {
+    } else if (event.key === 'Enter') {
       event.preventDefault()
-      choose(visibleResults[safeActiveIndex])
+      if (!isFresh) {
+        pendingEnterQueryRef.current = value
+        return
+      }
+      if (visibleResults[safeActiveIndex]) {
+        choose(visibleResults[safeActiveIndex])
+      }
     } else if (event.key === 'Escape') {
       event.preventDefault()
+      pendingEnterQueryRef.current = null
       onChange('')
       setOpen(false)
     }
@@ -114,7 +154,7 @@ export function SearchBox({
         aria-expanded={showDropdown}
         aria-controls={listId}
         aria-activedescendant={
-          showDropdown && visibleResults[safeActiveIndex]
+          showDropdown && isFresh && visibleResults[safeActiveIndex]
             ? `${listId}-${visibleResults[safeActiveIndex].id}`
             : undefined
         }
@@ -122,8 +162,12 @@ export function SearchBox({
         value={value}
         placeholder={placeholder}
         onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
+        onBlur={() => {
+          pendingEnterQueryRef.current = null
+          setOpen(false)
+        }}
         onChange={(event) => {
+          pendingEnterQueryRef.current = null
           setActiveIndex(0)
           onChange(event.target.value)
           setOpen(true)
@@ -151,7 +195,26 @@ export function SearchBox({
                     event.preventDefault()
                     choose(result)
                   }}
-                  onMouseEnter={() => setActiveIndex(index)}
+                  onMouseMove={(event) => {
+                    const prev = lastPointerRef.current
+                    if (
+                      prev === null ||
+                      (prev.x === event.clientX && prev.y === event.clientY)
+                    ) {
+                      lastPointerRef.current = {
+                        x: event.clientX,
+                        y: event.clientY,
+                      }
+                      return
+                    }
+                    lastPointerRef.current = {
+                      x: event.clientX,
+                      y: event.clientY,
+                    }
+                    if (activeIndex !== index) {
+                      setActiveIndex(index)
+                    }
+                  }}
                   className={cn(
                     'flex min-h-control cursor-pointer items-center justify-between gap-4 border-b border-line-soft px-3 py-2 text-base last:border-b-0',
                     highlighted
@@ -175,9 +238,9 @@ export function SearchBox({
                 </li>
               )
             })
-          ) : (
+          ) : isFresh ? (
             <li className="px-3 py-3 text-base text-ink-quiet">{emptyText}</li>
-          )}
+          ) : null}
         </ul>
       ) : null}
     </div>

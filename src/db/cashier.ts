@@ -726,15 +726,18 @@ export function useCatalogSearchForBill(
   clinicId: string,
   rawQuery: string,
   options: { onlyProducts?: boolean; limit?: number } = {},
-): CatalogBillItemOption[] {
+): { options: CatalogBillItemOption[]; resolvedQuery: string } {
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
   const queryNorm = normalizePatientSearchText(rawQuery)
   const limit = options.limit ?? 30
   const onlyProducts = Boolean(options.onlyProducts)
 
-  const result = useLiveQuery(async (): Promise<CatalogBillItemOption[]> => {
-    if (!valid) return []
+  const result = useLiveQuery(async (): Promise<{
+    options: CatalogBillItemOption[]
+    resolvedQuery: string
+  }> => {
+    if (!valid) return { options: [], resolvedQuery: rawQuery }
     const db = getHospitalDb(normalized)
     const out: CatalogBillItemOption[] = []
 
@@ -824,10 +827,10 @@ export function useCatalogSearchForBill(
       }
     }
 
-    return out.slice(0, limit)
-  }, [normalized, valid, clinicId, queryNorm, onlyProducts, limit])
+    return { options: out.slice(0, limit), resolvedQuery: rawQuery }
+  }, [normalized, valid, clinicId, rawQuery, queryNorm, onlyProducts, limit])
 
-  return result ?? []
+  return result ?? { options: [], resolvedQuery: '' }
 }
 
 export async function findProductOptionByBarcode(
