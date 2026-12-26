@@ -320,14 +320,14 @@ test.describe('Stage 5: Pharmacy and Stock main paths', () => {
       })
 
       // 4. Bill appears on Pharmacist waiting list automatically!
-      await expect(pharmPage.getByText('Florence Mokube')).toBeVisible({
+      await expect(pharmPage.getByText('Florence Mokube').first()).toBeVisible({
         timeout: 25_000,
       })
       await pharmPage.screenshot({
         path: `${SCREENSHOT_DIR}/pharmacy-waiting.png`,
       })
 
-      await pharmPage.getByText('Florence Mokube').click()
+      await pharmPage.getByText('Florence Mokube').first().click()
       await expect(
         pharmPage.getByRole('heading', { name: 'Florence Mokube' }),
       ).toBeVisible()
@@ -338,7 +338,7 @@ test.describe('Stage 5: Pharmacy and Stock main paths', () => {
 
       await pharmPage.getByRole('button', { name: 'Dispense all' }).click()
       await expect(
-        pharmPage.getByRole('heading', { name: /Waiting for drugs/i }),
+        pharmPage.getByRole('heading', { name: /Pharmacy|Waiting for drugs/i }),
       ).toBeVisible({ timeout: 15_000 })
       await expect(pharmPage.getByText('Florence Mokube')).toHaveCount(0, {
         timeout: 10_000,

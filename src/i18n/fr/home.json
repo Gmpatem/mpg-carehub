@@ -41,5 +41,11 @@
   "yes": "Oui",
   "no": "Non",
   "keep": "Garder",
-  "undo": "Annuler"
+  "undo": "Annuler",
+  "pricesConfirmed": "Nouveaux prix confirmés",
+  "pricesRefused": "Nouveaux prix refusés",
+  "staffApproved": "Personne approuvée",
+  "staffRefused": "Demande refusée",
+  "staffKept": "Personne maintenue",
+  "staffUndone": "Approbation annulée"
 }

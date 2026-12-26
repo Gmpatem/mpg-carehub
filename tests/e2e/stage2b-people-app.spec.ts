@@ -54,7 +54,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.getByRole('link', { name: 'Patients' }).click()
       await page.getByRole('button', { name: /New patient/ }).click()
       await page.getByLabel('Full name').fill('Grace Unfinished')
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Second person logs in cleanly on the same computer
       await page.getByRole('button', { name: 'Someone else' }).click()
@@ -79,7 +79,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await expect(page.getByLabel('Full name')).toHaveValue(
         'Daniel Unfinished Draft',
       )
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Unlock as Grace offline -> finds her exact unfinished draft
       await page.getByRole('button', { name: /Grace Ndi/ }).click()
@@ -102,7 +102,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await expect(
         page.getByRole('heading', { name: 'Grace Offline Op' }),
       ).toBeVisible()
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Unlock as Daniel offline -> finds his exact unfinished draft
       await page.getByRole('button', { name: /Daniel Fon/ }).click()
@@ -224,7 +224,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         returnToList: true,
       })
       await expect(page.getByText('Secret Patient Mbarga')).toBeVisible()
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Locked screen in EN & FR contains ZERO patient names anywhere in DOM
       await expect
@@ -246,7 +246,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       await page.getByRole('button', { name: 'Log in' }).click()
       await typePin(page, '2222')
       await page.locator('[data-slot="pin-field"] input').nth(1).fill('2222')
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
 
       // Enter 5 wrong PINs for Grace -> wait for each async PBKDF2 attempt before typing next -> 1-minute lockout activates
       await page.getByRole('button', { name: /Grace Ndi/ }).click()
@@ -381,7 +381,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       })
 
       for (let i = 0; i < 50; i++) {
-        await page.getByRole('button', { name: 'Lock' }).click()
+        await page.getByRole('button', { name: 'Sign out' }).click()
         await page.getByRole('button', { name: /Daniel Fon/ }).click()
         await typePin(page, '2222')
       }
@@ -561,7 +561,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       if (interceptedPull) await pullDone
       await page.unroute('**/rest/v1/rpc/pull_changes', pullRouteHandler)
 
-      await expect(page.getByRole('button', { name: 'Lock' })).toBeVisible({
+      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({
         timeout: 20_000,
       })
       const onboardingMs = Date.now() - startMs
@@ -607,7 +607,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
       })
 
       // Capture Lock Screen EN & FR
-      await page.getByRole('button', { name: 'Lock' }).last().click()
+      await page.getByRole('button', { name: 'Sign out' }).last().click()
       await expect(
         page.getByRole('heading', { name: 'Who is working?' }),
       ).toBeVisible()
@@ -645,7 +645,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         .eq('id', hospA.staff[0].staffId)
       await page.evaluate(() => window.dispatchEvent(new Event('online')))
 
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
       await expect(page.getByRole('button', { name: /Grace Ndi/ })).toHaveCount(
         0,
         { timeout: 15_000 },
@@ -967,7 +967,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         password: hosp.staff[0].password,
         pin: '1111',
       })
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
       await page.getByRole('button', { name: 'Someone else' }).click()
       await page.getByLabel('Username').fill(hosp.staff[1].username)
       await page.getByLabel('Password').fill(hosp.staff[1].password)
@@ -1118,7 +1118,7 @@ test.describe('Stage 2b People and App requirements against real local Supabase'
         password: hosp.staff[0].password,
         pin: '1111',
       })
-      await win1.getByRole('button', { name: 'Lock' }).click()
+      await win1.getByRole('button', { name: 'Sign out' }).click()
       await win1.getByRole('button', { name: 'Someone else' }).click()
       await win1.getByLabel('Username').fill(hosp.staff[1].username)
       await win1.getByLabel('Password').fill(hosp.staff[1].password)

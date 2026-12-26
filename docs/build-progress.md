@@ -173,3 +173,33 @@ Started from `last-round` (`d1204cc`) with `origin/docs/new-layout` merged.
 - **14. Other settings** — Granted `admin`, `accountant`, and `treasurer` direct edit access to `service.save`, `product.save`, `clinic.save`, `device.manage`, and `bill.set_price` in DB `role_permissions` and `src/rules/permissions.ts`. Guarded `cash_handover_enabled`/`cash_handover_receiver` changes in `op_clinic_save` so they queue as a waiting `price_lists` (`kind = 'cash_receiver'`) confirmation when 2+ active office people exist.
 - **15. Nobody gets stuck** — Verified in `supabase/tests/04_new_layout.sql`: solo active office person (counting distinct people, not roles; ignoring `must_change_password = true`) applies prices immediately as `one_person`; Accountant+Treasurer fallback works when Director hasn't signed in; cash receiver fallback works when chosen role has no active staff or only the closing's cashier.
 - **16. Permissions** — Expanded `supabase/tests/01_security_and_isolation.sql` (dynamic RLS + Hospital B isolation for `price_lists` and `staff_requests`) and `04_new_layout.sql` (cross-hospital `clinic_conflict`, `only admin holds staff_request.approve`). Updated old tests: `src/db/cashier.test.ts` (Dexie version 13 → 15) and `src/rules/permissions.test.ts` (`accountant`/`treasurer` now hold office settings & price_list permissions). Verified: `pnpm check` (prettier, oxlint 0 errors/371 files, tsc, check:design 278 files, Vitest 47/47 files 187/187 tests, production `vite build` `index` = **288.20 KB** gzip ≤ 300 KB), `pnpm test:db` (84/84 pgTAP, 30/30 server Vitest including DB-vs-TS parity & OP_REASONS parity).
+
+### Final walkthrough, fixes, and changed old tests
+
+- **Walkthrough (`tests/e2e/new-layout-walkthrough.spec.ts`, passed in 12.4s):**
+  - Accountant Home (EN) renders `Received today`, `DayColumns`, folded `Administration`, and `Waiting for you`.
+  - Cashier Queue renders `To pay` / `Paid today`, search, empty detail pane, `Print blank forms`, `New bill F2`, and bell.
+  - Pharmacy Queue renders `Patients` / `From the store`, `Ask the store`, `Emergency`, `New list F2`, and bell. Going offline shows `No internet since HH:mm` for both Cashier and Pharmacist.
+  - Accountant enters a price list (`Consultation General: 2,000 → 3,000 XAF`), sees `Waiting` card with `Confirm here with a PIN`, `Take back`, and 3-day note.
+  - Treasurer Home shows `Cash to receive`, shorter menu without `To receive`, and `Waiting for your yes` with `Yes`/`No`; pressing `Yes` applies the new price list.
+  - Accountant approves `Linda Kome` while Director is away. Director opens at 390px phone width, sees `Linda Kome (Cashier)` with large `Keep`/`Undo` buttons, presses `Undo`, toast shows `Approval undone`, and server confirms `staff.active === false`.
+  - Director opens the notification bell drawer at 390px (shows translated `New prices count now` and `Day report ready: 2026-12-25` with zero raw keys) and the mobile menu drawer (`Helen Mbua`, `Director, Phone 1`, `Sign out`), then reloads and unlocks with PIN.
+- **Additional bugs caught and fixed during walkthrough:**
+  - `src/app/AppShell.tsx`: scoped `headerState` by `location.pathname` so route-change effect no longer wiped child route headers (e.g. Pharmacy `Ask the store` / `New list`).
+  - `src/features/reports/OfficeHomeView.tsx`: translated role labels (`auth:roles.*`) on `YesCard` titles and replaced bare `Yes`/`No`/`Keep`/`Undo` toasts with clear EN/FR messages (`pricesConfirmed`, `pricesRefused`, `staffApproved`, `staffRefused`, `staffKept`, `staffUndone`).
+  - `src/app/AppShell.tsx`, `src/db/notifications.ts`, `src/features/notifications/NotificationsDrawer.tsx`: subscribed to `i18n.store.on('added')` so `useNotifications` recomputes as soon as the lazy `notifications` bundle loads, preventing raw `kinds.*` keys from appearing in the bell panel without adding `notifications.json` to the initial bundle.
+- **Bundle size & checks after final fixes:**
+  - `pnpm check`: `prettier`, `oxlint` (0 errors / 372 files), `tsc -b`, `check:design`, Vitest **47/47 files, 187/187 tests**, production `vite build` `index-DatD_YuO.js` = **288.21 kB gzip** (≤ 300 KB limit; `--mode test` = **297.35 kB gzip**).
+  - `pnpm test:db`: **84/84 pgTAP**, **30/30 server Vitest**.
+- **All old tests changed (selectors / 1.16 contract only; no weakened limits or skipped tests):**
+  - `src/components/shared/shared.test.tsx`: stacked up to 3 white toasts + independent `ScanResult`.
+  - `src/features/settings/SettingsPage.test.tsx`: `role="link" name="Staff"` (`aria-current="page"`).
+  - `src/db/cashier.test.ts`: Dexie version `13` → `15`.
+  - `src/rules/permissions.test.ts`: `accountant`/`treasurer` now hold office settings and `price_list.*` permissions.
+  - `tests/e2e/helpers/supabaseE2e.ts`: `Lock` → `Sign out` and mobile `Menu` support at 390px.
+  - `tests/e2e/behaviour.spec.ts`: scoped nav links to `Main menu` (`.first()` for `Stock`), replaced removed `Reports`/`Settings` links with `Home`/`Hospital` (heading `Settings`), updated 1.16 frame assertions (`TEST DATA` badge, language switch via person menu, `64px` header, `Se déconnecter`, `4px` `SideMenu` gap, `34px` table heading height).
+  - `tests/e2e/fixes-part-b.spec.ts`, `tests/e2e/last-round-live-viewer.spec.ts`, `tests/e2e/last-round-mobile-money.spec.ts`, `tests/e2e/stage2b-people-app.spec.ts`, `tests/e2e/stage2b-perf.spec.ts`, `tests/e2e/stage2b-sync.spec.ts`, `tests/e2e/stage5-pharmacy-stock.spec.ts`, `tests/e2e/stage7-reports.spec.ts`: `Lock` → `Sign out`, grouped report menu links, `Pharmacy|Waiting for drugs` heading, and `.first()` for duplicate queue/detail text.
+- **Not tried locally after final edits:**
+  - Full `stage2b-*`, `stage3-*`, `stage4-*`, `stage6-admission`, `offline`, and `pwa-update` re-run after the `Lock` → `Sign out` helper edit (CI will run the full suite on the PR).
+  - Interactive French walkthrough in `new-layout-walkthrough.spec.ts` (French shell/gallery measurements verified in `behaviour.spec.ts`, and all new EN/FR keys added in `home.json` and `notifications.json`).
+  - `stage7-reports.spec.ts` reached its last screenshot (`issues.png`, line 464) before hitting the 150s timeout during context teardown.

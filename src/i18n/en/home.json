@@ -41,5 +41,11 @@
   "yes": "Yes",
   "no": "No",
   "keep": "Keep",
-  "undo": "Undo"
+  "undo": "Undo",
+  "pricesConfirmed": "New prices confirmed",
+  "pricesRefused": "New prices refused",
+  "staffApproved": "Person approved",
+  "staffRefused": "Request refused",
+  "staffKept": "Person kept",
+  "staffUndone": "Approval undone"
 }

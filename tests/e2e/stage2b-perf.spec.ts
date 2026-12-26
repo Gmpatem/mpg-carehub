@@ -104,7 +104,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       await page
         .getByRole('button', { name: 'Continue without installing' })
         .click()
-      await expect(page.getByRole('button', { name: 'Lock' })).toBeVisible({
+      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({
         timeout: 120_000,
       })
 

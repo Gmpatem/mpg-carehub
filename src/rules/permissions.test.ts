@@ -54,7 +54,9 @@ describe('permissions rules', () => {
     expect(roleAllowsAction(['accountant'], 'device.manage')).toBe(true)
     expect(roleAllowsAction(['accountant'], 'price_list.enter')).toBe(true)
     expect(roleAllowsAction(['accountant'], 'staff_request.ask')).toBe(true)
-    expect(roleAllowsAction(['accountant'], 'staff_request.approve')).toBe(false)
+    expect(roleAllowsAction(['accountant'], 'staff_request.approve')).toBe(
+      false,
+    )
 
     expect(roleAllowsAction(['treasurer'], 'ops.read')).toBe(true)
     expect(roleAllowsAction(['treasurer'], 'reports.view')).toBe(true)

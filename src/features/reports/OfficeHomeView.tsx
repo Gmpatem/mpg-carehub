@@ -62,7 +62,7 @@ function OfficeHomeContent({
   roles,
   waitingYesNode,
 }: OfficeHomeViewProps) {
-  const { t, i18n } = useTranslation(['home'])
+  const { t, i18n } = useTranslation(['home', 'auth'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
   const { setHeader } = useAppHeader()
@@ -382,7 +382,10 @@ function OfficeHomeContent({
                 priceListId: pl.id,
                 staffId: activeStaffId,
               })
-              appFeedback.showToast({ tone: 'ok', message: t('home:yes') })
+              appFeedback.showToast({
+                tone: 'ok',
+                message: t('home:pricesConfirmed'),
+              })
             })
           }}
           onNo={() => {
@@ -394,7 +397,10 @@ function OfficeHomeContent({
                 reason: t('home:no'),
                 staffId: activeStaffId,
               })
-              appFeedback.showToast({ tone: 'info', message: t('home:no') })
+              appFeedback.showToast({
+                tone: 'info',
+                message: t('home:pricesRefused'),
+              })
             })
           }}
         />,
@@ -406,7 +412,7 @@ function OfficeHomeContent({
         yesCards.push(
           <YesCard
             key={`sr:${sr.id}`}
-            title={`${sr.full_name} (${sr.roles.join(', ')})`}
+            title={`${sr.full_name} (${sr.roles.map((r) => t(`auth:roles.${r}`, { defaultValue: r })).join(', ')})`}
             meta={`${pendingDecisions.staffById.get(sr.asked_by) ?? '—'}, ${formatDateTime(sr.asked_at, lang, clinic.time_zone)}`}
             yesLabel={isAway ? t('home:keep') : t('home:yes')}
             noLabel={isAway ? t('home:undo') : t('home:no')}
@@ -431,7 +437,9 @@ function OfficeHomeContent({
                 }
                 appFeedback.showToast({
                   tone: 'ok',
-                  message: isAway ? t('home:keep') : t('home:yes'),
+                  message: isAway
+                    ? t('home:staffKept')
+                    : t('home:staffApproved'),
                 })
               })
             }}
@@ -454,7 +462,9 @@ function OfficeHomeContent({
                 }
                 appFeedback.showToast({
                   tone: 'info',
-                  message: isAway ? t('home:undo') : t('home:no'),
+                  message: isAway
+                    ? t('home:staffUndone')
+                    : t('home:staffRefused'),
                 })
               })
             }}

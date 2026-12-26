@@ -110,7 +110,7 @@ const LazyPersonMenuDialog = personMenuHandle.Component
 const LazyFirstDownloadPage = firstDownloadHandle.Component
 const LazyComputerSetupPage = computerSetupHandle.Component
 const LazyConnectionDialog = connectionDialogHandle.Component
-import type { AppLanguage } from '@/i18n'
+import { hasI18nNamespaces, type AppLanguage } from '@/i18n'
 import {
   resolveLandingSubPath,
   type ComputerDepartment,
@@ -279,8 +279,23 @@ export function AppShell({
       ? new Date().toISOString()
       : null,
   )
-  const [headerOverride, setHeaderOverride] =
-    useState<AppHeaderOverride | null>(null)
+  const [headerState, setHeaderState] = useState<{
+    pathname: string
+    value: AppHeaderOverride
+  } | null>(null)
+  const setHeaderOverride = useCallback(
+    (value: AppHeaderOverride | null) => {
+      const p = location.pathname
+      if (!value) {
+        setHeaderState((prev) => (prev && prev.pathname === p ? null : prev))
+        return
+      }
+      setHeaderState({ pathname: p, value })
+    },
+    [location.pathname],
+  )
+  const headerOverride =
+    headerState?.pathname === location.pathname ? headerState.value : null
   const [retryCount, setRetryCount] = useState(0)
   const prevUnreadRef = useRef<number | null>(null)
   const wasOfflineRef = useRef(false)
@@ -288,6 +303,21 @@ export function AppShell({
   const currentLangTop: AppLanguage = i18n.language.startsWith('fr')
     ? 'fr'
     : 'en'
+  const [notificationsNsVersion, setNotificationsNsVersion] = useState(() =>
+    hasI18nNamespaces(['notifications']) ? 1 : 0,
+  )
+  useEffect(() => {
+    if (notificationsNsVersion > 0) return
+    const onAdded = (_lng: string, ns: string) => {
+      if (ns === 'notifications' && hasI18nNamespaces(['notifications'])) {
+        setNotificationsNsVersion((v) => v + 1)
+      }
+    }
+    i18n.store?.on('added', onAdded)
+    return () => {
+      i18n.store?.off('added', onAdded)
+    }
+  }, [i18n, notificationsNsVersion])
   const notificationsState = useNotifications(
     normalizedCode,
     clinicRecord,
@@ -299,6 +329,7 @@ export function AppShell({
       t: (key, opts) =>
         t(`notifications:${key}`, { defaultValue: key, ...opts }),
       lang: currentLangTop,
+      nsVersion: notificationsNsVersion,
     },
   )
 
@@ -339,9 +370,6 @@ export function AppShell({
     prevUnreadRef.current = count
   }, [effectiveOnlineTop, notificationsState.unreadCount, t])
 
-  useEffect(() => {
-    setHeaderOverride(null)
-  }, [location.pathname])
   const routeLeaveGuardRef = useRef<(() => Promise<boolean> | boolean) | null>(
     null,
   )

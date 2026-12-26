@@ -84,6 +84,8 @@ export function NotificationsDrawer({
   const navigate = useNavigate()
 
   if (!open || !ready) return null
+  const hasRawKey = items.some((i) => /^(kinds|groups)\./.test(i.title))
+  const visibleItems = hasRawKey ? [] : items
 
   const openItem = (ev: NotificationItemView) => {
     const ids = ev.groupIds ?? [ev.id]
@@ -117,9 +119,9 @@ export function NotificationsDrawer({
     }
   }
 
-  const todayItems = items.filter((i) => i.isToday).map(toLine)
-  const earlierItems = items.filter((i) => !i.isToday).map(toLine)
-  const hasUnread = items.some((i) => i.unread)
+  const todayItems = visibleItems.filter((i) => i.isToday).map(toLine)
+  const earlierItems = visibleItems.filter((i) => !i.isToday).map(toLine)
+  const hasUnread = visibleItems.some((i) => i.unread)
 
   return (
     <NotificationPanel

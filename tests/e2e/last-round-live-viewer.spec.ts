@@ -296,7 +296,7 @@ test.describe('Last Round PR #11 followups: Live, Viewer stock history, and word
         pin: '1357',
         computerName: 'Office 1',
       })
-      await page.getByRole('button', { name: 'Lock' }).click()
+      await page.getByRole('button', { name: 'Sign out' }).click()
       await page.getByRole('button', { name: /Someone else/i }).click()
       await page.getByLabel('Username').fill(hosp.staff[1].username)
       await page.getByLabel('Password').fill(hosp.staff[1].password)
@@ -307,13 +307,12 @@ test.describe('Last Round PR #11 followups: Live, Viewer stock history, and word
       await typePin(page, '2468')
       const pinInputs = page.locator('[data-slot="pin-field"] input')
       await pinInputs.nth(1).fill('2468')
-      await expect(page.getByRole('button', { name: 'Lock' })).toBeVisible({
+      await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible({
         timeout: 15_000,
       })
 
-      // Open Reports > Live
-      await page.getByRole('link', { name: 'Reports' }).click()
-      await page.getByRole('radio', { name: /Live/i }).click()
+      // Open Reports > Live via the new grouped side menu
+      await page.getByRole('link', { name: 'Live' }).click()
 
       // #1: Cash payment AND dispensed drug appear (not "Nothing yet today", not 0)
       await expect(page.getByText(/Nothing yet today/i)).toHaveCount(0)
@@ -327,19 +326,19 @@ test.describe('Last Round PR #11 followups: Live, Viewer stock history, and word
       await expect(page.getByText(/1 open request\b/i).first()).toBeVisible()
 
       // Compare amount with Reports > Money
-      await page.getByRole('radio', { name: /Money/i }).click()
+      await page.getByRole('link', { name: 'Day reports' }).click()
       await expect(page.getByText('2,500').first()).toBeVisible({
         timeout: 10_000,
       })
 
       // #8: Stock checks shows capitalized "Lost", not lowercase "lost"
-      await page.getByRole('radio', { name: /Stock checks/i }).click()
+      await page.getByRole('link', { name: 'Stock checks' }).click()
       await expect(page.getByText('Lost', { exact: true }).first()).toBeVisible(
         { timeout: 10_000 },
       )
 
       // #6: Product history as Viewer hides "Send out stock" and "Back to Stock" goes to Reports > Stock
-      await page.getByRole('radio', { name: 'Stock', exact: true }).click()
+      await page.getByRole('link', { name: 'Stock', exact: true }).click()
       const stockSearch = page.getByRole('combobox').first()
       await expect(stockSearch).toBeVisible({ timeout: 10_000 })
       await stockSearch.click()

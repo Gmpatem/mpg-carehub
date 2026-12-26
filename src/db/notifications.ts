@@ -83,6 +83,7 @@ function isoDayKey(iso: string, timeZone?: string | null): string {
 export interface NotificationLabelFns {
   t: (key: string, opts?: Record<string, unknown>) => string
   lang: 'en' | 'fr'
+  nsVersion?: number
 }
 
 export function useNotifications(
@@ -671,6 +672,7 @@ export function useNotifications(
     timeZone,
     currency,
     labels.lang,
+    labels.nsVersion ?? 0,
   ])
 
   return {
