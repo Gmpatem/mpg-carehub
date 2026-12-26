@@ -266,6 +266,8 @@ function CloseDayPageContent() {
           rows: snapshotRows,
           periodFrom: closingData!.preview.periodStart,
         })
+        setCountedStr('')
+        setNote('')
         setPrintKey(Date.now())
       }
       if (doPharm) {
@@ -538,56 +540,64 @@ function CloseDayPageContent() {
               }
             />
           )
-        ) : openCount === 0 && !pharmHasActivity ? (
-          <EmptyState
-            title={t('cashier:closeDay.nothingToCloseTitle')}
-            body={t('cashier:closeDay.nothingToCloseBody')}
-            action={
-              <Button
-                type="button"
-                variant="other"
-                onClick={() =>
-                  navigate(hospitalPath(normalizedCode, 'cashier'))
-                }
-              >
-                {t('cashier:closeDay.backToCashier')}
-              </Button>
-            }
-          />
         ) : (
           <div className="flex flex-col gap-4">
-            <SectionCard title={t('cashier:closeDay.expectedHeading')}>
-              <DataTable
-                columns={expectedColumns}
-                rows={(closingData?.preview.expectedRows ?? []).map((r) => ({
-                  ...r,
-                  id: r.method,
-                }))}
+            {openCount === 0 && !pharmHasActivity ? (
+              <EmptyState
+                title={t('cashier:closeDay.nothingToCloseTitle')}
+                body={t('cashier:closeDay.nothingToCloseBody')}
+                action={
+                  <Button
+                    type="button"
+                    variant="other"
+                    onClick={() =>
+                      navigate(hospitalPath(normalizedCode, 'cashier'))
+                    }
+                  >
+                    {t('cashier:closeDay.backToCashier')}
+                  </Button>
+                }
               />
-            </SectionCard>
+            ) : (
+              <>
+                <SectionCard title={t('cashier:closeDay.expectedHeading')}>
+                  <DataTable
+                    columns={expectedColumns}
+                    rows={(closingData?.preview.expectedRows ?? []).map(
+                      (r) => ({
+                        ...r,
+                        id: r.method,
+                      }),
+                    )}
+                  />
+                </SectionCard>
 
-            {correctionEntries.length > 0 ? (
-              <SectionCard title={t('cashier:closeDay.correctionsHeading')}>
-                <div className="flex flex-col gap-2">
-                  <HelpText>{t('cashier:closeDay.correctionsHelp')}</HelpText>
-                  {correctionEntries.map(([method, amount]) => (
-                    <div
-                      key={method}
-                      className="flex items-center justify-between"
-                    >
-                      <span>{paymentMethodLabel(t, method)}</span>
-                      <Money
-                        amount={amount}
-                        currency={currency}
-                        locale={lang}
-                        showCurrency
-                        size="total"
-                      />
+                {correctionEntries.length > 0 ? (
+                  <SectionCard title={t('cashier:closeDay.correctionsHeading')}>
+                    <div className="flex flex-col gap-2">
+                      <HelpText>
+                        {t('cashier:closeDay.correctionsHelp')}
+                      </HelpText>
+                      {correctionEntries.map(([method, amount]) => (
+                        <div
+                          key={method}
+                          className="flex items-center justify-between"
+                        >
+                          <span>{paymentMethodLabel(t, method)}</span>
+                          <Money
+                            amount={amount}
+                            currency={currency}
+                            locale={lang}
+                            showCurrency
+                            size="total"
+                          />
+                        </div>
+                      ))}
                     </div>
-                  ))}
-                </div>
-              </SectionCard>
-            ) : null}
+                  </SectionCard>
+                ) : null}
+              </>
+            )}
 
             {recentClosings.some(
               (r) => cashHandoverEnabled || r.effectiveHandover !== null,
@@ -667,7 +677,9 @@ function CloseDayPageContent() {
               </SectionCard>
             ) : null}
 
-            {isPharmacist && pharmShiftData ? (
+            {isPharmacist &&
+            pharmShiftData &&
+            (openCount > 0 || pharmHasActivity) ? (
               <SectionCard title={t('pharmacy:shift.heading')}>
                 {pharmHasActivity ? (
                   <DataTable

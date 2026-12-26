@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { normalizeHospitalCode } from '@/config/hospital'
 import { useHospitalRecord } from '@/db/hospital'
 import { useI18nNamespaces } from '@/i18n'
+import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
 import { formatTime } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
@@ -120,7 +121,8 @@ function TestPhoneContent() {
                   size="total"
                 />
                 <HelpText>
-                  {r.method} · {formatTime(r.asked_at, lang, clinic?.time_zone)}
+                  {paymentMethodLabel(t, r.method)} ·{' '}
+                  {formatTime(r.asked_at, lang, clinic?.time_zone)}
                 </HelpText>
               </div>
               <HelpText>{r.phone}</HelpText>

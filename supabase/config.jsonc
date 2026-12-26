@@ -467,6 +467,9 @@
     },
     "brand-files": {
       "verify_jwt": false
+    },
+    "mobile-money": {
+      "verify_jwt": false
     }
   },
 

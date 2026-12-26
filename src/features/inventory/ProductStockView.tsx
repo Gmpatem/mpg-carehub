@@ -31,6 +31,7 @@ import { formatDate, formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
+  formatBoxesAndPieces,
   formatExpiryMonthYear,
   type StockLocation,
   type StockRemovalReason,
@@ -108,6 +109,19 @@ export function ProductStockView() {
     (s, b) => s + b.pharmacyQty,
     0,
   )
+  const packUnit = useMemo(() => {
+    const units = detail?.units ?? []
+    const multi = units.filter((u) => u.size > 1)
+    if (multi.length === 0) return null
+    return multi[multi.length - 1]
+  }, [detail?.units])
+  const formatStockQty = (qty: number) =>
+    packUnit && packUnit.size > 1
+      ? formatBoxesAndPieces(qty, packUnit.size, {
+          box: t('inventory:units.box'),
+          boxes: t('inventory:units.boxes'),
+        })
+      : formatInteger(qty, lang)
 
   const batchColumns = useMemo<
     readonly DataTableColumn<ProductBatchRow & { id: string }>[]
@@ -155,7 +169,7 @@ export function ProductStockView() {
         header: t('inventory:product.store'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.storeQty, lang)}</BodyText>
+          <BodyText numeric>{formatStockQty(row.storeQty)}</BodyText>
         ),
       },
       {
@@ -163,7 +177,7 @@ export function ProductStockView() {
         header: t('inventory:product.pharmacy'),
         align: 'right',
         render: (row) => (
-          <BodyText numeric>{formatInteger(row.pharmacyQty, lang)}</BodyText>
+          <BodyText numeric>{formatStockQty(row.pharmacyQty)}</BodyText>
         ),
       },
       {
@@ -208,6 +222,13 @@ export function ProductStockView() {
 
   const canRemoveStock =
     activeRoles.length === 0 || roleAllowsAction(activeRoles, 'stock.remove')
+  const canSendOutStock =
+    activeRoles.length === 0 || roleAllowsAction(activeRoles, 'stock.transfer')
+  const canAccessStockArea =
+    activeRoles.length === 0 ||
+    roleAllowsAction(activeRoles, 'stock.transfer') ||
+    roleAllowsAction(activeRoles, 'stock.receive')
+  const backTargetPath = canAccessStockArea ? 'stock' : 'reports/stock'
   const canAddBarcode =
     activeRoles.length === 0 || roleAllowsAction(activeRoles, 'barcode.link')
 
@@ -520,11 +541,11 @@ export function ProductStockView() {
             facts={[
               {
                 label: t('inventory:product.store'),
-                value: formatInteger(totalStore, lang),
+                value: formatStockQty(totalStore),
               },
               {
                 label: t('inventory:product.pharmacy'),
-                value: formatInteger(totalPharmacy, lang),
+                value: formatStockQty(totalPharmacy),
               },
               {
                 label: t('inventory:product.lowBelow'),
@@ -533,15 +554,17 @@ export function ProductStockView() {
             ]}
             actions={
               <div className="flex flex-col gap-2">
-                <Button
-                  type="button"
-                  variant="main"
-                  onClick={() =>
-                    navigate(hospitalPath(normalizedCode, 'stock/send-out'))
-                  }
-                >
-                  {t('inventory:sendOutStock')}
-                </Button>
+                {canSendOutStock ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    onClick={() =>
+                      navigate(hospitalPath(normalizedCode, 'stock/send-out'))
+                    }
+                  >
+                    {t('inventory:sendOutStock')}
+                  </Button>
+                ) : null}
                 {canEditProduct ? (
                   <Button
                     type="button"
@@ -563,7 +586,7 @@ export function ProductStockView() {
                   variant="other"
                   shortcut="Esc"
                   onClick={() =>
-                    navigate(hospitalPath(normalizedCode, 'stock'))
+                    navigate(hospitalPath(normalizedCode, backTargetPath))
                   }
                 >
                   {t('inventory:product.backToStock')}
@@ -650,7 +673,13 @@ export function ProductStockView() {
                           new Set(movementRows.map((r) => r.kind)),
                         ).map((k) => ({
                           value: k,
-                          label: k,
+                          label: t(`inventory:product.moveKinds.${k}`, {
+                            department: '',
+                            reason: '',
+                            defaultValue: k,
+                          })
+                            .replace(/\s*\(\s*\)\s*$/, '')
+                            .trim(),
                         })),
                       ]}
                     />

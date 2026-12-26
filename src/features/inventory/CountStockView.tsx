@@ -240,14 +240,20 @@ export function CountStockView() {
         hasValue && entry.expectedAtType !== r.appQty
           ? r.appQty - entry.expectedAtType
           : 0
+      const isRowCompared =
+        compared &&
+        entry !== undefined &&
+        entry.firstCountedStr !== undefined &&
+        entry.firstCountedStr !== ''
       return {
         ...r,
         countedStr: entry?.countedStr ?? '',
         firstCountedStr: entry?.firstCountedStr,
+        isRowCompared,
         reason: entry?.reason ?? '',
         counted,
-        diff,
-        changedMeanwhile,
+        diff: isRowCompared ? diff : null,
+        changedMeanwhile: isRowCompared ? changedMeanwhile : 0,
       }
     })
     return base.filter((r) => {
@@ -745,6 +751,7 @@ export function CountStockView() {
                 packSize: r.packSize,
                 countedStr: r.countedStr,
                 firstCountedStr: r.firstCountedStr,
+                isRowCompared: r.isRowCompared,
                 reason: r.reason,
                 diff: r.diff,
               })),
@@ -753,6 +760,10 @@ export function CountStockView() {
                   ex.countedStr === ''
                     ? null
                     : Math.trunc(Number(ex.countedStr))
+                const isRowCompared =
+                  compared &&
+                  ex.firstCountedStr !== undefined &&
+                  ex.firstCountedStr !== ''
                 return {
                   id: ex.batchId,
                   isExtra: true as const,
@@ -765,8 +776,12 @@ export function CountStockView() {
                   packSize: 1,
                   countedStr: ex.countedStr,
                   firstCountedStr: ex.firstCountedStr,
+                  isRowCompared,
                   reason: ex.reason ?? '',
-                  diff: counted !== null && counted > 0 ? counted : null,
+                  diff:
+                    isRowCompared && counted !== null && counted > 0
+                      ? counted
+                      : null,
                 }
               }),
             ]}
@@ -795,21 +810,67 @@ export function CountStockView() {
                         key: 'appSays',
                         header: t('inventory:count.columns.appSays'),
                         align: 'right' as const,
-                        render: (r: { appQty: number; packSize: number }) => (
-                          <div className="flex flex-col items-end">
-                            <BodyText numeric>
-                              {formatInteger(r.appQty, lang)}
-                            </BodyText>
-                            {r.packSize > 1 ? (
-                              <HelpText>
-                                {formatBoxesAndPieces(r.appQty, r.packSize, {
-                                  box: t('inventory:units.box'),
-                                  boxes: t('inventory:units.boxes'),
-                                })}
-                              </HelpText>
-                            ) : null}
-                          </div>
-                        ),
+                        render: (r: {
+                          appQty: number
+                          packSize: number
+                          isRowCompared: boolean
+                          countedStr: string
+                          id: string
+                          isExtra: boolean
+                        }) => {
+                          if (!r.isRowCompared) {
+                            return r.countedStr !== '' ? (
+                              <Button
+                                type="button"
+                                variant="other"
+                                size="sm"
+                                onClick={() => {
+                                  if (r.isExtra) {
+                                    const nextEx = extras.map((x) =>
+                                      x.batchId === r.id
+                                        ? {
+                                            ...x,
+                                            firstCountedStr: x.countedStr,
+                                          }
+                                        : x,
+                                    )
+                                    setExtras(nextEx)
+                                    persistDraft(location, note, counts, nextEx)
+                                  } else {
+                                    const next = { ...counts }
+                                    const prevEntry = next[r.id]
+                                    if (!prevEntry) return
+                                    next[r.id] = {
+                                      ...prevEntry,
+                                      firstCountedStr: prevEntry.countedStr,
+                                    }
+                                    setCounts(next)
+                                    persistDraft(location, note, next, extras)
+                                  }
+                                }}
+                              >
+                                {t('inventory:blindCount.compare')}
+                              </Button>
+                            ) : (
+                              <HelpText>—</HelpText>
+                            )
+                          }
+                          return (
+                            <div className="flex flex-col items-end">
+                              <BodyText numeric>
+                                {formatInteger(r.appQty, lang)}
+                              </BodyText>
+                              {r.packSize > 1 ? (
+                                <HelpText>
+                                  {formatBoxesAndPieces(r.appQty, r.packSize, {
+                                    box: t('inventory:units.box'),
+                                    boxes: t('inventory:units.boxes'),
+                                  })}
+                                </HelpText>
+                              ) : null}
+                            </div>
+                          )
+                        },
                       },
                     ] as const)
                   : []),
@@ -825,9 +886,7 @@ export function CountStockView() {
                             ? {
                                 ...x,
                                 countedStr: digits,
-                                firstCountedStr: compared
-                                  ? (x.firstCountedStr ?? x.countedStr)
-                                  : undefined,
+                                firstCountedStr: x.firstCountedStr,
                               }
                             : x,
                         )
@@ -842,11 +901,7 @@ export function CountStockView() {
                             countedStr: digits,
                             expectedAtType:
                               prevEntry?.expectedAtType ?? r.appQty,
-                            firstCountedStr: compared
-                              ? (prevEntry?.firstCountedStr ??
-                                prevEntry?.countedStr ??
-                                '')
-                              : undefined,
+                            firstCountedStr: prevEntry?.firstCountedStr,
                             reason: prevEntry?.reason ?? '',
                           }
                         }
@@ -868,43 +923,47 @@ export function CountStockView() {
                         : ''
                       return (
                         <div className="flex flex-wrap items-center justify-end gap-1.5">
-                          <InlineTextInput
-                            width="xs"
-                            inputMode="numeric"
-                            align="right"
-                            placeholder={t('inventory:units.boxes')}
-                            ariaLabel={`${r.shortName} ${t('inventory:units.boxes')}`}
-                            value={boxesVal}
-                            onChange={(val) => {
-                              const bStr = val.replace(/\D+/g, '')
-                              if (bStr === '' && piecesVal === '') {
-                                updateTotal('')
-                                return
-                              }
-                              const b = Math.trunc(Number(bStr || '0'))
-                              const p = Math.trunc(Number(piecesVal || '0'))
-                              updateTotal(String(b * r.packSize + p))
-                            }}
-                          />
+                          <div className="flex items-center gap-1">
+                            <InlineTextInput
+                              width="sm"
+                              inputMode="numeric"
+                              align="right"
+                              ariaLabel={`${r.shortName} ${t('inventory:units.boxes')}`}
+                              value={boxesVal}
+                              onChange={(val) => {
+                                const bStr = val.replace(/\D+/g, '')
+                                if (bStr === '' && piecesVal === '') {
+                                  updateTotal('')
+                                  return
+                                }
+                                const b = Math.trunc(Number(bStr || '0'))
+                                const p = Math.trunc(Number(piecesVal || '0'))
+                                updateTotal(String(b * r.packSize + p))
+                              }}
+                            />
+                            <HelpText>{t('inventory:units.boxes')}</HelpText>
+                          </div>
                           <HelpText>+</HelpText>
-                          <InlineTextInput
-                            width="xs"
-                            inputMode="numeric"
-                            align="right"
-                            placeholder={t('inventory:units.pieces')}
-                            ariaLabel={`${r.shortName} ${t('inventory:units.pieces')}`}
-                            value={piecesVal}
-                            onChange={(val) => {
-                              const pStr = val.replace(/\D+/g, '')
-                              if (boxesVal === '' && pStr === '') {
-                                updateTotal('')
-                                return
-                              }
-                              const b = Math.trunc(Number(boxesVal || '0'))
-                              const p = Math.trunc(Number(pStr || '0'))
-                              updateTotal(String(b * r.packSize + p))
-                            }}
-                          />
+                          <div className="flex items-center gap-1">
+                            <InlineTextInput
+                              width="sm"
+                              inputMode="numeric"
+                              align="right"
+                              ariaLabel={`${r.shortName} ${t('inventory:units.pieces')}`}
+                              value={piecesVal}
+                              onChange={(val) => {
+                                const pStr = val.replace(/\D+/g, '')
+                                if (boxesVal === '' && pStr === '') {
+                                  updateTotal('')
+                                  return
+                                }
+                                const b = Math.trunc(Number(boxesVal || '0'))
+                                const p = Math.trunc(Number(pStr || '0'))
+                                updateTotal(String(b * r.packSize + p))
+                              }}
+                            />
+                            <HelpText>{t('inventory:units.pieces')}</HelpText>
+                          </div>
                         </div>
                       )
                     }
@@ -1034,6 +1093,7 @@ export function CountStockView() {
                 packSize: number
                 countedStr: string
                 firstCountedStr?: string
+                isRowCompared: boolean
                 reason: CountDiffReason | ''
                 diff: number | null
               }>[]

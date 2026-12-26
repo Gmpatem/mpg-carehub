@@ -266,6 +266,28 @@ export class CareHubDatabase extends Dexie {
         '&id, clinic_id, visit_id, state, asked_by, asked_at, seq',
     })
 
+    // v13 adds compound clinic_id+date indexes for fast hospital-day Live queries (last-round #3)
+    this.version(13).stores({
+      payments:
+        '&id, clinic_id, visit_id, receipt_number, taken_at, closing_id, seq, [clinic_id+taken_at]',
+      bill_items:
+        '&id, clinic_id, visit_id, takes_back_item_id, given_at, created_at, seq, [clinic_id+created_at]',
+      cash_closings:
+        '&id, clinic_id, cashier_id, device_id, closed_at, seq, [clinic_id+closed_at]',
+      cash_handovers:
+        '&id, clinic_id, closing_id, created_at, seq, [clinic_id+received_at]',
+      dispenses:
+        '&id, clinic_id, visit_id, bill_item_id, seq, [clinic_id+created_at]',
+      pharmacy_shifts:
+        '&id, clinic_id, pharmacist_id, device_id, closed_at, seq, [clinic_id+closed_at]',
+      stock_documents:
+        '&id, clinic_id, kind, doc_date, created_at, seq, [clinic_id+created_at]',
+      stock_requests:
+        '&id, clinic_id, status, asked_at, seq, [clinic_id+created_at]',
+      payment_requests:
+        '&id, clinic_id, visit_id, state, asked_by, asked_at, seq, [clinic_id+asked_at]',
+    })
+
     const notifiedTxs = new WeakSet<Transaction>()
     const schedulePatientsNotify = () => {
       const tx = Dexie.currentTransaction

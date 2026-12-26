@@ -550,9 +550,13 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
             item.spec.password,
             item.heading,
           )
+          const isViewer =
+            item.spec.roles.includes('viewer') &&
+            !item.spec.roles.includes('cashier') &&
+            !item.spec.roles.includes('admin')
           const forbiddenPaths = [
             `/h/${code}/cashier`,
-            `/h/${code}/cashier/bill/${visitId}`,
+            ...(isViewer ? [] : [`/h/${code}/cashier/bill/${visitId}`]),
             ...(item.spec.roles.includes('pharmacist')
               ? []
               : [`/h/${code}/close-day`]),
@@ -565,6 +569,24 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
             await expect(
               page.getByRole('heading', { name: item.heading }),
             ).toBeVisible()
+          }
+          if (isViewer) {
+            // Last Round #3: Viewer may open a bill read-only from Live with zero edit actions
+            await gotoAndUnlock(
+              page,
+              `/h/${code}/cashier/bill/${visitId}`,
+              item.spec.full_name,
+            )
+            await expect(page).toHaveURL(new RegExp(`/cashier/bill/${visitId}`))
+            await expect(
+              page.getByRole('button', { name: /Take payment/i }),
+            ).toHaveCount(0)
+            await expect(
+              page.getByRole('button', { name: /^Admit$/i }),
+            ).toHaveCount(0)
+            await expect(
+              page.getByPlaceholder(/Search services or drugs/i),
+            ).toHaveCount(0)
           }
         } finally {
           await ctx.close()

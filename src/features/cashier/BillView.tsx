@@ -50,6 +50,7 @@ import {
   useBillDetail,
   useCatalogSearchForBill,
   usePendingBillPatientInfo,
+  useVisitPaymentRequests,
   type CatalogBillItemOption,
   type PrintBillSnapshot,
 } from '@/db/cashier'
@@ -88,7 +89,10 @@ import {
   computeRoomCharges,
   type RoomChargeRule,
 } from '@/rules/admission'
-import { computePaymentRefundEligibility } from '@/rules/cashier'
+import {
+  computePaymentRefundEligibility,
+  isUnpaidWalkIn,
+} from '@/rules/cashier'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
 import { computeLeftToDispense, resolveUnitSellingPrice } from '@/rules/stock'
@@ -102,7 +106,11 @@ import {
   saveDraftAndRecordPaymentOp,
   setBillItemPriceOp,
 } from '@/sync/cashierOps'
-import { startMobileMoneyRequest } from '@/sync/mobileMoney'
+import {
+  checkMobileMoneyRequest,
+  startMobileMoneyRequest,
+  waitForVisitOpsSynced,
+} from '@/sync/mobileMoney'
 import { useSyncSnapshot } from '@/sync/receiver'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { getHospitalSyncEngine } from '@/sync/receiver'
@@ -229,6 +237,10 @@ export function BillView() {
     outletCtx?.activeStaffUsername || fallbackStaff?.username || ''
   const staffRoles = outletCtx?.activeStaffRoles ?? fallbackStaff?.roles ?? []
   const canSetPrice = roleAllowsAction(staffRoles, 'bill.set_price')
+  const canEditBill =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'bill.add_items')
+  const canAdmit =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'visit.admit')
   const canTakePayment =
     staffRoles.length === 0 || roleAllowsAction(staffRoles, 'payment.record')
   const canCancelItem =
@@ -243,6 +255,88 @@ export function BillView() {
     clinicId,
     visitId,
   )
+  const paymentRequests = useVisitPaymentRequests(normalizedCode, visitId)
+  const waitingRequest =
+    paymentRequests.find((r) => r.state === 'waiting') ?? null
+  const latestRequest = paymentRequests[0] ?? null
+  const [stoppedWaitingIds, setStoppedWaitingIds] = useState<string[]>([])
+  const [checkingReq, setCheckingReq] = useState(false)
+  const seenWaitingReqIdsRef = useRef<Set<string>>(new Set())
+  const autoOpenedPaidReqIdsRef = useRef<Set<string>>(new Set())
+  const waitingToastReqIdRef = useRef<string | null>(null)
+  const requestSectionRef = useRef<HTMLDivElement | null>(null)
+
+  useEffect(() => {
+    if (!waitingRequest) return
+    seenWaitingReqIdsRef.current.add(waitingRequest.id)
+  }, [waitingRequest])
+
+  // Load persisted "Stop waiting" muted ids for this computer
+  useEffect(() => {
+    if (!normalizedCode) return
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .device_settings.get('mm-stopped-waiting')
+      .then((rec) => {
+        if (!cancelled && Array.isArray(rec?.value)) {
+          setStoppedWaitingIds(rec.value.filter((x) => typeof x === 'string'))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedCode])
+
+  // When a waiting request turns paid (or finishes) while viewing this bill, clear waiting toast & open PaymentSavedDialog on paid
+  useEffect(() => {
+    if (waitingToastReqIdRef.current) {
+      const tracked = paymentRequests.find(
+        (r) => r.id === waitingToastReqIdRef.current,
+      )
+      if (tracked && tracked.state !== 'waiting') {
+        waitingToastReqIdRef.current = null
+        appFeedback.clear()
+      }
+    }
+    if (!detail?.payments) return
+    for (const req of paymentRequests) {
+      if (
+        req.state === 'paid' &&
+        req.payment_id &&
+        seenWaitingReqIdsRef.current.has(req.id) &&
+        !autoOpenedPaidReqIdsRef.current.has(req.id)
+      ) {
+        const pay = detail.payments.find((p) => p.id === req.payment_id)
+        if (pay) {
+          autoOpenedPaidReqIdsRef.current.add(req.id)
+          setSavedPayment(pay)
+        }
+      }
+    }
+  }, [paymentRequests, detail?.payments])
+
+  const handleStopWaiting = async (reqId: string) => {
+    const next = Array.from(new Set([...stoppedWaitingIds, reqId]))
+    setStoppedWaitingIds(next)
+    await getHospitalDb(normalizedCode).device_settings.put({
+      key: 'mm-stopped-waiting',
+      value: next,
+    })
+  }
+
+  const handleCheckRequestNow = async (reqId: string) => {
+    if (!staffId || checkingReq) return
+    setCheckingReq(true)
+    try {
+      await checkMobileMoneyRequest({
+        hospitalCode: normalizedCode,
+        staffId,
+        requestId: reqId,
+      })
+    } finally {
+      setCheckingReq(false)
+    }
+  }
   const bedData = useVisitBedStays(normalizedCode, visitId)
   const dayTick = useHospitalDayTick(timeZone)
   const openPaymentOnMount = Boolean(
@@ -429,6 +523,75 @@ export function BillView() {
     // dayTick triggers automatic refresh at hospital midnight
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAdmitted, visit?.admitted_at, bedData, roomRule, timeZone, dayTick])
+  const dischargedRoomCharges = useMemo(() => {
+    if (
+      !isDischarged ||
+      !visit?.admitted_at ||
+      !visit?.discharged_at ||
+      !bedData
+    ) {
+      return null
+    }
+    return computeRoomCharges({
+      admittedAt: visit.admitted_at,
+      leavingAt: visit.discharged_at,
+      rule: roomRule,
+      timeZone,
+      bedStays: bedData.stays.map((s) => ({
+        ...s,
+        room_name: bedData.roomNames.get(s.room_service_id) ?? '',
+      })),
+    })
+  }, [
+    isDischarged,
+    visit?.admitted_at,
+    visit?.discharged_at,
+    bedData,
+    roomRule,
+    timeZone,
+  ])
+  const formatSavedRoomItemName = useCallback(
+    (
+      item: BillItemRecord,
+      lines: readonly {
+        room_service_id: string
+        bed_label: string
+        room_name: string
+        unit_name: string
+        quantity: number
+        started_at: string
+        ended_at: string | null
+      }[],
+    ): string => {
+      if (item.kind !== 'room' || lines.length === 0) return item.name
+      const match =
+        lines.find(
+          (l) =>
+            l.room_service_id === item.service_id &&
+            l.quantity === item.quantity &&
+            [l.room_name, l.bed_label].filter(Boolean).join(', ') === item.name,
+        ) ??
+        lines.find(
+          (l) =>
+            l.room_service_id === item.service_id &&
+            l.quantity === item.quantity,
+        ) ??
+        lines.find((l) => l.room_service_id === item.service_id)
+      if (!match) return item.name
+      const unitLabel =
+        match.unit_name === 'night'
+          ? t('cashier:bill.nights', { count: item.quantity })
+          : t('cashier:bill.days', { count: item.quantity })
+      const startStr = formatDate(match.started_at, lang, timeZone)
+      const endStr = formatDate(
+        match.ended_at ?? item.given_at ?? new Date().toISOString(),
+        lang,
+        timeZone,
+      )
+      return `${item.name} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`
+    },
+    [t, lang, timeZone],
+  )
   const pendingPatientInfo = usePendingBillPatientInfo(
     normalizedCode,
     clinicId,
@@ -842,7 +1005,10 @@ export function BillView() {
         id: it.id,
         isDraft: false,
         kind: it.kind,
-        name: it.name,
+        name:
+          it.kind === 'room'
+            ? formatSavedRoomItemName(it, dischargedRoomCharges?.lines ?? [])
+            : it.name,
         unitName: it.unit_name,
         unitSize: it.unit_size,
         quantity: it.quantity,
@@ -909,7 +1075,7 @@ export function BillView() {
           id: `room-live-${line.bed_stay_id}`,
           isDraft: false,
           kind: 'room',
-          name: `${roomLabel} — ${unitLabel} (${startStr} – ${endStr})`,
+          name: `${roomLabel} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`,
           unitName: line.unit_name,
           unitSize: 1,
           quantity: line.quantity,
@@ -936,6 +1102,11 @@ export function BillView() {
     isDischarged,
     admittedViewMode,
     liveRoomCharges,
+    dischargedRoomCharges,
+    formatSavedRoomItemName,
+    t,
+    lang,
+    timeZone,
   ])
 
   const existingDrugNames = useMemo(() => {
@@ -1292,6 +1463,17 @@ export function BillView() {
                   })}
                 </HelpText>
               ) : null}
+              {row.provider || row.payment_request_id ? (
+                <div className="flex flex-col gap-0.5">
+                  <Status
+                    tone="info"
+                    label={t('cashier:bill.mobileMoney.confirmedByProvider')}
+                  />
+                  <HelpText>
+                    {t('cashier:bill.mobileMoney.providerRefundByHand')}
+                  </HelpText>
+                </div>
+              ) : null}
             </div>
           )
         },
@@ -1427,7 +1609,7 @@ export function BillView() {
     : pendingPatientInfo?.oldestDebtVisitId
 
   const canAttachPatient = Boolean(
-    visit && (isWalkIn || detail?.patient?.is_unknown_patient),
+    canEditBill && visit && (isWalkIn || detail?.patient?.is_unknown_patient),
   )
   const facts: SidePanelFact[] = [
     {
@@ -1563,7 +1745,8 @@ export function BillView() {
         }
         headerActions={
           <div className="flex flex-wrap items-center gap-2">
-            {!isWalkIn &&
+            {canAdmit &&
+            !isWalkIn &&
             !isAdmitted &&
             !isDischarged &&
             (visit || draftItems.length > 0) ? (
@@ -1603,57 +1786,59 @@ export function BillView() {
           ) : undefined
         }
         controls={
-          <div className="flex flex-col gap-3">
-            {isWalkIn ? (
-              <Field
-                label={t('cashier:bill.buyerNameLabel')}
-                placeholder={t('cashier:bill.buyerNamePlaceholder')}
-                maxLength={160}
-                value={buyerName}
-                onChange={(val) => {
-                  setBuyerName(val)
-                  persistDraft(draftItems, val)
+          canEditBill ? (
+            <div className="flex flex-col gap-3">
+              {isWalkIn ? (
+                <Field
+                  label={t('cashier:bill.buyerNameLabel')}
+                  placeholder={t('cashier:bill.buyerNamePlaceholder')}
+                  maxLength={160}
+                  value={buyerName}
+                  onChange={(val) => {
+                    setBuyerName(val)
+                    persistDraft(draftItems, val)
+                  }}
+                />
+              ) : null}
+              {isOlderOrDischargedVisit ? (
+                <div className="grid grid-cols-2 gap-3">
+                  <Field
+                    label={t('cashier:bill.givenAtDateLabel')}
+                    type="date"
+                    value={givenDate}
+                    onChange={setGivenDateOverride}
+                  />
+                  <Field
+                    label={t('cashier:bill.givenAtTimeLabel')}
+                    type="time"
+                    value={givenTime}
+                    onChange={setGivenTimeOverride}
+                  />
+                </div>
+              ) : null}
+              <SearchBox
+                label={t('cashier:bill.searchItemsLabel')}
+                visibleLabel
+                placeholder={
+                  isWalkIn
+                    ? t('cashier:bill.searchProductsOnlyPlaceholder')
+                    : t('cashier:bill.searchItemsPlaceholder')
+                }
+                value={searchQuery}
+                onChange={setSearchQuery}
+                results={searchResults}
+                resultsQuery={catalogResolvedQuery}
+                onSelect={(selected) => {
+                  const opt = catalogOptions.find((o) => o.key === selected.id)
+                  if (opt) addOptionToDraft(opt)
                 }}
+                emptyText={t('cashier:bill.noItemsMatch', {
+                  query: searchQuery,
+                })}
+                autoFocus
               />
-            ) : null}
-            {isOlderOrDischargedVisit ? (
-              <div className="grid grid-cols-2 gap-3">
-                <Field
-                  label={t('cashier:bill.givenAtDateLabel')}
-                  type="date"
-                  value={givenDate}
-                  onChange={setGivenDateOverride}
-                />
-                <Field
-                  label={t('cashier:bill.givenAtTimeLabel')}
-                  type="time"
-                  value={givenTime}
-                  onChange={setGivenTimeOverride}
-                />
-              </div>
-            ) : null}
-            <SearchBox
-              label={t('cashier:bill.searchItemsLabel')}
-              visibleLabel
-              placeholder={
-                isWalkIn
-                  ? t('cashier:bill.searchProductsOnlyPlaceholder')
-                  : t('cashier:bill.searchItemsPlaceholder')
-              }
-              value={searchQuery}
-              onChange={setSearchQuery}
-              results={searchResults}
-              resultsQuery={catalogResolvedQuery}
-              onSelect={(selected) => {
-                const opt = catalogOptions.find((o) => o.key === selected.id)
-                if (opt) addOptionToDraft(opt)
-              }}
-              emptyText={t('cashier:bill.noItemsMatch', {
-                query: searchQuery,
-              })}
-              autoFocus
-            />
-          </div>
+            </div>
+          ) : undefined
         }
         panel={
           <SidePanel
@@ -1664,13 +1849,25 @@ export function BillView() {
             }
             status={
               hasAnyBillItems || paidTotal > 0
-                ? {
-                    tone:
-                      effectiveBillStatus === 'price_needed'
-                        ? 'warn'
-                        : billStatusTone(liveStatus),
-                    label: t(`cashier:status.${effectiveBillStatus}`),
-                  }
+                ? visit && isUnpaidWalkIn(visit, paidTotal)
+                  ? {
+                      tone: 'warn',
+                      label: t('cashier:status.waitingForPayment'),
+                    }
+                  : effectivePendingVisit?.is_walk_in &&
+                      paidTotal === 0 &&
+                      liveBalance > 0
+                    ? {
+                        tone: 'warn',
+                        label: t('cashier:status.waitingForPayment'),
+                      }
+                    : {
+                        tone:
+                          effectiveBillStatus === 'price_needed'
+                            ? 'warn'
+                            : billStatusTone(liveStatus),
+                        label: t(`cashier:status.${effectiveBillStatus}`),
+                      }
                 : {
                     tone: 'info',
                     label: t('cashier:status.no_items'),
@@ -1752,7 +1949,7 @@ export function BillView() {
                     {t('cashier:bill.printBill')}
                   </Button>
                 ) : null}
-                {isAdmitted && activeBedStay ? (
+                {canAdmit && isAdmitted && activeBedStay ? (
                   <div className="grid grid-cols-2 gap-2">
                     <Button
                       type="button"
@@ -1821,7 +2018,7 @@ export function BillView() {
                     { value: 'day', label: t('cashier:admission.dayByDay') },
                   ]}
                 />
-                {isDischarged ? (
+                {canAdmit && isDischarged ? (
                   <Button
                     type="button"
                     variant="other"
@@ -1893,6 +2090,140 @@ export function BillView() {
             )}
           </SectionCard>
 
+          <div ref={requestSectionRef}>
+            {latestRequest
+              ? (() => {
+                  const isWaiting = latestRequest.state === 'waiting'
+                  const isStopped = stoppedWaitingIds.includes(latestRequest.id)
+                  const ageMs = Date.now() - Date.parse(latestRequest.asked_at)
+                  const under5m = isWaiting && ageMs < 5 * 60 * 1000
+                  const fmtReqAmt = formatMoney(
+                    latestRequest.amount,
+                    currency,
+                    lang,
+                    true,
+                  )
+                  const methodName = paymentMethodLabel(t, latestRequest.method)
+                  if (isWaiting && isStopped) {
+                    return (
+                      <Notice
+                        tone="info"
+                        title={t('cashier:bill.mobileMoney.stoppedWaiting')}
+                        action={
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              loading={checkingReq}
+                              onClick={() =>
+                                void handleCheckRequestNow(latestRequest.id)
+                              }
+                            >
+                              {t('cashier:bill.mobileMoney.checkAgain')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              onClick={() => setTakePayOpen(true)}
+                            >
+                              {t('cashier:bill.mobileMoney.payAnotherWay')}
+                            </Button>
+                          </div>
+                        }
+                      />
+                    )
+                  }
+                  if (isWaiting) {
+                    return (
+                      <Notice
+                        tone="info"
+                        title={t('cashier:bill.mobileMoney.waitingTitle', {
+                          amount: fmtReqAmt,
+                        })}
+                        body={`${t('cashier:bill.mobileMoney.waitingBody')} (${methodName} · ${latestRequest.phone_masked})${under5m ? ` ${t('cashier:bill.mobileMoney.wait5mHint')}` : ''}`}
+                        action={
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              loading={checkingReq}
+                              onClick={() =>
+                                void handleCheckRequestNow(latestRequest.id)
+                              }
+                            >
+                              {t('cashier:bill.mobileMoney.checkAgain')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              onClick={() =>
+                                void handleStopWaiting(latestRequest.id)
+                              }
+                            >
+                              {t('cashier:bill.mobileMoney.stopWaiting')}
+                            </Button>
+                          </div>
+                        }
+                      />
+                    )
+                  }
+                  if (latestRequest.state === 'paid') {
+                    return (
+                      <Notice
+                        tone="ok"
+                        title={t('cashier:bill.mobileMoney.answerPaid', {
+                          amount: fmtReqAmt,
+                          method: methodName,
+                        })}
+                      />
+                    )
+                  }
+                  const reasonText =
+                    latestRequest.state === 'refused'
+                      ? t('cashier:bill.mobileMoney.answerRefused')
+                      : latestRequest.reason === 'not_enough_money'
+                        ? t('cashier:bill.mobileMoney.answerNotEnough')
+                        : latestRequest.reason === 'no_account'
+                          ? t('cashier:bill.mobileMoney.answerNoAccount')
+                          : latestRequest.state === 'no_answer'
+                            ? t('cashier:bill.mobileMoney.answerNoAnswer')
+                            : t('cashier:bill.mobileMoney.answerNotPossible')
+                  return (
+                    <Notice
+                      tone="warn"
+                      title={reasonText}
+                      action={
+                        liveBalance > 0 ? (
+                          <div className="flex flex-wrap gap-2">
+                            <Button
+                              type="button"
+                              variant="main"
+                              size="sm"
+                              onClick={() => setTakePayOpen(true)}
+                            >
+                              {t('cashier:bill.mobileMoney.tryAgain')}
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="other"
+                              size="sm"
+                              onClick={() => setTakePayOpen(true)}
+                            >
+                              {t('cashier:bill.mobileMoney.payAnotherWay')}
+                            </Button>
+                          </div>
+                        ) : undefined
+                      }
+                    />
+                  )
+                })()
+              : null}
+          </div>
+
           <SectionCard title={t('cashier:bill.paymentsHeading')}>
             <DataTable
               columns={paymentColumns}
@@ -1914,6 +2245,11 @@ export function BillView() {
           isOnline={syncSnap.online}
           isSample={Boolean(clinic?.is_sample)}
           patientPhone={detail?.patient?.phone ?? null}
+          waitingRequest={waitingRequest}
+          onOpenWaitingRequest={() => {
+            setTakePayOpen(false)
+            requestSectionRef.current?.scrollIntoView({ behavior: 'smooth' })
+          }}
           amountDue={liveBalance}
           isWalkIn={isWalkIn}
           isEmergency={isEmergency}
@@ -1924,8 +2260,24 @@ export function BillView() {
             phone,
             confirmReplace,
           }) => {
+            const friendlyErr = (codeKey: string) =>
+              t(`cashier:bill.mobileMoney.errors.${codeKey}`, {
+                defaultValue: t(
+                  'cashier:bill.mobileMoney.errors.request_failed',
+                ),
+              })
             const devId = outletCtx?.activeDeviceId ?? ''
-            if (!devId) return { ok: false, error: 'missing_device' }
+            if (!devId)
+              return { ok: false, error: friendlyErr('missing_device') }
+
+            if (!visit || draftItems.length > 0) {
+              await saveDraftItemsOnly()
+            }
+            const synced = await waitForVisitOpsSynced(normalizedCode, visitId)
+            if (!synced.ok) {
+              return { ok: false, error: friendlyErr(synced.error) }
+            }
+
             const res = await startMobileMoneyRequest({
               id: crypto.randomUUID(),
               hospitalCode: normalizedCode,
@@ -1938,15 +2290,18 @@ export function BillView() {
               confirmReplace,
             })
             if (res.ok) {
+              seenWaitingReqIdsRef.current.add(res.request.id)
+              waitingToastReqIdRef.current = res.request.id
               setTakePayOpen(false)
               appFeedback.showToast({
                 message: t('cashier:bill.mobileMoney.waitingTitle', {
                   amount: formatMoney(amount, currency, lang, true),
                 }),
+                durationMs: 25_000,
               })
               return { ok: true }
             }
-            return { ok: false, error: res.error }
+            return { ok: false, error: friendlyErr(res.error) }
           }}
           onSavePayment={async ({ amount, method, reference, takenAtIso }) => {
             await flushAndCancelPendingDraftWrites()
@@ -2324,41 +2679,50 @@ export function BillView() {
               const origPay = pay.corrects_payment_id
                 ? snap.payments.find((p) => p.id === pay.corrects_payment_id)
                 : null
-              const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
-                (line) => {
-                  const unitLabel =
-                    line.unit_name === 'night'
-                      ? t('cashier:bill.nights', { count: line.quantity })
-                      : t('cashier:bill.days', { count: line.quantity })
-                  const startStr = formatDate(line.started_at, lang, timeZone)
-                  const endStr = formatDate(
-                    line.ended_at ?? new Date().toISOString(),
-                    lang,
-                    timeZone,
-                  )
-                  return {
-                    id: `room-so-far:${line.bed_stay_id}`,
-                    name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${startStr} – ${endStr})`,
-                    unitLabel: line.unit_name,
-                    quantity: line.quantity,
-                    unitPrice: line.unit_price,
-                    amount: line.amount,
-                    cancelled: false,
-                    isRoom: true,
-                  }
-                },
+              const snapIsAdmitted = Boolean(
+                snap.visit.admitted_at && !snap.visit.discharged_at,
               )
+              const snapRoomItems: PaperBillLine[] = snapIsAdmitted
+                ? snap.roomLines.map((line) => {
+                    const unitLabel =
+                      line.unit_name === 'night'
+                        ? t('cashier:bill.nights', { count: line.quantity })
+                        : t('cashier:bill.days', { count: line.quantity })
+                    const startStr = formatDate(line.started_at, lang, timeZone)
+                    const endStr = formatDate(
+                      line.ended_at ?? new Date().toISOString(),
+                      lang,
+                      timeZone,
+                    )
+                    return {
+                      id: `room-so-far:${line.bed_stay_id}`,
+                      name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`,
+                      unitLabel: line.unit_name,
+                      quantity: line.quantity,
+                      unitPrice: line.unit_price,
+                      amount: line.amount,
+                      cancelled: false,
+                      isRoom: true,
+                    }
+                  })
+                : []
               const snapItems: PaperBillLine[] = [
                 ...snap.billItems
                   .filter((it) => !it.cancelled_at)
                   .map((it) => ({
                     id: it.id,
-                    name: it.name,
+                    name:
+                      it.kind === 'room'
+                        ? formatSavedRoomItemName(it, snap.roomLines)
+                        : it.name,
                     unitLabel: it.unit_name,
+                    unitSize: it.unit_size,
                     quantity: it.quantity,
                     unitPrice: it.unit_price,
                     amount: it.amount,
                     cancelled: Boolean(it.cancelled_at),
+                    isRoom: it.kind === 'room',
+                    isProduct: it.kind === 'product',
                   })),
                 ...snapRoomItems,
               ]
@@ -2412,6 +2776,7 @@ export function BillView() {
                       ? undefined
                       : snapItems
                   }
+                  notFinalNote={snapIsAdmitted}
                   total={snap.totals.total}
                   paid={paidUpToNow}
                   balance={balanceAtPrint}
@@ -2421,44 +2786,57 @@ export function BillView() {
           : printJob?.kind === 'bill'
             ? (() => {
                 const snap = printJob.snapshot
+                const snapIsAdmitted = Boolean(
+                  snap.visit.admitted_at && !snap.visit.discharged_at,
+                )
                 const snapPatientLabel = snap.visit.is_walk_in
                   ? snap.visit.buyer_name?.trim() || t('cashier:status.walk_in')
                   : snap.patient?.is_unknown_patient
                     ? t('cashier:newPatient.unknownPatient')
                     : (snap.patient?.full_name ?? snap.visit.visit_number)
-                const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
-                  (line) => {
-                    const unitLabel =
-                      line.unit_name === 'night'
-                        ? t('cashier:bill.nights', { count: line.quantity })
-                        : t('cashier:bill.days', { count: line.quantity })
-                    const startStr = formatDate(line.started_at, lang, timeZone)
-                    const endStr = formatDate(
-                      line.ended_at ?? new Date().toISOString(),
-                      lang,
-                      timeZone,
-                    )
-                    return {
-                      id: `room-so-far:${line.bed_stay_id}`,
-                      name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${startStr} – ${endStr})`,
-                      unitLabel: line.unit_name,
-                      quantity: line.quantity,
-                      unitPrice: line.unit_price,
-                      amount: line.amount,
-                      cancelled: false,
-                      isRoom: true,
-                    }
-                  },
-                )
+                const snapRoomItems: PaperBillLine[] = snapIsAdmitted
+                  ? snap.roomLines.map((line) => {
+                      const unitLabel =
+                        line.unit_name === 'night'
+                          ? t('cashier:bill.nights', { count: line.quantity })
+                          : t('cashier:bill.days', { count: line.quantity })
+                      const startStr = formatDate(
+                        line.started_at,
+                        lang,
+                        timeZone,
+                      )
+                      const endStr = formatDate(
+                        line.ended_at ?? new Date().toISOString(),
+                        lang,
+                        timeZone,
+                      )
+                      return {
+                        id: `room-so-far:${line.bed_stay_id}`,
+                        name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${t('cashier:paper.dateRange', { start: startStr, end: endStr })})`,
+                        unitLabel: line.unit_name,
+                        quantity: line.quantity,
+                        unitPrice: line.unit_price,
+                        amount: line.amount,
+                        cancelled: false,
+                        isRoom: true,
+                      }
+                    })
+                  : []
                 const snapItems: PaperBillLine[] = [
                   ...snap.billItems.map((it) => ({
                     id: it.id,
-                    name: it.name,
+                    name:
+                      it.kind === 'room'
+                        ? formatSavedRoomItemName(it, snap.roomLines)
+                        : it.name,
                     unitLabel: it.unit_name,
+                    unitSize: it.unit_size,
                     quantity: it.quantity,
                     unitPrice: it.unit_price,
                     amount: it.amount,
                     cancelled: Boolean(it.cancelled_at),
+                    isRoom: it.kind === 'room',
+                    isProduct: it.kind === 'product',
                   })),
                   ...snapRoomItems,
                 ]
@@ -2479,9 +2857,7 @@ export function BillView() {
                     cashierName={staffName}
                     currency={currency}
                     items={snapItems}
-                    notFinalNote={Boolean(
-                      snap.visit.admitted_at && !snap.visit.discharged_at,
-                    )}
+                    notFinalNote={snapIsAdmitted}
                     total={snap.totals.total}
                     paid={snap.totals.paid}
                     balance={snap.totals.balance}

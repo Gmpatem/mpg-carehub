@@ -213,7 +213,7 @@ export function CashierHomeView() {
           name: `${r.visit.visit_number} — ${name}`,
           meta: formatDate(r.visit.opened_at, lang, timeZone),
           trailing: r.totals
-            ? formatMoney(r.totals.balance, currency, lang)
+            ? formatMoney(r.totals.total, currency, lang)
             : undefined,
         })
       }
@@ -332,6 +332,12 @@ export function CashierHomeView() {
               )}
               {row.totals.missing_prices > 0 ? (
                 <Status tone="warn" label={t('cashier:status.price_needed')} />
+              ) : null}
+              {row.has_waiting_payment_request ? (
+                <Status
+                  tone="info"
+                  label={t('cashier:bill.mobileMoney.waitingBadge')}
+                />
               ) : null}
               {row.has_rejected ? (
                 <Status tone="bad" label={t('cashier:status.not_saved')} />
@@ -505,9 +511,9 @@ export function CashierHomeView() {
             placeholder={t('cashier:searchPlaceholder')}
             value={query}
             onChange={setQuery}
-            results={searchBoxResults}
+            results={/^V-?\d/i.test(query.trim()) ? [] : searchBoxResults}
             onSelect={handleSearchSelect}
-            emptyText={t('cashier:noSearchMatches', { query })}
+            emptyText=""
             autoFocus
             clearOnSelect={false}
           />

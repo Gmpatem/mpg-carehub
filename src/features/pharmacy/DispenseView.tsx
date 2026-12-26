@@ -42,6 +42,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { useHospitalDayTick, useVisitBedStays } from '@/db/admission'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
@@ -70,6 +71,11 @@ import {
   resolveUnitSellingPrice,
   selectBatchesForOutflow,
 } from '@/rules/stock'
+import {
+  computeBillTotalsWithRoom,
+  computeRoomCharges,
+  type RoomChargeRule,
+} from '@/rules/admission'
 import { isUnpaidWalkIn } from '@/rules/cashier'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
@@ -174,6 +180,8 @@ export function DispenseView() {
     [addedDrugs],
   )
   const detail = useDispenseDetail(normalizedCode, visitId, addedProductIds)
+  const bedData = useVisitBedStays(normalizedCode, visitId)
+  const dayTick = useHospitalDayTick(timeZone)
   const draftScreen = `dispense:${visitId}`
 
   const [giveOverrides, setGiveOverrides] = useState<Record<string, number>>({})
@@ -338,7 +346,33 @@ export function DispenseView() {
   const isAdmitted = Boolean(visit?.admitted_at && !visit?.discharged_at)
   const canAddDrugs = isEmergency || isAdmitted
 
-  const totalAmount = detail?.totals?.total ?? 0
+  const roomTotalAmount = useMemo(() => {
+    void dayTick
+    if (!visit?.admitted_at || !bedData || bedData.stays.length === 0) return 0
+    const rule: RoomChargeRule =
+      (visit.room_charge_rule as RoomChargeRule | null) ??
+      (clinic?.room_charge_rule as RoomChargeRule | null) ??
+      'per_night'
+    return computeRoomCharges({
+      admittedAt: visit.admitted_at,
+      leavingAt: visit.discharged_at ?? new Date().toISOString(),
+      rule,
+      timeZone,
+      bedStays: bedData.stays.map((s) => ({
+        ...s,
+        room_name: bedData.roomNames.get(s.room_service_id) ?? '',
+      })),
+    }).totalAmount
+  }, [visit, bedData, clinic?.room_charge_rule, timeZone, dayTick])
+
+  const totalAmount = visit?.admitted_at
+    ? computeBillTotalsWithRoom({
+        savedTotal: detail?.totals?.total ?? 0,
+        paid: detail?.totals?.paid ?? 0,
+        draftTotal: 0,
+        roomSoFarTotal: roomTotalAmount,
+      }).total
+    : (detail?.totals?.total ?? 0)
   const addedDraftTotal = addedDrugs.reduce(
     (sum, d) => sum + (d.unitPrice === null ? 0 : d.unitPrice * d.quantity),
     0,
@@ -475,7 +509,43 @@ export function DispenseView() {
         todayIso,
         computeNotKnownBatchId(clinicId, draft.productId),
       )
-      const firstAlloc = sel.allocations[0]
+      const pickedDraftBatchId = batchOverrides[draft.itemId]
+      let effectiveAllocations = sel.allocations
+      if (pickedDraftBatchId) {
+        const picked = candidates.find((b) => b.batch_id === pickedDraftBatchId)
+        if (
+          picked &&
+          !picked.is_not_known &&
+          (!picked.expiry_date || picked.expiry_date >= todayIso)
+        ) {
+          const takePicked = Math.min(Math.max(0, picked.quantity), smallestQty)
+          const remainder = smallestQty - takePicked
+          const nextAllocs = []
+          if (takePicked > 0) {
+            nextAllocs.push({
+              batch_id: picked.batch_id,
+              batch_number: picked.batch_number,
+              expiry_date: picked.expiry_date,
+              is_not_known: false,
+              quantity: takePicked,
+            })
+          }
+          if (remainder > 0) {
+            const others = candidates.filter(
+              (b) => b.batch_id !== pickedDraftBatchId,
+            )
+            const restSel = selectBatchesForOutflow(
+              others,
+              remainder,
+              todayIso,
+              computeNotKnownBatchId(clinicId, draft.productId),
+            )
+            nextAllocs.push(...restSel.allocations)
+          }
+          if (nextAllocs.length > 0) effectiveAllocations = nextAllocs
+        }
+      }
+      const firstAlloc = effectiveAllocations[0]
       out.push({
         id: draft.itemId,
         isNew: true,
@@ -491,7 +561,7 @@ export function DispenseView() {
         giveNow: smallestQty,
         batchText: sel.noneInDate
           ? t('pharmacy:dispense.noneInDate')
-          : sel.allocations
+          : effectiveAllocations
               .map((a) =>
                 a.is_not_known
                   ? t('pharmacy:dispense.notKnown')
@@ -511,7 +581,7 @@ export function DispenseView() {
         shortfall: sel.shortfall,
         availableInDate: sel.availableInDate,
         checkedCount: checkedCounts[draft.itemId] ?? 0,
-        allocations: sel.allocations,
+        allocations: effectiveAllocations,
       })
     }
 
@@ -586,6 +656,34 @@ export function DispenseView() {
                     ...prev,
                     [matchingRow.id]: foundBatch.batch_id,
                   }))
+                }
+              }
+              // Item 17: On a new draft row, scanning again adds 1 more instead of "Already complete".
+              if (matchingRow.isNew) {
+                const draftRow = addedDrugs.find(
+                  (d) => d.itemId === matchingRow.id,
+                )
+                if (draftRow) {
+                  const nextQty = draftRow.quantity + 1
+                  const nextDrafts = addedDrugs.map((d) =>
+                    d.itemId === draftRow.itemId
+                      ? { ...d, quantity: nextQty }
+                      : d,
+                  )
+                  setAddedDrugs(nextDrafts)
+                  persistAddedDraft(nextDrafts)
+                  setCheckedCounts((prev) => ({
+                    ...prev,
+                    [draftRow.itemId]: nextQty * Math.max(1, draftRow.unitSize),
+                  }))
+                  appFeedback.showScan({
+                    kind: 'ok',
+                    title: t('pharmacy:newList.scanRaised', {
+                      name: matchingRow.name,
+                      qty: nextQty,
+                    }),
+                  })
+                  return
                 }
               }
               setAnyScanUsed(true)
@@ -1354,7 +1452,9 @@ export function DispenseView() {
           : t('pharmacy:status.paid')
         : paidAmount > 0
           ? t('pharmacy:status.part_paid')
-          : t('pharmacy:status.unpaid')
+          : isWalkInUnpaid
+            ? t('pharmacy:dispense.waitingForPayment')
+            : t('pharmacy:status.unpaid')
 
   const facts: SidePanelFact[] = [
     {

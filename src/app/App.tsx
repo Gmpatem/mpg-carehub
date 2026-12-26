@@ -1,9 +1,20 @@
 import { Suspense, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router'
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useParams,
+} from 'react-router'
 import { AppShell } from '@/app/AppShell'
 import { BrowserCheck } from '@/app/BrowserCheck'
-import { getEnabledMenuItems, type ModuleSettings } from '@/app/modules'
+import {
+  getEnabledMenuItems,
+  isSubPathAllowedForMenu,
+  type ModuleSettings,
+} from '@/app/modules'
 import { PanelErrorBoundary } from '@/components/shared/PanelErrorBoundary'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { retryableLazy } from '@/lib/lazyWithRetry'
@@ -74,6 +85,7 @@ function HospitalModuleRoute({
   clinicIsSample?: boolean
 }) {
   const { code = '' } = useParams()
+  const location = useLocation()
   const normalized = normalizeHospitalCode(code)
   const clinic = useHospitalRecord(modulesOverride ? '' : normalized)
   if (clinic === undefined && !modulesOverride) {
@@ -96,7 +108,14 @@ function HospitalModuleRoute({
     activeRoles,
     clinicIsSample ?? Boolean(clinic?.is_sample),
   )
-  if (!enabled.some((item) => item.id === entry.id)) {
+  const prefix = hospitalPath(normalized)
+  const subPath = location.pathname.startsWith(prefix)
+    ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
+    : entry.path
+  if (
+    !enabled.some((item) => item.id === entry.id) &&
+    !isSubPathAllowedForMenu(subPath, enabled, activeRoles)
+  ) {
     const firstPath = enabled[0]?.path ?? 'cashier'
     return <Navigate to={hospitalPath(normalized, firstPath)} replace />
   }

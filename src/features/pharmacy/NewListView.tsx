@@ -505,8 +505,12 @@ export function NewListView() {
         appFeedback.showToast({
           message: t(
             who === 'patient' && openVisit
-              ? 'pharmacy:newList.addedToVisitToast'
-              : 'pharmacy:newList.sentToast',
+              ? syncSnap.online
+                ? 'pharmacy:newList.addedToVisitToast'
+                : 'pharmacy:newList.addedToVisitOfflineToast'
+              : syncSnap.online
+                ? 'pharmacy:newList.sentToast'
+                : 'pharmacy:newList.savedOfflineToast',
             {
               number: targetVisitNumber,
               total: formatMoney(totalAmount, currency, lang, true),

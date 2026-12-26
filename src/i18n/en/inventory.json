@@ -142,7 +142,8 @@
     "rowHint": "Two batches of one product are two rows. Cost is for the unit you chose, such as one box.",
     "save": "Save delivery",
     "backToStock": "Back to Stock",
-    "savedToast": "Delivery saved. {{count}} products.",
+    "savedToast_one": "Delivery saved. {{count}} product.",
+    "savedToast_other": "Delivery saved. {{count}} products.",
     "modeLabel": "How to add products",
     "modeScan": "Scan boxes",
     "modeType": "Type by hand",
@@ -191,9 +192,12 @@
     "confirmDept": "Give to department",
     "confirmBack": "Send back",
     "backToStock": "Back to Stock",
-    "sentPharmacyToast": "Sent to the pharmacy. {{count}} products.",
-    "givenDeptToast": "Given to {{department}}. {{count}} products.",
-    "sentBackToast": "Sent back to main store. {{count}} products."
+    "sentPharmacyToast_one": "Sent to the pharmacy. {{count}} product.",
+    "sentPharmacyToast_other": "Sent to the pharmacy. {{count}} products.",
+    "givenDeptToast_one": "Given to {{department}}. {{count}} product.",
+    "givenDeptToast_other": "Given to {{department}}. {{count}} products.",
+    "sentBackToast_one": "Sent back to main store. {{count}} product.",
+    "sentBackToast_other": "Sent back to main store. {{count}} products."
   },
   "count": {
     "title": "Count stock",
@@ -223,11 +227,12 @@
     "counted": "Counted",
     "different": "Different",
     "notCountedYet": "Not counted yet",
-    "summaryHint": "Batches you do not count stay as they are. Count single pieces, not boxes.",
+    "summaryHint": "Batches you do not count stay as they are. Enter boxes and extra pieces, or single pieces.",
     "noteOptional": "Note (optional)",
     "save": "Save count",
     "backToStock": "Back to Stock",
-    "savedToast": "Count saved. {{count}} differences.",
+    "savedToast_one": "Count saved. {{count}} difference.",
+    "savedToast_other": "Count saved. {{count}} differences.",
     "offlineNotice": "Connect to the internet with no waiting changes before saving a stock count."
   },
   "prices": {

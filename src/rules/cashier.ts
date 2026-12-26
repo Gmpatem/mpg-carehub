@@ -198,6 +198,8 @@ export function computePaymentRefundEligibility(
     kind: string
     amount: number
     corrects_payment_id: string | null
+    provider?: string | null
+    payment_request_id?: string | null
   },
   visitPayments: readonly {
     id: string
@@ -235,6 +237,9 @@ export function computePaymentRefundEligibility(
   const remainingRefundable = alreadyCorrected
     ? 0
     : Math.max(0, payment.amount - alreadyRefunded)
+  const isProviderConfirmed = Boolean(
+    payment.provider || payment.payment_request_id,
+  )
 
   return {
     originalAmount: payment.amount,
@@ -242,7 +247,8 @@ export function computePaymentRefundEligibility(
     alreadyCorrected,
     remainingRefundable,
     canRefund: remainingRefundable > 0,
-    canCorrect: alreadyRefunded === 0 && !alreadyCorrected,
+    canCorrect:
+      !isProviderConfirmed && alreadyRefunded === 0 && !alreadyCorrected,
   }
 }
 

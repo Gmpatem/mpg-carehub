@@ -17,6 +17,7 @@ import type {
   VisitTotalsRecord,
 } from '@/db/types'
 import { isWalkInVisibleInLists } from '@/rules/cashier'
+import { matchesAllWords } from '@/rules/patients'
 import {
   computeProductStockWarnings,
   pickProductsToCountThisWeek,
@@ -854,9 +855,10 @@ export function useProductCatalogSearch(
     const matched = products
       .filter((p) => (includeInactive ? true : p.active))
       .filter((p) =>
-        `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`
-          .toLowerCase()
-          .includes(query),
+        matchesAllWords(
+          `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`,
+          query,
+        ),
       )
       .slice(0, limit)
     if (matched.length === 0) return { items: [], resolvedQuery: rawQuery }
@@ -1277,8 +1279,14 @@ export function useAskStoreProducts(
     for (const p of products) {
       if (!p.active) continue
       if (query) {
-        const hay = `${p.name} ${p.strength ?? ''} ${p.category}`.toLowerCase()
-        if (!hay.includes(query)) continue
+        if (
+          !matchesAllWords(
+            `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`,
+            query,
+          )
+        ) {
+          continue
+        }
       }
       const live = liveByProd.get(p.id) ?? { store: 0, pharmacy: 0 }
       const pUnits = (unitsByProd.get(p.id) ?? []).sort(
@@ -1526,7 +1534,7 @@ export function usePharmacyShiftData(
       db.pharmacy_shifts
         .where('clinic_id')
         .equals(clinicId)
-        .and((s) => s.pharmacist_id === staffId && s.device_id === deviceId)
+        .and((s) => s.pharmacist_id === staffId)
         .toArray(),
       db.stock_movements
         .where('clinic_id')
@@ -1536,9 +1544,14 @@ export function usePharmacyShiftData(
       db.products.where('clinic_id').equals(clinicId).toArray(),
       db.stock_documents.where('clinic_id').equals(clinicId).toArray(),
     ])
+    // Item 11: Use the latest shift closed by this pharmacist (any computer so a second
+    // computer does not re-list work already closed), or fall back to 24 hours ago.
     shifts.sort((a, b) => b.closed_at.localeCompare(a.closed_at))
     const lastShift = shifts[0] ?? null
-    const sinceIso = lastShift?.closed_at ?? ''
+    const twentyFourHoursAgoIso = new Date(
+      Date.now() - 24 * 60 * 60 * 1000,
+    ).toISOString()
+    const sinceIso = lastShift?.closed_at ?? twentyFourHoursAgoIso
     const prodById = new Map(products.map((p) => [p.id, p]))
     const docById = new Map(docs.map((d) => [d.id, d]))
     const rowMap = new Map<string, PharmacyShiftProductRow>()

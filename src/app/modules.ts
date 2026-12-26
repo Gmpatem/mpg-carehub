@@ -142,9 +142,11 @@ export async function preloadAllRouteModulesSequentially(
     const ok = await waitIdleStep()
     if (!ok) return
     while (shouldPause()) {
-      await new Promise((r) => setTimeout(r, 150))
+      await new Promise((r) => setTimeout(r, 400))
+      if (shouldPause()) continue
       if (!(await waitIdleStep())) return
     }
+    if (shouldPause()) continue
     await step().catch(() => undefined)
   }
 }
@@ -304,8 +306,11 @@ export function isSubPathAllowedForMenu(
   if (
     roles &&
     roles.length > 0 &&
-    clean.startsWith('stock/product/') &&
-    roleAllowsAction(roles, 'reports.view')
+    roleAllowsAction(roles, 'reports.view') &&
+    (clean.startsWith('stock/product/') ||
+      clean.startsWith('stock/deliveries/') ||
+      clean.startsWith('cashier/bill/') ||
+      clean.startsWith('pharmacy/dispense/'))
   ) {
     return true
   }

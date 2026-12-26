@@ -25,6 +25,7 @@ import {
 } from '@/db/stock'
 import { formatInteger } from '@/lib/format'
 import { registerScannerClaim } from '@/lib/scanner'
+import { matchesAllWords } from '@/rules/patients'
 import {
   formatBoxesAndPieces,
   formatExpiryMonthYear,
@@ -160,9 +161,14 @@ export function StockListView() {
     return rows.filter((r) => {
       if (filter !== 'all' && !r.warnings.includes(filter)) return false
       if (q) {
-        const hay =
-          `${r.product.name} ${r.product.strength ?? ''} ${r.product.category}`.toLowerCase()
-        if (!hay.includes(q)) return false
+        if (
+          !matchesAllWords(
+            `${r.product.name} ${r.product.strength ?? ''} ${r.product.form ?? ''} ${r.product.category}`,
+            q,
+          )
+        ) {
+          return false
+        }
       }
       return true
     })
@@ -280,12 +286,21 @@ export function StockListView() {
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
-            variant="other"
+            variant="main"
             onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/deliveries'))
+              navigate(hospitalPath(normalizedCode, 'stock/receive'))
             }
           >
-            {t('inventory:deliveries.button')}
+            {t('inventory:receiveStock')}
+          </Button>
+          <Button
+            type="button"
+            variant="other"
+            onClick={() =>
+              navigate(hospitalPath(normalizedCode, 'stock/send-out'))
+            }
+          >
+            {t('inventory:sendOutStock')}
           </Button>
           <Button
             type="button"
@@ -300,19 +315,10 @@ export function StockListView() {
             type="button"
             variant="other"
             onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/send-out'))
+              navigate(hospitalPath(normalizedCode, 'stock/deliveries'))
             }
           >
-            {t('inventory:sendOutStock')}
-          </Button>
-          <Button
-            type="button"
-            variant="main"
-            onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/receive'))
-            }
-          >
-            {t('inventory:receiveStock')}
+            {t('inventory:deliveries.button')}
           </Button>
         </div>
       }

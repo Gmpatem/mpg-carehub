@@ -9,7 +9,11 @@ import { SectionCard } from '@/components/shared/SectionCard'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import { hospitalPath } from '@/config/hospital'
-import { formatMonthHeadingLabel, useReportsOverviewData } from '@/db/reports'
+import {
+  formatMonthHeadingLabel,
+  useReportsOverviewData,
+  useStockChecksData,
+} from '@/db/reports'
 import type { ClinicRecord } from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatMoney } from '@/lib/money'
@@ -47,6 +51,8 @@ export function OverviewSection({
     clinic,
     todayDateKey,
   )
+  const { data: stockChecksData } = useStockChecksData(hospitalCode, clinic.id)
+  const openStockChecksCount = stockChecksData.toCheck.length
 
   useEffect(() => {
     setHeading(t('overview.title'))
@@ -142,6 +148,12 @@ export function OverviewSection({
             },
           ]
         : []),
+      {
+        id: 'stock_checks',
+        label: t('overview.openStockChecks'),
+        count: openStockChecksCount,
+        targetPath: 'reports/stock-checks',
+      },
       {
         id: 'issues',
         label: t('overview.issuesToCheck'),

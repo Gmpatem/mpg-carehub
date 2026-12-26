@@ -659,8 +659,15 @@ export class SyncEngine {
     skipFinalRefresh = false,
   ): Promise<'ok' | 'transient_error' | 'auth_ended'> {
     const db = getHospitalDb(this.hospitalCode)
+    // Item 7: Never download hospital data before this device has chosen its kind
+    // (computer vs. store_phone), otherwise a store phone downloads patients first.
+    const computerEntry = await db.device_settings.get('computer')
+    if (!computerEntry?.value) {
+      return 'ok'
+    }
     this.updateSnapshot({ phase: 'receiving', lastError: null })
 
+    let pageCount = 0
     while (true) {
       if (this.stopped) {
         return 'transient_error'
@@ -668,6 +675,8 @@ export class SyncEngine {
       const syncEntry = await db.device_settings.get('sync')
       const sinceSeq =
         (syncEntry?.value as SyncStateMeta | undefined)?.last_seq ?? 0
+      const isInitialPull = !(syncEntry?.value as SyncStateMeta | undefined)
+        ?.initial_download_done
 
       const res = await this.pullTransport({
         hospitalCode: this.hospitalCode,
@@ -707,8 +716,12 @@ export class SyncEngine {
         return 'transient_error'
       }
 
+      pageCount += 1
+      const skipNotify =
+        isInitialPull && res.data.has_more && pageCount % 10 !== 0
       const applied = await applyPullPage(this.hospitalCode, res.data, {
         deferInitialDownloadDone: true,
+        skipNotify,
       })
 
       if (applied.dataVersionChanged && applied.previousDataVersion !== null) {

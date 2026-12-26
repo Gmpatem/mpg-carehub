@@ -1,6 +1,6 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline'
@@ -38,6 +38,25 @@ function runCommandInherit(cmd, args, options = {}) {
     shell: process.platform === 'win32',
     ...options,
   })
+}
+
+function formatScriptError(err) {
+  if (err instanceof Error) return err.message
+  if (err && typeof err === 'object') {
+    const parts = []
+    if ('code' in err && err.code) parts.push(`[${String(err.code)}]`)
+    if ('message' in err && err.message) parts.push(String(err.message))
+    if ('details' in err && err.details)
+      parts.push(`details: ${String(err.details)}`)
+    if ('hint' in err && err.hint) parts.push(`hint: ${String(err.hint)}`)
+    if (parts.length > 0) return parts.join(' — ')
+    try {
+      return JSON.stringify(err)
+    } catch {
+      return String(err)
+    }
+  }
+  return String(err)
 }
 
 function failOneSentence(message) {
@@ -137,8 +156,20 @@ function findEdgeRuntimeContainer() {
   }
 }
 
-function isEdgeRuntimeRunning() {
-  return Boolean(findEdgeRuntimeContainer())
+function writeTryEnvFile() {
+  const rootDir = process.cwd()
+  const scriptsEnvPath = path.join(rootDir, '.env.scripts.local')
+  const tryEnvPath = path.join(rootDir, '.env.try.local')
+  const base = existsSync(scriptsEnvPath)
+    ? readFileSync(scriptsEnvPath, 'utf8')
+    : ''
+  const filtered = base
+    .split(/\r?\n/)
+    .filter((line) => !line.startsWith('MOBILE_MONEY_TEST='))
+    .join('\n')
+    .trimEnd()
+  writeFileSync(tryEnvPath, `${filtered}\nMOBILE_MONEY_TEST=on\n`, 'utf8')
+  return tryEnvPath
 }
 
 function getSupabaseEnvMap() {
@@ -240,6 +271,12 @@ async function removeSampleHospitalIfNew(adminClient, code) {
     ? existing.staff.map((s) => s.user_id).filter(Boolean)
     : []
 
+  const { error: purgeErr } = await adminClient.rpc(
+    'mpg_remove_sample_clinic',
+    { p_clinic_code: code },
+  )
+  if (purgeErr) throw purgeErr
+
   const { data: files } = await adminClient.storage
     .from('brand')
     .list(code, { limit: 100 })
@@ -248,12 +285,6 @@ async function removeSampleHospitalIfNew(adminClient, code) {
       .from('brand')
       .remove(files.map((f) => `${code}/${f.name}`))
   }
-
-  const { error: purgeErr } = await adminClient.rpc(
-    'mpg_remove_sample_clinic',
-    { p_clinic_code: code },
-  )
-  if (purgeErr) throw purgeErr
 
   for (const uid of userIds) {
     await adminClient.auth.admin.deleteUser(uid)
@@ -304,6 +335,7 @@ async function ensureSampleHospital(config, recreateNew) {
     currency: 'XAF',
     time_zone: 'Africa/Douala',
     payment_methods: ['cash', 'mtn_momo', 'orange_money'],
+    payment_request_methods: ['mtn_momo', 'orange_money'],
     modules: [
       'cashier',
       'patients',
@@ -489,10 +521,22 @@ async function main() {
   let startedFunctions = false
   const functionsUrl = `${config.supabaseUrl}/functions/v1/brand-files`
 
-  // When we started Supabase fresh, or when no Edge Functions runtime is up yet,
-  // launch `supabase functions serve --env-file .env.scripts.local` so Edge
-  // Functions always have APP_URL, PUBLIC_SUPABASE_URL and STAFF_EMAIL_DOMAIN.
-  const shouldStartFunctions = startedSupabase || !isEdgeRuntimeRunning()
+  // Always write .env.try.local with MOBILE_MONEY_TEST=on (only for pnpm try),
+  // and restart any pre-existing Edge Functions container so new functions and
+  // env vars are guaranteed live.
+  writeTryEnvFile()
+  const existingEdge = findEdgeRuntimeContainer()
+  if (existingEdge) {
+    console.log(
+      `Restarting Edge Functions (${existingEdge}) with test payments on...`,
+    )
+    try {
+      runCommand('docker', ['rm', '-f', existingEdge])
+    } catch {
+      // Ignore
+    }
+  }
+  const shouldStartFunctions = true
   if (shouldStartFunctions) {
     console.log('Starting local Edge Functions...')
     functionsProc = spawn(
@@ -503,7 +547,7 @@ async function main() {
         'functions',
         'serve',
         '--env-file',
-        '.env.scripts.local',
+        '.env.try.local',
       ],
       {
         stdio: 'pipe',
@@ -775,7 +819,6 @@ async function main() {
 }
 
 main().catch((err) => {
-  const msg = err instanceof Error ? err.message : String(err)
-  console.error(msg)
+  console.error(formatScriptError(err))
   process.exit(1)
 })

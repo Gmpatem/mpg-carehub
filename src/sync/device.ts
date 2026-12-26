@@ -7,6 +7,7 @@ import type {
 } from '@/db/types'
 import type { ComputerDepartment } from '@/rules/computerSetup'
 import { getStaffSupabaseClient } from '@/sync/client'
+import { flushPendingOps } from '@/sync/sender'
 
 export interface DeferredInstallPrompt {
   prompt: () => Promise<void>
@@ -126,6 +127,23 @@ export async function registerComputerAndReserveNumbers(params: {
   let candidateLabel = trimmedLabel
   let savedDeviceRow: DeviceRecord | null = null
   let lastDeviceErr: unknown = null
+
+  // Item 7: Before switching to store_phone, flush any unsent ops first and refuse
+  // before mutating the server device record if any unsent ops remain.
+  if (deviceKind === 'store_phone') {
+    const countUnsent = async () =>
+      db.local_ops
+        .filter((op) => op.status === 'pending' || op.status === 'rejected')
+        .count()
+    const beforeUnsent = await countUnsent()
+    if (beforeUnsent > 0) {
+      await flushPendingOps(code).catch(() => undefined)
+      const remainingUnsent = await countUnsent()
+      if (remainingUnsent > 0) {
+        throw new Error('unsent_ops_before_store_phone')
+      }
+    }
+  }
 
   const maxAttempts = params.existingDeviceId ? 1 : 4
   for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
@@ -265,17 +283,84 @@ async function finishDeviceRegistration(
     }
   }
 
-  await db.transaction('rw', [db.device_settings, db.devices], async () => {
-    await db.devices.put(savedDevice)
-    await db.device_settings.put({
-      key: 'reserved_numbers',
-      value: reserved,
+  const prevComputerEntry = await db.device_settings.get('computer')
+  const prevKind = (prevComputerEntry?.value as ComputerConfig | undefined)
+    ?.device_kind
+  const shouldWipeClinicalData =
+    resolvedKind === 'store_phone' ||
+    Boolean(prevKind && prevKind !== resolvedKind)
+
+  if (shouldWipeClinicalData) {
+    // Item 7: Setting/changing to store_phone (or changing device_kind) always wipes local clinical data before re-downloading.
+    await db.transaction(
+      'rw',
+      [
+        db.patients,
+        db.visits,
+        db.services,
+        db.bill_items,
+        db.payments,
+        db.bed_stays,
+        db.dispenses,
+        db.issues,
+        db.cash_closings,
+        db.cash_handovers,
+        db.pharmacy_shifts,
+        db.payment_requests,
+        db.visit_totals,
+        db.device_settings,
+        db.devices,
+      ],
+      async () => {
+        await Promise.all([
+          db.patients.clear(),
+          db.visits.clear(),
+          db.services.clear(),
+          db.bill_items.clear(),
+          db.payments.clear(),
+          db.bed_stays.clear(),
+          db.dispenses.clear(),
+          db.issues.clear(),
+          db.cash_closings.clear(),
+          db.cash_handovers.clear(),
+          db.pharmacy_shifts.clear(),
+          db.payment_requests.clear(),
+          db.visit_totals.clear(),
+        ])
+        await db.device_settings.put({
+          key: 'sync',
+          value: {
+            last_seq: 0,
+            initial_download_done: false,
+            last_sync_at: null,
+            current_table: null,
+            total_estimated_rows: 0,
+          },
+        })
+        await db.devices.put(savedDevice)
+        await db.device_settings.put({
+          key: 'reserved_numbers',
+          value: reserved,
+        })
+        await db.device_settings.put({
+          key: 'computer',
+          value: config,
+        })
+      },
+    )
+  } else {
+    await db.transaction('rw', [db.device_settings, db.devices], async () => {
+      await db.devices.put(savedDevice)
+      await db.device_settings.put({
+        key: 'reserved_numbers',
+        value: reserved,
+      })
+      await db.device_settings.put({
+        key: 'computer',
+        value: config,
+      })
     })
-    await db.device_settings.put({
-      key: 'computer',
-      value: config,
-    })
-  })
+  }
 
   notifyDeviceMetaChanged(code)
   if (resolvedKind === 'store_phone') {

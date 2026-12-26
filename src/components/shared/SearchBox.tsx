@@ -68,7 +68,10 @@ export function SearchBox({
 
   const visibleResults = useMemo(() => results.slice(0, 8), [results])
   const hasQuery = value.trim().length > 0
-  const showDropdown = open && hasQuery
+  const showDropdown =
+    open &&
+    hasQuery &&
+    (visibleResults.length > 0 || Boolean(emptyText) || Boolean(footerAction))
   const isFresh =
     !loading && (resultsQuery === undefined ? true : resultsQuery === value)
   const safeActiveIndex = activeIndex < visibleResults.length ? activeIndex : 0
@@ -235,10 +238,12 @@ export function SearchBox({
                       : 'bg-surface text-ink',
                   )}
                 >
-                  <div className="flex min-w-0 flex-1 items-baseline gap-3">
-                    <span className="truncate font-bold">{result.name}</span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span className="font-bold leading-snug">
+                      {result.name}
+                    </span>
                     {result.meta ? (
-                      <span className="shrink-0 text-sm text-ink-quiet">
+                      <span className="text-sm text-ink-quiet">
                         {result.meta}
                       </span>
                     ) : null}

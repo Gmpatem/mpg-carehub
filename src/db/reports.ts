@@ -771,6 +771,83 @@ export function useIssuesReportData(
     const sorted = [...issues].sort((a, b) =>
       b.created_at.localeCompare(a.created_at),
     )
+    const stockIssueProductIds = Array.from(
+      new Set(
+        sorted
+          .filter((i) => i.kind === 'stock_below_zero')
+          .map((i) =>
+            typeof i.details?.product_id === 'string'
+              ? i.details.product_id
+              : i.record_id,
+          )
+          .filter(Boolean),
+      ),
+    )
+    const stockBelowZeroDetailById = new Map<
+      string,
+      { given: number; had: number; now: number }
+    >()
+    if (stockIssueProductIds.length > 0) {
+      const mvs = await db.stock_movements
+        .where('product_id')
+        .anyOf(stockIssueProductIds)
+        .toArray()
+      for (const iss of sorted) {
+        if (iss.kind !== 'stock_below_zero') continue
+        const pid =
+          typeof iss.details?.product_id === 'string'
+            ? iss.details.product_id
+            : iss.record_id
+        const bid =
+          typeof iss.details?.batch_id === 'string'
+            ? iss.details.batch_id
+            : null
+        const loc =
+          typeof iss.details?.location === 'string'
+            ? iss.details.location
+            : null
+        const nowQty =
+          typeof iss.details?.quantity === 'number'
+            ? iss.details.quantity
+            : typeof iss.details?.balance === 'number'
+              ? iss.details.balance
+              : null
+        if (
+          typeof iss.details?.given === 'number' &&
+          typeof iss.details?.had === 'number' &&
+          nowQty !== null
+        ) {
+          stockBelowZeroDetailById.set(iss.id, {
+            given: iss.details.given,
+            had: iss.details.had,
+            now: nowQty,
+          })
+          continue
+        }
+        if (nowQty === null) continue
+        const issMs = Date.parse(iss.created_at)
+        const matchingMv = mvs
+          .filter(
+            (m) =>
+              m.product_id === pid &&
+              m.quantity < 0 &&
+              (!bid || m.batch_id === bid) &&
+              (!loc || m.location === loc) &&
+              Date.parse(m.created_at) <= issMs + 5000,
+          )
+          .sort(
+            (a, b) =>
+              Math.abs(Date.parse(a.created_at) - issMs) -
+              Math.abs(Date.parse(b.created_at) - issMs),
+          )[0]
+        if (matchingMv) {
+          const given = Math.abs(matchingMv.quantity)
+          const had = nowQty + given
+          stockBelowZeroDetailById.set(iss.id, { given, had, now: nowQty })
+        }
+      }
+    }
+
     const openIssues: IssueRecord[] = []
     const checkedIssues: IssueRecord[] = []
     for (const iss of sorted) {
@@ -791,6 +868,7 @@ export function useIssuesReportData(
       visitById: new Map(visits.map((v) => [v.id, v])),
       patientById,
       deviceLabelById: new Map(devices.map((d) => [d.id, d.label])),
+      stockBelowZeroDetailById,
     }
   }, [code, clinicId])
 
@@ -1511,6 +1589,10 @@ export interface StockCheckCandidateRow {
   summary: string
   quantity: number
   value: number
+  sentQuantity?: number
+  arrivedQuantity?: number
+  diffQuantity?: number
+  reasonKey?: string | null
   reason: string
   latestCheck: {
     verdict: 'ok' | 'problem'
@@ -1527,18 +1609,44 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
   const data = useLiveQuery(async () => {
     if (!code || !clinicId) return { toCheck: [], checked: [] }
     const db = getHospitalDb(code)
-    const [docs, movs, checks, batches, products, staff] = await Promise.all([
-      db.stock_documents
-        .where('clinic_id')
-        .equals(clinicId)
-        .filter((d) => d.created_at >= STOCK_CHECKS_SINCE_ISO)
-        .toArray(),
-      db.stock_movements.where('clinic_id').equals(clinicId).toArray(),
-      db.stock_checks.where('clinic_id').equals(clinicId).toArray(),
-      db.batches.where('clinic_id').equals(clinicId).toArray(),
-      db.products.where('clinic_id').equals(clinicId).toArray(),
-      db.staff.where('clinic_id').equals(clinicId).toArray(),
-    ])
+    const checks = await db.stock_checks
+      .where('clinic_id')
+      .equals(clinicId)
+      .toArray()
+    const checkedDocIds = new Set(checks.map((c) => c.target_id))
+    const thirtyDaysAgoIso = new Date(
+      Date.now() - 30 * 86_400_000,
+    ).toISOString()
+    const cutoffIso =
+      STOCK_CHECKS_SINCE_ISO < thirtyDaysAgoIso
+        ? STOCK_CHECKS_SINCE_ISO
+        : thirtyDaysAgoIso
+    const [docs, movs, countLines, batches, products, staff] =
+      await Promise.all([
+        db.stock_documents
+          .where('clinic_id')
+          .equals(clinicId)
+          .filter(
+            (d) =>
+              d.created_at >= cutoffIso ||
+              (d.kind === 'transfer' &&
+                Boolean(d.transfer_confirmed_at) &&
+                d.transfer_confirmed_at! >= STOCK_CHECKS_SINCE_ISO) ||
+              checkedDocIds.has(d.id),
+          )
+          .toArray(),
+        db.stock_movements.where('clinic_id').equals(clinicId).toArray(),
+        db.stock_count_lines.where('clinic_id').equals(clinicId).toArray(),
+        db.batches.where('clinic_id').equals(clinicId).toArray(),
+        db.products.where('clinic_id').equals(clinicId).toArray(),
+        db.staff.where('clinic_id').equals(clinicId).toArray(),
+      ])
+    const countLinesByDoc = new Map<string, typeof countLines>()
+    for (const cl of countLines) {
+      const list = countLinesByDoc.get(cl.document_id) ?? []
+      list.push(cl)
+      countLinesByDoc.set(cl.document_id, list)
+    }
     const staffById = new Map(staff.map((s) => [s.id, s.full_name]))
     const prodById = new Map(
       products.map((p) => [
@@ -1593,14 +1701,63 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
       if (!targetKind) continue
 
       const dMovs = movsByDoc.get(d.id) ?? []
-      const qty = dMovs.reduce((s, m) => s + Math.abs(m.quantity), 0)
-      const val = Math.round(
+      let qty = dMovs.reduce((s, m) => s + Math.abs(m.quantity), 0)
+      let val = Math.round(
         dMovs.reduce(
           (s, m) =>
             s + Math.abs(m.quantity) * (batchCostById.get(m.batch_id) ?? 0),
           0,
         ),
       )
+      let sentQuantity: number | undefined
+      let arrivedQuantity: number | undefined
+      let diffQuantity: number | undefined
+      let reasonKey: string | null = d.reason ?? null
+      let reasonText = d.reason ?? d.note ?? ''
+
+      if (targetKind === 'transfer') {
+        const sentMovs = dMovs.filter(
+          (m) =>
+            m.location === 'pharmacy' &&
+            m.kind === 'transfer' &&
+            m.created_by === d.created_by,
+        )
+        const pharmSent = sentMovs.reduce((s, m) => s + m.quantity, 0)
+        const diff = d.transfer_confirm_diff ?? 0
+        sentQuantity = pharmSent
+        arrivedQuantity = pharmSent + diff
+        diffQuantity = diff
+        qty = Math.abs(diff)
+        val = Math.round(
+          sentMovs.reduce((s, m) => {
+            const unitCost = batchCostById.get(m.batch_id) ?? 0
+            return (
+              s + unitCost * (Math.abs(diff) * (m.quantity / (pharmSent || 1)))
+            )
+          }, 0),
+        )
+        if (!reasonText && d.transfer_confirmed_note) {
+          reasonText = d.transfer_confirmed_note
+        }
+      } else if (targetKind === 'count') {
+        const netDiff = dMovs.reduce((s, m) => s + m.quantity, 0)
+        qty = netDiff
+        diffQuantity = netDiff
+        val = Math.round(
+          dMovs.reduce(
+            (s, m) =>
+              s + Math.abs(m.quantity) * (batchCostById.get(m.batch_id) ?? 0),
+            0,
+          ),
+        )
+        const lines = countLinesByDoc.get(d.id) ?? []
+        const firstReason = lines.find((l) => Boolean(l.reason))?.reason ?? null
+        if (firstReason) {
+          reasonKey = firstReason
+          reasonText = firstReason
+        }
+      }
+
       const prodNames = Array.from(
         new Set(dMovs.map((m) => prodById.get(m.product_id) ?? '')),
       )
@@ -1614,7 +1771,10 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
         id: key,
         targetKind,
         targetId: d.id,
-        when: d.created_at,
+        when:
+          targetKind === 'transfer' && d.transfer_confirmed_at
+            ? d.transfer_confirmed_at
+            : d.created_at,
         authorId: d.created_by,
         authorName: staffById.get(d.created_by) ?? '—',
         summary:
@@ -1623,7 +1783,11 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
             : prodNames || '—',
         quantity: qty,
         value: val,
-        reason: d.reason ?? d.note ?? '',
+        sentQuantity,
+        arrivedQuantity,
+        diffQuantity,
+        reasonKey,
+        reason: reasonText,
         latestCheck: chk
           ? {
               verdict: chk.verdict,

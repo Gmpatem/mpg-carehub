@@ -188,6 +188,12 @@ export async function deleteE2eHospital(code: string): Promise<void> {
         .filter(Boolean)
     : []
 
+  const { error: purgeErr } = await adminClient.rpc(
+    'mpg_remove_sample_clinic',
+    { p_clinic_code: code },
+  )
+  if (purgeErr) throw purgeErr
+
   const { data: files } = await adminClient.storage
     .from('brand')
     .list(code, { limit: 100 })
@@ -196,8 +202,6 @@ export async function deleteE2eHospital(code: string): Promise<void> {
       .from('brand')
       .remove(files.map((f) => `${code}/${f.name}`))
   }
-
-  await adminClient.rpc('mpg_remove_sample_clinic', { p_clinic_code: code })
 
   for (const uid of userIds) {
     await adminClient.auth.admin.deleteUser(uid)
