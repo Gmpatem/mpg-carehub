@@ -592,14 +592,15 @@ export function computeNotClosedYetRows(
     const { ownerStaff, ownerDevice } = resolvePaymentClosingOwner(p, byId)
     const key = `${ownerStaff}:${ownerDevice}`
     const existing = pairEarliest.get(key)
+    const enteredAt = p.created_at ?? p.taken_at
     if (!existing) {
       pairEarliest.set(key, {
         staffId: ownerStaff,
         deviceId: ownerDevice,
-        earliestTakenAt: p.taken_at,
+        earliestTakenAt: enteredAt,
       })
-    } else if (p.taken_at < existing.earliestTakenAt) {
-      existing.earliestTakenAt = p.taken_at
+    } else if (enteredAt < existing.earliestTakenAt) {
+      existing.earliestTakenAt = enteredAt
     }
   }
 

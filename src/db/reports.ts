@@ -478,6 +478,7 @@ export interface ClosingsReportData {
   notClosedYet: NotClosedYetRow[]
   cashToReceive: CashClosingRecord[]
   closings: CashClosingRecord[]
+  periodFromByClosing: Map<string, string>
   handoversByClosing: Map<string, CashHandoverRecord[]>
   effectiveHandoverByClosing: Map<string, CashHandoverRecord>
   diffCount: number
@@ -574,6 +575,19 @@ export function useClosingsReportData(
     const filteredClosings = closingsInRange
       .filter((c) => c.clinic_id === clinicId)
       .sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    const closingIds = filteredClosings.map((c) => c.id)
+    const closedPayments =
+      closingIds.length > 0
+        ? await db.payments.where('closing_id').anyOf(closingIds).toArray()
+        : []
+    const periodFromByClosing = new Map<string, string>()
+    for (const p of closedPayments) {
+      if (!p.closing_id) continue
+      const cur = periodFromByClosing.get(p.closing_id)
+      if (!cur || p.created_at < cur) {
+        periodFromByClosing.set(p.closing_id, p.created_at)
+      }
+    }
     const diffCount = filteredClosings.filter((c) => c.difference !== 0).length
     const closings = diffOnly
       ? filteredClosings.filter((c) => c.difference !== 0)
@@ -583,6 +597,7 @@ export function useClosingsReportData(
       notClosedYet,
       cashToReceive,
       closings,
+      periodFromByClosing,
       handoversByClosing,
       effectiveHandoverByClosing,
       diffCount,

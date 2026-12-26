@@ -236,6 +236,7 @@
   },
   "closeDay": {
     "title": "Clôturer la caisse",
+    "periodLabel": "Du {{from}} au {{to}}",
     "lastClosedLabel": "Dernière clôture : {{when}}",
     "noPreviousClosing": "Aucune clôture précédente sur cet ordinateur.",
     "nothingToCloseTitle": "Rien à clôturer",
@@ -282,6 +283,7 @@
     "visit": "Facture",
     "date": "Date",
     "closed": "Clôturé",
+    "period": "Période",
     "receipt": "Reçu",
     "method": "Mode",
     "reference": "Référence",

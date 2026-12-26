@@ -136,6 +136,7 @@ function CloseDayPageContent() {
   const [savedClosing, setSavedClosing] = useState<{
     record: CashClosingRecord
     rows: MethodTotalsRow[]
+    periodFrom: string | null
   } | null>(null)
   const [printKey, setPrintKey] = useState<number | null>(null)
   const { submitting, runLocked } = useSubmitLock()
@@ -203,7 +204,11 @@ function CloseDayPageContent() {
         note: note.trim() || null,
         paymentIds: closingData.preview.paymentIdsToClose,
       })
-      setSavedClosing({ record: res.closing, rows: snapshotRows })
+      setSavedClosing({
+        record: res.closing,
+        rows: snapshotRows,
+        periodFrom: closingData.preview.periodStart,
+      })
       setPrintKey(Date.now())
     })
   }
@@ -259,15 +264,24 @@ function CloseDayPageContent() {
       <WorkPage
         title={t('cashier:closeDay.title')}
         subtitle={
-          closingData?.lastClosing
-            ? t('cashier:closeDay.lastClosedLabel', {
-                when: formatDateTime(
-                  closingData.lastClosing.closed_at,
+          closingData?.preview.periodStart
+            ? t('cashier:closeDay.periodLabel', {
+                from: formatDateTime(
+                  closingData.preview.periodStart,
                   lang,
                   timeZone,
                 ),
+                to: formatDateTime(new Date().toISOString(), lang, timeZone),
               })
-            : t('cashier:closeDay.noPreviousClosing')
+            : closingData?.lastClosing
+              ? t('cashier:closeDay.lastClosedLabel', {
+                  when: formatDateTime(
+                    closingData.lastClosing.closed_at,
+                    lang,
+                    timeZone,
+                  ),
+                })
+              : t('cashier:closeDay.noPreviousClosing')
         }
         notice={
           notices.length > 0 ? (
@@ -521,6 +535,22 @@ function CloseDayPageContent() {
             )}
             cashierName={staffName}
             computerLabel={deviceLabel}
+            periodLabel={
+              savedClosing.periodFrom
+                ? t('cashier:closeDay.periodLabel', {
+                    from: formatDateTime(
+                      savedClosing.periodFrom,
+                      lang,
+                      timeZone,
+                    ),
+                    to: formatDateTime(
+                      savedClosing.record.closed_at,
+                      lang,
+                      timeZone,
+                    ),
+                  })
+                : undefined
+            }
             currency={currency}
             closingRows={savedClosing.rows.map((row) => ({
               methodLabel: paymentMethodLabel(t, row.method),

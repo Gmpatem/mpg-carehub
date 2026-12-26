@@ -60,6 +60,7 @@ export interface ReceiptPaperProps {
   difference?: number
   note?: string | null
   computerLabel?: string
+  periodLabel?: string
   showHandoverLines?: boolean
   receivedByName?: string | null
   receivedAtLabel?: string | null
@@ -97,6 +98,7 @@ export function ReceiptPaper({
   difference,
   note,
   computerLabel,
+  periodLabel,
   showHandoverLines,
   receivedByName,
   receivedAtLabel,
@@ -153,6 +155,12 @@ export function ReceiptPaper({
               <span>{t('paper.closed')}</span>
               <span>{dateLabel}</span>
             </div>
+            {periodLabel ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.period')}</span>
+                <span>{periodLabel}</span>
+              </div>
+            ) : null}
           </>
         ) : isShortCopy ? (
           <>

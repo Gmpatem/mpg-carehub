@@ -145,6 +145,7 @@
     "colSince": "Money taken since",
     "colLastSync": "Last sync",
     "colCashExpected": "Cash expected",
+    "colFrom": "From",
     "colClosed": "Closed",
     "colExpected": "Expected",
     "colCounted": "Counted",

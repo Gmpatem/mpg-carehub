@@ -312,6 +312,7 @@ export interface ClosingCandidatePayment {
   closing_id: string | null
   created_by: string
   device_id: string
+  created_at?: string
 }
 
 export interface MethodTotalsRow {
@@ -329,6 +330,7 @@ export interface CashClosingPreview {
   correctionsByMethod: Record<string, number>
   hasCorrections: boolean
   otherDeviceIdsWithOpenPayments: string[]
+  periodStart: string | null
 }
 
 export function resolvePaymentClosingOwner(
@@ -395,6 +397,7 @@ export function computeCashClosingPreview(
   const correctionsByMethod: Record<string, number> = {}
   const paymentIdsToClose: string[] = []
   const otherDevices = new Set<string>()
+  let periodStart: string | null = null
 
   for (const p of allPayments) {
     if (p.closing_id !== null) continue
@@ -409,6 +412,9 @@ export function computeCashClosingPreview(
     }
 
     paymentIdsToClose.push(p.id)
+    if (p.created_at && (periodStart === null || p.created_at < periodStart)) {
+      periodStart = p.created_at
+    }
     if (countsInCorrectionsOnly) {
       correctionsByMethod[p.method] =
         (correctionsByMethod[p.method] ?? 0) + p.amount
@@ -446,6 +452,7 @@ export function computeCashClosingPreview(
     correctionsByMethod,
     hasCorrections: Object.keys(correctionsByMethod).length > 0,
     otherDeviceIdsWithOpenPayments: Array.from(otherDevices),
+    periodStart,
   }
 }
 

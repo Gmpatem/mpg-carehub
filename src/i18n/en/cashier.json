@@ -236,6 +236,7 @@
   },
   "closeDay": {
     "title": "Close shift",
+    "periodLabel": "From {{from}} to {{to}}",
     "lastClosedLabel": "Last shift closed: {{when}}",
     "noPreviousClosing": "No previous shift closed on this computer.",
     "nothingToCloseTitle": "Nothing to close",
@@ -282,6 +283,7 @@
     "visit": "Bill",
     "date": "Date",
     "closed": "Closed",
+    "period": "Period",
     "receipt": "Receipt",
     "method": "Method",
     "reference": "Reference",

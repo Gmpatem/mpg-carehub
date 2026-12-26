@@ -206,6 +206,7 @@ export function ClosingsSection({
           periodLabel: `${fromDate} – ${toDate}`,
           hospitalName: clinic.name,
           columns: [
+            { header: t('reports:closings.colFrom'), width: 20 },
             { header: t('reports:closings.colClosed'), width: 20 },
             { header: t('reports:closings.colCashier'), width: 24 },
             { header: t('reports:closings.colComputer'), width: 18 },
@@ -242,7 +243,9 @@ export function ClosingsSection({
               : !beforeStart && cashHandoverEnabled
                 ? t('reports:closings.waitingHandover')
                 : '—'
+            const fromAt = data.periodFromByClosing.get(c.id)
             return [
+              fromAt ? formatDateTime(fromAt, lang, timeZone) : '—',
               formatDateTime(c.closed_at, lang, timeZone),
               data.staffById.get(c.cashier_id)?.full_name ?? '',
               data.deviceById.get(c.device_id)?.label ?? '',
@@ -377,6 +380,14 @@ export function ClosingsSection({
 
   const closedColumns = useMemo<readonly DataTableColumn<CashClosingRecord>[]>(
     () => [
+      {
+        key: 'from',
+        header: t('reports:closings.colFrom'),
+        render: (row) => {
+          const fromAt = data?.periodFromByClosing.get(row.id)
+          return fromAt ? formatDateTime(fromAt, lang, timeZone) : '—'
+        },
+      },
       {
         key: 'closed',
         header: t('reports:closings.colClosed'),
