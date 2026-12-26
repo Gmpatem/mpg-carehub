@@ -17,6 +17,10 @@ export interface ActivityLogSummary {
   method?: string
   item_count?: number
   line_count?: number
+  quantity?: number
+  diff_count?: number
+  old_price?: number
+  new_price?: number
   product_name?: string
   service_name?: string
   room_name?: string

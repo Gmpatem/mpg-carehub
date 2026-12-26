@@ -7,6 +7,7 @@ import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
+import { InlineSelect } from '@/components/shared/InlineControls'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel } from '@/components/shared/SidePanel'
@@ -25,6 +26,7 @@ import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
 import { useProductStockDetail, type ProductBatchRow } from '@/db/stock'
 import type { ProductRecord } from '@/db/types'
+import { exportReportToExcel } from '@/lib/exportExcel'
 import { formatDate, formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
@@ -59,6 +61,8 @@ export function ProductStockView() {
   const [fallbackRoles, setFallbackRoles] = useState<string[]>([])
   const [product, setProduct] = useState<ProductRecord | null>(null)
   const [movLimit, setMovLimit] = useState(50)
+  const [kindFilter, setKindFilter] = useState('')
+  const [personFilter, setPersonFilter] = useState('')
   const [removeTarget, setRemoveTarget] = useState<ProductBatchRow | null>(null)
   const [removeLoc, setRemoveLoc] = useState<StockLocation>('store')
   const [removeQtyStr, setRemoveQtyStr] = useState('')
@@ -168,17 +172,19 @@ export function ProductStockView() {
         align: 'right',
         render: (row) =>
           row.batch.is_not_known ? (
-            <Button
-              type="button"
-              variant="other"
-              size="sm"
-              onClick={() =>
-                navigate(hospitalPath(normalizedCode, 'stock/count'))
-              }
-            >
-              {t('inventory:product.putRightWithCount')}
-            </Button>
-          ) : (
+            canRemoveStock ? (
+              <Button
+                type="button"
+                variant="other"
+                size="sm"
+                onClick={() =>
+                  navigate(hospitalPath(normalizedCode, 'stock/count'))
+                }
+              >
+                {t('inventory:product.putRightWithCount')}
+              </Button>
+            ) : null
+          ) : canRemoveStock ? (
             <Button
               type="button"
               variant="other"
@@ -194,24 +200,42 @@ export function ProductStockView() {
             >
               {t('inventory:product.removeFromStock')}
             </Button>
-          ),
+          ) : null,
       },
     ],
     [t, currency, lang, navigate, normalizedCode],
   )
 
+  const canRemoveStock =
+    activeRoles.length === 0 || roleAllowsAction(activeRoles, 'stock.remove')
+  const canAddBarcode =
+    activeRoles.length === 0 || roleAllowsAction(activeRoles, 'barcode.link')
+
   const movementRows = useMemo(() => {
     const raw = detail?.movements ?? []
     const out: Array<{
       id: string
+      kind: string
       createdAt: string
+      typedLateDate: string | null
       what: string
       note: string
       storeDelta: number | null
       pharmacyDelta: number | null
+      leftAfter: number
+      whoId: string
       who: string
     }> = []
     const seenTransferKeys = new Map<string, number>()
+
+    let runningStore = (detail?.batches ?? []).reduce(
+      (s, b) => s + b.storeQty,
+      0,
+    )
+    let runningPharm = (detail?.batches ?? []).reduce(
+      (s, b) => s + b.pharmacyQty,
+      0,
+    )
 
     for (const m of raw) {
       if (m.kind === 'transfer' && m.document_id) {
@@ -221,15 +245,34 @@ export function ProductStockView() {
           const cur = out[existingIdx]
           if (m.location === 'store') {
             cur.storeDelta = (cur.storeDelta ?? 0) + m.quantity
+            runningStore -= m.quantity
           } else {
             cur.pharmacyDelta = (cur.pharmacyDelta ?? 0) + m.quantity
+            runningPharm -= m.quantity
           }
           continue
         }
         seenTransferKeys.set(key, out.length)
       }
 
+      const leftAfter = runningStore + runningPharm
+      if (m.location === 'store') runningStore -= m.quantity
+      else runningPharm -= m.quantity
+
       const doc = m.document_id ? detail?.docById.get(m.document_id) : null
+      let typedLateDate: string | null = null
+      if (doc?.doc_date && m.created_at) {
+        const docMs = Date.parse(`${doc.doc_date}T00:00:00Z`)
+        const savedDay = m.created_at.slice(0, 10)
+        const savedMs = Date.parse(`${savedDay}T00:00:00Z`)
+        if (
+          Number.isFinite(docMs) &&
+          Number.isFinite(savedMs) &&
+          savedMs - docMs > 24 * 60 * 60 * 1000
+        ) {
+          typedLateDate = formatDate(m.created_at, lang, timeZone)
+        }
+      }
       let what = m.kind as string
       if (m.kind === 'delivery') {
         what = doc?.supplier_invoice
@@ -273,18 +316,36 @@ export function ProductStockView() {
         : null
       out.push({
         id: m.id,
+        kind: m.kind,
         createdAt: m.created_at,
+        typedLateDate,
         what,
-        note: [batchLabel, doc?.supplier, m.note ?? doc?.note, costInfo]
+        note: [
+          batchLabel,
+          doc?.supplier,
+          doc?.taken_by,
+          m.note ?? doc?.note,
+          costInfo,
+        ]
           .filter(Boolean)
           .join(' · '),
         storeDelta: m.location === 'store' ? m.quantity : null,
         pharmacyDelta: m.location === 'pharmacy' ? m.quantity : null,
+        leftAfter,
+        whoId: m.created_by,
         who: detail?.staffNames[m.created_by] ?? '—',
       })
     }
     return out
-  }, [detail, t, currency, lang])
+  }, [detail, t, currency, lang, timeZone])
+
+  const filteredMovementRows = useMemo(() => {
+    return movementRows.filter((r) => {
+      if (kindFilter && r.kind !== kindFilter) return false
+      if (personFilter && r.whoId !== personFilter) return false
+      return true
+    })
+  }, [movementRows, kindFilter, personFilter])
 
   const movColumns = useMemo<
     readonly DataTableColumn<(typeof movementRows)[number]>[]
@@ -292,16 +353,23 @@ export function ProductStockView() {
     () => [
       {
         key: 'date',
-        header: 'Date',
+        header: t('inventory:product.colDate'),
         render: (r) => (
-          <BodyText tone="quiet" numeric>
-            {formatDate(r.createdAt, lang, timeZone)}
-          </BodyText>
+          <div className="flex flex-col gap-0.5">
+            <BodyText tone="quiet" numeric>
+              {formatDate(r.createdAt, lang, timeZone)}
+            </BodyText>
+            {r.typedLateDate ? (
+              <HelpText>
+                {t('inventory:product.typedOn', { date: r.typedLateDate })}
+              </HelpText>
+            ) : null}
+          </div>
         ),
       },
       {
         key: 'what',
-        header: 'What',
+        header: t('inventory:product.colWhat'),
         render: (r) => (
           <div className="flex flex-col gap-0.5">
             <BodyText>{r.what}</BodyText>
@@ -334,8 +402,18 @@ export function ProductStockView() {
         ),
       },
       {
+        key: 'leftAfter',
+        header: t('inventory:product.colLeftAfter'),
+        align: 'right',
+        render: (r) => (
+          <BodyText weight="semibold" numeric>
+            {formatInteger(r.leftAfter, lang)}
+          </BodyText>
+        ),
+      },
+      {
         key: 'who',
-        header: 'Who',
+        header: t('inventory:product.colWho'),
         hideOnCompact: true,
         render: (r) => <BodyText tone="quiet">{r.who}</BodyText>,
       },
@@ -535,21 +613,23 @@ export function ProductStockView() {
                   </div>
                 )
               })}
-              <div>
-                <Button
-                  type="button"
-                  variant="other"
-                  size="sm"
-                  onClick={() => {
-                    setNewBarcodeCode('')
-                    setNewBarcodeUnitId(detail.units[0]?.id ?? '')
-                    setBarcodeError('')
-                    setAddBarcodeOpen(true)
-                  }}
-                >
-                  {t('inventory:product.addBarcode')}
-                </Button>
-              </div>
+              {canAddBarcode ? (
+                <div>
+                  <Button
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() => {
+                      setNewBarcodeCode('')
+                      setNewBarcodeUnitId(detail.units[0]?.id ?? '')
+                      setBarcodeError('')
+                      setAddBarcodeOpen(true)
+                    }}
+                  >
+                    {t('inventory:product.addBarcode')}
+                  </Button>
+                </div>
+              ) : null}
             </div>
           </SectionCard>
 
@@ -558,10 +638,101 @@ export function ProductStockView() {
               <HelpText>{t('inventory:product.noMovements')}</HelpText>
             ) : (
               <div className="flex flex-col gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <InlineSelect
+                      ariaLabel={t('inventory:product.filterKind')}
+                      value={kindFilter}
+                      onChange={setKindFilter}
+                      options={[
+                        { value: '', label: t('inventory:product.filterAll') },
+                        ...Array.from(
+                          new Set(movementRows.map((r) => r.kind)),
+                        ).map((k) => ({
+                          value: k,
+                          label: k,
+                        })),
+                      ]}
+                    />
+                    <InlineSelect
+                      ariaLabel={t('inventory:product.filterPerson')}
+                      value={personFilter}
+                      onChange={setPersonFilter}
+                      options={[
+                        { value: '', label: t('inventory:product.filterAll') },
+                        ...Array.from(
+                          new Map(
+                            movementRows.map((r) => [r.whoId, r.who]),
+                          ).entries(),
+                        ).map(([id, name]) => ({
+                          value: id,
+                          label: name,
+                        })),
+                      ]}
+                    />
+                  </div>
+                  <Button
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() => {
+                      void exportReportToExcel(
+                        `product-history-${product.name.toLowerCase().replace(/\s+/g, '-')}.xlsx`,
+                        [
+                          {
+                            sheetName: t('inventory:product.movementsHeading'),
+                            title: product.name,
+                            periodLabel: '',
+                            hospitalName: clinic?.name ?? '',
+                            columns: [
+                              {
+                                header: t('inventory:product.colDate'),
+                                width: 16,
+                              },
+                              {
+                                header: t('inventory:product.colWhat'),
+                                width: 32,
+                              },
+                              {
+                                header: t('inventory:product.store'),
+                                width: 12,
+                                format: '#,##0',
+                              },
+                              {
+                                header: t('inventory:product.pharmacy'),
+                                width: 12,
+                                format: '#,##0',
+                              },
+                              {
+                                header: t('inventory:product.colLeftAfter'),
+                                width: 14,
+                                format: '#,##0',
+                              },
+                              {
+                                header: t('inventory:product.colWho'),
+                                width: 20,
+                              },
+                            ],
+                            rows: filteredMovementRows.map((r) => [
+                              formatDate(r.createdAt, lang, timeZone),
+                              r.note ? `${r.what} — ${r.note}` : r.what,
+                              r.storeDelta ?? '',
+                              r.pharmacyDelta ?? '',
+                              r.leftAfter,
+                              r.who,
+                            ]),
+                          },
+                        ],
+                      )
+                    }}
+                  >
+                    {t('inventory:product.exportExcel')}
+                  </Button>
+                </div>
                 <DataTable
                   mobileCards
                   columns={movColumns}
-                  rows={movementRows}
+                  rows={filteredMovementRows}
                 />
                 {detail.totalMovements > movLimit ? (
                   <Button
