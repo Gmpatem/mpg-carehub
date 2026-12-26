@@ -11,6 +11,7 @@ import {
   parseExpiryMonthYear,
   pickProductsToCountThisWeek,
   pickScannedProductUnit,
+  resolveUnitSellingPrice,
   selectBatchesForOutflow,
 } from '@/rules/stock'
 
@@ -359,5 +360,38 @@ describe('stock rules', () => {
       'old_90',
       'old_60',
     ])
+  })
+
+  it('derives unpriced box selling price from piece price while preserving own box price', () => {
+    const gloveUnits = [
+      { id: 'piece', size: 1, selling_price: 100 },
+      { id: 'box', size: 10, selling_price: null },
+    ]
+    expect(resolveUnitSellingPrice(gloveUnits, 'box')).toEqual({
+      price: 1000,
+      fromPiece: true,
+    })
+    expect(resolveUnitSellingPrice(gloveUnits, 'piece')).toEqual({
+      price: 100,
+      fromPiece: false,
+    })
+
+    const capUnits = [
+      { id: 'piece', size: 1, selling_price: 100 },
+      { id: 'box', size: 100, selling_price: 9000 },
+    ]
+    expect(resolveUnitSellingPrice(capUnits, 'box')).toEqual({
+      price: 9000,
+      fromPiece: false,
+    })
+
+    const unpricedUnits = [
+      { id: 'piece', size: 1, selling_price: null },
+      { id: 'box', size: 10, selling_price: null },
+    ]
+    expect(resolveUnitSellingPrice(unpricedUnits, 'box')).toEqual({
+      price: null,
+      fromPiece: false,
+    })
   })
 })

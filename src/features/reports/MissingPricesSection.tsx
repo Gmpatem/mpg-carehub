@@ -23,6 +23,7 @@ import type { ClinicRecord } from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatDate, formatInteger } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { resolveUnitSellingPrice } from '@/rules/stock'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 
 export function MissingPricesSection({
@@ -136,6 +137,29 @@ export function MissingPricesSection({
                     setTarget(row)
                     setPriceStr('')
                     setError('')
+                    const db = getHospitalDb(hospitalCode)
+                    void db.bill_items.get(row.id).then((bi) => {
+                      if (!bi?.product_id) return
+                      return db.product_units
+                        .where('product_id')
+                        .equals(bi.product_id)
+                        .toArray()
+                        .then((units) => {
+                          const active = units.filter((u) => u.active)
+                          const targetUnit =
+                            active.find((u) => u.size === bi.unit_size) ??
+                            active.find((u) => u.size === 1) ??
+                            active[0]
+                          if (!targetUnit) return
+                          const resolved = resolveUnitSellingPrice(
+                            active,
+                            targetUnit.id,
+                          )
+                          if (resolved.price !== null) {
+                            setPriceStr(String(resolved.price))
+                          }
+                        })
+                    })
                   }}
                 >
                   {t('reports:missingPrices.setPrice')}

@@ -91,7 +91,7 @@ import {
 import { computePaymentRefundEligibility } from '@/rules/cashier'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
-import { computeLeftToDispense } from '@/rules/stock'
+import { computeLeftToDispense, resolveUnitSellingPrice } from '@/rules/stock'
 import { changeBedOp, undoDischargeOp } from '@/sync/admissionApply'
 import {
   addBillItemsOp,
@@ -997,7 +997,10 @@ export function BillView() {
                               unit_id: unit.id,
                               unit_name: unit.name,
                               unit_size: unit.size,
-                              unit_price: unit.selling_price,
+                              unit_price: resolveUnitSellingPrice(
+                                it.units ?? [],
+                                unit.id,
+                              ).price,
                             }
                           : it,
                       )

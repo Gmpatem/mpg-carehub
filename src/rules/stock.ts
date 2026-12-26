@@ -541,3 +541,34 @@ export function pickProductsToCountThisWeek(
 
   return chosen
 }
+
+export interface ResolvedUnitPrice {
+  price: number | null
+  fromPiece: boolean
+}
+
+/**
+ * Returns a unit's selling price. When a pack/box has no price of its own,
+ * falls back to the smallest unit's price multiplied by unit size (marked fromPiece).
+ */
+export function resolveUnitSellingPrice(
+  units: readonly { id: string; size: number; selling_price: number | null }[],
+  unitId: string,
+): ResolvedUnitPrice {
+  const chosen = units.find((u) => u.id === unitId)
+  if (!chosen) return { price: null, fromPiece: false }
+  if (chosen.selling_price !== null && chosen.selling_price !== undefined) {
+    return { price: chosen.selling_price, fromPiece: false }
+  }
+  if (chosen.size > 1) {
+    const piece = units.find((u) => u.size === 1)
+    if (
+      piece &&
+      piece.selling_price !== null &&
+      piece.selling_price !== undefined
+    ) {
+      return { price: piece.selling_price * chosen.size, fromPiece: true }
+    }
+  }
+  return { price: null, fromPiece: false }
+}
