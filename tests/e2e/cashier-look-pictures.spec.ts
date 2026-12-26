@@ -571,7 +571,9 @@ test.describe('Every state of the approved cashier pictures', () => {
 
       await openPage(page, 'Admitted')
       await page.getByText('Daniel Mbah').first().click()
-      await expect(page.getByText('Charges to date')).toBeVisible()
+      await expect(
+        page.getByText('Charges to date', { exact: true }),
+      ).toBeVisible()
       await picture(page, 'Admitted-Admission-Flow-2-Inpatient-Record')
       await page.getByText('John Fon').first().click()
       await expect(page.getByText(/Room 2/).first()).toBeVisible()

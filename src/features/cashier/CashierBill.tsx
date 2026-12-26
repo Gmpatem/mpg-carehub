@@ -129,6 +129,12 @@ const IdentifyPatientPopup = lazy(() =>
 /** Time for a closing pop-up to give the cursor back before we move it. */
 const FOCUS_DELAY_MS = 60
 
+/** The cursor is in a field of the page itself, not of a closing pop-up. */
+function isTypingOnPage(): boolean {
+  const el = document.activeElement
+  return el instanceof HTMLInputElement && !el.closest('[role="dialog"]')
+}
+
 type OpenPopup =
   | { kind: 'cancel' | 'price'; row: BillTableRow }
   | { kind: 'refund' | 'correct'; payment: PaymentRecord }
@@ -431,12 +437,16 @@ export function CashierBill({
       addItem(opt, true),
   }))
 
+  const cashFocusSeen = useRef(cashFocus)
   useEffect(() => {
     if (cashFocus === 0) return
+    const askedNow = cashFocusSeen.current !== cashFocus
+    cashFocusSeen.current = cashFocus
     // At once, so that no digit is lost; again when a pop-up has closed.
-    cashInputRef.current?.focus()
+    // A bill that only finishes opening never takes the cursor from somebody
+    // who is typing in another field.
+    if (askedNow || !isTypingOnPage()) cashInputRef.current?.focus()
     const timer = window.setTimeout(() => {
-      // Somebody who already went to another field keeps it.
       if (document.activeElement instanceof HTMLInputElement) return
       cashInputRef.current?.focus()
     }, FOCUS_DELAY_MS)

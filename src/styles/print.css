@@ -65,6 +65,7 @@
 }
 
 .paper-receipt-items .paper-num {
+  padding-left: 6px;
   text-align: right;
   white-space: nowrap;
 }

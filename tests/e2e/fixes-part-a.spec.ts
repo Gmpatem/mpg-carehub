@@ -945,13 +945,13 @@ test.describe('Part A fixes', () => {
       await takeDeposit(page, '30000')
       await openQueueBill(page, 'Nora Deposit')
 
-      // While admitted: MUST say "Left from the deposit", NOT "To give back", and MUST keep Take payment
+      // While admitted: MUST say "Left from the deposit", NOT "To give back", and MUST keep the payment button
       await expect(page.getByText('Left from the deposit').first()).toBeVisible(
         { timeout: 10_000 },
       )
       await expect(page.getByText('To give back')).toHaveCount(0)
       await expect(
-        page.getByRole('button', { name: /Take payment/i }),
+        page.getByRole('button', { name: /Record deposit & print/i }),
       ).toBeVisible()
       // Item 9 check: room line must NOT have Cancel button
       await expect(
