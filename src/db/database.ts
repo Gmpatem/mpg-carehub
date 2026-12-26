@@ -27,6 +27,8 @@ import type {
   ServiceRecord,
   StaffRecord,
   StockDocumentRecord,
+  StockCountLineRecord,
+  StockCheckRecord,
   StockLevelRecord,
   StockMovementRecord,
   StockRequestRecord,
@@ -55,6 +57,8 @@ export class CareHubDatabase extends Dexie {
   batches!: Table<BatchRecord, string>
   stock_documents!: Table<StockDocumentRecord, string>
   stock_requests!: Table<StockRequestRecord, string>
+  stock_count_lines!: Table<StockCountLineRecord, string>
+  stock_checks!: Table<StockCheckRecord, string>
   dispenses!: Table<DispenseRecord, string>
   stock_movements!: Table<StockMovementRecord, string>
   stock_levels!: Table<StockLevelRecord, string>
@@ -246,6 +250,13 @@ export class CareHubDatabase extends Dexie {
     this.version(10).stores({
       pharmacy_shifts:
         '&id, clinic_id, pharmacist_id, device_id, closed_at, seq',
+    })
+
+    this.version(11).stores({
+      stock_count_lines:
+        '&id, clinic_id, document_id, product_id, batch_id, location, seq',
+      stock_checks:
+        '&id, clinic_id, target_kind, target_id, checked_by, checked_at, seq',
     })
 
     const notifiedTxs = new WeakSet<Transaction>()

@@ -785,14 +785,15 @@ export function AppShell({
       ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
       : ''
     const hasValidCurrentRoute = Boolean(
-      currentSubPath && isSubPathAllowedForMenu(currentSubPath, allowedMenu),
+      currentSubPath &&
+      isSubPathAllowedForMenu(currentSubPath, allowedMenu, person.roles),
     )
 
     let targetPath: string
     if (
       draftPath &&
       !hasValidCurrentRoute &&
-      isSubPathAllowedForMenu(draftPath, allowedMenu)
+      isSubPathAllowedForMenu(draftPath, allowedMenu, person.roles)
     ) {
       targetPath = draftPath
     } else if (hasValidCurrentRoute) {

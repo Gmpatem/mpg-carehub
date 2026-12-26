@@ -359,5 +359,20 @@
     "expiredRefused": "This box is expired. Do not receive or send it.",
     "earlierExpiryWarn": "{{batch}} expires earlier. Send that one first.",
     "scanNotFound": "Unknown barcode: {{code}}."
+  },
+  "blindCount": {
+    "compare": "Compare",
+    "thisWeekTitle": "Count this week",
+    "right": "Right",
+    "recountPrompt": "Count it again, then choose a reason.",
+    "chooseReason": "Choose reason",
+    "reasonRequired": "Choose a reason for every row that differs.",
+    "selfCounted": "Counted by the person who keeps this stock",
+    "reasons": {
+      "found_after_recount": "Found after counting again",
+      "given_without_record": "Given without a record",
+      "broken_or_expired": "Broken or expired",
+      "not_known": "Not known"
+    }
   }
 }

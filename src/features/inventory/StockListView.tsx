@@ -94,7 +94,7 @@ export function StockListView() {
               return
             }
             void navigate(
-              hospitalPath(normalizedCode, `stock/${hit.product.id}`),
+              hospitalPath(normalizedCode, `stock/product/${hit.product.id}`),
             )
           },
         )

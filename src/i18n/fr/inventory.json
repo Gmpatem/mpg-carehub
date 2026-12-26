@@ -359,5 +359,20 @@
     "expiredRefused": "Cette boîte est périmée. Ne la réceptionnez pas et ne l'envoyez pas.",
     "earlierExpiryWarn": "{{batch}} expire plus tôt. Envoyez celui-là en premier.",
     "scanNotFound": "Code-barres inconnu : {{code}}."
+  },
+  "blindCount": {
+    "compare": "Comparer",
+    "thisWeekTitle": "À compter cette semaine",
+    "right": "Exact",
+    "recountPrompt": "Recomptez, puis choisissez un motif.",
+    "chooseReason": "Choisir un motif",
+    "reasonRequired": "Choisissez un motif pour chaque ligne qui diffère.",
+    "selfCounted": "Compté par la personne qui garde ce stock",
+    "reasons": {
+      "found_after_recount": "Trouvé après recomptage",
+      "given_without_record": "Délivré sans saisie",
+      "broken_or_expired": "Cassé ou périmé",
+      "not_known": "Inconnu"
+    }
   }
 }

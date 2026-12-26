@@ -46,6 +46,9 @@ export const OP_REASONS = [
   'room_price_required',
   'issue_not_found',
   'own_closing_forbidden',
+  'own_transfer_forbidden',
+  'own_work_forbidden',
+  'document_not_found',
   'reason_required',
   'product_already_exists',
 ] as const

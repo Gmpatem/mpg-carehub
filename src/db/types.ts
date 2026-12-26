@@ -17,6 +17,8 @@ export const SYNCED_TABLES = [
   'batches',
   'stock_documents',
   'stock_requests',
+  'stock_count_lines',
+  'stock_checks',
   'dispenses',
   'stock_movements',
   'stock_levels',
@@ -265,6 +267,43 @@ export interface StockRequestLine {
   quantity: number
 }
 
+export interface StockCountLineRecord {
+  id: string
+  clinic_id: string
+  document_id: string
+  product_id: string
+  batch_id: string
+  location: 'store' | 'pharmacy'
+  expected_quantity: number
+  first_counted_quantity: number
+  counted_quantity: number
+  reason:
+    | 'found_after_recount'
+    | 'given_without_record'
+    | 'broken_or_expired'
+    | 'not_known'
+    | null
+  self_counted: boolean
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface StockCheckRecord {
+  id: string
+  clinic_id: string
+  target_kind:
+    'delivery' | 'fix_delivery' | 'transfer' | 'count' | 'remove' | 'return'
+  target_id: string
+  verdict: 'ok' | 'problem'
+  remark: string | null
+  checked_by: string
+  checked_at: string
+  created_by: string
+  created_at: string
+  seq: number
+}
+
 export interface StockRequestRecord {
   id: string
   clinic_id: string
@@ -332,6 +371,12 @@ export interface StockDocumentRecord {
   supplier_invoice: string | null
   location: string | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
+  taken_by?: string | null
+  self_counted?: boolean
+  transfer_confirmed_by?: string | null
+  transfer_confirmed_at?: string | null
+  transfer_confirmed_note?: string | null
+  transfer_confirm_diff?: number | null
   reason?:
     'expired' | 'damaged' | 'lost' | 'sent_back_to_supplier' | 'other' | null
   fixes_document_id?: string | null
@@ -378,6 +423,12 @@ export interface StockMovementRecord {
   cost_unit_name?: string | null
   cost_unit_size?: number | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
+  taken_by?: string | null
+  self_counted?: boolean
+  transfer_confirmed_by?: string | null
+  transfer_confirmed_at?: string | null
+  transfer_confirmed_note?: string | null
+  transfer_confirm_diff?: number | null
   reason?:
     'expired' | 'damaged' | 'lost' | 'sent_back_to_supplier' | 'other' | null
   note?: string | null

@@ -17,7 +17,7 @@ import {
 } from '@/config/hospital'
 import { ensureI18nNamespaces } from '@/i18n'
 import { loadWithRetry, retryableLazy } from '@/lib/lazyWithRetry'
-import type { RoleCode } from '@/rules/permissions'
+import { roleAllowsAction, type RoleCode } from '@/rules/permissions'
 
 const ROUTE_HANDLES = {
   cashier: retryableLazy(() =>
@@ -272,9 +272,26 @@ export function getEnabledMenuItems(
 export function isSubPathAllowedForMenu(
   subPath: string,
   allowedMenu: readonly MenuEntry[],
+  roles?: readonly string[],
 ): boolean {
   const clean = subPath.replace(/^\/+|\/+$/g, '')
   if (!clean) return false
+  if (
+    roles &&
+    roles.length > 0 &&
+    clean === 'stock/count' &&
+    roleAllowsAction(roles, 'stock.count')
+  ) {
+    return true
+  }
+  if (
+    roles &&
+    roles.length > 0 &&
+    clean.startsWith('stock/product/') &&
+    roleAllowsAction(roles, 'reports.view')
+  ) {
+    return true
+  }
   return allowedMenu.some((item) =>
     item.hasNestedRoutes
       ? clean === item.path || clean.startsWith(`${item.path}/`)

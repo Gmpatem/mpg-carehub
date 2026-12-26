@@ -13,6 +13,7 @@ import type {
   ProductUnitRecord,
   ReservedNumbersState,
   StockDocumentRecord,
+  StockCountLineRecord,
   StockMovementRecord,
   StockRequestRecord,
   VisitRecord,
@@ -715,6 +716,7 @@ export async function recordStockCountOp(
       [
         db.batches,
         db.stock_documents,
+        db.stock_count_lines,
         db.stock_movements,
         db.local_ops,
         db.pending_marks,
@@ -724,6 +726,13 @@ export async function recordStockCountOp(
       ],
       async () => {
         const affected: AffectedRecordRef[] = []
+        const staffRow = await db.staff.get(maker.staffId)
+        const selfCounted = Boolean(
+          (input.payload.location === 'store' &&
+            staffRow?.roles.includes('storekeeper')) ||
+          (input.payload.location === 'pharmacy' &&
+            staffRow?.roles.includes('pharmacist')),
+        )
         const doc: StockDocumentRecord = {
           id: input.payload.document_id,
           clinic_id: input.clinicId,
@@ -733,6 +742,7 @@ export async function recordStockCountOp(
           supplier_invoice: null,
           location: input.payload.location,
           department: null,
+          self_counted: selfCounted,
           reason: null,
           note: input.payload.note ?? null,
           created_by: maker.staffId,
@@ -759,6 +769,28 @@ export async function recordStockCountOp(
             createdAt,
             affected,
           })
+          const lineId = line.line_id ?? line.movement_id
+          const countLine: StockCountLineRecord = {
+            id: lineId,
+            clinic_id: input.clinicId,
+            document_id: doc.id,
+            product_id: line.product_id,
+            batch_id: resolvedBatchId,
+            location: input.payload.location,
+            expected_quantity: line.expected_quantity,
+            first_counted_quantity:
+              line.first_counted_quantity ?? line.counted_quantity,
+            counted_quantity: line.counted_quantity,
+            reason: line.reason ?? null,
+            self_counted: selfCounted,
+            created_by: maker.staffId,
+            created_at: createdAt,
+            seq: 0,
+          }
+          await saveShadowIfAbsent(db, 'stock_count_lines', lineId, undefined)
+          await db.stock_count_lines.put(countLine)
+          affected.push({ table: 'stock_count_lines', id: lineId })
+
           const diff = line.counted_quantity - line.expected_quantity
           if (diff !== 0) {
             const mov: StockMovementRecord = {

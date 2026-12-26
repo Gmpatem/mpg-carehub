@@ -9,6 +9,7 @@ import {
   mergeProductDraftRow,
   packsToSmallest,
   parseExpiryMonthYear,
+  pickProductsToCountThisWeek,
   pickScannedProductUnit,
   selectBatchesForOutflow,
 } from '@/rules/stock'
@@ -253,5 +254,110 @@ describe('stock rules', () => {
       { quantity: 20, unit_cost: null, cost_unit_size: null },
     ])
     expect(v).toEqual({ totalValue: 2250, unknownCostCount: 1 })
+  })
+
+  it('picks 10 products to count this week (6 high value/diff, 4 oldest, excluding <7d)', () => {
+    const now = Date.parse('2026-12-26T12:00:00.000Z')
+    const daysAgo = (d: number) =>
+      new Date(now - d * 24 * 60 * 60 * 1000).toISOString()
+    const picked = pickProductsToCountThisWeek(
+      [
+        {
+          productId: 'recent',
+          lastCountedAt: daysAgo(3),
+          valueMoved30d: 999999,
+          hadDiff90d: true,
+        },
+        {
+          productId: 'diff1',
+          lastCountedAt: daysAgo(15),
+          valueMoved30d: 100,
+          hadDiff90d: true,
+        },
+        {
+          productId: 'val1',
+          lastCountedAt: daysAgo(10),
+          valueMoved30d: 50000,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'val2',
+          lastCountedAt: daysAgo(10),
+          valueMoved30d: 40000,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'val3',
+          lastCountedAt: daysAgo(10),
+          valueMoved30d: 30000,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'val4',
+          lastCountedAt: daysAgo(10),
+          valueMoved30d: 20000,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'val5',
+          lastCountedAt: daysAgo(10),
+          valueMoved30d: 10000,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'val6',
+          lastCountedAt: daysAgo(10),
+          valueMoved30d: 5000,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'old_never',
+          lastCountedAt: null,
+          valueMoved30d: 0,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'old_120',
+          lastCountedAt: daysAgo(120),
+          valueMoved30d: 0,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'old_90',
+          lastCountedAt: daysAgo(90),
+          valueMoved30d: 0,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'old_60',
+          lastCountedAt: daysAgo(60),
+          valueMoved30d: 0,
+          hadDiff90d: false,
+        },
+        {
+          productId: 'old_30',
+          lastCountedAt: daysAgo(30),
+          valueMoved30d: 0,
+          hadDiff90d: false,
+        },
+      ],
+      now,
+    )
+    expect(picked).not.toContain('recent')
+    expect(picked).toHaveLength(10)
+    expect(picked.slice(0, 6)).toEqual([
+      'diff1',
+      'val1',
+      'val2',
+      'val3',
+      'val4',
+      'val5',
+    ])
+    expect(picked.slice(6)).toEqual([
+      'old_never',
+      'old_120',
+      'old_90',
+      'old_60',
+    ])
   })
 })

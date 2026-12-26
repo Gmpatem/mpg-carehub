@@ -19,6 +19,7 @@ import type {
 import { isWalkInVisibleInLists } from '@/rules/cashier'
 import {
   computeProductStockWarnings,
+  pickProductsToCountThisWeek,
   type BatchStockCandidate,
   type StockLocation,
   type StockWarningCode,
@@ -1618,4 +1619,89 @@ export function useLastPharmacyShiftNote(code: string, clinicId: string) {
       pharmacistName: staffById.get(latest.pharmacist_id) ?? '—',
     }
   }, [normalized, valid, clinicId])
+}
+
+export function useCountThisWeek(
+  code: string,
+  clinicId: string,
+  location: StockLocation,
+) {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+  return useLiveQuery(async () => {
+    if (!valid) return [] as { id: string; name: string }[]
+    const db = getHospitalDb(normalized)
+    const [products, countLines, movements, batches] = await Promise.all([
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+      db.stock_count_lines.where('clinic_id').equals(clinicId).toArray(),
+      db.stock_movements.where('clinic_id').equals(clinicId).toArray(),
+      db.batches.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const nowMs = Date.now()
+    const cutoff30 = nowMs - 30 * 24 * 60 * 60 * 1000
+    const cutoff90 = nowMs - 90 * 24 * 60 * 60 * 1000
+    const batchCostById = new Map<string, number>()
+    for (const b of batches) {
+      if (b.unit_cost !== null && b.cost_unit_size && b.cost_unit_size > 0) {
+        batchCostById.set(b.id, b.unit_cost / b.cost_unit_size)
+      }
+    }
+    const lastCountByProd = new Map<string, string>()
+    const hadDiff90ByProd = new Set<string>()
+    for (const cl of countLines) {
+      if (cl.location !== location) continue
+      const prev = lastCountByProd.get(cl.product_id)
+      if (!prev || cl.created_at > prev) {
+        lastCountByProd.set(cl.product_id, cl.created_at)
+      }
+      if (
+        cl.counted_quantity !== cl.expected_quantity &&
+        Date.parse(cl.created_at) >= cutoff90
+      ) {
+        hadDiff90ByProd.add(cl.product_id)
+      }
+    }
+    const valueMoved30ByProd = new Map<string, number>()
+    for (const m of movements) {
+      if (m.location !== location) continue
+      if (
+        m.kind === 'count' &&
+        m.quantity !== 0 &&
+        Date.parse(m.created_at) >= cutoff90
+      ) {
+        hadDiff90ByProd.add(m.product_id)
+      }
+      if (m.kind === 'count') {
+        const prev = lastCountByProd.get(m.product_id)
+        if (!prev || m.created_at > prev) {
+          lastCountByProd.set(m.product_id, m.created_at)
+        }
+      }
+      if (Date.parse(m.created_at) >= cutoff30) {
+        const cost = batchCostById.get(m.batch_id) ?? 1
+        valueMoved30ByProd.set(
+          m.product_id,
+          (valueMoved30ByProd.get(m.product_id) ?? 0) +
+            Math.abs(m.quantity) * cost,
+        )
+      }
+    }
+    const activeProds = products.filter((p) => p.active !== false)
+    const prodNameById = new Map(
+      activeProds.map((p) => [
+        p.id,
+        [p.name, p.strength].filter(Boolean).join(' '),
+      ]),
+    )
+    const pickedIds = pickProductsToCountThisWeek(
+      activeProds.map((p) => ({
+        productId: p.id,
+        lastCountedAt: lastCountByProd.get(p.id) ?? null,
+        valueMoved30d: valueMoved30ByProd.get(p.id) ?? 0,
+        hadDiff90d: hadDiff90ByProd.has(p.id),
+      })),
+      nowMs,
+    )
+    return pickedIds.map((id) => ({ id, name: prodNameById.get(id) ?? id }))
+  }, [normalized, valid, clinicId, location])
 }
