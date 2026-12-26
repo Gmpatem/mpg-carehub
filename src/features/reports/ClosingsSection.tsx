@@ -11,6 +11,7 @@ import { Money } from '@/components/shared/Money'
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
+import { ShiftReportCard } from '@/components/shared/ShiftReportCard'
 import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
@@ -28,6 +29,7 @@ import type {
   CashClosingRecord,
   CashHandoverRecord,
   ClinicRecord,
+  PaymentRecord,
 } from '@/db/types'
 import { paymentMethodLabel } from '@/lib/paymentMethod'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
@@ -35,14 +37,14 @@ import type { ExcelSheetSpec } from '@/lib/exportExcel'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import { monthKeyFromDateKey, type NotClosedYetRow } from '@/rules/reports'
+import { canReceiveCashForClinic } from '@/rules/permissions'
+import { comparePaymentsOrder } from '@/rules/cashier'
+import {
+  isNoCashClosing,
+  monthKeyFromDateKey,
+  type NotClosedYetRow,
+} from '@/rules/reports'
 import { receiveCashOp } from '@/sync/cashierOps'
-
-interface ClosingDetailRow {
-  id: string
-  label: string
-  byMethod: Record<string, number>
-}
 
 interface ReceiveDialogState {
   closing: CashClosingRecord
@@ -74,6 +76,26 @@ export function ClosingsSection({
   const [toDate, setToDate] = useState(todayDateKey)
   const [diffOnly, setDiffOnly] = useState(searchParams.get('diff') === '1')
   const [selected, setSelected] = useState<CashClosingRecord | null>(null)
+  const [selectedPayments, setSelectedPayments] = useState<PaymentRecord[]>([])
+  useEffect(() => {
+    if (!selected) {
+      setSelectedPayments([])
+      return
+    }
+    let cancelled = false
+    void getHospitalDb(hospitalCode)
+      .payments.where('closing_id')
+      .equals(selected.id)
+      .toArray()
+      .then((rows) => {
+        if (!cancelled) {
+          setSelectedPayments([...rows].sort(comparePaymentsOrder))
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [hospitalCode, selected])
   const [printKey, setPrintKey] = useState<number | null>(null)
   const [slipPrintKey, setSlipPrintKey] = useState<number | null>(null)
   const [lastSlip, setLastSlip] = useState<{
@@ -86,6 +108,7 @@ export function ClosingsSection({
   )
   const [amountStr, setAmountStr] = useState('')
   const [reason, setReason] = useState('')
+  const [remark, setRemark] = useState('')
   const [receiveError, setReceiveError] = useState('')
   const { submitting, runLocked } = useSubmitLock()
 
@@ -116,8 +139,10 @@ export function ClosingsSection({
 
   const activeStaffId = outletCtx?.activeStaffId || fallbackStaff?.id || ''
   const activeRoles = outletCtx?.activeStaffRoles ?? fallbackStaff?.roles ?? []
-  const canReceiveCash =
-    activeRoles.includes('accountant') || activeRoles.includes('admin')
+  const canReceiveCash = canReceiveCashForClinic(
+    activeRoles,
+    clinic.cash_handover_receiver ?? 'both',
+  )
   const cashHandoverEnabled = clinic.cash_handover_enabled !== false
 
   const currency = clinic.currency
@@ -145,6 +170,7 @@ export function ClosingsSection({
   ) => {
     setAmountStr('')
     setReason('')
+    setRemark('')
     setReceiveError('')
     setReceiveState({ closing, correctsHandoverId })
   }
@@ -183,6 +209,7 @@ export function ClosingsSection({
         countedCash: targetClosing.counted_cash,
         amountReceived: numericAmount,
         reason: reason.trim() || null,
+        remark: remark.trim() || null,
         correctsHandoverId: corrId,
       })
       setReceiveState(null)
@@ -206,6 +233,7 @@ export function ClosingsSection({
           periodLabel: `${fromDate} – ${toDate}`,
           hospitalName: clinic.name,
           columns: [
+            { header: t('reports:closings.colFrom'), width: 20 },
             { header: t('reports:closings.colClosed'), width: 20 },
             { header: t('reports:closings.colCashier'), width: 24 },
             { header: t('reports:closings.colComputer'), width: 18 },
@@ -226,6 +254,7 @@ export function ClosingsSection({
             },
             { header: t('reports:closings.colNote'), width: 24 },
             { header: t('reports:closings.colReceived'), width: 32 },
+            { header: t('reports:closings.colRemark'), width: 28 },
           ],
           rows: data.closings.map((c) => {
             const eff = data.effectiveHandoverByClosing.get(c.id)
@@ -239,10 +268,14 @@ export function ClosingsSection({
                   when: formatDateTime(eff.received_at, lang, timeZone),
                   amount: formatMoney(eff.amount_received, currency, lang),
                 })
-              : !beforeStart && cashHandoverEnabled
-                ? t('reports:closings.waitingHandover')
-                : '—'
+              : isNoCashClosing(c)
+                ? t('reports:closings.noCashToBring')
+                : !beforeStart && cashHandoverEnabled
+                  ? t('reports:closings.waitingHandover')
+                  : '—'
+            const fromAt = data.periodFromByClosing.get(c.id)
             return [
+              fromAt ? formatDateTime(fromAt, lang, timeZone) : '—',
               formatDateTime(c.closed_at, lang, timeZone),
               data.staffById.get(c.cashier_id)?.full_name ?? '',
               data.deviceById.get(c.device_id)?.label ?? '',
@@ -251,6 +284,7 @@ export function ClosingsSection({
               c.difference,
               c.note ?? '',
               receivedLabel,
+              eff?.remark ?? '',
             ]
           }),
         },
@@ -273,60 +307,6 @@ export function ClosingsSection({
     setExportSpec(exportSpec)
     return () => setExportSpec(null)
   }, [exportSpec, setExportSpec])
-
-  const toReceiveColumns = useMemo<
-    readonly DataTableColumn<CashClosingRecord>[]
-  >(
-    () => [
-      {
-        key: 'cashier',
-        header: t('reports:closings.colCashier'),
-        render: (row) => (
-          <BodyText weight="semibold">
-            {data?.staffById.get(row.cashier_id)?.full_name ?? ''}
-          </BodyText>
-        ),
-      },
-      {
-        key: 'closed',
-        header: t('reports:closings.colClosed'),
-        render: (row) => formatDateTime(row.closed_at, lang, timeZone),
-      },
-      {
-        key: 'counted',
-        header: t('reports:closings.colCounted'),
-        align: 'right',
-        render: (row) => (
-          <BodyText weight="bold" numeric>
-            <Money
-              amount={row.counted_cash}
-              currency={currency}
-              locale={lang}
-            />
-          </BodyText>
-        ),
-      },
-      {
-        key: 'action',
-        header: '',
-        align: 'right',
-        render: (row) =>
-          row.cashier_id === activeStaffId ? (
-            <HelpText>{t('reports:closings.ownClosingNote')}</HelpText>
-          ) : canReceiveCash ? (
-            <Button
-              type="button"
-              variant="main"
-              size="sm"
-              onClick={() => openReceiveDialog(row, null)}
-            >
-              {t('reports:closings.receiveCash')}
-            </Button>
-          ) : null,
-      },
-    ],
-    [activeStaffId, canReceiveCash, currency, data, lang, t, timeZone],
-  )
 
   const openColumns = useMemo<readonly DataTableColumn<NotClosedYetRow>[]>(
     () => [
@@ -377,6 +357,14 @@ export function ClosingsSection({
 
   const closedColumns = useMemo<readonly DataTableColumn<CashClosingRecord>[]>(
     () => [
+      {
+        key: 'from',
+        header: t('reports:closings.colFrom'),
+        render: (row) => {
+          const fromAt = data?.periodFromByClosing.get(row.id)
+          return fromAt ? formatDateTime(fromAt, lang, timeZone) : '—'
+        },
+      },
       {
         key: 'closed',
         header: t('reports:closings.colClosed'),
@@ -435,6 +423,7 @@ export function ClosingsSection({
           if (eff) {
             return (
               <div className="flex flex-col gap-0.5">
+                <Status tone="ok" label={t('reports:closings.receivedState')} />
                 <HelpText>
                   {t('reports:closings.receivedByShort', {
                     name:
@@ -446,7 +435,13 @@ export function ClosingsSection({
                 {eff.difference !== 0 && eff.reason ? (
                   <HelpText>{eff.reason}</HelpText>
                 ) : null}
+                {eff.remark ? <HelpText>{eff.remark}</HelpText> : null}
               </div>
+            )
+          }
+          if (isNoCashClosing(row)) {
+            return (
+              <Status tone="info" label={t('reports:closings.noCashToBring')} />
             )
           }
           const beforeStart = Boolean(
@@ -481,29 +476,6 @@ export function ClosingsSection({
     ],
   )
 
-  const detailColumns = useMemo<readonly DataTableColumn<ClosingDetailRow>[]>(
-    () => [
-      {
-        key: 'label',
-        header: t('reports:closings.colMoney'),
-        render: (row) => <BodyText weight="semibold">{row.label}</BodyText>,
-      },
-      ...methods.map((m): DataTableColumn<ClosingDetailRow> => ({
-        key: m,
-        header: paymentMethodLabel(t, m),
-        align: 'right',
-        render: (row) => (
-          <Money
-            amount={row.byMethod[m] ?? 0}
-            currency={currency}
-            locale={lang}
-          />
-        ),
-      })),
-    ],
-    [currency, lang, methods, t],
-  )
-
   if (loading || !data) {
     return <LoadingRows rows={6} />
   }
@@ -521,12 +493,6 @@ export function ClosingsSection({
   return (
     <>
       <div className="flex flex-col gap-4">
-        {cashHandoverEnabled && data.cashToReceive.length > 0 ? (
-          <SectionCard title={t('reports:closings.cashToReceiveHeading')}>
-            <DataTable columns={toReceiveColumns} rows={data.cashToReceive} />
-          </SectionCard>
-        ) : null}
-
         <SectionCard title={t('reports:closings.notClosedYet')}>
           {data.notClosedYet.length === 0 ? (
             <HelpText>{t('reports:closings.noneOpen')}</HelpText>
@@ -620,87 +586,120 @@ export function ClosingsSection({
                 </DialogDescription>
               </DialogHeader>
               <div className="flex flex-col gap-3">
-                <DataTable
-                  columns={detailColumns}
-                  rows={[
-                    {
-                      id: 'expected',
-                      label: t('reports:closings.expectedRow'),
-                      byMethod: selected.expected_by_method,
-                    },
-                    ...(selectedCorrections.length > 0
-                      ? [
-                          {
-                            id: 'corrections',
-                            label: t('reports:closings.correctionsEarlier'),
-                            byMethod: selected.corrections_by_method,
-                          },
-                        ]
-                      : []),
-                  ]}
+                <ShiftReportCard
+                  cashierName={
+                    data.staffById.get(selected.cashier_id)?.full_name ?? ''
+                  }
+                  computerLabel={
+                    data.deviceById.get(selected.device_id)?.label ?? ''
+                  }
+                  periodLabel={(() => {
+                    const fromAt =
+                      selectedPayments[0]?.created_at ??
+                      data.periodFromByClosing.get(selected.id)
+                    return fromAt
+                      ? t('cashier:closeDay.periodLabel', {
+                          from: formatDateTime(fromAt, lang, timeZone),
+                          to: formatDateTime(
+                            selected.closed_at,
+                            lang,
+                            timeZone,
+                          ),
+                        })
+                      : formatDateTime(selected.closed_at, lang, timeZone)
+                  })()}
+                  methods={methods.map((m) => {
+                    let paymentCount = 0
+                    let received = 0
+                    let refundCount = 0
+                    let refunds = 0
+                    for (const p of selectedPayments) {
+                      if (p.method !== m) continue
+                      if (p.kind === 'refund' || p.amount < 0) {
+                        refunds += Math.abs(p.amount)
+                        if (p.kind === 'refund') refundCount += 1
+                      } else {
+                        received += p.amount
+                        if (p.kind === 'payment' || p.kind === 'deposit') {
+                          paymentCount += 1
+                        }
+                      }
+                    }
+                    return {
+                      id: m,
+                      methodLabel: paymentMethodLabel(t, m),
+                      paymentCount,
+                      received,
+                      refundCount,
+                      refunds,
+                      expected: selected.expected_by_method[m] ?? 0,
+                    }
+                  })}
+                  corrections={selectedCorrections.map(([m, amount]) => ({
+                    id: m,
+                    methodLabel: paymentMethodLabel(t, m),
+                    amount,
+                  }))}
+                  expectedCash={selected.expected_by_method.cash ?? 0}
+                  countedCash={selected.counted_cash}
+                  difference={selected.difference}
+                  note={selected.note}
+                  transactions={selectedPayments.map((p) => ({
+                    id: p.id,
+                    timeLabel: formatTime(p.created_at, lang, timeZone),
+                    receiptNumber: p.receipt_number,
+                    methodLabel: paymentMethodLabel(t, p.method),
+                    amount: p.amount,
+                  }))}
+                  currency={currency}
+                  locale={lang}
+                  labels={{
+                    cashier: t('reports:closings.colCashier'),
+                    computer: t('reports:closings.colComputer'),
+                    period: t('reports:closings.colFrom'),
+                    method: t('cashier:columns.method'),
+                    paymentsCount: t('reports:closings.paymentsCount'),
+                    received: t('cashier:columns.received'),
+                    refundsCount: t('reports:closings.refundsCount'),
+                    refunds: t('cashier:columns.refunds'),
+                    expected: t('cashier:columns.expected'),
+                    correctionsTitle: t('reports:closings.correctionsEarlier'),
+                    expectedCash: t('reports:closings.cashExpected'),
+                    countedCash: t('reports:closings.cashCounted'),
+                    difference: t('reports:closings.difference'),
+                    note: t('reports:closings.note'),
+                    transactionsTitle: t('reports:closings.transactionsTitle'),
+                    time: t('reports:closings.colTime'),
+                    receipt: t('reports:closings.colReceipt'),
+                    amount: t('reports:closings.colAmount'),
+                    noTransactions: t('reports:closings.noTransactions'),
+                  }}
                 />
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
-                    <BodyText>{t('reports:closings.cashExpected')}</BodyText>
-                    <Money
-                      amount={selected.expected_by_method.cash ?? 0}
-                      currency={currency}
-                      locale={lang}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <BodyText>{t('reports:closings.cashCounted')}</BodyText>
-                    <Money
-                      amount={selected.counted_cash}
-                      currency={currency}
-                      locale={lang}
-                    />
-                  </div>
-                  <div className="flex items-center justify-between">
-                    <BodyText weight="bold">
-                      {t('reports:closings.difference')}
+                {selectedHandovers.length > 0 ? (
+                  <div className="flex flex-col gap-1">
+                    <BodyText weight="semibold">
+                      {t('reports:closings.colReceived')}
                     </BodyText>
-                    <BodyText weight="bold" numeric>
-                      {selected.difference > 0 ? '+' : ''}
-                      <Money
-                        amount={selected.difference}
-                        currency={currency}
-                        locale={lang}
-                      />
-                    </BodyText>
+                    {selectedHandovers.map((h) => (
+                      <HelpText key={h.id}>
+                        {t('reports:closings.receivedByShort', {
+                          name:
+                            data.staffById.get(h.received_by)?.full_name ?? '—',
+                          when: formatDateTime(h.received_at, lang, timeZone),
+                          amount: formatMoney(
+                            h.amount_received,
+                            currency,
+                            lang,
+                          ),
+                        })}
+                        {h.difference !== 0 || h.reason
+                          ? ` (${h.difference > 0 ? '+' : ''}${formatMoney(h.difference, currency, lang)}${h.reason ? `: ${h.reason}` : ''})`
+                          : ''}
+                        {h.remark ? ` — ${h.remark}` : ''}
+                      </HelpText>
+                    ))}
                   </div>
-                  {selected.note ? (
-                    <div className="flex items-center justify-between">
-                      <BodyText>{t('reports:closings.note')}</BodyText>
-                      <BodyText>{selected.note}</BodyText>
-                    </div>
-                  ) : null}
-                  {selectedHandovers.length > 0 ? (
-                    <div className="mt-2 flex flex-col gap-1">
-                      <BodyText weight="semibold">
-                        {t('reports:closings.colReceived')}
-                      </BodyText>
-                      {selectedHandovers.map((h) => (
-                        <HelpText key={h.id}>
-                          {t('reports:closings.receivedByShort', {
-                            name:
-                              data.staffById.get(h.received_by)?.full_name ??
-                              '—',
-                            when: formatDateTime(h.received_at, lang, timeZone),
-                            amount: formatMoney(
-                              h.amount_received,
-                              currency,
-                              lang,
-                            ),
-                          })}
-                          {h.difference !== 0 || h.reason
-                            ? ` (${h.difference > 0 ? '+' : ''}${formatMoney(h.difference, currency, lang)}${h.reason ? `: ${h.reason}` : ''})`
-                            : ''}
-                        </HelpText>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
+                ) : null}
               </div>
               <DialogFooter>
                 {canReceiveCash &&
@@ -844,6 +843,13 @@ export function ClosingsSection({
                     maxLength={240}
                   />
                 ) : null}
+
+                <Field
+                  label={t('reports:closings.remarkLabel')}
+                  value={remark}
+                  onChange={setRemark}
+                  maxLength={300}
+                />
 
                 {receiveError ? (
                   <ToneText tone="bad" size="base">

@@ -52,8 +52,9 @@ export const supabasePullTransport: PullChangesTransport = async ({
   const code = normalizeHospitalCode(hospitalCode)
   const computerEntry =
     await getHospitalDb(code).device_settings.get('computer')
-  const deviceId =
-    (computerEntry?.value as ComputerConfig | undefined)?.device_id ?? null
+  const compConfig = computerEntry?.value as ComputerConfig | undefined
+  const deviceId = compConfig?.device_id ?? null
+  const deviceKind = compConfig?.device_kind ?? null
 
   const res = await callStaffRpc<PullChangesResponse>(
     hospitalCode,
@@ -64,6 +65,7 @@ export const supabasePullTransport: PullChangesTransport = async ({
       p_since_seq: sinceSeq,
       p_limit: limit,
       p_device_id: deviceId,
+      p_device_kind: deviceKind,
     },
     PULL_TIMEOUT_MS,
   )

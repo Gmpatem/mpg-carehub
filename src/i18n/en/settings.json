@@ -47,6 +47,11 @@
     "cashHandoverHelp": "The accountant or treasurer confirms the cash after each closing.",
     "cashHandoverOn": "On",
     "cashHandoverOff": "Off",
+    "cashHandoverReceiverLabel": "Who receives the cash and the reports?",
+    "receiverAccountant": "Accountant",
+    "receiverTreasurer": "Treasurer",
+    "receiverBoth": "Both",
+    "receiverMissingWarn": "No active person has this role. An Admin can confirm the cash.",
     "setByMpgHeading": "Set by MPG",
     "setByMpgHelp": "Ask MPG to change these.",
     "currencyLabel": "Currency",
@@ -99,11 +104,13 @@
     "usernameTakenGeneric": "This username is already taken.",
     "rolesLabel": "Roles",
     "chooseRoleError": "Choose at least one role.",
+    "dualStockRoleNotice": "This person can receive, give out and count alone. Let another person do the counts.",
     "roleNames": {
       "cashier": "Cashier",
       "pharmacist": "Pharmacist",
       "storekeeper": "Storekeeper",
       "accountant": "Accountant",
+      "treasurer": "Treasurer",
       "viewer": "Viewer",
       "admin": "Admin"
     },
@@ -112,6 +119,7 @@
       "pharmacist": "Pharmacist: gives out drugs.",
       "storekeeper": "Storekeeper: receives, sends out and counts stock.",
       "accountant": "Accountant: sees the reports and confirms the cash received.",
+      "treasurer": "Treasurer: sees the reports and confirms the cash received.",
       "viewer": "Viewer: sees the reports.",
       "admin": "Admin: reports and settings."
     },

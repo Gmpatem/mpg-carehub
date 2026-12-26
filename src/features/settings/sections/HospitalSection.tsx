@@ -30,7 +30,7 @@ import {
 import { moduleListToSettings, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
-import { useHospitalRecord } from '@/db/hospital'
+import { useActiveReceiverRoles, useHospitalRecord } from '@/db/hospital'
 import type { ClinicRecord, ComputerConfig } from '@/db/types'
 import { useSettingsSectionContext } from '@/features/settings/settingsContext'
 import { processHospitalLogoFile } from '@/lib/logoUpload'
@@ -54,6 +54,7 @@ interface HospitalFormValues {
   expiryWarningDays: '30' | '60' | '90'
   defaultLanguage: 'en' | 'fr'
   cashHandoverEnabled: 'on' | 'off'
+  cashHandoverReceiver: 'accountant' | 'treasurer' | 'both'
 }
 
 interface HospitalOutletContext {
@@ -89,6 +90,7 @@ function toFormValues(clinic: ClinicRecord): HospitalFormValues {
     expiryWarningDays: days,
     defaultLanguage: clinic.default_language === 'fr' ? 'fr' : 'en',
     cashHandoverEnabled: clinic.cash_handover_enabled === false ? 'off' : 'on',
+    cashHandoverReceiver: clinic.cash_handover_receiver ?? 'both',
   }
 }
 
@@ -105,7 +107,8 @@ function formsEqual(a: HospitalFormValues, b: HospitalFormValues): boolean {
     a.roomChargeRule === b.roomChargeRule &&
     a.expiryWarningDays === b.expiryWarningDays &&
     a.defaultLanguage === b.defaultLanguage &&
-    a.cashHandoverEnabled === b.cashHandoverEnabled
+    a.cashHandoverEnabled === b.cashHandoverEnabled &&
+    a.cashHandoverReceiver === b.cashHandoverReceiver
   )
 }
 
@@ -172,6 +175,23 @@ export default function HospitalSection() {
     () => (clinic ? toFormValues(clinic) : null),
     [clinic],
   )
+  const activeReceiverRoles = useActiveReceiverRoles(
+    normalizedCode,
+    clinic?.id ?? '',
+  )
+  const selectedReceiver =
+    dirtyValues.cashHandoverReceiver ??
+    savedValues?.cashHandoverReceiver ??
+    'both'
+  const missingReceiverRole = Boolean(
+    activeReceiverRoles &&
+    ((selectedReceiver === 'accountant' &&
+      !activeReceiverRoles.hasAccountant) ||
+      (selectedReceiver === 'treasurer' && !activeReceiverRoles.hasTreasurer) ||
+      (selectedReceiver === 'both' &&
+        !activeReceiverRoles.hasAccountant &&
+        !activeReceiverRoles.hasTreasurer)),
+  )
 
   useEffect(() => {
     if (!savedValues) return
@@ -195,6 +215,10 @@ export default function HospitalSection() {
       ['expiryWarningDays', t('settings:hospital.expiryWarnLabel')],
       ['defaultLanguage', t('settings:hospital.defaultLanguageLabel')],
       ['cashHandoverEnabled', t('settings:hospital.cashHandoverLabel')],
+      [
+        'cashHandoverReceiver',
+        t('settings:hospital.cashHandoverReceiverLabel'),
+      ],
     ]
     const changed: string[] = []
     for (const [key, label] of fieldLabels) {
@@ -320,6 +344,15 @@ export default function HospitalSection() {
       ) {
         restoredDirty.cashHandoverEnabled = d.cashHandoverEnabled
       }
+      if (
+        shouldRestore('cashHandoverReceiver') &&
+        (d.cashHandoverReceiver === 'accountant' ||
+          d.cashHandoverReceiver === 'treasurer' ||
+          d.cashHandoverReceiver === 'both') &&
+        d.cashHandoverReceiver !== savedValues.cashHandoverReceiver
+      ) {
+        restoredDirty.cashHandoverReceiver = d.cashHandoverReceiver
+      }
       setDirtyValues(restoredDirty)
     })
     return () => {
@@ -428,6 +461,7 @@ export default function HospitalSection() {
       room_charge_rule: effectiveValues.roomChargeRule,
       expiry_warning_days: Number(effectiveValues.expiryWarningDays) || 90,
       cash_handover_enabled: effectiveValues.cashHandoverEnabled === 'on',
+      cash_handover_receiver: effectiveValues.cashHandoverReceiver,
     }
 
     const { clinicSavePayloadSchema } = await import('@/sync/ops/clinic.save')
@@ -467,6 +501,7 @@ export default function HospitalSection() {
         room_charge_rule: merged.roomChargeRule,
         expiry_warning_days: Number(merged.expiryWarningDays) || 90,
         cash_handover_enabled: merged.cashHandoverEnabled === 'on',
+        cash_handover_receiver: merged.cashHandoverReceiver,
       }
       const reparsed = clinicSavePayloadSchema.safeParse(mergedPayload)
       const finalData = reparsed.success ? reparsed.data : parsed.data
@@ -876,6 +911,40 @@ export default function HospitalSection() {
                 ]}
               />
             </FieldGroup>
+
+            {effectiveValues.cashHandoverEnabled === 'on' ? (
+              <FieldGroup
+                label={t('settings:hospital.cashHandoverReceiverLabel')}
+              >
+                <div className="flex flex-col gap-2">
+                  <Choice<'accountant' | 'treasurer' | 'both'>
+                    ariaLabel={t('settings:hospital.cashHandoverReceiverLabel')}
+                    value={effectiveValues.cashHandoverReceiver}
+                    onChange={(val) => updateField('cashHandoverReceiver', val)}
+                    options={[
+                      {
+                        value: 'accountant',
+                        label: t('settings:hospital.receiverAccountant'),
+                      },
+                      {
+                        value: 'treasurer',
+                        label: t('settings:hospital.receiverTreasurer'),
+                      },
+                      {
+                        value: 'both',
+                        label: t('settings:hospital.receiverBoth'),
+                      },
+                    ]}
+                  />
+                  {missingReceiverRole ? (
+                    <Notice
+                      tone="warn"
+                      title={t('settings:hospital.receiverMissingWarn')}
+                    />
+                  ) : null}
+                </div>
+              </FieldGroup>
+            ) : null}
           </SectionCard>
 
           <SectionCard

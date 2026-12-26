@@ -1085,3 +1085,22 @@ export function useCashierRecentClosings(
 
   return rows ?? []
 }
+
+export function useWaitingPaymentRequestsCount(
+  code: string,
+  clinicId: string,
+  staffId: string,
+): number {
+  const normalized = normalizeHospitalCode(code)
+  const valid =
+    isValidHospitalCode(normalized) && Boolean(clinicId) && Boolean(staffId)
+  const count = useLiveQuery(async () => {
+    if (!valid) return 0
+    return getHospitalDb(normalized)
+      .payment_requests.where('clinic_id')
+      .equals(clinicId)
+      .filter((r) => r.asked_by === staffId && r.state === 'waiting')
+      .count()
+  }, [normalized, valid, clinicId, staffId])
+  return count ?? 0
+}

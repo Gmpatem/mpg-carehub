@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  CameraScanButton,
+  CameraScannerPanel,
+} from '@/components/shared/CameraScannerPanel'
 import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
-import { InlineTextInput } from '@/components/shared/InlineControls'
+import {
+  InlineSelect,
+  InlineTextInput,
+} from '@/components/shared/InlineControls'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Notice } from '@/components/shared/Notice'
 import { SearchBox } from '@/components/shared/SearchBox'
@@ -25,8 +32,14 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
-import { useCountStockData } from '@/db/stock'
+import {
+  findProductUnitByBarcodeForStock,
+  useCountStockData,
+  useCountThisWeek,
+} from '@/db/stock'
+import { useCameraLabels } from '@/features/inventory/useCameraLabels'
 import { formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
+import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeBatchId,
@@ -35,6 +48,10 @@ import {
   parseExpiryMonthYear,
   type StockLocation,
 } from '@/rules/stock'
+import {
+  COUNT_DIFF_REASONS,
+  type CountDiffReason,
+} from '@/sync/ops/stock.count'
 import { useSyncSnapshot } from '@/sync/receiver'
 import { recordStockCountOp } from '@/sync/stockApply'
 
@@ -45,6 +62,8 @@ type CountFilter = 'all' | 'different' | 'not_counted'
 interface CountEntry {
   countedStr: string
   expectedAtType: number
+  firstCountedStr?: string
+  reason?: CountDiffReason | ''
 }
 
 interface ExtraBatchDraft {
@@ -54,6 +73,8 @@ interface ExtraBatchDraft {
   batchNumber: string
   expiryDate: string
   countedStr: string
+  firstCountedStr?: string
+  reason?: CountDiffReason | ''
 }
 
 export function CountStockView() {
@@ -100,9 +121,57 @@ export function CountStockView() {
   const [newBatchNum, setNewBatchNum] = useState('')
   const [newBatchExp, setNewBatchExp] = useState('')
   const [newBatchErr, setNewBatchErr] = useState('')
+  const [compared, setCompared] = useState(false)
+  const [compareError, setCompareError] = useState('')
+  const cameraLabels = useCameraLabels()
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraProductId, setCameraProductId] = useState<string | null>(null)
+  const [cameraNotFoundCode, setCameraNotFoundCode] = useState<string | null>(
+    null,
+  )
+  const cameraOpenRef = useRef(false)
+  useEffect(() => {
+    cameraOpenRef.current = cameraOpen
+  }, [cameraOpen])
   const { submitting, runLocked } = useSubmitLock()
 
   const data = useCountStockData(normalizedCode, location)
+  const countThisWeek = useCountThisWeek(normalizedCode, clinicId, location)
+
+  useEffect(() => {
+    if (!clinicId) return
+    return registerScannerClaim({
+      onScan: (event) => {
+        if (!event.ok) return
+        void findProductUnitByBarcodeForStock(normalizedCode, event.code).then(
+          (hit) => {
+            if (!hit) {
+              if (cameraOpenRef.current) {
+                setCameraNotFoundCode(event.code)
+                setCameraProductId(null)
+              }
+              appFeedback.showScan({
+                kind: 'bad',
+                title: t('inventory:camera.scanNotFound', {
+                  code: event.code,
+                }),
+              })
+              return
+            }
+            const label = [hit.product.name, hit.product.strength]
+              .filter(Boolean)
+              .join(' ')
+            setQuery(hit.product.name)
+            if (cameraOpenRef.current) {
+              setCameraNotFoundCode(null)
+              setCameraProductId(hit.product.id)
+            }
+            appFeedback.showScan({ kind: 'ok', title: label })
+          },
+        )
+      },
+    })
+  }, [clinicId, normalizedCode, t])
 
   const draftLoadedRef = useRef('')
   useEffect(() => {
@@ -120,6 +189,9 @@ export function CountStockView() {
       if (Array.isArray(d.data.extras)) {
         setExtras(d.data.extras as ExtraBatchDraft[])
       }
+      if (d.data.compared === true) {
+        setCompared(true)
+      }
     })
   }, [normalizedCode, staffId])
 
@@ -129,6 +201,7 @@ export function CountStockView() {
       nextNote: string,
       nextCounts: Record<string, CountEntry>,
       nextExtras: ExtraBatchDraft[],
+      nextCompared = compared,
     ) => {
       if (!staffId) return
       if (
@@ -143,10 +216,11 @@ export function CountStockView() {
           note: nextNote,
           counts: nextCounts,
           extras: nextExtras,
+          compared: nextCompared,
         })
       }
     },
-    [normalizedCode, staffId],
+    [normalizedCode, staffId, compared],
   )
 
   const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true
@@ -169,6 +243,8 @@ export function CountStockView() {
       return {
         ...r,
         countedStr: entry?.countedStr ?? '',
+        firstCountedStr: entry?.firstCountedStr,
+        reason: entry?.reason ?? '',
         counted,
         diff,
         changedMeanwhile,
@@ -207,14 +283,59 @@ export function CountStockView() {
     }
   }, [data, counts, extras])
 
+  const handleCompare = () => {
+    const lockedCounts: Record<string, CountEntry> = {}
+    for (const [k, v] of Object.entries(counts)) {
+      lockedCounts[k] = {
+        ...v,
+        firstCountedStr:
+          v.firstCountedStr !== undefined ? v.firstCountedStr : v.countedStr,
+      }
+    }
+    const lockedExtras = extras.map((ex) => ({
+      ...ex,
+      firstCountedStr:
+        ex.firstCountedStr !== undefined ? ex.firstCountedStr : ex.countedStr,
+    }))
+    setCounts(lockedCounts)
+    setExtras(lockedExtras)
+    setCompared(true)
+    setCompareError('')
+    persistDraft(location, note, lockedCounts, lockedExtras, true)
+  }
+
+  const missingReasonCount = useMemo(() => {
+    if (!compared) return 0
+    let missing = 0
+    for (const r of data ?? []) {
+      const e = counts[r.batch.id]
+      if (!e || e.countedStr === '') continue
+      const diff = Math.trunc(Number(e.countedStr)) - r.appQty
+      if (diff !== 0 && !e.reason) missing += 1
+    }
+    for (const ex of extras) {
+      if (ex.countedStr === '') continue
+      if (Math.trunc(Number(ex.countedStr)) !== 0 && !ex.reason) missing += 1
+    }
+    return missing
+  }, [compared, data, counts, extras])
+
   const handleSaveCount = () => {
-    if (!clinicId || !canSaveOnline || submitting) return
+    if (!clinicId || !canSaveOnline || submitting || !compared) return
+    if (missingReasonCount > 0) {
+      setCompareError(t('inventory:blindCount.reasonRequired'))
+      return
+    }
+    setCompareError('')
     const lines: {
       product_id: string
       batch_id: string
       movement_id: string
+      line_id: string
       expected_quantity: number
+      first_counted_quantity: number
       counted_quantity: number
+      reason: CountDiffReason | null
       batch_number: string | null
       expiry_date: string | null
       is_not_known: boolean
@@ -224,12 +345,19 @@ export function CountStockView() {
       const e = counts[r.batch.id]
       if (!e || e.countedStr === '') continue
       const counted = Math.trunc(Number(e.countedStr.replace(/\D+/g, '')))
+      const firstCounted = Math.trunc(
+        Number((e.firstCountedStr ?? e.countedStr).replace(/\D+/g, '')),
+      )
+      const diff = counted - r.appQty
       lines.push({
         product_id: r.product.id,
         batch_id: r.batch.id,
         movement_id: crypto.randomUUID(),
+        line_id: crypto.randomUUID(),
         expected_quantity: r.appQty,
+        first_counted_quantity: firstCounted,
         counted_quantity: counted,
+        reason: diff !== 0 && e.reason ? e.reason : null,
         batch_number: r.batch.batch_number ?? null,
         expiry_date: r.batch.expiry_date ?? null,
         is_not_known: Boolean(r.batch.is_not_known),
@@ -239,12 +367,18 @@ export function CountStockView() {
     for (const ex of extras) {
       if (ex.countedStr === '') continue
       const counted = Math.trunc(Number(ex.countedStr.replace(/\D+/g, '')))
+      const firstCounted = Math.trunc(
+        Number((ex.firstCountedStr ?? ex.countedStr).replace(/\D+/g, '')),
+      )
       lines.push({
         product_id: ex.productId,
         batch_id: ex.batchId,
         movement_id: crypto.randomUUID(),
+        line_id: crypto.randomUUID(),
         expected_quantity: 0,
+        first_counted_quantity: firstCounted,
         counted_quantity: counted,
+        reason: counted !== 0 && ex.reason ? ex.reason : null,
         batch_number: ex.batchNumber,
         expiry_date: ex.expiryDate,
         is_not_known: false,
@@ -348,15 +482,123 @@ export function CountStockView() {
                 ]}
               />
             </div>
-            <SearchBox
-              label={t('inventory:count.searchLabel')}
-              placeholder={t('inventory:count.searchPlaceholder')}
-              value={query}
-              onChange={setQuery}
-              results={[]}
-              onSelect={() => undefined}
-              emptyText={t('inventory:emptyTitle')}
-              clearOnSelect={false}
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-52 flex-1">
+                <SearchBox
+                  label={t('inventory:count.searchLabel')}
+                  placeholder={t('inventory:count.searchPlaceholder')}
+                  value={query}
+                  onChange={setQuery}
+                  results={[]}
+                  onSelect={() => undefined}
+                  emptyText={t('inventory:emptyTitle')}
+                  clearOnSelect={false}
+                />
+              </div>
+              <CameraScanButton
+                label={t('inventory:camera.button')}
+                onClick={() => {
+                  setCameraOpen((prev) => !prev)
+                  setCameraProductId(null)
+                  setCameraNotFoundCode(null)
+                }}
+              />
+            </div>
+            <CameraScannerPanel
+              open={cameraOpen}
+              paused={Boolean(cameraProductId || cameraNotFoundCode)}
+              onDetected={(raw) => {
+                submitExternalScan(raw)
+              }}
+              onClose={() => {
+                setCameraOpen(false)
+                setCameraProductId(null)
+                setCameraNotFoundCode(null)
+              }}
+              onNextBox={() => {
+                setCameraProductId(null)
+                setCameraNotFoundCode(null)
+              }}
+              onDone={() => {
+                setCameraOpen(false)
+                setCameraProductId(null)
+                setCameraNotFoundCode(null)
+              }}
+              labels={cameraLabels}
+              result={
+                cameraNotFoundCode ? (
+                  <Notice
+                    tone="warn"
+                    title={t('inventory:camera.scanNotFound', {
+                      code: cameraNotFoundCode,
+                    })}
+                  />
+                ) : cameraProductId ? (
+                  (() => {
+                    const productBatches = (data ?? []).filter(
+                      (r) => r.product.id === cameraProductId,
+                    )
+                    if (productBatches.length === 0) return null
+                    const first = productBatches[0]
+                    return (
+                      <div className="flex flex-col gap-2">
+                        <BodyText weight="semibold">
+                          {[first.product.name, first.product.strength]
+                            .filter(Boolean)
+                            .join(' ')}
+                        </BodyText>
+                        {productBatches.map((b) => {
+                          const cur = counts[b.batch.id]?.countedStr ?? ''
+                          const bLabel = b.batch.is_not_known
+                            ? t('inventory:product.notKnown')
+                            : [
+                                b.batch.batch_number,
+                                b.batch.expiry_date
+                                  ? formatExpiryMonthYear(b.batch.expiry_date)
+                                  : '',
+                              ]
+                                .filter(Boolean)
+                                .join(', ')
+                          return (
+                            <div
+                              key={b.batch.id}
+                              className="flex flex-wrap items-center justify-between gap-2"
+                            >
+                              <HelpText>{bLabel || '—'}</HelpText>
+                              <InlineTextInput
+                                width="sm"
+                                inputMode="numeric"
+                                align="right"
+                                ariaLabel={`${first.product.name} ${bLabel}`}
+                                value={cur}
+                                onChange={(val) => {
+                                  const clean = val.replace(/\D+/g, '')
+                                  const nextCounts = { ...counts }
+                                  if (clean === '') {
+                                    delete nextCounts[b.batch.id]
+                                  } else {
+                                    nextCounts[b.batch.id] = {
+                                      countedStr: clean,
+                                      expectedAtType: b.appQty,
+                                    }
+                                  }
+                                  setCounts(nextCounts)
+                                  persistDraft(
+                                    location,
+                                    note,
+                                    nextCounts,
+                                    extras,
+                                  )
+                                }}
+                              />
+                            </div>
+                          )
+                        })}
+                      </div>
+                    )
+                  })()
+                ) : null
+              }
             />
             <Choice
               ariaLabel={t('inventory:count.title')}
@@ -364,16 +606,36 @@ export function CountStockView() {
               onChange={(v) => setFilter(v as CountFilter)}
               options={[
                 { value: 'all', label: t('inventory:count.filters.all') },
-                {
-                  value: 'different',
-                  label: `${t('inventory:count.filters.different')} ${allEntries.different}`,
-                },
+                ...(compared
+                  ? [
+                      {
+                        value: 'different',
+                        label: `${t('inventory:count.filters.different')} ${allEntries.different}`,
+                      },
+                    ]
+                  : []),
                 {
                   value: 'not_counted',
                   label: `${t('inventory:count.filters.notCounted')} ${allEntries.notCounted}`,
                 },
               ]}
             />
+            {countThisWeek && countThisWeek.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <HelpText>{t('inventory:blindCount.thisWeekTitle')}:</HelpText>
+                {countThisWeek.map((item) => (
+                  <Button
+                    key={item.id}
+                    type="button"
+                    variant="other"
+                    size="sm"
+                    onClick={() => setQuery(item.name)}
+                  >
+                    {item.name}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
           </div>
         }
         panel={
@@ -384,28 +646,52 @@ export function CountStockView() {
                 label: t('inventory:count.counted'),
                 value: String(allEntries.counted),
               },
-              {
-                label: t('inventory:count.different'),
-                value: String(allEntries.different),
-              },
+              ...(compared
+                ? [
+                    {
+                      label: t('inventory:count.different'),
+                      value: String(allEntries.different),
+                    },
+                  ]
+                : []),
               {
                 label: t('inventory:count.notCountedYet'),
                 value: String(allEntries.notCounted),
               },
             ]}
+            warnings={
+              compareError ? (
+                <Notice tone="bad" title={compareError} />
+              ) : undefined
+            }
             actions={
               <div className="flex flex-col gap-2">
-                <Button
-                  type="button"
-                  variant="main"
-                  size="lg"
-                  disabled={
-                    submitting || !canSaveOnline || allEntries.counted === 0
-                  }
-                  onClick={handleSaveCount}
-                >
-                  {t('inventory:count.save')}
-                </Button>
+                {!compared ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    size="lg"
+                    disabled={allEntries.counted === 0}
+                    onClick={handleCompare}
+                  >
+                    {t('inventory:blindCount.compare')}
+                  </Button>
+                ) : (
+                  <Button
+                    type="button"
+                    variant="main"
+                    size="lg"
+                    disabled={
+                      submitting ||
+                      !canSaveOnline ||
+                      allEntries.counted === 0 ||
+                      missingReasonCount > 0
+                    }
+                    onClick={handleSaveCount}
+                  >
+                    {t('inventory:count.save')}
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="other"
@@ -434,6 +720,7 @@ export function CountStockView() {
       >
         <SectionCard>
           <DataTable
+            mobileCards
             rows={[
               ...rows.map((r) => ({
                 id: r.batch.id,
@@ -457,6 +744,8 @@ export function CountStockView() {
                 appQty: r.appQty,
                 packSize: r.packSize,
                 countedStr: r.countedStr,
+                firstCountedStr: r.firstCountedStr,
+                reason: r.reason,
                 diff: r.diff,
               })),
               ...extras.map((ex) => {
@@ -475,6 +764,8 @@ export function CountStockView() {
                   appQty: 0,
                   packSize: 1,
                   countedStr: ex.countedStr,
+                  firstCountedStr: ex.firstCountedStr,
+                  reason: ex.reason ?? '',
                   diff: counted !== null && counted > 0 ? counted : null,
                 }
               }),
@@ -498,78 +789,218 @@ export function CountStockView() {
                     </div>
                   ),
                 },
-                {
-                  key: 'appSays',
-                  header: t('inventory:count.columns.appSays'),
-                  align: 'right',
-                  render: (r) => (
-                    <div className="flex flex-col items-end">
-                      <BodyText numeric>
-                        {formatInteger(r.appQty, lang)}
-                      </BodyText>
-                      {r.packSize > 1 ? (
-                        <HelpText>
-                          {formatBoxesAndPieces(r.appQty, r.packSize, {
-                            box: t('inventory:units.box'),
-                            boxes: t('inventory:units.boxes'),
-                          })}
-                        </HelpText>
-                      ) : null}
-                    </div>
-                  ),
-                },
+                ...(compared
+                  ? ([
+                      {
+                        key: 'appSays',
+                        header: t('inventory:count.columns.appSays'),
+                        align: 'right' as const,
+                        render: (r: { appQty: number; packSize: number }) => (
+                          <div className="flex flex-col items-end">
+                            <BodyText numeric>
+                              {formatInteger(r.appQty, lang)}
+                            </BodyText>
+                            {r.packSize > 1 ? (
+                              <HelpText>
+                                {formatBoxesAndPieces(r.appQty, r.packSize, {
+                                  box: t('inventory:units.box'),
+                                  boxes: t('inventory:units.boxes'),
+                                })}
+                              </HelpText>
+                            ) : null}
+                          </div>
+                        ),
+                      },
+                    ] as const)
+                  : []),
                 {
                   key: 'counted',
                   header: t('inventory:count.columns.counted'),
                   align: 'right',
-                  render: (r) => (
-                    <InlineTextInput
-                      width="md"
-                      inputMode="numeric"
-                      align="right"
-                      ariaLabel={`${r.shortName} ${t('inventory:count.columns.counted')}`}
-                      value={r.countedStr}
-                      onChange={(val) => {
-                        const digits = val.replace(/\D+/g, '')
-                        if (r.isExtra) {
-                          const nextEx = extras.map((x) =>
-                            x.batchId === r.id
-                              ? { ...x, countedStr: digits }
-                              : x,
-                          )
-                          setExtras(nextEx)
-                          persistDraft(location, note, counts, nextEx)
-                        } else {
-                          const next = { ...counts }
-                          if (digits === '') delete next[r.id]
-                          else {
-                            next[r.id] = {
-                              countedStr: digits,
-                              expectedAtType: r.appQty,
-                            }
+                  render: (r) => {
+                    const updateTotal = (digits: string) => {
+                      if (r.isExtra) {
+                        const nextEx = extras.map((x) =>
+                          x.batchId === r.id
+                            ? {
+                                ...x,
+                                countedStr: digits,
+                                firstCountedStr: compared
+                                  ? (x.firstCountedStr ?? x.countedStr)
+                                  : undefined,
+                              }
+                            : x,
+                        )
+                        setExtras(nextEx)
+                        persistDraft(location, note, counts, nextEx)
+                      } else {
+                        const next = { ...counts }
+                        if (digits === '' && !compared) delete next[r.id]
+                        else {
+                          const prevEntry = next[r.id]
+                          next[r.id] = {
+                            countedStr: digits,
+                            expectedAtType:
+                              prevEntry?.expectedAtType ?? r.appQty,
+                            firstCountedStr: compared
+                              ? (prevEntry?.firstCountedStr ??
+                                prevEntry?.countedStr ??
+                                '')
+                              : undefined,
+                            reason: prevEntry?.reason ?? '',
                           }
-                          setCounts(next)
-                          persistDraft(location, note, next, extras)
                         }
-                      }}
-                    />
-                  ),
+                        setCounts(next)
+                        persistDraft(location, note, next, extras)
+                      }
+                    }
+
+                    if (!r.isExtra && r.packSize > 1) {
+                      const hasVal = r.countedStr !== ''
+                      const totalNum = hasVal
+                        ? Math.trunc(Number(r.countedStr))
+                        : 0
+                      const boxesVal = hasVal
+                        ? String(Math.floor(totalNum / r.packSize))
+                        : ''
+                      const piecesVal = hasVal
+                        ? String(totalNum % r.packSize)
+                        : ''
+                      return (
+                        <div className="flex flex-wrap items-center justify-end gap-1.5">
+                          <InlineTextInput
+                            width="xs"
+                            inputMode="numeric"
+                            align="right"
+                            placeholder={t('inventory:units.boxes')}
+                            ariaLabel={`${r.shortName} ${t('inventory:units.boxes')}`}
+                            value={boxesVal}
+                            onChange={(val) => {
+                              const bStr = val.replace(/\D+/g, '')
+                              if (bStr === '' && piecesVal === '') {
+                                updateTotal('')
+                                return
+                              }
+                              const b = Math.trunc(Number(bStr || '0'))
+                              const p = Math.trunc(Number(piecesVal || '0'))
+                              updateTotal(String(b * r.packSize + p))
+                            }}
+                          />
+                          <HelpText>+</HelpText>
+                          <InlineTextInput
+                            width="xs"
+                            inputMode="numeric"
+                            align="right"
+                            placeholder={t('inventory:units.pieces')}
+                            ariaLabel={`${r.shortName} ${t('inventory:units.pieces')}`}
+                            value={piecesVal}
+                            onChange={(val) => {
+                              const pStr = val.replace(/\D+/g, '')
+                              if (boxesVal === '' && pStr === '') {
+                                updateTotal('')
+                                return
+                              }
+                              const b = Math.trunc(Number(boxesVal || '0'))
+                              const p = Math.trunc(Number(pStr || '0'))
+                              updateTotal(String(b * r.packSize + p))
+                            }}
+                          />
+                        </div>
+                      )
+                    }
+
+                    return (
+                      <InlineTextInput
+                        width="md"
+                        inputMode="numeric"
+                        align="right"
+                        ariaLabel={`${r.shortName} ${t('inventory:count.columns.counted')}`}
+                        value={r.countedStr}
+                        onChange={(val) => {
+                          updateTotal(val.replace(/\D+/g, ''))
+                        }}
+                      />
+                    )
+                  },
                 },
-                {
-                  key: 'difference',
-                  header: t('inventory:count.columns.difference'),
-                  align: 'right',
-                  render: (r) =>
-                    r.diff === null ? null : r.diff === 0 ? (
-                      <ToneText tone="ok" numeric>
-                        0
-                      </ToneText>
-                    ) : (
-                      <ToneText tone={r.diff < 0 ? 'bad' : 'warn'} numeric>
-                        {r.diff > 0 ? `+${r.diff}` : r.diff}
-                      </ToneText>
-                    ),
-                },
+                ...(compared
+                  ? ([
+                      {
+                        key: 'difference',
+                        header: t('inventory:count.columns.difference'),
+                        align: 'right' as const,
+                        render: (r: {
+                          id: string
+                          isExtra: boolean
+                          shortName: string
+                          reason: CountDiffReason | ''
+                          diff: number | null
+                        }) => {
+                          if (r.diff === null) return null
+                          if (r.diff === 0) {
+                            return (
+                              <ToneText tone="ok">
+                                {t('inventory:blindCount.right')}
+                              </ToneText>
+                            )
+                          }
+                          return (
+                            <div className="flex flex-col items-end gap-1">
+                              <ToneText
+                                tone={r.diff < 0 ? 'bad' : 'warn'}
+                                numeric
+                              >
+                                {r.diff > 0 ? `+${r.diff}` : r.diff}
+                              </ToneText>
+                              <HelpText>
+                                {t('inventory:blindCount.recountPrompt')}
+                              </HelpText>
+                              <InlineSelect
+                                ariaLabel={`${r.shortName} ${t('inventory:blindCount.chooseReason')}`}
+                                value={r.reason}
+                                options={[
+                                  {
+                                    value: '',
+                                    label: t(
+                                      'inventory:blindCount.chooseReason',
+                                    ),
+                                  },
+                                  ...COUNT_DIFF_REASONS.map((rc) => ({
+                                    value: rc,
+                                    label: t(
+                                      `inventory:blindCount.reasons.${rc}`,
+                                    ),
+                                  })),
+                                ]}
+                                onChange={(val) => {
+                                  const nextReason = val as CountDiffReason | ''
+                                  if (r.isExtra) {
+                                    const nextEx = extras.map((x) =>
+                                      x.batchId === r.id
+                                        ? { ...x, reason: nextReason }
+                                        : x,
+                                    )
+                                    setExtras(nextEx)
+                                    persistDraft(location, note, counts, nextEx)
+                                  } else {
+                                    const next = { ...counts }
+                                    const prev = next[r.id]
+                                    if (!prev) return
+                                    next[r.id] = {
+                                      ...prev,
+                                      reason: nextReason,
+                                    }
+                                    setCounts(next)
+                                    persistDraft(location, note, next, extras)
+                                  }
+                                }}
+                              />
+                            </div>
+                          )
+                        },
+                      },
+                    ] as const)
+                  : []),
                 {
                   key: 'add',
                   header: '',
@@ -602,6 +1033,8 @@ export function CountStockView() {
                 appQty: number
                 packSize: number
                 countedStr: string
+                firstCountedStr?: string
+                reason: CountDiffReason | ''
                 diff: number | null
               }>[]
             }

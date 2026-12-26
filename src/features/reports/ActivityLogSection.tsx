@@ -156,16 +156,29 @@ function formatOpSentence(
         department: s.department ?? '',
       })
     case 'stock.remove':
-      return t('reports:activity.sentences.stock_remove', {
-        count: s.line_count ?? 0,
-        location: s.location ?? '',
-        reason: s.reason ?? '',
-      })
+      return s.product_name && s.quantity
+        ? t('reports:activity.sentences.stock_remove_named', {
+            qty: s.quantity,
+            name: s.product_name,
+            location: s.location ?? '',
+            reason: s.reason ?? '',
+          })
+        : t('reports:activity.sentences.stock_remove', {
+            count: s.line_count ?? 0,
+            location: s.location ?? '',
+            reason: s.reason ?? '',
+          })
     case 'stock.count':
-      return t('reports:activity.sentences.stock_count', {
-        count: s.line_count ?? 0,
-        location: s.location ?? '',
-      })
+      return s.diff_count !== undefined
+        ? t('reports:activity.sentences.stock_count_diff', {
+            count: s.line_count ?? 0,
+            diff: s.diff_count ?? 0,
+            location: s.location ?? '',
+          })
+        : t('reports:activity.sentences.stock_count', {
+            count: s.line_count ?? 0,
+            location: s.location ?? '',
+          })
     case 'stock.opening':
       return t('reports:activity.sentences.stock_opening', {
         count: s.line_count ?? 0,
@@ -175,9 +188,16 @@ function formatOpSentence(
         name: s.service_name ?? '',
       })
     case 'product.save':
-      return t('reports:activity.sentences.product_save', {
-        name: s.product_name ?? '',
-      })
+      return s.old_price !== undefined && s.new_price !== undefined
+        ? t('reports:activity.sentences.product_save_price', {
+            name: s.product_name ?? '',
+            oldPrice: s.old_price,
+            newPrice: s.new_price,
+            currency,
+          })
+        : t('reports:activity.sentences.product_save', {
+            name: s.product_name ?? '',
+          })
     case 'barcode.link':
       return t('reports:activity.sentences.barcode_link', {
         name: s.product_name ?? '',

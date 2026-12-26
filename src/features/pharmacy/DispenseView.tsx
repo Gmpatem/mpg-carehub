@@ -67,6 +67,7 @@ import {
   formatExpiryMonthYear,
   isExpirySoon,
   pickScannedProductUnit,
+  resolveUnitSellingPrice,
   selectBatchesForOutflow,
 } from '@/rules/stock'
 import { isUnpaidWalkIn } from '@/rules/cashier'
@@ -299,7 +300,7 @@ export function DispenseView() {
               unitId: chosen.id,
               unitName: chosen.name,
               unitSize: chosen.size,
-              unitPrice: chosen.selling_price,
+              unitPrice: resolveUnitSellingPrice(sortedUnits, chosen.id).price,
               smallestUnitName: opt.product.smallest_unit_name,
               units: sortedUnits,
               quantity: 1,
@@ -870,7 +871,10 @@ export function DispenseView() {
                                   unitId: unit.id,
                                   unitName: unit.name,
                                   unitSize: unit.size,
-                                  unitPrice: unit.selling_price,
+                                  unitPrice: resolveUnitSellingPrice(
+                                    d.units ?? [],
+                                    unit.id,
+                                  ).price,
                                 }
                               : d,
                           )

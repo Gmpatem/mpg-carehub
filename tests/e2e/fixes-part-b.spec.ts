@@ -531,8 +531,13 @@ test.describe('Part B flows', () => {
     const aPage = await aCtx.newPage()
 
     try {
-      await loginAndSetup(aPage, code, 'accountant1', acc.password, /Overview/i)
-      await aPage.getByRole('radio', { name: 'Closings' }).click()
+      await loginAndSetup(
+        aPage,
+        code,
+        'accountant1',
+        acc.password,
+        /To receive/i,
+      )
       await expect(
         aPage.getByRole('button', { name: /Receive cash/i }).first(),
       ).toBeVisible({

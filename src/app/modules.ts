@@ -7,6 +7,7 @@ import {
   Pill,
   ReceiptText,
   Settings,
+  Smartphone,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -17,7 +18,7 @@ import {
 } from '@/config/hospital'
 import { ensureI18nNamespaces } from '@/i18n'
 import { loadWithRetry, retryableLazy } from '@/lib/lazyWithRetry'
-import type { RoleCode } from '@/rules/permissions'
+import { roleAllowsAction, type RoleCode } from '@/rules/permissions'
 
 const ROUTE_HANDLES = {
   cashier: retryableLazy(() =>
@@ -58,6 +59,11 @@ const ROUTE_HANDLES = {
   settings: retryableLazy(() =>
     import('@/features/settings/SettingsPage').then((m) => ({
       default: m.SettingsPage,
+    })),
+  ),
+  'test-phone': retryableLazy(() =>
+    import('@/features/cashier/TestPhonePage').then((m) => ({
+      default: m.TestPhonePage,
     })),
   ),
 } as const
@@ -151,6 +157,7 @@ const PatientsPage = ROUTE_HANDLES.patients.Component
 const PharmacyPage = ROUTE_HANDLES.pharmacy.Component
 const ReportsPage = ROUTE_HANDLES.reports.Component
 const SettingsPage = ROUTE_HANDLES.settings.Component
+const TestPhonePage = ROUTE_HANDLES['test-phone'].Component
 
 export { normalizeModuleSettings, type ModuleCode, type ModuleSettings }
 
@@ -199,7 +206,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'close-day',
     module: 'cashier',
-    allowedRoles: ['cashier'],
+    allowedRoles: ['cashier', 'pharmacist'],
     path: 'close-day',
     labelKey: 'common:menu.closeDay',
     Icon: Calculator,
@@ -228,7 +235,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'reports',
     module: 'reports',
-    allowedRoles: ['viewer', 'accountant', 'admin'],
+    allowedRoles: ['viewer', 'accountant', 'treasurer', 'admin'],
     hasNestedRoutes: true,
     path: 'reports',
     labelKey: 'common:menu.reports',
@@ -244,6 +251,16 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     labelKey: 'common:menu.settings',
     Icon: Settings,
     Component: SettingsPage,
+  },
+  {
+    id: 'test-phone',
+    module: 'cashier',
+    allowedRoles: ['cashier', 'admin'],
+    sampleOnly: true,
+    path: 'test-phone',
+    labelKey: 'common:menu.testPhone',
+    Icon: Smartphone,
+    Component: TestPhonePage,
   },
 ] as const
 
@@ -272,9 +289,26 @@ export function getEnabledMenuItems(
 export function isSubPathAllowedForMenu(
   subPath: string,
   allowedMenu: readonly MenuEntry[],
+  roles?: readonly string[],
 ): boolean {
   const clean = subPath.replace(/^\/+|\/+$/g, '')
   if (!clean) return false
+  if (
+    roles &&
+    roles.length > 0 &&
+    clean === 'stock/count' &&
+    roleAllowsAction(roles, 'stock.count')
+  ) {
+    return true
+  }
+  if (
+    roles &&
+    roles.length > 0 &&
+    clean.startsWith('stock/product/') &&
+    roleAllowsAction(roles, 'reports.view')
+  ) {
+    return true
+  }
   return allowedMenu.some((item) =>
     item.hasNestedRoutes
       ? clean === item.path || clean.startsWith(`${item.path}/`)

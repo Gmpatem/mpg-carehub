@@ -478,6 +478,7 @@ export interface ClosingsReportData {
   notClosedYet: NotClosedYetRow[]
   cashToReceive: CashClosingRecord[]
   closings: CashClosingRecord[]
+  periodFromByClosing: Map<string, string>
   handoversByClosing: Map<string, CashHandoverRecord[]>
   effectiveHandoverByClosing: Map<string, CashHandoverRecord>
   diffCount: number
@@ -574,6 +575,19 @@ export function useClosingsReportData(
     const filteredClosings = closingsInRange
       .filter((c) => c.clinic_id === clinicId)
       .sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    const closingIds = filteredClosings.map((c) => c.id)
+    const closedPayments =
+      closingIds.length > 0
+        ? await db.payments.where('closing_id').anyOf(closingIds).toArray()
+        : []
+    const periodFromByClosing = new Map<string, string>()
+    for (const p of closedPayments) {
+      if (!p.closing_id) continue
+      const cur = periodFromByClosing.get(p.closing_id)
+      if (!cur || p.created_at < cur) {
+        periodFromByClosing.set(p.closing_id, p.created_at)
+      }
+    }
     const diffCount = filteredClosings.filter((c) => c.difference !== 0).length
     const closings = diffOnly
       ? filteredClosings.filter((c) => c.difference !== 0)
@@ -583,6 +597,7 @@ export function useClosingsReportData(
       notClosedYet,
       cashToReceive,
       closings,
+      periodFromByClosing,
       handoversByClosing,
       effectiveHandoverByClosing,
       diffCount,
@@ -647,6 +662,7 @@ async function loadStockSummary(
     .map((m) => ({
       id: m.id,
       product_id: m.product_id,
+      batch_id: m.batch_id,
       document_id: m.document_id,
       quantity: m.quantity,
       created_by: m.created_by,
@@ -666,12 +682,26 @@ async function loadStockSummary(
       reason: m.reason ?? null,
     }))
 
+  const productUnits = await db.product_units
+    .where('clinic_id')
+    .equals(clinicId)
+    .toArray()
+  const sellingPriceByProduct: Record<string, number> = {}
+  for (const u of productUnits) {
+    if (!u.active || u.selling_price === null) continue
+    const perPiece = u.selling_price / Math.max(1, u.size)
+    if (u.size === 1 || sellingPriceByProduct[u.product_id] === undefined) {
+      sellingPriceByProduct[u.product_id] = perPiece
+    }
+  }
+
   const summary = computeStockReportSummary({
     products,
     batches,
     levels,
     countMovements,
     removedMovements,
+    sellingPriceByProduct,
     todayIsoDate: todayIso,
     expiryWarningDays: clinic.expiry_warning_days,
   })
@@ -1169,4 +1199,455 @@ export function useMissingPricesData(hospitalCode: string, clinicId: string) {
   }, [code, clinicId])
 
   return { rows: data ?? [], loading: data === undefined }
+}
+
+export interface DayReportSummaryRow {
+  id: string
+  dayKey: string
+  receivedByMethod: Record<string, number>
+  receivedTotal: number
+  unclosedPeopleCount: number
+  incompleteDevices: Array<{ label: string; lastSeen: string | null }>
+}
+
+export function useWaitingCashCount(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+): number {
+  const code = normalizeHospitalCode(hospitalCode)
+  const clinicId = clinic?.id ?? ''
+  const count = useLiveQuery(async () => {
+    if (!code || !clinicId || !clinic) return 0
+    if (clinic.cash_handover_enabled === false) return 0
+    const db = getHospitalDb(code)
+    const [closings, handovers] = await Promise.all([
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const handoversByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of handovers) {
+      const list = handoversByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoversByClosing.set(h.closing_id, list)
+    }
+    let waiting = 0
+    for (const c of closings) {
+      if (
+        isClosingWaitingHandover(c, clinic, handoversByClosing.get(c.id) ?? [])
+      ) {
+        waiting += 1
+      }
+    }
+    return waiting
+  }, [
+    code,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+  ])
+  return count ?? 0
+}
+
+export function useToReceiveData(
+  hospitalCode: string,
+  clinic: ClinicRecord | undefined,
+  todayDateKey: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const clinicId = clinic?.id ?? ''
+  const timeZone = clinic?.time_zone ?? null
+  const clinicMethods = clinic?.payment_methods ?? [
+    'cash',
+    'mtn_momo',
+    'orange_money',
+  ]
+
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId || !clinic) return null
+    const db = getHospitalDb(code)
+    const rangeFrom = shiftDateKey(todayDateKey, -14)
+    const rangeTo = shiftDateKey(todayDateKey, -1)
+
+    const [
+      closings,
+      handovers,
+      staffList,
+      devicesList,
+      pharmacyShifts,
+      inputs,
+    ] = await Promise.all([
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+      db.devices.where('clinic_id').equals(clinicId).toArray(),
+      db.pharmacy_shifts.where('clinic_id').equals(clinicId).toArray(),
+      loadMoneyInputsForRange(code, clinicId, rangeFrom, rangeTo, timeZone),
+    ])
+
+    const handoversByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of handovers) {
+      const list = handoversByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoversByClosing.set(h.closing_id, list)
+    }
+
+    const waitingClosings = closings
+      .filter((c) =>
+        isClosingWaitingHandover(c, clinic, handoversByClosing.get(c.id) ?? []),
+      )
+      .sort((a, b) => a.closed_at.localeCompare(b.closed_at))
+
+    const waitingIds = waitingClosings.map((c) => c.id)
+    const waitingPayments =
+      waitingIds.length > 0
+        ? await db.payments.where('closing_id').anyOf(waitingIds).toArray()
+        : []
+    const periodFromByClosing = new Map<string, string>()
+    const paymentsByClosing = new Map<string, PaymentRecord[]>()
+    for (const p of waitingPayments) {
+      if (!p.closing_id) continue
+      const cur = periodFromByClosing.get(p.closing_id)
+      if (!cur || p.created_at < cur) {
+        periodFromByClosing.set(p.closing_id, p.created_at)
+      }
+      const list = paymentsByClosing.get(p.closing_id) ?? []
+      list.push(p)
+      paymentsByClosing.set(p.closing_id, list)
+    }
+
+    const deviceById = new Map(devicesList.map((d) => [d.id, d]))
+    const dayReports: DayReportSummaryRow[] = []
+    for (let offset = -1; offset >= -14; offset -= 1) {
+      const dayKey = shiftDateKey(todayDateKey, offset)
+      const { endIso } = dateKeyRangeUtcIso(dayKey, dayKey, timeZone)
+      const report = computeDayMoneyReport({
+        dayKey,
+        billItems: inputs.billItems,
+        payments: inputs.payments,
+        serviceCategoryById: inputs.serviceCategoryById,
+        visitDischargedAtById: inputs.visitDischargedAtById,
+        paymentsByIdLookup: inputs.paymentLookup,
+        billItemsByIdLookup: inputs.itemLookup,
+        timeZone,
+      })
+      const dayPayments = inputs.payments.filter((p) => {
+        if (p.clinic_id !== clinicId) return false
+        const parts = datePartsInTimeZone(new Date(p.taken_at), timeZone)
+        return (
+          `${parts.year}-${String(parts.month).padStart(2, '0')}-${String(parts.day).padStart(2, '0')}` ===
+          dayKey
+        )
+      })
+      const unclosedPeople = new Set<string>()
+      const activeDeviceIds = new Set<string>()
+      for (const p of dayPayments) {
+        activeDeviceIds.add(p.device_id)
+        if (p.closing_id === null) {
+          unclosedPeople.add(p.created_by)
+        }
+      }
+      const incompleteDevices: Array<{
+        label: string
+        lastSeen: string | null
+      }> = []
+      for (const devId of activeDeviceIds) {
+        const dev = deviceById.get(devId)
+        if (!dev) continue
+        if (!dev.last_seen || dev.last_seen < endIso) {
+          incompleteDevices.push({
+            label: dev.label,
+            lastSeen: dev.last_seen ?? null,
+          })
+        }
+      }
+      const receivedByMethod: Record<string, number> = {}
+      for (const m of clinicMethods) {
+        receivedByMethod[m] = report.receivedByMethod[m] ?? 0
+      }
+      dayReports.push({
+        id: dayKey,
+        dayKey,
+        receivedByMethod,
+        receivedTotal: report.received,
+        unclosedPeopleCount: unclosedPeople.size,
+        incompleteDevices,
+      })
+    }
+
+    return {
+      waitingClosings,
+      periodFromByClosing,
+      paymentsByClosing,
+      dayReports,
+      pharmacyShifts: [...pharmacyShifts]
+        .sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+        .slice(0, 30),
+      staffById: new Map(staffList.map((s) => [s.id, s])),
+      deviceById,
+    }
+  }, [
+    code,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+    todayDateKey,
+    timeZone,
+    clinicMethods.join(','),
+  ])
+
+  return { data: data ?? null, loading: data === undefined }
+}
+
+export interface DepartmentGiftReportRow {
+  id: string
+  department: string
+  productId: string
+  productName: string
+  quantity: number
+  prevQuantity: number
+  muchMore: boolean
+  people: string[]
+}
+
+export function useDepartmentGiftsReport(
+  hospitalCode: string,
+  clinicId: string,
+  monthKey: string,
+) {
+  const code = normalizeHospitalCode(hospitalCode)
+  return useLiveQuery(async (): Promise<DepartmentGiftReportRow[]> => {
+    if (!code || !clinicId || !/^\d{4}-\d{2}$/.test(monthKey)) return []
+    const db = getHospitalDb(code)
+    const [year, month] = monthKey.split('-').map(Number)
+    const prevDate = new Date(Date.UTC(year, month - 2, 1))
+    const prevMonthKey = `${prevDate.getUTCFullYear()}-${String(prevDate.getUTCMonth() + 1).padStart(2, '0')}`
+    const [docs, movs, products] = await Promise.all([
+      db.stock_documents
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter(
+          (d) =>
+            d.kind === 'given' &&
+            (d.doc_date.startsWith(monthKey) ||
+              d.doc_date.startsWith(prevMonthKey)),
+        )
+        .toArray(),
+      db.stock_movements
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((m) => m.kind === 'given')
+        .toArray(),
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const docById = new Map(docs.map((d) => [d.id, d]))
+    const prodById = new Map(
+      products.map((p) => [
+        p.id,
+        [p.name, p.strength].filter(Boolean).join(' '),
+      ]),
+    )
+    const curAgg = new Map<
+      string,
+      {
+        department: string
+        productId: string
+        qty: number
+        people: Set<string>
+      }
+    >()
+    const prevAgg = new Map<string, number>()
+
+    for (const m of movs) {
+      if (!m.document_id) continue
+      const d = docById.get(m.document_id)
+      if (!d || !d.department) continue
+      const key = `${d.department}:${m.product_id}`
+      const qty = Math.abs(m.quantity)
+      if (d.doc_date.startsWith(monthKey)) {
+        const entry = curAgg.get(key) ?? {
+          department: d.department,
+          productId: m.product_id,
+          qty: 0,
+          people: new Set<string>(),
+        }
+        entry.qty += qty
+        if (d.taken_by?.trim()) entry.people.add(d.taken_by.trim())
+        curAgg.set(key, entry)
+      } else if (d.doc_date.startsWith(prevMonthKey)) {
+        prevAgg.set(key, (prevAgg.get(key) ?? 0) + qty)
+      }
+    }
+
+    return Array.from(curAgg.entries())
+      .map(([id, e]) => {
+        const prevQty = prevAgg.get(id) ?? 0
+        return {
+          id,
+          department: e.department,
+          productId: e.productId,
+          productName: prodById.get(e.productId) ?? e.productId,
+          quantity: e.qty,
+          prevQuantity: prevQty,
+          muchMore: prevQty > 0 && e.qty > prevQty * 1.5,
+          people: Array.from(e.people).sort((a, b) => a.localeCompare(b)),
+        }
+      })
+      .sort((a, b) => {
+        const byDept = a.department.localeCompare(b.department)
+        if (byDept !== 0) return byDept
+        return a.productName.localeCompare(b.productName)
+      })
+  }, [code, clinicId, monthKey])
+}
+
+export interface StockCheckCandidateRow {
+  id: string
+  targetKind:
+    'delivery' | 'fix_delivery' | 'transfer' | 'count' | 'remove' | 'return'
+  targetId: string
+  when: string
+  authorId: string
+  authorName: string
+  summary: string
+  quantity: number
+  value: number
+  reason: string
+  latestCheck: {
+    verdict: 'ok' | 'problem'
+    remark: string | null
+    checkedByName: string
+    checkedAt: string
+  } | null
+}
+
+const STOCK_CHECKS_SINCE_ISO = '2026-12-26T00:00:00.000Z'
+
+export function useStockChecksData(hospitalCode: string, clinicId: string) {
+  const code = normalizeHospitalCode(hospitalCode)
+  const data = useLiveQuery(async () => {
+    if (!code || !clinicId) return { toCheck: [], checked: [] }
+    const db = getHospitalDb(code)
+    const [docs, movs, checks, batches, products, staff] = await Promise.all([
+      db.stock_documents
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((d) => d.created_at >= STOCK_CHECKS_SINCE_ISO)
+        .toArray(),
+      db.stock_movements.where('clinic_id').equals(clinicId).toArray(),
+      db.stock_checks.where('clinic_id').equals(clinicId).toArray(),
+      db.batches.where('clinic_id').equals(clinicId).toArray(),
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const staffById = new Map(staff.map((s) => [s.id, s.full_name]))
+    const prodById = new Map(
+      products.map((p) => [
+        p.id,
+        [p.name, p.strength].filter(Boolean).join(' '),
+      ]),
+    )
+    const batchCostById = new Map<string, number>()
+    for (const b of batches) {
+      if (b.unit_cost !== null && b.cost_unit_size && b.cost_unit_size > 0) {
+        batchCostById.set(b.id, b.unit_cost / b.cost_unit_size)
+      }
+    }
+    const movsByDoc = new Map<string, typeof movs>()
+    for (const m of movs) {
+      if (!m.document_id) continue
+      const list = movsByDoc.get(m.document_id) ?? []
+      list.push(m)
+      movsByDoc.set(m.document_id, list)
+    }
+    const latestCheckByKey = new Map<string, (typeof checks)[number]>()
+    for (const c of checks) {
+      const key = `${c.target_kind}:${c.target_id}`
+      const prev = latestCheckByKey.get(key)
+      if (!prev || c.checked_at > prev.checked_at) {
+        latestCheckByKey.set(key, c)
+      }
+    }
+    const nowMs = Date.now()
+    const toCheck: StockCheckCandidateRow[] = []
+    const checked: StockCheckCandidateRow[] = []
+
+    for (const d of docs) {
+      let targetKind: StockCheckCandidateRow['targetKind'] | null = null
+      if (d.kind === 'delivery') targetKind = 'delivery'
+      else if (d.kind === 'fix_delivery') targetKind = 'fix_delivery'
+      else if (
+        d.kind === 'removed' &&
+        (d.reason === 'lost' || d.reason === 'damaged' || d.reason === 'other')
+      ) {
+        targetKind = 'remove'
+      } else if (d.kind === 'count') {
+        const dMovs = movsByDoc.get(d.id) ?? []
+        if (dMovs.some((m) => m.quantity !== 0)) targetKind = 'count'
+      } else if (d.kind === 'transfer' && d.location === 'pharmacy') {
+        const hasDiff = (d.transfer_confirm_diff ?? 0) !== 0
+        const unconfirmed24h =
+          !d.transfer_confirmed_at &&
+          nowMs - Date.parse(d.created_at) >= 24 * 60 * 60 * 1000
+        if (hasDiff || unconfirmed24h) targetKind = 'transfer'
+      }
+      if (!targetKind) continue
+
+      const dMovs = movsByDoc.get(d.id) ?? []
+      const qty = dMovs.reduce((s, m) => s + Math.abs(m.quantity), 0)
+      const val = Math.round(
+        dMovs.reduce(
+          (s, m) =>
+            s + Math.abs(m.quantity) * (batchCostById.get(m.batch_id) ?? 0),
+          0,
+        ),
+      )
+      const prodNames = Array.from(
+        new Set(dMovs.map((m) => prodById.get(m.product_id) ?? '')),
+      )
+        .filter(Boolean)
+        .slice(0, 3)
+        .join(', ')
+
+      const key = `${targetKind}:${d.id}`
+      const chk = latestCheckByKey.get(key)
+      const row: StockCheckCandidateRow = {
+        id: key,
+        targetKind,
+        targetId: d.id,
+        when: d.created_at,
+        authorId: d.created_by,
+        authorName: staffById.get(d.created_by) ?? '—',
+        summary:
+          d.supplier || d.supplier_invoice
+            ? [d.supplier, d.supplier_invoice].filter(Boolean).join(' · ')
+            : prodNames || '—',
+        quantity: qty,
+        value: val,
+        reason: d.reason ?? d.note ?? '',
+        latestCheck: chk
+          ? {
+              verdict: chk.verdict,
+              remark: chk.remark,
+              checkedByName: staffById.get(chk.checked_by) ?? '—',
+              checkedAt: chk.checked_at,
+            }
+          : null,
+      }
+      if (chk) checked.push(row)
+      else toCheck.push(row)
+    }
+
+    toCheck.sort((a, b) => b.when.localeCompare(a.when))
+    checked.sort((a, b) =>
+      (b.latestCheck?.checkedAt ?? '').localeCompare(
+        a.latestCheck?.checkedAt ?? '',
+      ),
+    )
+    return { toCheck, checked }
+  }, [code, clinicId])
+
+  return {
+    data: data ?? { toCheck: [], checked: [] },
+    loading: data === undefined,
+  }
 }

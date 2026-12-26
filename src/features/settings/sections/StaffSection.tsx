@@ -604,6 +604,14 @@ export default function StaffSection({
                     {t(`settings:staff.roleDescriptions.${role}`)}
                   </HelpText>
                 ))}
+                {addRoles.includes('storekeeper') &&
+                (addRoles.includes('pharmacist') ||
+                  addRoles.includes('cashier')) ? (
+                  <Notice
+                    tone="info"
+                    title={t('settings:staff.dualStockRoleNotice')}
+                  />
+                ) : null}
               </div>
             ) : null}
 
@@ -889,6 +897,14 @@ export default function StaffSection({
                           {t(`settings:staff.roleDescriptions.${role}`)}
                         </HelpText>
                       ))}
+                      {editRoles.includes('storekeeper') &&
+                      (editRoles.includes('pharmacist') ||
+                        editRoles.includes('cashier')) ? (
+                        <Notice
+                          tone="info"
+                          title={t('settings:staff.dualStockRoleNotice')}
+                        />
+                      ) : null}
                     </div>
                   ) : null}
 

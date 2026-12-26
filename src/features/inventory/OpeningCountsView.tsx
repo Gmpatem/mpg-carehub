@@ -1,12 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
+import {
+  CameraScanButton,
+  CameraScannerPanel,
+} from '@/components/shared/CameraScannerPanel'
 import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
+import { appFeedback } from '@/components/shared/FeedbackHost'
 import { InlineTextInput } from '@/components/shared/InlineControls'
 import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
+import { Notice } from '@/components/shared/Notice'
 import { SearchBox } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { Status } from '@/components/shared/Status'
@@ -15,8 +21,14 @@ import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
-import { useOpeningCountsData, type OpeningCountRowData } from '@/db/stock'
+import {
+  findProductUnitByBarcodeForStock,
+  useOpeningCountsData,
+  type OpeningCountRowData,
+} from '@/db/stock'
+import { useCameraLabels } from '@/features/inventory/useCameraLabels'
 import { todayIsoDateInTimeZone } from '@/lib/format'
+import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { computeBatchId, parseExpiryMonthYear } from '@/rules/stock'
 import { recordStockOpeningOp } from '@/sync/stockApply'
@@ -94,8 +106,55 @@ export function OpeningCountsView() {
     Record<string, string>
   >({})
   const { submitting, runLocked } = useSubmitLock()
+  const cameraLabels = useCameraLabels()
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraProductId, setCameraProductId] = useState<string | null>(null)
+  const [cameraNotFoundCode, setCameraNotFoundCode] = useState<string | null>(
+    null,
+  )
+  const cameraOpenRef = useRef(false)
+  useEffect(() => {
+    cameraOpenRef.current = cameraOpen
+  }, [cameraOpen])
 
   const data = useOpeningCountsData(normalizedCode)
+
+  useEffect(() => {
+    if (!clinicId) return
+    return registerScannerClaim({
+      onScan: (event) => {
+        if (!event.ok) return
+        void findProductUnitByBarcodeForStock(normalizedCode, event.code).then(
+          (hit) => {
+            if (!hit) {
+              if (cameraOpenRef.current) {
+                setCameraNotFoundCode(event.code)
+                setCameraProductId(null)
+              }
+              appFeedback.showScan({
+                kind: 'bad',
+                title: t('inventory:camera.scanNotFound', {
+                  code: event.code,
+                }),
+              })
+              return
+            }
+            setQuery(hit.product.name)
+            if (cameraOpenRef.current) {
+              setCameraNotFoundCode(null)
+              setCameraProductId(hit.product.id)
+            }
+            appFeedback.showScan({
+              kind: 'ok',
+              title: [hit.product.name, hit.product.strength]
+                .filter(Boolean)
+                .join(' '),
+            })
+          },
+        )
+      },
+    })
+  }, [clinicId, normalizedCode, t])
 
   const needCountTotal = useMemo(
     () => (data ?? []).filter((r) => r.needsCount).length,
@@ -572,35 +631,147 @@ export function OpeningCountsView() {
         </Button>
       }
       controls={
-        <div className="flex flex-wrap items-center gap-3">
-          <div className="min-w-64 flex-1">
-            <SearchBox
-              label={t('inventory:searchLabel')}
-              placeholder={t('inventory:searchPlaceholder')}
-              value={query}
-              onChange={setQuery}
-              results={[]}
-              onSelect={() => undefined}
-              emptyText={t('inventory:emptyTitle')}
-              clearOnSelect={false}
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-64 flex-1">
+              <SearchBox
+                label={t('inventory:searchLabel')}
+                placeholder={t('inventory:searchPlaceholder')}
+                value={query}
+                onChange={setQuery}
+                results={[]}
+                onSelect={() => undefined}
+                emptyText={t('inventory:emptyTitle')}
+                clearOnSelect={false}
+              />
+            </div>
+            <CameraScanButton
+              label={t('inventory:camera.button')}
+              onClick={() => {
+                setCameraOpen((prev) => !prev)
+                setCameraProductId(null)
+                setCameraNotFoundCode(null)
+              }}
+            />
+            <Choice<CountFilter>
+              ariaLabel={t('inventory:prices.title')}
+              options={[
+                {
+                  value: 'all',
+                  label: t('inventory:prices.filterAll', {
+                    count: data.length,
+                  }),
+                },
+                {
+                  value: 'needed',
+                  label: t('inventory:prices.filterNeeded', {
+                    count: needCountTotal,
+                  }),
+                },
+              ]}
+              value={filter}
+              onChange={setFilter}
             />
           </div>
-          <Choice<CountFilter>
-            ariaLabel={t('inventory:prices.title')}
-            options={[
-              {
-                value: 'all',
-                label: t('inventory:prices.filterAll', { count: data.length }),
-              },
-              {
-                value: 'needed',
-                label: t('inventory:prices.filterNeeded', {
-                  count: needCountTotal,
-                }),
-              },
-            ]}
-            value={filter}
-            onChange={setFilter}
+          <CameraScannerPanel
+            open={cameraOpen}
+            paused={Boolean(cameraProductId || cameraNotFoundCode)}
+            onDetected={(raw) => {
+              submitExternalScan(raw)
+            }}
+            onClose={() => {
+              setCameraOpen(false)
+              setCameraProductId(null)
+              setCameraNotFoundCode(null)
+            }}
+            onNextBox={() => {
+              setCameraProductId(null)
+              setCameraNotFoundCode(null)
+            }}
+            onDone={() => {
+              setCameraOpen(false)
+              setCameraProductId(null)
+              setCameraNotFoundCode(null)
+            }}
+            labels={cameraLabels}
+            result={
+              cameraNotFoundCode ? (
+                <Notice
+                  tone="warn"
+                  title={t('inventory:camera.scanNotFound', {
+                    code: cameraNotFoundCode,
+                  })}
+                />
+              ) : cameraProductId ? (
+                (() => {
+                  const row = data.find((r) => r.product.id === cameraProductId)
+                  if (!row) return null
+                  const st = inputs[row.product.id] ?? {
+                    store: '',
+                    pharmacy: '',
+                    expiry: '',
+                    batch: '',
+                  }
+                  return (
+                    <div className="flex flex-col gap-2">
+                      <BodyText weight="semibold">
+                        {[row.product.name, row.product.strength]
+                          .filter(Boolean)
+                          .join(' ')}
+                      </BodyText>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!row.hasStoreMovements ? (
+                          <InlineTextInput
+                            width="sm"
+                            inputMode="numeric"
+                            placeholder={t('inventory:product.store')}
+                            ariaLabel={`${row.product.name} ${t('inventory:product.store')}`}
+                            value={st.store}
+                            onChange={(v) =>
+                              updateRow(row.product.id, {
+                                store: v.replace(/\D+/g, ''),
+                              })
+                            }
+                          />
+                        ) : null}
+                        {!row.hasPharmacyMovements ? (
+                          <InlineTextInput
+                            width="sm"
+                            inputMode="numeric"
+                            placeholder={t('inventory:product.pharmacy')}
+                            ariaLabel={`${row.product.name} ${t('inventory:product.pharmacy')}`}
+                            value={st.pharmacy}
+                            onChange={(v) =>
+                              updateRow(row.product.id, {
+                                pharmacy: v.replace(/\D+/g, ''),
+                              })
+                            }
+                          />
+                        ) : null}
+                        <InlineTextInput
+                          width="md"
+                          placeholder={t('inventory:expiryPlaceholder')}
+                          ariaLabel={`${row.product.name} ${t('inventory:receive.columns.expiry')}`}
+                          value={st.expiry}
+                          onChange={(v) =>
+                            updateRow(row.product.id, { expiry: v })
+                          }
+                        />
+                        <InlineTextInput
+                          width="md"
+                          placeholder={t('inventory:receive.columns.batch')}
+                          ariaLabel={`${row.product.name} ${t('inventory:receive.columns.batch')}`}
+                          value={st.batch}
+                          onChange={(v) =>
+                            updateRow(row.product.id, { batch: v })
+                          }
+                        />
+                      </div>
+                    </div>
+                  )
+                })()
+              ) : null
+            }
           />
         </div>
       }
@@ -612,7 +783,7 @@ export function OpeningCountsView() {
             : t('inventory:prices.allCounted')}
         </BodyText>
         <SectionCard>
-          <DataTable columns={columns} rows={tableRows} />
+          <DataTable mobileCards columns={columns} rows={tableRows} />
         </SectionCard>
       </div>
     </ListPage>

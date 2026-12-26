@@ -312,6 +312,7 @@ export interface ClosingCandidatePayment {
   closing_id: string | null
   created_by: string
   device_id: string
+  created_at?: string
 }
 
 export interface MethodTotalsRow {
@@ -319,6 +320,8 @@ export interface MethodTotalsRow {
   received: number
   refunds: number
   expected: number
+  paymentCount?: number
+  refundCount?: number
 }
 
 export interface CashClosingPreview {
@@ -329,6 +332,7 @@ export interface CashClosingPreview {
   correctionsByMethod: Record<string, number>
   hasCorrections: boolean
   otherDeviceIdsWithOpenPayments: string[]
+  periodStart: string | null
 }
 
 export function resolvePaymentClosingOwner(
@@ -392,9 +396,12 @@ export function computeCashClosingPreview(
   const expectedByMethod: Record<string, number> = {}
   const receivedByMethod: Record<string, number> = {}
   const refundsByMethod: Record<string, number> = {}
+  const paymentCountByMethod: Record<string, number> = {}
+  const refundCountByMethod: Record<string, number> = {}
   const correctionsByMethod: Record<string, number> = {}
   const paymentIdsToClose: string[] = []
   const otherDevices = new Set<string>()
+  let periodStart: string | null = null
 
   for (const p of allPayments) {
     if (p.closing_id !== null) continue
@@ -409,6 +416,9 @@ export function computeCashClosingPreview(
     }
 
     paymentIdsToClose.push(p.id)
+    if (p.created_at && (periodStart === null || p.created_at < periodStart)) {
+      periodStart = p.created_at
+    }
     if (countsInCorrectionsOnly) {
       correctionsByMethod[p.method] =
         (correctionsByMethod[p.method] ?? 0) + p.amount
@@ -417,9 +427,17 @@ export function computeCashClosingPreview(
       if (p.kind === 'correction' || p.amount >= 0) {
         receivedByMethod[p.method] =
           (receivedByMethod[p.method] ?? 0) + p.amount
+        if (p.kind === 'payment' || p.kind === 'deposit') {
+          paymentCountByMethod[p.method] =
+            (paymentCountByMethod[p.method] ?? 0) + 1
+        }
       } else {
         refundsByMethod[p.method] =
           (refundsByMethod[p.method] ?? 0) + Math.abs(p.amount)
+        if (p.kind === 'refund') {
+          refundCountByMethod[p.method] =
+            (refundCountByMethod[p.method] ?? 0) + 1
+        }
       }
     }
   }
@@ -435,6 +453,8 @@ export function computeCashClosingPreview(
       received: receivedByMethod[method] ?? 0,
       refunds: refundsByMethod[method] ?? 0,
       expected: expectedByMethod[method] ?? 0,
+      paymentCount: paymentCountByMethod[method] ?? 0,
+      refundCount: refundCountByMethod[method] ?? 0,
     }),
   )
 
@@ -446,6 +466,7 @@ export function computeCashClosingPreview(
     correctionsByMethod,
     hasCorrections: Object.keys(correctionsByMethod).length > 0,
     otherDeviceIdsWithOpenPayments: Array.from(otherDevices),
+    periodStart,
   }
 }
 

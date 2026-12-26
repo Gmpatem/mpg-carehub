@@ -1,18 +1,24 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router'
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router'
+import { Button } from '@/components/ui/button'
 import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
+import { SearchBox } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText } from '@/components/shared/Text'
-import { useStockReportData } from '@/db/reports'
+import { hospitalPath } from '@/config/hospital'
+import { useDepartmentGiftsReport, useStockReportData } from '@/db/reports'
+import { useProductCatalogSearch } from '@/db/stock'
 import type { ClinicRecord } from '@/db/types'
+import { roleAllowsAction } from '@/rules/permissions'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import type { ExcelSheetSpec } from '@/lib/exportExcel'
 import { formatDate, formatInteger } from '@/lib/format'
+import { Field } from '@/components/shared/Field'
 import type {
   StockReportCountDiffRow,
   StockReportProductRow,
@@ -34,6 +40,14 @@ export function StockReportSection({
   const { t, i18n } = useTranslation('reports')
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const [searchParams, setSearchParams] = useSearchParams()
+  const navigate = useNavigate()
+  const outletCtx = useOutletContext<
+    { activeStaffRoles?: string[] } | undefined
+  >()
+  const canCountStock = roleAllowsAction(
+    outletCtx?.activeStaffRoles ?? [],
+    'stock.count',
+  )
   const { setExportSpec, setHeading } = useReportsLayoutContext()
 
   const rawFilter = searchParams.get('filter')
@@ -45,11 +59,30 @@ export function StockReportSection({
       ? rawFilter
       : 'all'
   const [filter, setFilter] = useState<StockFilter>(initialFilter)
+  const [giftsMonth, setGiftsMonth] = useState(todayDateKey.slice(0, 7))
+  const [countDiffsMonth, setCountDiffsMonth] = useState(
+    todayDateKey.slice(0, 7),
+  )
+  const [productQuery, setProductQuery] = useState('')
+  const { items: productResults, resolvedQuery: productResolvedQuery } =
+    useProductCatalogSearch(hospitalCode, productQuery, { limit: 10 })
 
   const { data, loading } = useStockReportData(
     hospitalCode,
     clinic,
     todayDateKey,
+  )
+  const countDiffsData = useStockReportData(
+    hospitalCode,
+    clinic,
+    /^\d{4}-\d{2}$/.test(countDiffsMonth)
+      ? `${countDiffsMonth}-28`
+      : todayDateKey,
+  )
+  const giftsRows = useDepartmentGiftsReport(
+    hospitalCode,
+    clinic.id,
+    giftsMonth,
   )
   const currency = clinic.currency
   const timeZone = clinic.time_zone
@@ -124,9 +157,31 @@ export function StockReportSection({
             ],
           ],
         },
+        {
+          sheetName: t('stock.giftsHeading'),
+          title: t('stock.giftsHeading'),
+          periodLabel: giftsMonth,
+          hospitalName: clinic.name,
+          columns: [
+            { header: t('stock.giftsColDept'), width: 18 },
+            { header: t('stock.giftsColProduct'), width: 28 },
+            { header: t('stock.giftsColQty'), width: 18 },
+            { header: t('stock.giftsColPrev'), width: 14, format: '#,##0' },
+            { header: t('stock.giftsColPerson'), width: 24 },
+          ],
+          rows: (giftsRows ?? []).map((r) => [
+            r.department,
+            r.productName,
+            r.muchMore
+              ? `${r.quantity} (${t('stock.giftsMuchMore')})`
+              : r.quantity,
+            r.prevQuantity,
+            r.people.join(', '),
+          ]),
+        },
       ],
     }
-  }, [data, clinic.name, t, todayDateKey])
+  }, [data, clinic.name, t, todayDateKey, giftsMonth, giftsRows])
 
   useEffect(() => {
     setExportSpec(exportSpec)
@@ -267,9 +322,14 @@ export function StockReportSection({
         header: t('stock.colValue'),
         align: 'right',
         render: (row) => (
-          <BodyText weight={row.isTotal ? 'bold' : 'normal'} numeric>
-            <Money amount={row.value} currency={currency} locale={lang} />
-          </BodyText>
+          <div className="flex flex-col items-end gap-0.5">
+            <BodyText weight={row.isTotal ? 'bold' : 'normal'} numeric>
+              <Money amount={row.value} currency={currency} locale={lang} />
+            </BodyText>
+            {row.atSellingPrice ? (
+              <HelpText>{t('stock.atSellingPrice')}</HelpText>
+            ) : null}
+          </div>
         ),
       },
     ],
@@ -313,6 +373,43 @@ export function StockReportSection({
           </BodyText>
         </SectionCard>
       </div>
+
+      <SectionCard>
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-60 flex-1">
+            <SearchBox
+              label={t('stock.searchAllProducts')}
+              placeholder={t('stock.searchAllProductsPlaceholder')}
+              value={productQuery}
+              onChange={setProductQuery}
+              resultsQuery={productResolvedQuery}
+              results={productResults.map((p) => ({
+                id: p.product.id,
+                name: [p.product.name, p.product.strength]
+                  .filter(Boolean)
+                  .join(' '),
+              }))}
+              onSelect={(res) => {
+                void navigate(
+                  hospitalPath(hospitalCode, `stock/product/${res.id}`),
+                )
+              }}
+              emptyText={t('stock.nothingToLookAt')}
+            />
+          </div>
+          {canCountStock ? (
+            <Button
+              type="button"
+              variant="other"
+              onClick={() =>
+                void navigate(hospitalPath(hospitalCode, 'stock/count'))
+              }
+            >
+              {t('stock.countStockButton')}
+            </Button>
+          ) : null}
+        </div>
+      </SectionCard>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SectionCard title={t('stock.lookAtHeading')}>
@@ -362,11 +459,31 @@ export function StockReportSection({
 
         <div className="flex flex-col gap-4">
           <SectionCard title={t('stock.countDiffsHeading')}>
-            {s.countDifferences.length === 0 ? (
-              <HelpText>{t('stock.noCountDiffs')}</HelpText>
-            ) : (
-              <DataTable columns={countDiffColumns} rows={s.countDifferences} />
-            )}
+            <div className="flex flex-col gap-2">
+              <div className="max-w-xs">
+                <Field
+                  label={t('stock.countDiffsMonth')}
+                  type="text"
+                  maxLength={7}
+                  value={countDiffsMonth}
+                  onChange={setCountDiffsMonth}
+                />
+              </div>
+              {(
+                countDiffsData.data?.summary.countDifferences ??
+                s.countDifferences
+              ).length === 0 ? (
+                <HelpText>{t('stock.noCountDiffs')}</HelpText>
+              ) : (
+                <DataTable
+                  columns={countDiffColumns}
+                  rows={
+                    countDiffsData.data?.summary.countDifferences ??
+                    s.countDifferences
+                  }
+                />
+              )}
+            </div>
           </SectionCard>
 
           <SectionCard title={t('stock.removedHeading')}>
@@ -393,6 +510,72 @@ export function StockReportSection({
           </SectionCard>
         </div>
       </div>
+
+      <SectionCard title={t('stock.giftsHeading')}>
+        <div className="flex flex-col gap-3">
+          <div className="max-w-xs">
+            <Field
+              label={t('stock.giftsMonth')}
+              type="text"
+              maxLength={7}
+              value={giftsMonth}
+              onChange={setGiftsMonth}
+            />
+          </div>
+          {!giftsRows || giftsRows.length === 0 ? (
+            <HelpText>{t('stock.giftsEmpty')}</HelpText>
+          ) : (
+            <DataTable
+              mobileCards
+              rows={giftsRows}
+              columns={[
+                {
+                  key: 'department',
+                  header: t('stock.giftsColDept'),
+                  render: (r) => r.department,
+                },
+                {
+                  key: 'product',
+                  header: t('stock.giftsColProduct'),
+                  render: (r) => (
+                    <BodyText weight="semibold">{r.productName}</BodyText>
+                  ),
+                },
+                {
+                  key: 'qty',
+                  header: t('stock.giftsColQty'),
+                  align: 'right',
+                  render: (r) => (
+                    <div className="flex items-center justify-end gap-2">
+                      <BodyText numeric>
+                        {formatInteger(r.quantity, lang)}
+                      </BodyText>
+                      {r.muchMore ? (
+                        <Status tone="warn" label={t('stock.giftsMuchMore')} />
+                      ) : null}
+                    </div>
+                  ),
+                },
+                {
+                  key: 'prev',
+                  header: t('stock.giftsColPrev'),
+                  align: 'right',
+                  render: (r) => (
+                    <BodyText numeric>
+                      {formatInteger(r.prevQuantity, lang)}
+                    </BodyText>
+                  ),
+                },
+                {
+                  key: 'person',
+                  header: t('stock.giftsColPerson'),
+                  render: (r) => r.people.join(', ') || '—',
+                },
+              ]}
+            />
+          )}
+        </div>
+      </SectionCard>
     </div>
   )
 }

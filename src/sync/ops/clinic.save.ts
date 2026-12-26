@@ -23,6 +23,9 @@ export const clinicSavePayloadSchema = z.strictObject({
   room_charge_rule: z.enum(['per_night', 'per_day']),
   expiry_warning_days: z.number().int().min(1).max(3650),
   cash_handover_enabled: z.boolean().optional(),
+  cash_handover_receiver: z
+    .enum(['accountant', 'treasurer', 'both'])
+    .optional(),
 })
 
 export type ClinicSavePayload = z.infer<typeof clinicSavePayloadSchema>

@@ -50,6 +50,8 @@ export interface ReceiptPaperProps {
     received: number
     refunds: number
     expected: number
+    paymentCount?: number
+    refundCount?: number
   }>
   correctionsRows?: ReadonlyArray<{
     methodLabel: string
@@ -60,6 +62,7 @@ export interface ReceiptPaperProps {
   difference?: number
   note?: string | null
   computerLabel?: string
+  periodLabel?: string
   showHandoverLines?: boolean
   receivedByName?: string | null
   receivedAtLabel?: string | null
@@ -97,6 +100,7 @@ export function ReceiptPaper({
   difference,
   note,
   computerLabel,
+  periodLabel,
   showHandoverLines,
   receivedByName,
   receivedAtLabel,
@@ -153,6 +157,12 @@ export function ReceiptPaper({
               <span>{t('paper.closed')}</span>
               <span>{dateLabel}</span>
             </div>
+            {periodLabel ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.period')}</span>
+                <span>{periodLabel}</span>
+              </div>
+            ) : null}
           </>
         ) : isShortCopy ? (
           <>
@@ -358,7 +368,13 @@ export function ReceiptPaper({
             <tbody>
               {closingRows.map((row) => (
                 <tr key={row.methodLabel}>
-                  <td>{row.methodLabel}</td>
+                  <td>
+                    {row.methodLabel}
+                    {typeof row.paymentCount === 'number' ||
+                    typeof row.refundCount === 'number'
+                      ? ` (${row.paymentCount ?? 0}/${row.refundCount ?? 0})`
+                      : ''}
+                  </td>
                   <td className="paper-num">{fmt(row.received)}</td>
                   <td className="paper-num">{fmt(row.refunds)}</td>
                   <td className="paper-num">{fmt(row.expected)}</td>

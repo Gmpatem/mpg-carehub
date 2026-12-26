@@ -49,6 +49,12 @@ describe('permissions rules', () => {
     expect(roleAllowsAction(['accountant'], 'cash.close')).toBe(false)
     expect(roleAllowsAction(['accountant'], 'service.save')).toBe(false)
 
+    expect(roleAllowsAction(['treasurer'], 'ops.read')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'reports.view')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'cash.receive')).toBe(true)
+    expect(roleAllowsAction(['treasurer'], 'cash.close')).toBe(false)
+    expect(roleAllowsAction(['treasurer'], 'service.save')).toBe(false)
+
     expect(roleAllowsAction(['viewer'], 'ops.read')).toBe(true)
     expect(roleAllowsAction(['viewer'], 'reports.view')).toBe(true)
     expect(roleAllowsAction(['viewer'], 'cash.receive')).toBe(false)

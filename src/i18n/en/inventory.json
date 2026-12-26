@@ -42,7 +42,8 @@
   "emptyBody": "Receive stock or ask an Admin to add products in Settings.",
   "units": {
     "box": "box",
-    "boxes": "boxes"
+    "boxes": "boxes",
+    "pieces": "pieces"
   },
   "product": {
     "batchesHeading": "Batches",
@@ -65,6 +66,15 @@
     "cost": "Cost",
     "costPerUnit": "{{amount}} for {{unit}}",
     "showMoreMovements": "Show more",
+    "colDate": "Date",
+    "colWhat": "What",
+    "colWho": "Who",
+    "colLeftAfter": "Left after",
+    "filterKind": "Kind",
+    "filterPerson": "Person",
+    "filterAll": "All",
+    "typedOn": "Typed on {{date}}",
+    "exportExcel": "Export to Excel",
     "moveKinds": {
       "delivery": "Delivery",
       "transfer": "Transfer",
@@ -100,6 +110,7 @@
     "errorQty": "Enter a whole quantity greater than 0.",
     "confirm": "Remove from stock",
     "doneToast": "Removed from stock: {{qty}} {{name}}.",
+    "keepBoxesNotice": "Keep the boxes until someone has checked them.",
     "countLowerBody": "The count may be wrong. Continue only if the quantity you typed is right."
   },
   "receive": {
@@ -157,6 +168,8 @@
       "to_store": "Back to main store"
     },
     "deptHint": "For supplies the staff use up. Drugs for a patient come from the pharmacy.",
+    "takenByLabel": "Who takes it?",
+    "takenByRequired": "Enter who takes these items.",
     "chooseFirst": "Choose where it goes.",
     "addProductLabel": "Add a product",
     "addProductPlaceholder": "Type a name or scan a box",
@@ -339,5 +352,39 @@
     "errorPackSize": "Enter at least 2 pieces in a pack.",
     "priceNeeded": "Price needed",
     "addedToast": "{{name}} added."
+  },
+  "camera": {
+    "button": "Scan with camera",
+    "title": "Camera scanner",
+    "changeCamera": "Change camera",
+    "lightOn": "Light on",
+    "lightOff": "Light off",
+    "nextBox": "Next box",
+    "done": "Done",
+    "close": "Close",
+    "loadingReader": "Loading barcode reader...",
+    "hintPointAtBox": "Point the camera at the barcode on the box.",
+    "errorBlocked": "The camera is blocked. Allow it in the settings of the browser, or search by name.",
+    "errorNoCamera": "No camera found on this device. Search by name.",
+    "errorInsecure": "The camera needs a secure (https) address. Search by name.",
+    "errorGeneric": "Could not start the camera. Search by name.",
+    "expiredRefused": "This box is expired. Do not receive or send it.",
+    "earlierExpiryWarn": "{{batch}} expires earlier. Send that one first.",
+    "scanNotFound": "Unknown barcode: {{code}}."
+  },
+  "blindCount": {
+    "compare": "Compare",
+    "thisWeekTitle": "Count this week",
+    "right": "Right",
+    "recountPrompt": "Count it again, then choose a reason.",
+    "chooseReason": "Choose reason",
+    "reasonRequired": "Choose a reason for every row that differs.",
+    "selfCounted": "Counted by the person who keeps this stock",
+    "reasons": {
+      "found_after_recount": "Found after counting again",
+      "given_without_record": "Given without a record",
+      "broken_or_expired": "Broken or expired",
+      "not_known": "Not known"
+    }
   }
 }

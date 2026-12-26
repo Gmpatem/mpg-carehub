@@ -469,3 +469,106 @@ export function computeStockValue(
   }
   return { totalValue: Math.round(numerator), unknownCostCount }
 }
+
+export interface CountThisWeekCandidate {
+  productId: string
+  /** ISO date/timestamp of last count for this location, or null if never counted. */
+  lastCountedAt: string | null
+  /** Total estimated value moved in the last 30 days at this location. */
+  valueMoved30d: number
+  /** Whether a count difference occurred in the last 90 days at this location. */
+  hadDiff90d: boolean
+}
+
+/**
+ * Picks up to 10 products to count this week at one location:
+ * - Excludes products counted within the last 7 days.
+ * - First 6: highest value moved in the last 30 days (with any 90-day count difference prioritized).
+ * - Next 4: not counted for the longest time (never-counted first).
+ */
+export function pickProductsToCountThisWeek(
+  candidates: readonly CountThisWeekCandidate[],
+  nowMs: number,
+): string[] {
+  const sevenDaysMs = 7 * 24 * 60 * 60 * 1000
+  const eligible = candidates.filter((c) => {
+    if (!c.lastCountedAt) return true
+    const ts = new Date(c.lastCountedAt).getTime()
+    return !Number.isFinite(ts) || nowMs - ts >= sevenDaysMs
+  })
+
+  if (eligible.length === 0) return []
+
+  const priorityPool = [...eligible].sort((a, b) => {
+    if (a.hadDiff90d !== b.hadDiff90d) return a.hadDiff90d ? -1 : 1
+    if (b.valueMoved30d !== a.valueMoved30d) {
+      return b.valueMoved30d - a.valueMoved30d
+    }
+    const ta = a.lastCountedAt ? new Date(a.lastCountedAt).getTime() : -Infinity
+    const tb = b.lastCountedAt ? new Date(b.lastCountedAt).getTime() : -Infinity
+    if (ta !== tb) return ta - tb
+    return a.productId.localeCompare(b.productId)
+  })
+
+  const chosen: string[] = []
+  const chosenSet = new Set<string>()
+  for (const c of priorityPool) {
+    if (chosen.length >= 6) break
+    if (c.hadDiff90d || c.valueMoved30d > 0) {
+      chosen.push(c.productId)
+      chosenSet.add(c.productId)
+    }
+  }
+
+  const oldestPool = eligible
+    .filter((c) => !chosenSet.has(c.productId))
+    .sort((a, b) => {
+      const ta = a.lastCountedAt
+        ? new Date(a.lastCountedAt).getTime()
+        : -Infinity
+      const tb = b.lastCountedAt
+        ? new Date(b.lastCountedAt).getTime()
+        : -Infinity
+      if (ta !== tb) return ta - tb
+      return a.productId.localeCompare(b.productId)
+    })
+
+  for (const c of oldestPool) {
+    if (chosen.length >= 10) break
+    chosen.push(c.productId)
+    chosenSet.add(c.productId)
+  }
+
+  return chosen
+}
+
+export interface ResolvedUnitPrice {
+  price: number | null
+  fromPiece: boolean
+}
+
+/**
+ * Returns a unit's selling price. When a pack/box has no price of its own,
+ * falls back to the smallest unit's price multiplied by unit size (marked fromPiece).
+ */
+export function resolveUnitSellingPrice(
+  units: readonly { id: string; size: number; selling_price: number | null }[],
+  unitId: string,
+): ResolvedUnitPrice {
+  const chosen = units.find((u) => u.id === unitId)
+  if (!chosen) return { price: null, fromPiece: false }
+  if (chosen.selling_price !== null && chosen.selling_price !== undefined) {
+    return { price: chosen.selling_price, fromPiece: false }
+  }
+  if (chosen.size > 1) {
+    const piece = units.find((u) => u.size === 1)
+    if (
+      piece &&
+      piece.selling_price !== null &&
+      piece.selling_price !== undefined
+    ) {
+      return { price: piece.selling_price * chosen.size, fromPiece: true }
+    }
+  }
+  return { price: null, fromPiece: false }
+}

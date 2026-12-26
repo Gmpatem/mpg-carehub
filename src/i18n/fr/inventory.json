@@ -42,7 +42,8 @@
   "emptyBody": "Recevez du stock ou demandez à un administrateur d'ajouter des produits.",
   "units": {
     "box": "boîte",
-    "boxes": "boîtes"
+    "boxes": "boîtes",
+    "pieces": "unités"
   },
   "product": {
     "batchesHeading": "Lots",
@@ -65,6 +66,15 @@
     "cost": "Coût",
     "costPerUnit": "{{amount}} pour {{unit}}",
     "showMoreMovements": "Afficher plus",
+    "colDate": "Date",
+    "colWhat": "Quoi",
+    "colWho": "Qui",
+    "colLeftAfter": "Reste après",
+    "filterKind": "Type",
+    "filterPerson": "Personne",
+    "filterAll": "Tous",
+    "typedOn": "Saisi le {{date}}",
+    "exportExcel": "Exporter vers Excel",
     "moveKinds": {
       "delivery": "Livraison",
       "transfer": "Transfert",
@@ -100,6 +110,7 @@
     "errorQty": "Saisissez une quantité entière supérieure à 0.",
     "confirm": "Retirer du stock",
     "doneToast": "Retiré du stock : {{qty}} {{name}}.",
+    "keepBoxesNotice": "Gardez les boîtes jusqu'à ce qu'elles soient contrôlées.",
     "countLowerBody": "Le stock affiché est peut-être faux. Continuez seulement si la quantité saisie est juste."
   },
   "receive": {
@@ -157,6 +168,8 @@
       "to_store": "Retour au magasin"
     },
     "deptHint": "Pour le matériel utilisé par le personnel. Les médicaments d'un patient viennent de la pharmacie.",
+    "takenByLabel": "Qui le prend ?",
+    "takenByRequired": "Saisissez le nom de la personne qui prend le stock.",
     "chooseFirst": "Choisissez pour qui.",
     "addProductLabel": "Ajouter un produit",
     "addProductPlaceholder": "Tapez un nom ou scannez une boîte",
@@ -339,5 +352,39 @@
     "errorPackSize": "Saisissez au moins 2 pièces par paquet.",
     "priceNeeded": "Prix manquant",
     "addedToast": "{{name}} ajouté."
+  },
+  "camera": {
+    "button": "Scanner avec la caméra",
+    "title": "Scanner caméra",
+    "changeCamera": "Changer de caméra",
+    "lightOn": "Allumer la lumière",
+    "lightOff": "Éteindre la lumière",
+    "nextBox": "Boîte suivante",
+    "done": "Terminé",
+    "close": "Fermer",
+    "loadingReader": "Chargement du lecteur...",
+    "hintPointAtBox": "Pointez la caméra vers le code-barres de la boîte.",
+    "errorBlocked": "La caméra est bloquée. Autorisez-la dans les paramètres du navigateur, ou cherchez par nom.",
+    "errorNoCamera": "Aucune caméra trouvée sur cet appareil. Cherchez par nom.",
+    "errorInsecure": "La caméra demande une adresse sécurisée (https). Cherchez par nom.",
+    "errorGeneric": "Impossible de démarrer la caméra. Cherchez par nom.",
+    "expiredRefused": "Cette boîte est périmée. Ne la réceptionnez pas et ne l'envoyez pas.",
+    "earlierExpiryWarn": "{{batch}} expire plus tôt. Envoyez celui-là en premier.",
+    "scanNotFound": "Code-barres inconnu : {{code}}."
+  },
+  "blindCount": {
+    "compare": "Comparer",
+    "thisWeekTitle": "À compter cette semaine",
+    "right": "Exact",
+    "recountPrompt": "Recomptez, puis choisissez un motif.",
+    "chooseReason": "Choisir un motif",
+    "reasonRequired": "Choisissez un motif pour chaque ligne qui diffère.",
+    "selfCounted": "Compté par la personne qui garde ce stock",
+    "reasons": {
+      "found_after_recount": "Trouvé après recomptage",
+      "given_without_record": "Délivré sans saisie",
+      "broken_or_expired": "Cassé ou périmé",
+      "not_known": "Inconnu"
+    }
   }
 }

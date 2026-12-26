@@ -86,3 +86,70 @@ export function useHospitalRecord(
     return await getHospitalRecord(normalized)
   }, [normalized, valid, remoteTick])
 }
+
+export function useActiveReceiverRoles(
+  code: string,
+  clinicId: string,
+): { hasAccountant: boolean; hasTreasurer: boolean } | undefined {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+  return useLiveQuery(async () => {
+    if (!valid) return undefined
+    const db = getHospitalDb(normalized)
+    const staff = await db.staff.where('clinic_id').equals(clinicId).toArray()
+    let hasAccountant = false
+    let hasTreasurer = false
+    for (const s of staff) {
+      if (!s.active) continue
+      if (s.roles.includes('accountant')) hasAccountant = true
+      if (s.roles.includes('treasurer')) hasTreasurer = true
+    }
+    return { hasAccountant, hasTreasurer }
+  }, [normalized, valid, clinicId])
+}
+
+export function useWaitingCashBadgeCount(
+  code: string,
+  clinic: ClinicRecord | null | undefined,
+  enabled: boolean,
+): number {
+  const normalized = normalizeHospitalCode(code)
+  const clinicId = clinic?.id ?? ''
+  const valid =
+    enabled &&
+    isValidHospitalCode(normalized) &&
+    Boolean(clinicId) &&
+    Boolean(clinic) &&
+    clinic?.cash_handover_enabled !== false
+  const count = useLiveQuery(async () => {
+    if (!valid || !clinic) return 0
+    const db = getHospitalDb(normalized)
+    const [closings, handovers] = await Promise.all([
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const withHandover = new Set(handovers.map((h) => h.closing_id))
+    let waiting = 0
+    for (const c of closings) {
+      if (withHandover.has(c.id)) continue
+      if ((c.expected_by_method?.cash ?? 0) === 0 && c.counted_cash === 0) {
+        continue
+      }
+      if (
+        clinic.cash_handover_from &&
+        c.closed_at < clinic.cash_handover_from
+      ) {
+        continue
+      }
+      waiting += 1
+    }
+    return waiting
+  }, [
+    normalized,
+    valid,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+  ])
+  return count ?? 0
+}

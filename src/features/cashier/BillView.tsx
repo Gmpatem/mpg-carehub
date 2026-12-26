@@ -91,7 +91,7 @@ import {
 import { computePaymentRefundEligibility } from '@/rules/cashier'
 import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
-import { computeLeftToDispense } from '@/rules/stock'
+import { computeLeftToDispense, resolveUnitSellingPrice } from '@/rules/stock'
 import { changeBedOp, undoDischargeOp } from '@/sync/admissionApply'
 import {
   addBillItemsOp,
@@ -102,6 +102,8 @@ import {
   saveDraftAndRecordPaymentOp,
   setBillItemPriceOp,
 } from '@/sync/cashierOps'
+import { startMobileMoneyRequest } from '@/sync/mobileMoney'
+import { useSyncSnapshot } from '@/sync/receiver'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { getHospitalSyncEngine } from '@/sync/receiver'
 import { recordBillTakeOffReturnOp } from '@/sync/stockApply'
@@ -185,6 +187,7 @@ export function BillView() {
   const outletCtx = useOutletContext<BillOutletContext | undefined>()
 
   const clinic = useHospitalRecord(normalizedCode)
+  const syncSnap = useSyncSnapshot(normalizedCode)
   const clinicId = clinic?.id ?? ''
   const currency = clinic?.currency ?? 'XAF'
   const timeZone = clinic?.time_zone ?? null
@@ -994,7 +997,10 @@ export function BillView() {
                               unit_id: unit.id,
                               unit_name: unit.name,
                               unit_size: unit.size,
-                              unit_price: unit.selling_price,
+                              unit_price: resolveUnitSellingPrice(
+                                it.units ?? [],
+                                unit.id,
+                              ).price,
                             }
                           : it,
                       )
@@ -1904,10 +1910,44 @@ export function BillView() {
           currency={currency}
           timeZone={timeZone}
           clinicMethods={clinicMethods}
+          requestMethods={clinic?.payment_request_methods ?? []}
+          isOnline={syncSnap.online}
+          isSample={Boolean(clinic?.is_sample)}
+          patientPhone={detail?.patient?.phone ?? null}
           amountDue={liveBalance}
           isWalkIn={isWalkIn}
           isEmergency={isEmergency}
           isAdmitted={isAdmitted}
+          onSendMobileRequest={async ({
+            method,
+            amount,
+            phone,
+            confirmReplace,
+          }) => {
+            const devId = outletCtx?.activeDeviceId ?? ''
+            if (!devId) return { ok: false, error: 'missing_device' }
+            const res = await startMobileMoneyRequest({
+              id: crypto.randomUUID(),
+              hospitalCode: normalizedCode,
+              staffId,
+              deviceId: devId,
+              visitId,
+              method,
+              amount,
+              phone,
+              confirmReplace,
+            })
+            if (res.ok) {
+              setTakePayOpen(false)
+              appFeedback.showToast({
+                message: t('cashier:bill.mobileMoney.waitingTitle', {
+                  amount: formatMoney(amount, currency, lang, true),
+                }),
+              })
+              return { ok: true }
+            }
+            return { ok: false, error: res.error }
+          }}
           onSavePayment={async ({ amount, method, reference, takenAtIso }) => {
             await flushAndCancelPendingDraftWrites()
             const payloadItems = toSerializedDraftItems()
@@ -1950,6 +1990,14 @@ export function BillView() {
             isCopy: true,
           })
         }}
+        onTakeRest={
+          liveBalance > 0
+            ? () => {
+                setSavedPayment(null)
+                setTakePayOpen(true)
+              }
+            : undefined
+        }
         onDispenseNow={
           canDispense && (detail?.totals?.drugs_to_give ?? 0) > 0
             ? () => {

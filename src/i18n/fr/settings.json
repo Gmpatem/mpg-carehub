@@ -47,6 +47,11 @@
     "cashHandoverHelp": "Le comptable ou trésorier confirme les espèces après chaque clôture.",
     "cashHandoverOn": "Activée",
     "cashHandoverOff": "Désactivée",
+    "cashHandoverReceiverLabel": "Qui reçoit les espèces et les rapports ?",
+    "receiverAccountant": "Comptable",
+    "receiverTreasurer": "Trésorier",
+    "receiverBoth": "Les deux",
+    "receiverMissingWarn": "Aucune personne active n'a ce rôle. Un administrateur peut confirmer les espèces.",
     "setByMpgHeading": "Réglé par MPG",
     "setByMpgHelp": "Demandez à MPG pour modifier ces réglages.",
     "currencyLabel": "Devise",
@@ -99,11 +104,13 @@
     "usernameTakenGeneric": "Ce nom d'utilisateur est déjà pris.",
     "rolesLabel": "Rôles",
     "chooseRoleError": "Choisissez au moins un rôle.",
+    "dualStockRoleNotice": "Cette personne peut réceptionner, délivrer et compter seule. Laissez une autre personne faire les comptages.",
     "roleNames": {
       "cashier": "Caissier",
       "pharmacist": "Pharmacien",
       "storekeeper": "Magasinier",
       "accountant": "Comptable",
+      "treasurer": "Trésorier",
       "viewer": "Observateur",
       "admin": "Administrateur"
     },
@@ -112,6 +119,7 @@
       "pharmacist": "Pharmacien : délivre les médicaments.",
       "storekeeper": "Magasinier : reçoit, envoie et compte le stock.",
       "accountant": "Comptable : voit les rapports et confirme les espèces reçues.",
+      "treasurer": "Trésorier : voit les rapports et confirme les espèces reçues.",
       "viewer": "Observateur : voit les rapports.",
       "admin": "Administrateur : rapports et paramètres."
     },

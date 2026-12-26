@@ -45,7 +45,12 @@ import {
 } from '@/config/hospital'
 import { countUnsentOpsForStaff, useAuthOverview } from '@/db/authStore'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
-import { resolveHospitalSettings, useHospitalRecord } from '@/db/hospital'
+import {
+  resolveHospitalSettings,
+  useHospitalRecord,
+  useWaitingCashBadgeCount,
+} from '@/db/hospital'
+import { canReceiveCashForClinic } from '@/rules/permissions'
 import { requestPersistentStorage } from '@/db/persistence'
 import type { ComputerConfig, LocalStaffAuthRecord } from '@/db/types'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
@@ -162,6 +167,15 @@ export function AppShell({
 
   const [unlockedStaff, setUnlockedStaff] =
     useState<LocalStaffAuthRecord | null>(() => initialUnlockedStaff ?? null)
+  const waitingCashBadge = useWaitingCashBadgeCount(
+    normalizedCode,
+    clinicRecord,
+    Boolean(unlockedStaff) &&
+      canReceiveCashForClinic(
+        unlockedStaff?.roles ?? [],
+        clinicRecord?.cash_handover_receiver ?? 'both',
+      ),
+  )
   const [setupOpen, setSetupOpen] = useState(false)
   const [savedComputerConfig, setSavedComputerConfig] = useState<{
     code: string
@@ -590,7 +604,13 @@ export function AppShell({
       timerId = window.setTimeout(lockNow, INACTIVITY_LOCK_MS)
     }
 
-    const events = ['pointerdown', 'keydown', 'input', 'scroll'] as const
+    const events = [
+      'pointerdown',
+      'keydown',
+      'input',
+      'scroll',
+      'mpg-activity',
+    ] as const
     for (const ev of events) {
       window.addEventListener(ev, resetTimer, { passive: true })
     }
@@ -774,14 +794,15 @@ export function AppShell({
       ? location.pathname.slice(prefix.length).replace(/^\/+/, '')
       : ''
     const hasValidCurrentRoute = Boolean(
-      currentSubPath && isSubPathAllowedForMenu(currentSubPath, allowedMenu),
+      currentSubPath &&
+      isSubPathAllowedForMenu(currentSubPath, allowedMenu, person.roles),
     )
 
     let targetPath: string
     if (
       draftPath &&
       !hasValidCurrentRoute &&
-      isSubPathAllowedForMenu(draftPath, allowedMenu)
+      isSubPathAllowedForMenu(draftPath, allowedMenu, person.roles)
     ) {
       targetPath = draftPath
     } else if (hasValidCurrentRoute) {
@@ -1116,10 +1137,12 @@ export function AppShell({
             onSaveComputer={async ({
               label,
               department,
+              deviceKind,
               existingConfig,
             }: {
               label: string
               department: ComputerDepartment
+              deviceKind?: 'computer' | 'store_phone'
               existingConfig?: ComputerConfig | null
             }) =>
               registerComputerAndReserveNumbers({
@@ -1128,6 +1151,7 @@ export function AppShell({
                 clinicId: resolvedHospital?.id ?? '',
                 label,
                 department,
+                deviceKind,
                 existingDeviceId: existingConfig?.device_id,
                 existingDeviceNumber: existingConfig?.device_number,
               })
@@ -1163,11 +1187,15 @@ export function AppShell({
     }
   }
 
-  const enabledModules = getEnabledMenuItems(
+  const isStorePhone = activeComputer?.device_kind === 'store_phone'
+  const rawEnabledModules = getEnabledMenuItems(
     effectiveModules,
     unlockedStaff.roles,
     Boolean(clinicRecord?.is_sample),
   )
+  const enabledModules = isStorePhone
+    ? rawEnabledModules.filter((m) => m.module === 'inventory')
+    : rawEnabledModules
   const deviceLabel = activeComputer?.label ?? t('shell.computerNameSample')
   const deviceId = activeComputer?.device_id ?? ''
   const clinicId = resolvedHospital?.id ?? ''
@@ -1217,6 +1245,13 @@ export function AppShell({
       ? t('shell.statusOfflineWaiting', { count: syncSnap.waitingCount })
       : undefined
 
+  const activeStaffRoles = unlockedStaff?.roles ?? []
+  const _hasReceiverRole = canReceiveCashForClinic(
+    activeStaffRoles,
+    clinicRecord?.cash_handover_receiver ?? 'both',
+  )
+  void _hasReceiverRole
+
   const renderNavLinks = (compact: boolean) => (
     <nav
       aria-label={t('menu.navigationLabel')}
@@ -1263,7 +1298,24 @@ export function AppShell({
             }
           >
             <Icon className="size-5 shrink-0" />
-            <span>{t(mod.labelKey)}</span>
+            <span>
+              {mod.id === 'close-day' &&
+              activeStaffRoles.includes('pharmacist') &&
+              !activeStaffRoles.includes('cashier')
+                ? t('common:menu.endShift')
+                : t(mod.labelKey)}
+            </span>
+            {mod.id === 'reports' && waitingCashBadge > 0 ? (
+              <span
+                aria-label={String(waitingCashBadge)}
+                className={cn(
+                  'rounded-full bg-warn-bg px-1.5 py-0.5 text-xs font-bold text-warn-text tabular-nums',
+                  !compact && 'ml-auto',
+                )}
+              >
+                {waitingCashBadge}
+              </span>
+            ) : null}
           </NavLink>
         )
       })}
@@ -1466,7 +1518,10 @@ export function AppShell({
                 />
               ) : null}
 
-              {restoringRoute ? null : (
+              {restoringRoute ? null : isStorePhone &&
+                enabledModules.length === 0 ? (
+                <Notice tone="info" title={t('auth:storePhoneWrongRole')} />
+              ) : (
                 <PanelErrorBoundary
                   resetKey={location.pathname}
                   title={t('shell.panelErrorTitle')}

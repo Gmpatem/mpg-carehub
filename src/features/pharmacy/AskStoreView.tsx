@@ -329,7 +329,7 @@ export function AskStoreView() {
             body={t('pharmacy:askStore.subtitle')}
           />
         ) : (
-          <DataTable columns={columns} rows={items} pageSize={50} />
+          <DataTable mobileCards columns={columns} rows={items} pageSize={50} />
         )}
       </SectionCard>
     </WorkPage>

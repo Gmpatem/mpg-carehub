@@ -32,6 +32,7 @@
     "@fontsource-variable/public-sans": "^5.3.1",
     "@hookform/resolvers": "^7.0.26",
     "@supabase/supabase-js": "^2.121.0",
+    "barcode-detector": "3.2.6",
     "class-variance-authority": "^0.7.1",
     "cn": "^0.5.2",
     "dexie": "^4.4.7",

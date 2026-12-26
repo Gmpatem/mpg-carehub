@@ -12,10 +12,14 @@ export const SYNCED_TABLES = [
   'bill_items',
   'cash_closings',
   'cash_handovers',
+  'pharmacy_shifts',
   'payments',
+  'payment_requests',
   'batches',
   'stock_documents',
   'stock_requests',
+  'stock_count_lines',
+  'stock_checks',
   'dispenses',
   'stock_movements',
   'stock_levels',
@@ -45,9 +49,11 @@ export interface ClinicRecord {
   currency: string
   time_zone: string
   payment_methods: string[]
+  payment_request_methods?: string[]
   modules: string[]
   cash_handover_enabled?: boolean
   cash_handover_from?: string
+  cash_handover_receiver?: 'accountant' | 'treasurer' | 'both'
   payment_status: string
   data_version: number
   last_seq: number
@@ -81,6 +87,7 @@ export interface DeviceRecord {
   device_number: number
   label: string
   department: 'cashier' | 'pharmacy' | 'store' | 'office'
+  device_kind?: 'computer' | 'store_phone'
   last_seen: string
   created_by: string | null
   created_at: string
@@ -235,6 +242,7 @@ export interface CashHandoverRecord {
   amount_received: number
   difference: number
   reason: string | null
+  remark?: string | null
   received_by: string
   received_at: string
   corrects_handover_id: string | null
@@ -243,9 +251,81 @@ export interface CashHandoverRecord {
   seq: number
 }
 
+export interface PaymentRequestRecord {
+  id: string
+  clinic_id: string
+  visit_id: string
+  method: string
+  amount: number
+  phone_masked: string
+  state: 'waiting' | 'paid' | 'refused' | 'no_answer' | 'not_possible'
+  reason: string | null
+  asked_by: string
+  device_id: string
+  asked_at: string
+  answered_at: string | null
+  last_checked_at: string | null
+  provider: string
+  provider_ref: string | null
+  payment_id: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface PharmacyShiftRecord {
+  id: string
+  clinic_id: string
+  pharmacist_id: string
+  device_id: string
+  period_from: string | null
+  closed_at: string
+  note: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
 export interface StockRequestLine {
   product_id: string
   quantity: number
+}
+
+export interface StockCountLineRecord {
+  id: string
+  clinic_id: string
+  document_id: string
+  product_id: string
+  batch_id: string
+  location: 'store' | 'pharmacy'
+  expected_quantity: number
+  first_counted_quantity: number
+  counted_quantity: number
+  reason:
+    | 'found_after_recount'
+    | 'given_without_record'
+    | 'broken_or_expired'
+    | 'not_known'
+    | null
+  self_counted: boolean
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface StockCheckRecord {
+  id: string
+  clinic_id: string
+  target_kind:
+    'delivery' | 'fix_delivery' | 'transfer' | 'count' | 'remove' | 'return'
+  target_id: string
+  verdict: 'ok' | 'problem'
+  remark: string | null
+  checked_by: string
+  checked_at: string
+  created_by: string
+  created_at: string
+  seq: number
 }
 
 export interface StockRequestRecord {
@@ -275,6 +355,9 @@ export interface PaymentRecord {
   amount: number
   reference: string | null
   corrects_payment_id: string | null
+  payment_request_id?: string | null
+  provider?: string | null
+  provider_ref?: string | null
   reason: string | null
   taken_at: string
   device_id: string
@@ -315,6 +398,12 @@ export interface StockDocumentRecord {
   supplier_invoice: string | null
   location: string | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
+  taken_by?: string | null
+  self_counted?: boolean
+  transfer_confirmed_by?: string | null
+  transfer_confirmed_at?: string | null
+  transfer_confirmed_note?: string | null
+  transfer_confirm_diff?: number | null
   reason?:
     'expired' | 'damaged' | 'lost' | 'sent_back_to_supplier' | 'other' | null
   fixes_document_id?: string | null
@@ -361,6 +450,12 @@ export interface StockMovementRecord {
   cost_unit_name?: string | null
   cost_unit_size?: number | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
+  taken_by?: string | null
+  self_counted?: boolean
+  transfer_confirmed_by?: string | null
+  transfer_confirmed_at?: string | null
+  transfer_confirmed_note?: string | null
+  transfer_confirm_diff?: number | null
   reason?:
     'expired' | 'damaged' | 'lost' | 'sent_back_to_supplier' | 'other' | null
   note?: string | null
@@ -391,6 +486,7 @@ export interface IssueRecord {
     | 'payment_changed_twice'
     | 'clock_wrong'
     | 'cash_confirmed_twice'
+    | 'transfer_confirmed_twice'
   record_id: string
   details: Record<string, unknown>
   resolved_at: string | null
@@ -462,6 +558,7 @@ export interface ComputerConfig {
   device_number: number
   label: string
   department: 'cashier' | 'pharmacy' | 'store' | 'office'
+  device_kind?: 'computer' | 'store_phone'
   clinic_id: string
   sound_enabled: boolean
 }

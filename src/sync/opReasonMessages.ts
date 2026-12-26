@@ -274,6 +274,23 @@ const MESSAGES: Record<
     en: () => 'Another person must confirm your own cash closing.',
     fr: () => 'Une autre personne doit confirmer votre propre clôture.',
   },
+  own_transfer_forbidden: {
+    en: () => 'Another person must confirm what you sent out.',
+    fr: () => 'Une autre personne doit confirmer votre propre envoi.',
+  },
+  own_work_forbidden: {
+    en: () => 'Another person must check your own work.',
+    fr: () => 'Une autre personne doit contrôler votre propre travail.',
+  },
+  confirmed_payment_use_refund: {
+    en: () => 'This payment was confirmed by the provider. Use Refund.',
+    fr: () =>
+      'Ce paiement a été confirmé par le fournisseur. Utilisez Rembourser.',
+  },
+  document_not_found: {
+    en: () => 'This stock record has not reached the server yet.',
+    fr: () => "Ce document de stock n'est pas encore arrivé sur le serveur.",
+  },
   reason_required: {
     en: () => 'Please give a short reason before saving.',
     fr: () => "Veuillez indiquer une courte raison avant d'enregistrer.",

@@ -113,12 +113,14 @@ export async function registerComputerAndReserveNumbers(params: {
   clinicId: string
   label: string
   department: ComputerDepartment
+  deviceKind?: 'computer' | 'store_phone'
   existingDeviceId?: string
   existingDeviceNumber?: number
 }): Promise<ComputerConfig> {
   const code = normalizeHospitalCode(params.hospitalCode)
   const db = getHospitalDb(code)
   const client = getStaffSupabaseClient(code, params.staffId)
+  const deviceKind = params.deviceKind ?? 'computer'
 
   const trimmedLabel = params.label.trim()
   let candidateLabel = trimmedLabel
@@ -135,6 +137,7 @@ export async function registerComputerAndReserveNumbers(params: {
         p_department: params.department,
         p_device_id: params.existingDeviceId ?? null,
         p_device_number: params.existingDeviceNumber ?? null,
+        p_device_kind: deviceKind,
       },
     )
 
@@ -198,17 +201,21 @@ async function finishDeviceRegistration(
     clinicId: string
     label: string
     department: ComputerDepartment
+    deviceKind?: 'computer' | 'store_phone'
     existingDeviceId?: string
     existingDeviceNumber?: number
   },
   savedDevice: DeviceRecord,
   client: ReturnType<typeof getStaffSupabaseClient>,
 ): Promise<ComputerConfig> {
+  const resolvedKind: 'computer' | 'store_phone' =
+    savedDevice.device_kind ?? params.deviceKind ?? 'computer'
   const config: ComputerConfig = {
     device_id: savedDevice.id,
     device_number: savedDevice.device_number,
     label: savedDevice.label,
     department: savedDevice.department,
+    device_kind: resolvedKind,
     clinic_id: savedDevice.clinic_id || params.clinicId,
     sound_enabled: true,
   }
@@ -220,7 +227,7 @@ async function finishDeviceRegistration(
     visit: [],
   }
 
-  if (reserved.patient.length === 0) {
+  if (resolvedKind !== 'store_phone' && reserved.patient.length === 0) {
     const { data: pBlock } = await client.rpc('reserve_numbers', {
       p_hospital_code: code,
       p_kind: 'patient',
@@ -239,7 +246,7 @@ async function finishDeviceRegistration(
     }
   }
 
-  if (reserved.visit.length === 0) {
+  if (resolvedKind !== 'store_phone' && reserved.visit.length === 0) {
     const { data: vBlock } = await client.rpc('reserve_numbers', {
       p_hospital_code: code,
       p_kind: 'visit',
@@ -271,5 +278,10 @@ async function finishDeviceRegistration(
   })
 
   notifyDeviceMetaChanged(code)
+  if (resolvedKind === 'store_phone') {
+    void fetch('/wasm/zxing_reader.wasm', { credentials: 'same-origin' }).catch(
+      () => undefined,
+    )
+  }
   return config
 }

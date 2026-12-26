@@ -364,10 +364,10 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
         timeout: 10_000,
       })
 
-      // Go to Close the day -> verify screen shows Received 5,000, Refunds 1,000, Expected 4,000
-      await page.getByRole('link', { name: 'Close the day' }).click()
+      // Go to Close shift -> verify screen shows Received 5,000, Refunds 1,000, Expected 4,000
+      await page.getByRole('link', { name: 'Close shift' }).click()
       await expect(
-        page.getByRole('heading', { name: 'Close the day', level: 1 }),
+        page.getByRole('heading', { name: 'Close shift', level: 1 }),
       ).toBeVisible()
       const cashRow = page.getByRole('row', { name: /Cash/i })
       await expect(cashRow).toContainText('5,000')
@@ -375,8 +375,8 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
       await expect(cashRow).toContainText('4,000')
 
       await page.getByLabel('Cash counted').fill('4000')
-      await page.getByRole('button', { name: 'Close the day' }).click()
-      await expect(page.getByText('The day is closed')).toBeVisible({
+      await page.getByRole('button', { name: 'Close shift' }).click()
+      await expect(page.getByText('Your shift is closed')).toBeVisible({
         timeout: 10_000,
       })
 
@@ -430,13 +430,13 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
       })
       await page.getByRole('button', { name: 'Back to Cashier' }).click()
 
-      await page.getByRole('link', { name: 'Close the day' }).click()
+      await page.getByRole('link', { name: 'Close shift' }).click()
       await expect(page.getByRole('row', { name: /Cash/i })).toContainText(
         '2,500',
       )
       await page.getByLabel('Cash counted').fill('2500')
-      await page.getByRole('button', { name: 'Close the day' }).click()
-      await expect(page.getByText('The day is closed')).toBeVisible({
+      await page.getByRole('button', { name: 'Close shift' }).click()
+      await expect(page.getByText('Your shift is closed')).toBeVisible({
         timeout: 10_000,
       })
 
@@ -550,11 +550,14 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
             item.spec.password,
             item.heading,
           )
-          for (const forbiddenPath of [
+          const forbiddenPaths = [
             `/h/${code}/cashier`,
             `/h/${code}/cashier/bill/${visitId}`,
-            `/h/${code}/close-day`,
-          ]) {
+            ...(item.spec.roles.includes('pharmacist')
+              ? []
+              : [`/h/${code}/close-day`]),
+          ]
+          for (const forbiddenPath of forbiddenPaths) {
             await gotoAndUnlock(page, forbiddenPath, item.spec.full_name)
             await expect(page).toHaveURL(new RegExp(item.allowedUrl), {
               timeout: 10_000,

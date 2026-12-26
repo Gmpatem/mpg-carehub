@@ -38,6 +38,8 @@ export interface DataTableProps<T extends { id: string }> {
   empty?: React.ReactNode
   /** Tighter horizontal cell padding for wide inline-entry tables. */
   compact?: boolean
+  /** Stack each row as a card below 640px (desktop unchanged). */
+  mobileCards?: boolean
   className?: string
 }
 
@@ -46,6 +48,7 @@ interface MemoRowProps<T extends { id: string }> {
   columns: readonly DataTableColumn<T>[]
   highlighted: boolean
   compact?: boolean
+  mobileCards?: boolean
   onRowOpen?: (row: T) => void
 }
 
@@ -54,6 +57,7 @@ function RowInner<T extends { id: string }>({
   columns,
   highlighted,
   compact,
+  mobileCards,
   onRowOpen,
 }: MemoRowProps<T>) {
   return (
@@ -64,6 +68,8 @@ function RowInner<T extends { id: string }>({
       className={cn(
         highlighted && 'animate-glow',
         onRowOpen && 'cursor-pointer hover:bg-page',
+        mobileCards &&
+          'max-sm:flex max-sm:flex-col max-sm:gap-1.5 max-sm:rounded-md max-sm:border max-sm:border-line max-sm:bg-surface max-sm:p-3',
       )}
     >
       {columns.map((col, index) => {
@@ -72,12 +78,21 @@ function RowInner<T extends { id: string }>({
         return (
           <TableCell
             key={col.key}
+            data-mobile-label={
+              mobileCards && !isFirst && col.header ? col.header : undefined
+            }
             className={cn(
               compact && 'px-2',
               isFirst && 'font-semibold',
               col.align === 'right' && 'text-right tabular-nums',
               col.align === 'center' && 'text-center',
               col.hideOnCompact && 'hidden lg:table-cell',
+              mobileCards &&
+                'max-sm:flex max-sm:w-full max-sm:items-center max-sm:justify-between max-sm:gap-3 max-sm:border-0 max-sm:p-0 max-sm:text-left max-sm:whitespace-normal',
+              mobileCards &&
+                !isFirst &&
+                col.header &&
+                'max-sm:before:shrink-0 max-sm:before:text-xs max-sm:before:font-semibold max-sm:before:text-ink-quiet max-sm:before:content-[attr(data-mobile-label)]',
             )}
           >
             {isFirst && onRowOpen ? (
@@ -87,10 +102,17 @@ function RowInner<T extends { id: string }>({
                   event.stopPropagation()
                   onRowOpen(row)
                 }}
-                className="text-left font-semibold underline underline-offset-4 outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+                className={cn(
+                  'text-left font-semibold underline underline-offset-4 outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
+                  mobileCards && 'max-sm:min-h-11',
+                )}
               >
                 {content}
               </button>
+            ) : mobileCards && !isFirst ? (
+              <div className="min-w-0 max-sm:flex max-sm:items-center max-sm:justify-end">
+                {content}
+              </div>
             ) : (
               content
             )}
@@ -120,6 +142,7 @@ const MemoTableRow = memo(RowInner, (prev, next) => {
     prev.columns === next.columns &&
     prev.highlighted === next.highlighted &&
     prev.compact === next.compact &&
+    prev.mobileCards === next.mobileCards &&
     prev.onRowOpen === next.onRowOpen &&
     shallowEqualRow(
       prev.row as Record<string, unknown>,
@@ -138,6 +161,7 @@ function DataTableInner<T extends { id: string }>({
   showMoreLabel,
   empty,
   compact,
+  mobileCards,
   className,
 }: DataTableProps<T>) {
   const [limit, setLimit] = useState(pageSize)
@@ -157,8 +181,8 @@ function DataTableInner<T extends { id: string }>({
         className,
       )}
     >
-      <Table>
-        <TableHeader>
+      <Table className={cn(mobileCards && 'max-sm:block')}>
+        <TableHeader className={cn(mobileCards && 'max-sm:hidden')}>
           <TableRow variant="heading">
             {columns.map((col) => (
               <TableHead
@@ -175,7 +199,12 @@ function DataTableInner<T extends { id: string }>({
             ))}
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody
+          className={cn(
+            mobileCards &&
+              'max-sm:flex max-sm:flex-col max-sm:gap-2 max-sm:p-2',
+          )}
+        >
           {visibleRows.map((row) => (
             <MemoTableRow
               key={row.id}
@@ -183,6 +212,7 @@ function DataTableInner<T extends { id: string }>({
               columns={columns}
               highlighted={highlightedIds?.has(row.id) ?? false}
               compact={compact}
+              mobileCards={mobileCards}
               onRowOpen={onRowOpen}
             />
           ))}

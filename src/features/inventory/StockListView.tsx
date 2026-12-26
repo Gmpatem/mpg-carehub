@@ -18,11 +18,13 @@ import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
 import {
+  findProductUnitByBarcodeForStock,
   useStockList,
   useStockRequests,
   type ProductStockSummaryRow,
 } from '@/db/stock'
 import { formatInteger } from '@/lib/format'
+import { registerScannerClaim } from '@/lib/scanner'
 import {
   formatBoxesAndPieces,
   formatExpiryMonthYear,
@@ -74,6 +76,31 @@ export function StockListView() {
     clinic?.expiry_warning_days ?? 90,
   )
   const openRequests = useStockRequests(normalizedCode, { openOnly: true })
+
+  useEffect(() => {
+    if (!clinic?.id) return
+    return registerScannerClaim({
+      onScan: (event) => {
+        if (!event.ok) return
+        void findProductUnitByBarcodeForStock(normalizedCode, event.code).then(
+          (hit) => {
+            if (!hit) {
+              appFeedback.showScan({
+                kind: 'bad',
+                title: t('inventory:camera.scanNotFound', {
+                  code: event.code,
+                }),
+              })
+              return
+            }
+            void navigate(
+              hospitalPath(normalizedCode, `stock/product/${hit.product.id}`),
+            )
+          },
+        )
+      },
+    })
+  }, [clinic?.id, normalizedCode, navigate, t])
 
   const [filter, setFilter] = useState<StockFilter>('all')
   const [query, setQuery] = useState('')
@@ -446,6 +473,7 @@ export function StockListView() {
           />
         ) : (
           <DataTable
+            mobileCards
             columns={columns}
             rows={filtered}
             pageSize={50}

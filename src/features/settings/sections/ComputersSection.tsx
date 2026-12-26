@@ -285,7 +285,10 @@ export default function ComputersSection({
       {
         key: 'department',
         header: t('settings:computers.colDepartment'),
-        render: (row) => t(`auth:departments.${row.department}`),
+        render: (row) =>
+          row.device_kind === 'store_phone'
+            ? t('auth:departments.store_phone')
+            : t(`auth:departments.${row.department}`),
       },
       {
         key: 'lastSync',

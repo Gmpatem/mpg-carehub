@@ -15,10 +15,13 @@ import { patientUpdatePayloadSchema } from '@/sync/ops/patient.update'
 import { paymentCorrectPayloadSchema } from '@/sync/ops/payment.correct'
 import { paymentRecordPayloadSchema } from '@/sync/ops/payment.record'
 import { paymentRefundPayloadSchema } from '@/sync/ops/payment.refund'
+import { pharmacyCloseShiftPayloadSchema } from '@/sync/ops/pharmacy.close_shift'
 import { productAddPayloadSchema } from '@/sync/ops/product.add'
 import { productSavePayloadSchema } from '@/sync/ops/product.save'
 import { serviceSavePayloadSchema } from '@/sync/ops/service.save'
+import { stockCheckPayloadSchema } from '@/sync/ops/stock.check'
 import { stockCloseRequestPayloadSchema } from '@/sync/ops/stock.close_request'
+import { stockConfirmTransferPayloadSchema } from '@/sync/ops/stock.confirm_transfer'
 import { stockCountPayloadSchema } from '@/sync/ops/stock.count'
 import { stockFixDeliveryPayloadSchema } from '@/sync/ops/stock.fix_delivery'
 import { stockGivePayloadSchema } from '@/sync/ops/stock.give'
@@ -54,16 +57,19 @@ export const OP_PAYLOAD_SCHEMAS = {
   'payment.correct': paymentCorrectPayloadSchema,
   'cash.close': cashClosePayloadSchema,
   'cash.receive': cashReceivePayloadSchema,
+  'pharmacy.close_shift': pharmacyCloseShiftPayloadSchema,
   'dispense.record': dispenseRecordPayloadSchema,
   'dispense.return': dispenseReturnPayloadSchema,
   'stock.receive': stockReceivePayloadSchema,
   'stock.fix_delivery': stockFixDeliveryPayloadSchema,
   'stock.transfer': stockTransferPayloadSchema,
+  'stock.confirm_transfer': stockConfirmTransferPayloadSchema,
   'stock.request': stockRequestPayloadSchema,
   'stock.close_request': stockCloseRequestPayloadSchema,
   'stock.give': stockGivePayloadSchema,
   'stock.remove': stockRemovePayloadSchema,
   'stock.count': stockCountPayloadSchema,
+  'stock.check': stockCheckPayloadSchema,
   'stock.opening': stockOpeningPayloadSchema,
   'service.save': serviceSavePayloadSchema,
   'product.save': productSavePayloadSchema,

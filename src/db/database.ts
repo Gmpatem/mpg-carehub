@@ -7,6 +7,7 @@ import type {
   BillItemRecord,
   CashClosingRecord,
   CashHandoverRecord,
+  PharmacyShiftRecord,
   ClinicRecord,
   DeviceRecord,
   DeviceSettingRecord,
@@ -18,6 +19,7 @@ import type {
   LocalStaffAuthRecord,
   PatientRecord,
   PaymentRecord,
+  PaymentRequestRecord,
   PendingMarkRecord,
   ProductBarcodeRecord,
   ProductRecord,
@@ -26,6 +28,8 @@ import type {
   ServiceRecord,
   StaffRecord,
   StockDocumentRecord,
+  StockCountLineRecord,
+  StockCheckRecord,
   StockLevelRecord,
   StockMovementRecord,
   StockRequestRecord,
@@ -49,10 +53,14 @@ export class CareHubDatabase extends Dexie {
   bill_items!: Table<BillItemRecord, string>
   cash_closings!: Table<CashClosingRecord, string>
   cash_handovers!: Table<CashHandoverRecord, string>
+  pharmacy_shifts!: Table<PharmacyShiftRecord, string>
   payments!: Table<PaymentRecord, string>
+  payment_requests!: Table<PaymentRequestRecord, string>
   batches!: Table<BatchRecord, string>
   stock_documents!: Table<StockDocumentRecord, string>
   stock_requests!: Table<StockRequestRecord, string>
+  stock_count_lines!: Table<StockCountLineRecord, string>
+  stock_checks!: Table<StockCheckRecord, string>
   dispenses!: Table<DispenseRecord, string>
   stock_movements!: Table<StockMovementRecord, string>
   stock_levels!: Table<StockLevelRecord, string>
@@ -238,6 +246,24 @@ export class CareHubDatabase extends Dexie {
     this.version(9).stores({
       stock_requests: '&id, clinic_id, status, asked_at, seq',
       cash_handovers: '&id, clinic_id, closing_id, created_at, seq',
+    })
+
+    // v10 adds pharmacy_shifts (next-build #7)
+    this.version(10).stores({
+      pharmacy_shifts:
+        '&id, clinic_id, pharmacist_id, device_id, closed_at, seq',
+    })
+
+    this.version(11).stores({
+      stock_count_lines:
+        '&id, clinic_id, document_id, product_id, batch_id, location, seq',
+      stock_checks:
+        '&id, clinic_id, target_kind, target_id, checked_by, checked_at, seq',
+    })
+
+    this.version(12).stores({
+      payment_requests:
+        '&id, clinic_id, visit_id, state, asked_by, asked_at, seq',
     })
 
     const notifiedTxs = new WeakSet<Transaction>()

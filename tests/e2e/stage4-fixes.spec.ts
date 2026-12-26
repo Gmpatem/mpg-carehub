@@ -256,8 +256,8 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
 
       // Closing summary paper must NOT contain Visit/Bill or Patient lines, and button must not clip at 1366x768
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
-      await page.getByRole('link', { name: 'Close the day' }).click()
-      const closeBtn = page.getByRole('button', { name: 'Close the day' })
+      await page.getByRole('link', { name: 'Close shift' }).click()
+      const closeBtn = page.getByRole('button', { name: 'Close shift' })
       await expect(closeBtn).toBeVisible()
       const clipCheck = await closeBtn.evaluate((el) => ({
         scrollW: el.scrollWidth,
@@ -267,7 +267,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
 
       await page.getByLabel('Cash counted').fill('1525')
       await closeBtn.click()
-      await expect(page.getByText('The day is closed')).toBeVisible()
+      await expect(page.getByText('Your shift is closed')).toBeVisible()
       await expect
         .poll(() =>
           page.evaluate(
@@ -666,7 +666,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       ).toBeVisible()
 
       // Check Close the day: Cash = received -500? Wait: 500 (from correction) + 0 (from refund) = received 500, refunds 1000, expected -500! MTN MoMo = 5000 / 0 / 5000
-      await w1.getByRole('link', { name: 'Close the day' }).click()
+      await w1.getByRole('link', { name: 'Close shift' }).click()
       const cashRow = w1.getByRole('row', { name: /^Cash/i })
       const momoRow = w1.getByRole('row', { name: /MTN MoMo/i })
       await expect(cashRow).toContainText('500')
@@ -676,8 +676,8 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       await expect(momoRow).toContainText('0')
 
       await w1.getByLabel('Cash counted').fill('0')
-      await w1.getByRole('button', { name: 'Close the day' }).click()
-      await expect(w1.getByText('The day is closed')).toBeVisible()
+      await w1.getByRole('button', { name: 'Close shift' }).click()
+      await expect(w1.getByText('Your shift is closed')).toBeVisible()
 
       await expect
         .poll(

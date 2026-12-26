@@ -60,6 +60,7 @@ import {
   formatExpiryMonthYear,
   mergeProductDraftRow,
   pickScannedProductUnit,
+  resolveUnitSellingPrice,
   selectBatchesForOutflow,
   type BatchStockCandidate,
 } from '@/rules/stock'
@@ -283,7 +284,7 @@ export function NewListView() {
         unit_name: chosen.name,
         unit_size: chosen.size,
         quantity: 1,
-        unit_price: chosen.selling_price,
+        unit_price: resolveUnitSellingPrice(opt.units, chosen.id).price,
         units: opt.units,
         pack_size: opt.packSize,
         pharmacy_qty: opt.pharmacyQty,
@@ -616,7 +617,8 @@ export function NewListView() {
                         unit_id: unit.id,
                         unit_name: unit.name,
                         unit_size: unit.size,
-                        unit_price: unit.selling_price,
+                        unit_price: resolveUnitSellingPrice(r.units, unit.id)
+                          .price,
                       }
                     : r,
                 )

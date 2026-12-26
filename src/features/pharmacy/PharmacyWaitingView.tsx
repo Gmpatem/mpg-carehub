@@ -5,6 +5,8 @@ import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
+import { Field } from '@/components/shared/Field'
+import { InlineTextInput } from '@/components/shared/InlineControls'
 import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Notice } from '@/components/shared/Notice'
@@ -28,8 +30,11 @@ import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
 import { searchPatients } from '@/db/patients'
 import {
+  useLastPharmacyShiftNote,
+  usePendingTransfersForPharmacy,
   usePharmacyWaitingList,
   useStockRequests,
+  type PendingPharmacyTransfer,
   type PharmacyWaitingRow,
 } from '@/db/stock'
 import type { PatientRecord } from '@/db/types'
@@ -38,7 +43,11 @@ import { formatTime } from '@/lib/format'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { isUnpaidWalkIn } from '@/rules/cashier'
-import { closeStockRequestOp, openEmergencyVisitOp } from '@/sync/stockApply'
+import {
+  closeStockRequestOp,
+  confirmStockTransferOp,
+  openEmergencyVisitOp,
+} from '@/sync/stockApply'
 
 interface PharmacyOutletContext {
   activeStaffId?: string
@@ -90,6 +99,27 @@ export function PharmacyWaitingView() {
     if (!normalizedCode || !clinicId) return
     void backfillVisitTotalsIfPending(normalizedCode)
   }, [normalizedCode, clinicId])
+
+  const lastShiftNote = useLastPharmacyShiftNote(normalizedCode, clinicId)
+  const pendingTransfers = usePendingTransfersForPharmacy(
+    normalizedCode,
+    clinicId,
+    staffId,
+  )
+  const [confirmTransfer, setConfirmTransfer] =
+    useState<PendingPharmacyTransfer | null>(null)
+  const [arrivedMap, setArrivedMap] = useState<Record<string, string>>({})
+  const [transferNote, setTransferNote] = useState('')
+  const [transferError, setTransferError] = useState('')
+  const [dismissedNoteId, setDismissedNoteId] = useState<string>(() => {
+    try {
+      return (
+        localStorage.getItem(`mpg_dismissed_pharm_note:${normalizedCode}`) ?? ''
+      )
+    } catch {
+      return ''
+    }
+  })
 
   const [query, setQuery] = useState('')
   const [printBlankKey, setPrintBlankKey] = useState<number | null>(null)
@@ -347,8 +377,75 @@ export function PharmacyWaitingView() {
           </div>
         }
         notice={
+          (lastShiftNote && lastShiftNote.id !== dismissedNoteId) ||
           stockRequests.length > 0 ? (
             <div className="flex flex-col gap-2">
+              {lastShiftNote && lastShiftNote.id !== dismissedNoteId ? (
+                <Notice
+                  tone="info"
+                  title={t('pharmacy:shift.lastNoteTitle', {
+                    name: lastShiftNote.pharmacistName,
+                    time: formatTime(lastShiftNote.closedAt, lang, timeZone),
+                  })}
+                  body={lastShiftNote.note}
+                  action={
+                    <Button
+                      type="button"
+                      variant="other"
+                      size="sm"
+                      onClick={() => {
+                        setDismissedNoteId(lastShiftNote.id)
+                        try {
+                          localStorage.setItem(
+                            `mpg_dismissed_pharm_note:${normalizedCode}`,
+                            lastShiftNote.id,
+                          )
+                        } catch {
+                          // ignore storage errors
+                        }
+                      }}
+                    >
+                      {t('pharmacy:shift.dismissNote')}
+                    </Button>
+                  }
+                />
+              ) : null}
+              {pendingTransfers?.map((tr) => (
+                <Notice
+                  key={tr.documentId}
+                  tone={tr.isSoloBothRoles ? 'info' : 'warn'}
+                  title={
+                    tr.isSoloBothRoles
+                      ? `${t('pharmacy:confirmTransfer.notice', { count: tr.lines.length })} — ${t('pharmacy:confirmTransfer.samePerson')}`
+                      : t('pharmacy:confirmTransfer.notice', {
+                          count: tr.lines.length,
+                        })
+                  }
+                  action={
+                    tr.isSoloBothRoles || tr.senderSameAsViewer ? undefined : (
+                      <Button
+                        type="button"
+                        variant="other"
+                        size="sm"
+                        onClick={() => {
+                          setConfirmTransfer(tr)
+                          const init: Record<string, string> = {}
+                          for (const l of tr.lines) {
+                            init[`${l.productId}:${l.batchId}`] = String(
+                              l.sentQuantity,
+                            )
+                          }
+                          setArrivedMap(init)
+                          setTransferNote('')
+                          setTransferError('')
+                        }}
+                      >
+                        {t('pharmacy:confirmTransfer.open')}
+                      </Button>
+                    )
+                  }
+                />
+              ))}
               {stockRequests.map((req) => {
                 const lineSummary = req.lines
                   .map((l) => `${l.name} (${l.quantity})`)
@@ -516,6 +613,164 @@ export function PharmacyWaitingView() {
               onClick={() => openEmergency(null)}
             >
               {t('pharmacy:emergencyDialog.unknownButton')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={confirmTransfer !== null}
+        onOpenChange={(open) => {
+          if (!open) setConfirmTransfer(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('pharmacy:confirmTransfer.title')}</DialogTitle>
+            {confirmTransfer ? (
+              <DialogDescription>
+                {t('pharmacy:confirmTransfer.sentBy', {
+                  name: confirmTransfer.senderName,
+                })}
+              </DialogDescription>
+            ) : null}
+          </DialogHeader>
+          {confirmTransfer ? (
+            <div className="flex flex-col gap-3">
+              {transferError ? (
+                <Notice tone="bad" title={transferError} />
+              ) : null}
+              <DataTable
+                mobileCards
+                rows={confirmTransfer.lines.map((l) => ({
+                  ...l,
+                  id: `${l.productId}:${l.batchId}`,
+                }))}
+                columns={[
+                  {
+                    key: 'product',
+                    header: t('pharmacy:confirmTransfer.colProduct'),
+                    render: (l) => (
+                      <div className="flex flex-col gap-0.5">
+                        <BodyText weight="semibold">{l.name}</BodyText>
+                        <HelpText>{l.batchNumber}</HelpText>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'sent',
+                    header: t('pharmacy:confirmTransfer.colSent'),
+                    align: 'right',
+                    render: (l) => (
+                      <BodyText numeric>{l.sentQuantity}</BodyText>
+                    ),
+                  },
+                  {
+                    key: 'arrived',
+                    header: t('pharmacy:confirmTransfer.colArrived'),
+                    align: 'right',
+                    render: (l) => (
+                      <InlineTextInput
+                        width="sm"
+                        inputMode="numeric"
+                        align="right"
+                        ariaLabel={`${l.name} ${t('pharmacy:confirmTransfer.colArrived')}`}
+                        value={arrivedMap[l.id] ?? String(l.sentQuantity)}
+                        onChange={(val) =>
+                          setArrivedMap((prev) => ({
+                            ...prev,
+                            [l.id]: val.replace(/\D+/g, ''),
+                          }))
+                        }
+                      />
+                    ),
+                  },
+                ]}
+              />
+              <Field
+                label={t('pharmacy:confirmTransfer.noteOptional')}
+                maxLength={500}
+                value={transferNote}
+                onChange={setTransferNote}
+              />
+            </div>
+          ) : null}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              disabled={submitting || !confirmTransfer}
+              onClick={() => {
+                if (!confirmTransfer || !clinicId) return
+                void runLocked(async () => {
+                  try {
+                    await confirmStockTransferOp({
+                      hospitalCode: normalizedCode,
+                      clinicId,
+                      staffId,
+                      deviceId: outletCtx?.activeDeviceId,
+                      documentId: confirmTransfer.documentId,
+                      note: transferNote.trim() || null,
+                      lines: confirmTransfer.lines.map((l) => ({
+                        productId: l.productId,
+                        batchId: l.batchId,
+                        sentQuantity: l.sentQuantity,
+                        arrivedQuantity: Math.trunc(
+                          Number(
+                            arrivedMap[`${l.productId}:${l.batchId}`] || '0',
+                          ),
+                        ),
+                      })),
+                    })
+                    setConfirmTransfer(null)
+                    appFeedback.showToast({
+                      message: t('pharmacy:confirmTransfer.savedToast'),
+                    })
+                  } catch {
+                    setTransferError(
+                      t('pharmacy:confirmTransfer.ownTransferError'),
+                    )
+                  }
+                })
+              }}
+            >
+              {t('pharmacy:confirmTransfer.saveQty')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              disabled={submitting || !confirmTransfer}
+              onClick={() => {
+                if (!confirmTransfer || !clinicId) return
+                void runLocked(async () => {
+                  try {
+                    await confirmStockTransferOp({
+                      hospitalCode: normalizedCode,
+                      clinicId,
+                      staffId,
+                      deviceId: outletCtx?.activeDeviceId,
+                      documentId: confirmTransfer.documentId,
+                      note: transferNote.trim() || null,
+                      lines: confirmTransfer.lines.map((l) => ({
+                        productId: l.productId,
+                        batchId: l.batchId,
+                        sentQuantity: l.sentQuantity,
+                        arrivedQuantity: l.sentQuantity,
+                      })),
+                    })
+                    setConfirmTransfer(null)
+                    appFeedback.showToast({
+                      message: t('pharmacy:confirmTransfer.savedToast'),
+                    })
+                  } catch {
+                    setTransferError(
+                      t('pharmacy:confirmTransfer.ownTransferError'),
+                    )
+                  }
+                })
+              }}
+            >
+              {t('pharmacy:confirmTransfer.allArrived')}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -75,7 +75,7 @@ test('navigating all menu entries uses one page load and leaves no leaked listen
     const navLinks = [
       'Patients',
       'Admitted',
-      'Close the day',
+      'Close shift',
       'Pharmacy',
       'Stock',
       'Reports',
@@ -170,14 +170,16 @@ test('switching language changes every visible word and matches French shell des
     await expect(
       page.getByText("DONNÉES DE TEST. N'entrez pas de vrais patients."),
     ).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Caisse' })).toBeVisible()
+    await expect(
+      page.getByRole('link', { name: 'Caisse', exact: true }),
+    ).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Caisse' })).toBeVisible()
 
     const stripBox = await page.locator('header').first().boundingBox()
     expect(stripBox?.height).toBe(28)
 
     const closeDayTruncated = await page
-      .getByRole('link', { name: 'Clôturer la journée' })
+      .getByRole('link', { name: 'Clôturer la caisse' })
       .evaluate((el) => el.scrollWidth > el.clientWidth + 1)
     expect(closeDayTruncated).toBe(false)
 

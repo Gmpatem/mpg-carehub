@@ -336,6 +336,8 @@ describe('cashier rules', () => {
       received: 500,
       refunds: 0,
       expected: 500,
+      paymentCount: 2,
+      refundCount: 0,
     })
 
     // 5,000 cash corrected to 5,000 MTN MoMo -> Cash 0/0/0, MTN MoMo 5000/0/5000
@@ -381,12 +383,16 @@ describe('cashier rules', () => {
       received: 0,
       refunds: 0,
       expected: 0,
+      paymentCount: 1,
+      refundCount: 0,
     })
     expect(caseMomo.expectedRows.find((r) => r.method === 'mtn_momo')).toEqual({
       method: 'mtn_momo',
       received: 5000,
       refunds: 0,
       expected: 5000,
+      paymentCount: 1,
+      refundCount: 0,
     })
 
     // Genuine refund of 1,000 cash against 5,000 MTN MoMo -> MTN 5000/0/5000, Cash 0/1000/-1000
@@ -424,6 +430,8 @@ describe('cashier rules', () => {
       received: 5000,
       refunds: 0,
       expected: 5000,
+      paymentCount: 1,
+      refundCount: 0,
     })
     expect(
       caseRefundMethod.expectedRows.find((r) => r.method === 'cash'),
@@ -432,6 +440,8 @@ describe('cashier rules', () => {
       received: 0,
       refunds: 1000,
       expected: -1000,
+      paymentCount: 0,
+      refundCount: 1,
     })
   })
 

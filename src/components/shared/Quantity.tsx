@@ -56,6 +56,7 @@ export function Quantity({
         type="button"
         variant="other"
         size="icon-sm"
+        className="max-sm:min-h-11 max-sm:min-w-11"
         aria-label={decreaseLabel}
         disabled={value <= min}
         onClick={() => onChange?.(clamp(value - 1))}
@@ -76,12 +77,13 @@ export function Quantity({
           const parsed = Number(event.target.value.replace(/\D+/g, ''))
           onChange?.(clamp(parsed || min))
         }}
-        className="h-control-sm w-control-sm rounded-md border border-control bg-surface text-center text-base font-semibold tabular-nums text-ink outline-none focus-visible:border-2 focus-visible:border-main focus-visible:ring-3 focus-visible:ring-field-ring"
+        className="h-control-sm w-control-sm rounded-md border border-control bg-surface text-center text-base font-semibold tabular-nums text-ink outline-none focus-visible:border-2 focus-visible:border-main focus-visible:ring-3 focus-visible:ring-field-ring max-sm:h-11 max-sm:w-12"
       />
       <Button
         type="button"
         variant="other"
         size="icon-sm"
+        className="max-sm:min-h-11 max-sm:min-w-11"
         aria-label={increaseLabel}
         onClick={() => onChange?.(clamp(value + 1))}
       >

@@ -6,6 +6,10 @@ import {
   useOutletContext,
   useParams,
 } from 'react-router'
+import {
+  CameraScanButton,
+  CameraScannerPanel,
+} from '@/components/shared/CameraScannerPanel'
 import { Choice } from '@/components/shared/Choice'
 import { CountIsLowerDialog } from '@/components/shared/CountIsLowerDialog'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
@@ -15,6 +19,7 @@ import {
   InlineSelect,
   RemoveRowButton,
 } from '@/components/shared/InlineControls'
+import { Notice } from '@/components/shared/Notice'
 import { Quantity } from '@/components/shared/Quantity'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
@@ -44,11 +49,13 @@ import {
 } from '@/db/stock'
 import type { ProductUnitRecord } from '@/db/types'
 import { formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
-import { registerScannerClaim } from '@/lib/scanner'
+import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
+import { useCameraLabels } from '@/features/inventory/useCameraLabels'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeNotKnownBatchId,
   formatExpiryMonthYear,
+  isExpiryPassed,
   packsToSmallest,
   selectBatchesForOutflow,
   type BatchStockCandidate,
@@ -118,6 +125,50 @@ export function SendOutStockView() {
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
 
   const [target, setTarget] = useState<SendOutTarget>('')
+  const [takenBy, setTakenBy] = useState('')
+  const [takenByError, setTakenByError] = useState('')
+  const [prevTakenByNames, setPrevTakenByNames] = useState<string[]>([])
+  useEffect(() => {
+    if (
+      !clinicId ||
+      !target ||
+      target === 'pharmacy' ||
+      target === 'to_store'
+    ) {
+      setPrevTakenByNames([])
+      return
+    }
+    let cancelled = false
+    void getHospitalDb(normalizedCode)
+      .stock_documents.where('clinic_id')
+      .equals(clinicId)
+      .and(
+        (d) =>
+          d.kind === 'given' && d.department === target && Boolean(d.taken_by),
+      )
+      .toArray()
+      .then((docs) => {
+        if (cancelled) return
+        const names = Array.from(
+          new Set(docs.map((d) => d.taken_by!.trim()).filter(Boolean)),
+        ).sort((a, b) => a.localeCompare(b))
+        setPrevTakenByNames(names)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [normalizedCode, clinicId, target])
+  const cameraLabels = useCameraLabels()
+  const [cameraOpen, setCameraOpen] = useState(false)
+  const [cameraLineId, setCameraLineId] = useState<string | null>(null)
+  const [cameraExpiredMsg, setCameraExpiredMsg] = useState<string | null>(null)
+  const [cameraEarlierBatch, setCameraEarlierBatch] = useState<string | null>(
+    null,
+  )
+  const cameraOpenRef = useRef(false)
+  useEffect(() => {
+    cameraOpenRef.current = cameraOpen
+  }, [cameraOpen])
   const [note, setNote] = useState('')
   const [lines, setLines] = useState<SendOutLineDraft[]>([])
   const [requestId, setRequestId] = useState<string | null>(stateRequestId)
@@ -245,11 +296,12 @@ export function SendOutStockView() {
         opt.units.find((u) => u.id === preferredUnitId) ??
         opt.units.find((u) => u.size > 1) ??
         opt.units[0]
+      const newLineId = crypto.randomUUID()
       setLines((prev) => {
         const next: SendOutLineDraft[] = [
           ...prev,
           {
-            lineId: crypto.randomUUID(),
+            lineId: newLineId,
             productId: opt.product.id,
             name: [opt.product.name, opt.product.strength]
               .filter(Boolean)
@@ -264,6 +316,7 @@ export function SendOutStockView() {
         persistDraft(target, note, next)
         return next
       })
+      return newLineId
     },
     [target, note, persistDraft],
   )
@@ -275,8 +328,31 @@ export function SendOutStockView() {
         if (!event.ok) return
         void findProductUnitByBarcodeForStock(normalizedCode, event.code).then(
           (hit) => {
-            if (!hit) return
-            addProductLine(
+            if (!hit) {
+              if (cameraOpenRef.current) {
+                appFeedback.showScan({
+                  kind: 'bad',
+                  title: t('inventory:camera.scanNotFound', {
+                    code: event.code,
+                  }),
+                })
+              }
+              return
+            }
+            if (
+              event.expiryDate &&
+              isExpiryPassed(event.expiryDate, todayIso)
+            ) {
+              const msg = t('inventory:camera.expiredRefused')
+              if (cameraOpenRef.current) {
+                setCameraExpiredMsg(msg)
+                setCameraLineId(null)
+                setCameraEarlierBatch(null)
+              }
+              appFeedback.showScan({ kind: 'bad', title: msg })
+              return
+            }
+            const addedId = addProductLine(
               {
                 product: hit.product,
                 units: hit.units,
@@ -288,11 +364,52 @@ export function SendOutStockView() {
               },
               hit.unit.id,
             )
+            if (cameraOpenRef.current && addedId) {
+              setCameraExpiredMsg(null)
+              setCameraLineId(addedId)
+              setCameraEarlierBatch(null)
+              if (event.batchNumber) {
+                const scannedBatch = event.batchNumber.trim().toUpperCase()
+                void getLiveBatchCandidatesForProduct(
+                  normalizedCode,
+                  hit.product.id,
+                  sourceLoc,
+                ).then((cands) => {
+                  const inDate = cands
+                    .filter(
+                      (c) =>
+                        c.quantity > 0 &&
+                        c.expiry_date &&
+                        !isExpiryPassed(c.expiry_date, todayIso),
+                    )
+                    .sort((a, b) =>
+                      (a.expiry_date ?? '').localeCompare(b.expiry_date ?? ''),
+                    )
+                  const scannedCand = inDate.find(
+                    (c) =>
+                      (c.batch_number ?? '').trim().toUpperCase() ===
+                      scannedBatch,
+                  )
+                  const earliest = inDate[0]
+                  if (
+                    earliest &&
+                    scannedCand &&
+                    earliest.batch_id !== scannedCand.batch_id &&
+                    (earliest.expiry_date ?? '') <
+                      (scannedCand.expiry_date ?? '')
+                  ) {
+                    setCameraEarlierBatch(
+                      earliest.batch_number || earliest.expiry_date || '',
+                    )
+                  }
+                })
+              }
+            }
           },
         )
       },
     })
-  }, [clinicId, normalizedCode, addProductLine])
+  }, [clinicId, normalizedCode, addProductLine, todayIso, sourceLoc, t])
 
   const previewByLine = useMemo(() => {
     const map = new Map<
@@ -382,6 +499,7 @@ export function SendOutStockView() {
           payload: {
             document_id: docId,
             department: target as StockDepartment,
+            taken_by: takenBy.trim() || null,
             doc_date: docDate,
             note: note.trim() || null,
             lines: giveLines,
@@ -479,23 +597,153 @@ export function SendOutStockView() {
                 ]}
               />
               {target && target !== 'pharmacy' && target !== 'to_store' ? (
-                <HelpText>{t('inventory:sendOut.deptHint')}</HelpText>
+                <div className="flex flex-col gap-2">
+                  <HelpText>{t('inventory:sendOut.deptHint')}</HelpText>
+                  <div className="max-w-sm">
+                    <Field
+                      label={t('inventory:sendOut.takenByLabel')}
+                      maxLength={80}
+                      value={takenBy}
+                      error={takenByError || undefined}
+                      onChange={(val) => {
+                        setTakenBy(val)
+                        if (takenByError) setTakenByError('')
+                      }}
+                    />
+                    {prevTakenByNames.length > 0 ? (
+                      <div className="mt-1 flex flex-wrap gap-1.5">
+                        {prevTakenByNames.slice(0, 6).map((name) => (
+                          <Button
+                            key={name}
+                            type="button"
+                            variant="other"
+                            size="sm"
+                            onClick={() => {
+                              setTakenBy(name)
+                              setTakenByError('')
+                            }}
+                          >
+                            {name}
+                          </Button>
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
               ) : null}
             </div>
 
-            <SearchBox
-              label={t('inventory:sendOut.addProductLabel')}
-              placeholder={t('inventory:sendOut.addProductPlaceholder')}
-              value={searchQuery}
-              onChange={setSearchQuery}
-              results={searchResults}
-              resultsQuery={catalogResolvedQuery}
-              onSelect={(res) => {
-                const found = catalog.find((c) => c.product.id === res.id)
-                if (found) addProductLine(found)
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-52 flex-1">
+                <SearchBox
+                  label={t('inventory:sendOut.addProductLabel')}
+                  placeholder={t('inventory:sendOut.addProductPlaceholder')}
+                  value={searchQuery}
+                  onChange={setSearchQuery}
+                  results={searchResults}
+                  resultsQuery={catalogResolvedQuery}
+                  onSelect={(res) => {
+                    const found = catalog.find((c) => c.product.id === res.id)
+                    if (found) addProductLine(found)
+                  }}
+                  emptyText={t('inventory:emptyTitle')}
+                  autoFocus
+                />
+              </div>
+              <CameraScanButton
+                label={t('inventory:camera.button')}
+                onClick={() => {
+                  setCameraOpen((prev) => !prev)
+                  setCameraLineId(null)
+                  setCameraExpiredMsg(null)
+                  setCameraEarlierBatch(null)
+                }}
+              />
+            </div>
+            <CameraScannerPanel
+              open={cameraOpen}
+              paused={Boolean(cameraLineId || cameraExpiredMsg)}
+              onDetected={(raw) => {
+                submitExternalScan(raw)
               }}
-              emptyText={t('inventory:emptyTitle')}
-              autoFocus
+              onClose={() => {
+                setCameraOpen(false)
+                setCameraLineId(null)
+                setCameraExpiredMsg(null)
+                setCameraEarlierBatch(null)
+              }}
+              onNextBox={() => {
+                setCameraLineId(null)
+                setCameraExpiredMsg(null)
+                setCameraEarlierBatch(null)
+              }}
+              onDone={() => {
+                setCameraOpen(false)
+                setCameraLineId(null)
+                setCameraExpiredMsg(null)
+                setCameraEarlierBatch(null)
+              }}
+              labels={cameraLabels}
+              result={
+                cameraExpiredMsg ? (
+                  <Notice tone="bad" title={cameraExpiredMsg} />
+                ) : (
+                  (() => {
+                    const activeLine = lines.find(
+                      (l) => l.lineId === cameraLineId,
+                    )
+                    if (!activeLine) return null
+                    return (
+                      <div className="flex flex-col gap-2">
+                        <BodyText weight="semibold">{activeLine.name}</BodyText>
+                        {cameraEarlierBatch ? (
+                          <Notice
+                            tone="warn"
+                            title={t('inventory:camera.earlierExpiryWarn', {
+                              batch: cameraEarlierBatch,
+                            })}
+                          />
+                        ) : null}
+                        <div className="flex flex-wrap items-center gap-3">
+                          <InlineSelect
+                            ariaLabel={`${activeLine.name} ${t('inventory:sendOut.columns.unit')}`}
+                            value={activeLine.unitId}
+                            options={activeLine.units.map((u) => ({
+                              value: u.id,
+                              label:
+                                u.size > 1 ? `${u.name} (${u.size})` : u.name,
+                            }))}
+                            onChange={(val) => {
+                              const next = lines.map((x) =>
+                                x.lineId === activeLine.lineId
+                                  ? { ...x, unitId: val }
+                                  : x,
+                              )
+                              setLines(next)
+                              persistDraft(target, note, next)
+                            }}
+                          />
+                          <Quantity
+                            value={activeLine.quantity}
+                            decreaseLabel="−"
+                            increaseLabel="+"
+                            inputLabel={`${activeLine.name} ${t('inventory:sendOut.columns.quantity')}`}
+                            onChange={(val) => {
+                              const next = lines.map((x) =>
+                                x.lineId === activeLine.lineId
+                                  ? { ...x, quantity: Math.max(1, val) }
+                                  : x,
+                              )
+                              setLines(next)
+                              persistDraft(target, note, next)
+                            }}
+                          />
+                        </div>
+                      </div>
+                    )
+                  })()
+                )
+              }
             />
           </div>
         }
@@ -521,7 +769,14 @@ export function SendOutStockView() {
                   type="button"
                   variant="main"
                   size="lg"
-                  disabled={submitting || !target || lines.length === 0}
+                  disabled={
+                    submitting ||
+                    !target ||
+                    lines.length === 0 ||
+                    (target !== 'pharmacy' &&
+                      target !== 'to_store' &&
+                      !takenBy.trim())
+                  }
                   onClick={handleConfirm}
                 >
                   {confirmLabel}
@@ -569,6 +824,7 @@ export function SendOutStockView() {
             <HelpText>{t('inventory:sendOut.addProductPlaceholder')}</HelpText>
           ) : (
             <DataTable
+              mobileCards
               rows={lines.map((l) => ({ ...l, id: l.lineId }))}
               columns={
                 [

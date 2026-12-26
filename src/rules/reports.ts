@@ -592,14 +592,15 @@ export function computeNotClosedYetRows(
     const { ownerStaff, ownerDevice } = resolvePaymentClosingOwner(p, byId)
     const key = `${ownerStaff}:${ownerDevice}`
     const existing = pairEarliest.get(key)
+    const enteredAt = p.created_at ?? p.taken_at
     if (!existing) {
       pairEarliest.set(key, {
         staffId: ownerStaff,
         deviceId: ownerDevice,
-        earliestTakenAt: p.taken_at,
+        earliestTakenAt: enteredAt,
       })
-    } else if (p.taken_at < existing.earliestTakenAt) {
-      existing.earliestTakenAt = p.taken_at
+    } else if (enteredAt < existing.earliestTakenAt) {
+      existing.earliestTakenAt = enteredAt
     }
   }
 
@@ -648,6 +649,8 @@ export interface StockReportCountDiffRow {
   document_id: string | null
   doc_date: string
   difference: number
+  value: number
+  atSellingPrice: boolean
   created_by: string
   created_at: string
 }
@@ -656,6 +659,7 @@ export interface StockReportRemovedReasonRow {
   reason: StockRemovalReason
   productCount: number
   value: number
+  atSellingPrice?: boolean
 }
 
 export interface StockReportSummary {
@@ -700,6 +704,7 @@ export function computeStockReportSummary(input: {
   countMovements: readonly {
     id: string
     product_id: string
+    batch_id?: string
     document_id: string | null
     quantity: number
     created_by: string
@@ -713,6 +718,7 @@ export function computeStockReportSummary(input: {
     quantity: number
     reason: StockRemovalReason | null
   }[]
+  sellingPriceByProduct?: Readonly<Record<string, number>>
   todayIsoDate: string
   expiryWarningDays?: number
 }): StockReportSummary {
@@ -828,6 +834,19 @@ export function computeStockReportSummary(input: {
   const countMap = new Map<string, StockReportCountDiffRow>()
   for (const m of input.countMovements) {
     if (m.quantity === 0) continue
+    const batch = m.batch_id ? batchById.get(m.batch_id) : undefined
+    const unitCost =
+      batch &&
+      batch.unit_cost !== null &&
+      batch.cost_unit_size &&
+      batch.cost_unit_size > 0
+        ? batch.unit_cost / batch.cost_unit_size
+        : null
+    const sellPrice = input.sellingPriceByProduct?.[m.product_id] ?? null
+    const usedSell = unitCost === null && sellPrice !== null
+    const pieceVal = unitCost ?? sellPrice ?? 0
+    const rowVal = Math.abs(m.quantity) * pieceVal
+
     const key = `${m.document_id ?? m.id}:${m.product_id}`
     const prev = countMap.get(key)
     if (!prev) {
@@ -837,11 +856,15 @@ export function computeStockReportSummary(input: {
         document_id: m.document_id,
         doc_date: m.doc_date,
         difference: m.quantity,
+        value: Math.round(rowVal),
+        atSellingPrice: usedSell,
         created_by: m.created_by,
         created_at: m.created_at,
       })
     } else {
       prev.difference += m.quantity
+      prev.value = Math.round(prev.value + rowVal)
+      if (usedSell) prev.atSellingPrice = true
     }
   }
   const countDifferences = Array.from(countMap.values())
@@ -865,6 +888,7 @@ export function computeStockReportSummary(input: {
   const removedValueByReason = new Map<StockRemovalReason, number>(
     allReasons.map((r) => [r, 0]),
   )
+  const removedUsedSellByReason = new Set<StockRemovalReason>()
   const allRemovedProducts = new Set<string>()
   let allRemovedNumerator = 0
 
@@ -876,13 +900,18 @@ export function computeStockReportSummary(input: {
       allRemovedProducts.add(m.product_id)
     }
     const batch = batchById.get(m.batch_id)
-    if (
+    const unitCost =
       batch &&
       batch.unit_cost !== null &&
       batch.cost_unit_size &&
       batch.cost_unit_size > 0
-    ) {
-      const val = (qty * batch.unit_cost) / batch.cost_unit_size
+        ? batch.unit_cost / batch.cost_unit_size
+        : null
+    const sellPrice = input.sellingPriceByProduct?.[m.product_id] ?? null
+    const pieceVal = unitCost ?? sellPrice ?? null
+    if (pieceVal !== null) {
+      if (unitCost === null) removedUsedSellByReason.add(reason)
+      const val = qty * pieceVal
       removedValueByReason.set(
         reason,
         (removedValueByReason.get(reason) ?? 0) + val,
@@ -898,6 +927,7 @@ export function computeStockReportSummary(input: {
       reason,
       productCount: removedProductsByReason.get(reason)?.size ?? 0,
       value: Math.round(removedValueByReason.get(reason) ?? 0),
+      atSellingPrice: removedUsedSellByReason.has(reason),
     }),
   )
   const sentBackToSupplier: StockReportRemovedReasonRow = {
@@ -905,6 +935,7 @@ export function computeStockReportSummary(input: {
     productCount:
       removedProductsByReason.get('sent_back_to_supplier')?.size ?? 0,
     value: Math.round(removedValueByReason.get('sent_back_to_supplier') ?? 0),
+    atSellingPrice: removedUsedSellByReason.has('sent_back_to_supplier'),
   }
 
   return {
@@ -958,8 +989,21 @@ export function resolveEffectiveHandover<T extends HandoverLike>(
   return byOrderAsc[0] ?? null
 }
 
+export function isNoCashClosing(closing: {
+  expected_by_method?: Record<string, number>
+  counted_cash: number
+}): boolean {
+  return (
+    (closing.expected_by_method?.cash ?? 0) === 0 && closing.counted_cash === 0
+  )
+}
+
 export function isClosingWaitingHandover(
-  closing: { closed_at: string },
+  closing: {
+    closed_at: string
+    expected_by_method?: Record<string, number>
+    counted_cash: number
+  },
   clinic: {
     cash_handover_enabled?: boolean
     cash_handover_from?: string | null
@@ -967,6 +1011,7 @@ export function isClosingWaitingHandover(
   handovers: readonly HandoverLike[],
 ): boolean {
   if (clinic.cash_handover_enabled === false) return false
+  if (isNoCashClosing(closing)) return false
   if (
     clinic.cash_handover_from &&
     closing.closed_at < clinic.cash_handover_from
