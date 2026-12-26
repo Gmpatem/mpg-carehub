@@ -286,7 +286,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 6. A confirmation is never edited. A mistake is corrected with a new entry and a reason. If two people confirm the same closing on offline computers, both are saved and flagged.
 7. Each hospital can switch Cash handover off in Settings. It is on at first. Closings from before it was switched on never wait.
 
-**Close shift for the pharmacist.** Proposed, not confirmed by Malcom. The pharmacist handles no cash, so it is only a summary of what they gave out, took back and removed since their last one, with an optional note for the next pharmacist. Nobody confirms it. The person who receives the shift reports can read it. A person who is cashier and pharmacist closes both with one button.
+**Close shift for the pharmacist.** Agreed by Malcom on December 26, 2026. The pharmacist handles no cash, so it is only a summary of what they gave out, took back and removed since their last one, with an optional note for the next pharmacist. Nobody confirms it. The person who receives the shift reports can read it. A person who is cashier and pharmacist closes both with one button.
 
 ### Patients
 

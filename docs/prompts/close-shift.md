@@ -50,7 +50,7 @@ On the Close shift page, the printed summary and the shift report: "From 25/12/2
 
 ## 7. Close shift for the pharmacist
 
-This number stands alone. Build it last, in its own commits, so that it can be taken out without touching the rest.
+This number stands alone. Build it in its own commits, after the numbers before it.
 
 - The menu item Close shift also shows for the Pharmacist, with only the pharmacy part: period, then each product with the quantity given out, taken back and removed from the pharmacy by this person on this computer since their last pharmacy shift. Removed shows its reason. No prices and no money.
 - "Note for the next pharmacist (optional)", at most 500 characters, then the button Close shift. A summary can be printed.
