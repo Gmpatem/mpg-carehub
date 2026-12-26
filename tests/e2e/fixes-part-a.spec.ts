@@ -693,4 +693,135 @@ test.describe('Part A fixes', () => {
       await deleteE2eHospital(code)
     }
   })
+
+  test('5: Barcode scanner works immediately after setup and on an unsaved new bill', async ({
+    browser,
+  }) => {
+    test.setTimeout(120_000)
+    const code = `fx5e-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Fix 5 Hospital',
+      shortName: 'FX5',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const staffId = hosp.staff[0].staffId
+    const prodId = randomUUID()
+    const unitId = randomUUID()
+    const barcode = '6291041500213'
+
+    await admin.from('products').insert({
+      id: prodId,
+      clinic_id: hosp.clinicId,
+      name: 'Amoxicillin',
+      strength: '500 mg',
+      form: 'capsule',
+      category: 'Medicine',
+      smallest_unit_name: 'capsule',
+      low_stock_level: 10,
+      active: true,
+      created_by: staffId,
+      seq: 2,
+    })
+    await admin.from('product_units').insert({
+      id: unitId,
+      clinic_id: hosp.clinicId,
+      product_id: prodId,
+      name: 'capsule',
+      size: 1,
+      selling_price: 250,
+      active: true,
+      created_by: staffId,
+      seq: 3,
+    })
+    await admin.from('product_barcodes').insert({
+      id: randomUUID(),
+      clinic_id: hosp.clinicId,
+      product_id: prodId,
+      unit_id: unitId,
+      code: barcode.padStart(14, '0'),
+      active: true,
+      created_by: staffId,
+      seq: 4,
+    })
+    await admin.from('clinics').update({ last_seq: 4 }).eq('id', hosp.clinicId)
+
+    const ctx = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+    const page = await ctx.newPage()
+    const dispatchBarcodeScan = async (value: string) => {
+      await page.evaluate((bc) => {
+        let ts = performance.now()
+        const target = document.activeElement ?? window
+        for (const ch of bc) {
+          const ev = new KeyboardEvent('keydown', {
+            key: ch,
+            code: `Digit${ch}`,
+            bubbles: true,
+            cancelable: true,
+          })
+          Object.defineProperty(ev, 'timeStamp', {
+            configurable: true,
+            value: ts,
+          })
+          target.dispatchEvent(ev)
+          ts += 8
+        }
+        const enter = new KeyboardEvent('keydown', {
+          key: 'Enter',
+          code: 'Enter',
+          bubbles: true,
+          cancelable: true,
+        })
+        Object.defineProperty(enter, 'timeStamp', {
+          configurable: true,
+          value: ts,
+        })
+        target.dispatchEvent(enter)
+      }, value)
+    }
+
+    try {
+      const pw = hosp.staff.find((s) => s.username === 'cashier1')!.password
+      // Brand new computer, NO reload after "Continue without installing"
+      await loginAndSetup(page, code, 'cashier1', pw, /Cashier/i)
+
+      // Open a brand new patient's first bill (unsaved visit)
+      await page
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
+      await page.getByLabel('Full name').fill('Alice Scan')
+      await page.getByRole('radio', { name: 'Female', exact: true }).click()
+      await page.getByRole('textbox', { name: 'Age' }).fill('28')
+      await page.getByRole('button', { name: /Save and open bill/i }).click()
+
+      await expect(page.getByRole('combobox').first()).toBeVisible({
+        timeout: 15_000,
+      })
+
+      // Scan product barcode on the unsaved new bill, right after computer setup with NO reload
+      await dispatchBarcodeScan(barcode)
+
+      // Must add Amoxicillin (NOT "Scanning works on Bill, Dispense and Stock pages")
+      await expect(
+        page.getByText(/Scanning works on Bill, Dispense and Stock/i),
+      ).toHaveCount(0)
+      await expect(
+        page.locator('table tbody tr', { hasText: 'Amoxicillin' }),
+      ).toBeVisible({ timeout: 10_000 })
+    } finally {
+      await ctx.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })

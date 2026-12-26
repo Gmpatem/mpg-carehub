@@ -523,7 +523,7 @@ export function BillView() {
   )
 
   useEffect(() => {
-    if (!clinicId || !visit) return
+    if (!clinicId || (!visit && !effectivePendingVisit)) return
     return registerScannerClaim({
       onScan: (event) => {
         if (!event.ok) return
@@ -559,7 +559,15 @@ export function BillView() {
         })
       },
     })
-  }, [normalizedCode, clinicId, visit, draftItems, addOptionToDraft, t])
+  }, [
+    normalizedCode,
+    clinicId,
+    visit,
+    effectivePendingVisit,
+    draftItems,
+    addOptionToDraft,
+    t,
+  ])
 
   const searchResults = useMemo<SearchBoxResult[]>(
     () =>

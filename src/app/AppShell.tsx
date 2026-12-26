@@ -394,8 +394,8 @@ export function AppShell({
 
   const isScannerActive = Boolean(
     unlockedStaff &&
-    authOverview?.computer &&
-    authOverview.initialDownloadDone &&
+    activeComputer &&
+    (authOverview?.initialDownloadDone || syncSnap.initialDownloadDone) &&
     authSubFlow.kind === 'default' &&
     !setupOpen,
   )
