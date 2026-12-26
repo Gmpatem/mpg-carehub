@@ -57,7 +57,8 @@ The same tables exist in Supabase and, apart from `ops`, in the computer’s loc
 | `bill_items` | visit, kind (`service`, `product` or `room`), service or product id, name, unit name, unit size, quantity, unit price, amount, given at (when it was used, if earlier than when it was typed), cancelled at, cancelled by, cancel reason. Stage 5 adds a link to the item a minus line takes back |
 | `payments` | visit, receipt number, kind (`payment`, `deposit`, `refund` or `correction`), method (`cash`, `mtn_momo` or `orange_money`), amount, reference, corrects payment, reason, taken at (if earlier than typed), device, closing |
 | `cash_closings` | cashier, device, closed at, expected amount for each payment method, corrections of earlier closings for each payment method, counted cash, difference, note |
-| `cash_handovers` | closing, amount received, difference, reason, received by, received at, corrects handover. Never edited or deleted. |
+| `cash_handovers` | closing, amount received, difference, reason, remark, received by, received at, corrects handover. Never edited or deleted. |
+| `pharmacy_shifts` | pharmacist, device, from, closed at, note. Never edited or deleted. |
 
 `amount` is negative for refunds and for corrections. A refund gives money back. A correction undoes a typing mistake. A payment method is a code checked against the hospital’s own list, not a fixed list in the database.
 
@@ -106,12 +107,12 @@ A computer that loses its local data registers again and gets a new device numbe
 
 The server checks every action. Hiding a button is only for tidiness.
 
-| Action | Cashier | Pharmacist | Storekeeper | Viewer | Admin | Accountant |
+| Action | Cashier | Pharmacist | Storekeeper | Viewer | Admin | Accountant, Treasurer |
 | --- | --- | --- | --- | --- | --- | --- |
 | Register and edit patients | Yes |  |  |  |  |  |
 | Bill, take payment, refund, correct | Yes |  |  |  |  |  |
 | Admit, change bed, discharge, undo a discharge | Yes |  |  |  |  |  |
-| Close the cash day | Yes |  |  |  |  |  |
+| Close their own shift | Yes | Yes |  |  |  |  |
 | Confirm the cash received from a cashier |  |  |  |  | Yes | Yes |
 | Dispense and take returns |  | Yes |  |  |  |  |
 | Start a list of drugs and supplies for a patient or a walk-in buyer, register that patient, and open an emergency visit |  | Yes |  |  |  |  |
@@ -122,7 +123,7 @@ The server checks every action. Hiding a button is only for tidiness.
 | Resolve flagged issues |  |  |  |  | Yes |  |
 | Manage staff, prices, products and hospital settings |  |  |  |  | Yes |  |
 
-1. **Reading:** active staff can read their own hospital’s synced records, because the cashier and pharmacy need each other’s data. The `ops` log is only for Viewers, Accountants and Admins.
+1. **Reading:** active staff can read their own hospital’s synced records, because the cashier and pharmacy need each other’s data. The `ops` log is only for Viewers, Accountants, Treasurers and Admins.
 2. **Writing:** the app never writes to tables directly. It sends actions to one database function, `push_ops`, which checks the hospital, active status and role each time. The only other write functions are `register_device` and `reserve_numbers`, which make the same checks and need the internet.
 3. **Hospital separation:** the server takes the hospital from the login, never from what the app sends.
 4. **Deactivated staff** lose access at the next request, because status is read from the `staff` table, not stored in the login token.
@@ -193,7 +194,8 @@ Every button that changes something creates one action, called an op. The app ap
 | `op.set_aside` | Admin | Closes a rejected change that will not be sent again, with a reason |
 | `payment.record`, `payment.refund`, `payment.correct` | Cashier | Records money in, money back, or a corrected mistake |
 | `cash.close` | Cashier | Closes that person’s payments and refunds on that device since their last closing, with corrections as described under Close shift. Any number of times a day, and across midnight |
-| `cash.receive` | Accountant, Admin | Confirms the cash received for one closing of another person, with a reason if it differs. It can also correct an earlier confirmation, with a reason |
+| `cash.receive` | Accountant, Treasurer, Admin | Confirms the cash received for one closing of another person, with a reason if it differs and an optional remark. It can also correct an earlier confirmation, with a reason |
+| `pharmacy.close_shift` | Pharmacist | Closes that person’s pharmacy shift on that device, with an optional note. It changes no stock |
 | `dispense.record` | Pharmacist | Gives out items and lowers pharmacy stock. For admitted and emergency patients it can also add the items to the bill. |
 | `dispense.return` | Pharmacist | Puts items back into the batch they came from, with a reason. Items that cannot be used again are taken out in the same op as removed, damaged |
 | `stock.receive` | Storekeeper | Adds batches and quantities to the main store |
@@ -272,15 +274,19 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 
 **Close shift.** Each cashier closes their own money when their work ends, at any hour. A closing covers everything since that person’s last closing on that computer, so a shift from evening to morning is one closing, and two shifts in one day are two. The page and the printed summary show the period, from the first payment to the closing. Nobody closes the day: the daily report makes itself for each date, from all cashiers. A night shift therefore shows on two dates in the daily report, and as one closing in Closings. It shows expected cash, MTN and Orange for this cashier since the last closing. The cashier types the counted cash, sees the difference, adds a note and prints the summary. If the same person took money on another computer and has not closed it, the screen says so. Counted cash leaves out the change the cashier started with. A refund counts in the closing of the person who gives the money back. A correction moves no money today, so it follows the payment it corrects: in that cashier’s closing if the payment is not closed yet, otherwise on a separate line, “Corrections of earlier closings”, in the next closing of the person who makes it, outside the expected amounts.
 
+**The shift report.** Close shift sends it at once to the person who receives the cash. It holds the number of payments, refunds and corrections and their totals for each payment method, the cash expected and counted, the note, and the list behind them. Sent means that it appears in that person’s own login. There is no email or SMS. Without internet it is sent at the next sync.
+
 **Cash handover.** Asked for by Malcom on December 26, 2026. It replaces the book in which the cashier writes the money before handing it over.
 
-1. After Close shift, the closing is marked “Waiting to be handed over”, and the cashier takes the cash and the printed summary to the accountant or treasurer.
-2. That person opens the closing under their own login, counts the money, types the amount received and confirms. The amount the cashier counted is shown beside it. If the two differ, a reason is needed, and the difference stays on record. A difference never stops the confirmation.
+1. After Close shift, the closing says “Waiting for the cash”, and the cashier takes the cash and the printed summary to the accountant or treasurer. The cashier’s part is done, and they can leave or start a new shift without waiting.
+2. That person opens the closing under their own login, counts the money, types the amount received and confirms. The amount the cashier counted is shown beside it. If the two differ, a reason is needed, and the difference stays on record. A difference never stops the confirmation. A remark is always possible and never required. The shift then says “Received” and is complete. A shift with no cash expected and none counted is complete when it is closed.
 3. The app keeps both names, the amount and the time. The cashier sees “Received by” with the name. A slip can be printed for both to sign.
-4. The Accountant role sees the reports like a Viewer and can also confirm cash. It fits an accountant or a treasurer. An Admin can confirm too. Nobody can confirm their own closing.
+4. The Accountant and Treasurer roles have the same rights: they see the reports like a Viewer and can also confirm cash. Settings says who receives the cash and the reports: the accountant, the treasurer, or both. It is both at first. An Admin can always confirm. Nobody can confirm their own closing.
 5. Only cash is handed over. Mobile money is shown for information, because it is already in the hospital’s account.
 6. A confirmation is never edited. A mistake is corrected with a new entry and a reason. If two people confirm the same closing on offline computers, both are saved and flagged.
 7. Each hospital can switch Cash handover off in Settings. It is on at first. Closings from before it was switched on never wait.
+
+**Close shift for the pharmacist.** Proposed, not confirmed by Malcom. The pharmacist handles no cash, so it is only a summary of what they gave out, took back and removed since their last one, with an optional note for the next pharmacist. Nobody confirms it. The person who receives the shift reports can read it. A person who is cashier and pharmacist closes both with one button.
 
 ### Patients
 
@@ -388,14 +394,15 @@ A scan shows its result within 100 milliseconds, offline too.
 
 All reports use the synced local data, state when it was last updated, and export to Excel.
 
-**Prices that are missing.** Overview says how many given items and how many products have no price. An Admin opens the list and sets each price there, without opening a bill as a cashier. A Viewer or Accountant sees the list only.
+**Prices that are missing.** Overview says how many given items and how many products have no price. An Admin opens the list and sets each price there, without opening a bill as a cashier. A Viewer, Accountant or Treasurer sees the list only.
 
 | Report | Shows |
 | --- | --- |
 | Overview | Money received today and this month, debts, admitted patients, stock warnings. Each opens the report behind it |
 | Money | For any day or month: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason. A month also has one row for each day, and equals the sum of its days |
 | Debts | Patients who owe, amount and age of debt, counted from the oldest unpaid visit. Opens their unpaid visits, for reading only |
-| Closings | Money not closed yet, for each person and computer, then every cash closing with its period and its difference, and whether its cash was received, by whom and how much. Cash that still waits is first |
+| Closings | Money not closed yet, for each person and computer, then every cash closing with its period and its difference, and whether its cash was received, by whom and how much |
+| To receive | For the accountant or treasurer, and an Admin: the shifts whose cash still waits, each with its shift report, and the report of each finished day. The day report makes itself, and nobody sends or closes it |
 | Stock | Stock value where cost is known, low, expiring, count differences, and stock removed this month for each reason, with its value where cost is known |
 | Activity log | Who did what and when, by date, person, patient, receipt or bill. Needs the internet. |
 | Issues | Flagged problems, which an Admin can mark as checked, or open again |
