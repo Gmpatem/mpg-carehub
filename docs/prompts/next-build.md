@@ -81,8 +81,9 @@ Read Scanning with a camera and Barcode scanner in docs/SPEC.md.
 
 - Button "Scan with camera" / "Scanner avec la caméra" on Receive stock, Send out stock, Count stock and the first counts. It is shown on every screen size, if the browser has a camera interface.
 - Phone: the camera is at the top, the result under it. Computer: a panel in the page with the webcam. The back camera is asked first. A light button where the camera has a light. "Change camera" if there is more than one.
-- One box at a time. After a reading: a short vibration where possible, the camera stops reading, and the result shows the product with its boxes to fill in. Next saves the row in the draft and starts the camera again. Close goes back to the list of rows. Nothing typed is lost when the phone locks or the page closes.
+- One box at a time. After a reading: a short vibration where possible, the camera stops reading, and the result shows the product with its boxes to fill in. Next box / "Boîte suivante" saves the row in the draft and starts the camera again. Done / "Terminé" ends the camera and goes back to the list of rows. Batch and expiry can be typed later in the list, but Save needs them. Nothing typed is lost when the phone locks or the page closes.
 - Receive stock: unit, quantity, batch, expiry, cost. The cursor is in the first empty box. A square code fills batch and expiry, with "From the scan. Compare it with the box." The same product and batch again opens its row with one more, by the rule of the USB scanner. Another batch makes a new row.
+- An expired box is refused, with a red result, in Receive stock and Send out stock. When another batch in the store expires earlier, Send out stock says it, such as "AX6012 expires earlier. Send that one first." The person can go on.
 - Send out stock: unit and quantity. Count stock and first counts: the batches of the product, then boxes and pieces. A scan never changes a count.
 - An unknown code: link it to a product, or Add a new product, as they work with the USB scanner.
 - Refused: "The camera is blocked. Allow it in the settings of the browser, or search by name." No camera and a page without https have their own short text. Search is always there.
@@ -133,7 +134,7 @@ Read Stock control in docs/SPEC.md. No step here blocks a delivery, a send-out o
 ## 16. Who took it
 
 - Send out stock to a department asks "Who takes it?" / "Qui le prend ?", a name of at most 80 characters, needed. It offers the names used before for that department. New field on stock_documents. Ops from older versions without it are accepted.
-- Reports, Stock gets "Given to departments": a month, by department, product, quantity and person, beside the month before, with Excel.
+- Reports, Stock gets "Given to departments": a month, by department, product, quantity and person, beside the month before, with Excel. A quantity of more than 1.5 times the month before is marked "Much more" / "Beaucoup plus". Nothing is marked when the month before has no gifts.
 
 ## 17. Losses
 
@@ -200,12 +201,15 @@ Read Payment request to a phone in docs/SPEC.md. The real MTN and Orange connect
 - The bill must be saved and sent to the server first. If work of this bill still waits to be sent, say "Sending the bill first" and go on by itself.
 - Waiting: amount, method, the short phone, the time since sending, and "The patient confirms with their own PIN on their phone." Close / "Fermer" lets the cashier work on. The bill and Cashier home show "Waiting for the phone, 5,000 XAF", which opens this again.
 - Paid: the row changes by itself, everywhere. If the dialog is open, it shows the same saved dialog as other payments and prints. If not, a short message says "Florence Mokube paid 5,000 XAF" with Print receipt, and nothing prints by itself.
+- In the first 10 minutes, a new Send request on the same bill is replaced by: "A request for 5,000 XAF still waits. Another one is possible after its answer, or 10 minutes after it was sent. Cash is possible now." with the button Open the request.
+- If the dialog is closed when the answer is not Paid, the bill and Cashier home show a red line, "Refused on the phone", or the matching words for no money, no account and no answer. It opens Try again and Pay another way. It goes away when the person presses Close on it, or when the bill is paid.
+- Not enough money says: "Take a smaller amount, or pay another way." A walk-in sale is only paid in full, so it says "Pay another way."
 - Refused, no answer, not possible: one clear line with the reason and what to do, such as "This number has no MTN MoMo account. Choose Orange Money or another number." Buttons: Try again, Pay another way.
 - After 5 minutes without an answer: "No answer yet. The patient can still confirm." Check again and Stop waiting. After Stop waiting, the line stays on the bill until the final answer. A new request for this bill is possible only after a final answer, or after 10 minutes with one question: "The first request can still be paid. Send another one?" For that case the server accepts a second request with this confirmation.
 - Cash while a request waits: "A request for 5,000 XAF still waits. If it is paid too, the bill is paid too much." The person can go on.
-- A bill can be paid with several methods, one after the other. After each part payment, Take payment stays with the new balance.
+- A bill can be paid with several methods, one after the other. After each part payment, the saved dialog has Take the rest / "Encaisser le reste", which opens Take payment with the new balance.
 - A walk-in sale: the phone is typed, the amount is the full amount. When the request is sent, the sale is saved with the state Waiting for payment, with the same rules as a list from the pharmacy. The pharmacy can give out the drugs when it is paid.
-- Receipt: method, "Confirmed by the provider", its reference and the number M-00042. In Reports, Money, in the shift report and on the Cashier card of Live: mobile money confirmed, and mobile money typed by hand, for each method. Live shows requests sent and their result.
+- Receipt: method, "Confirmed by the provider", its reference and the number M-00042. In Reports, Money, in the shift report (not on the Close shift page) and on the Cashier card of Live: mobile money confirmed, and mobile money typed by hand, for each method. Live shows requests sent and their result.
 
 ## 24. The test phone, only for the sample hospital
 
@@ -215,11 +219,16 @@ Read Payment request to a phone in docs/SPEC.md. The real MTN and Orange connect
 
 # PART F. FINISHING
 
-## 25. Sample hospital
+## 25. Two rules for prices
+
+- A box without its own price costs the price of its pieces: one box of 10 gloves at 100 is 1,000. This holds when a person chooses the box on New list, Bill or Dispense. Now such a row says Price needed. "Price needed" stays only when the piece has no price either. One tested function gives this price everywhere, and Prices and stock shows it in grey with "from the piece". After a scan, a box without its own price still adds one piece.
+- Set price on a given item starts with the price that the product has today, if it has one. The Admin can change it. It changes this bill only. The app never does it by itself.
+
+## 26. Sample hospital
 
 Add treasurer1, one closing of a night shift (payments from 19:00 to 06:30, closed at 07:00) that still waits, one received with a remark, and one pharmacy shift with a note. Also: one send-out where 2 boxes less arrived, one count with a difference, one delivery to check, one lost item, one supply given to the ward with a name, and three products with real check digits for their barcodes. Write a printable page docs/test-barcodes.html with an ordinary barcode for each of the three and one square code with batch and expiry.
 
-## 26. Tests, with a fixed clock
+## 27. Tests, with a fixed clock
 
 For part A:
 - Payments at 22:00 and 02:00, closed at 07:00: one closing with both, the right period and counts, and each payment on its own date in the day report.
@@ -261,6 +270,7 @@ For part E:
 - Refused, not enough money, no account, no answer, provider answers unknown: no payment.
 - No internet: nothing is sent, then or later. Typing by hand works.
 - In the database: the test provider is refused in a hospital that is not a sample; a person without the Cashier role is refused; another hospital is refused; an amount above the balance is refused; payment.correct is refused; the full phone is not in the answer of pull_changes.
+- Prices: a glove box without its own price, chosen by hand, costs 10 pieces on the bill, the receipt and in the report, and takes 10 from the stock. A box with its own price keeps it. Set price starts with the price of the product.
 
 For all parts:
 - Change old tests only where they look for old words, moved lists or the count page before Compare. Say which ones.

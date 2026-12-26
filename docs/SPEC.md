@@ -343,7 +343,7 @@ Staff see only the sections their roles allow, with all their roles in one menu.
 **Selling part of a box.**
 
 1. Stock is always counted in single pieces, such as one glove or one capsule. A box is only a pack size, such as 10. One glove from a box of 10 takes 1 off, and the count then reads “3 boxes + 9”.
-2. Each row on New list, Bill and Dispense lets the person choose the unit: the piece or the box. After a scan of a box, it is the box if the box has its own price, otherwise one piece. The scan result says which.
+2. Each row on New list, Bill and Dispense lets the person choose the unit: the piece or the box. After a scan of a box, it is the box if the box has its own price, otherwise one piece. The scan result says which. A box without its own price, chosen by hand, costs the price of its pieces.
 3. The app knows the batch and expiry the pieces came from, for every sale. It does not give each single box its own number, because boxes of the same batch are the same.
 
 **Emergency.** The pharmacist can open an emergency visit without waiting for the cashier, add the drugs and dispense them. The visit then appears on Cashier home, marked Emergency, for the details and payment.
