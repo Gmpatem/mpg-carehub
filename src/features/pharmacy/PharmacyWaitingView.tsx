@@ -4,8 +4,10 @@ import { useNavigate, useOutletContext, useParams } from 'react-router'
 import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
+import { appFeedback } from '@/components/shared/FeedbackHost'
 import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
+import { Notice } from '@/components/shared/Notice'
 import { BlankPaperForm } from '@/components/shared/paper/BlankPaperForm'
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
@@ -25,14 +27,18 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
 import { searchPatients } from '@/db/patients'
-import { usePharmacyWaitingList, type PharmacyWaitingRow } from '@/db/stock'
+import {
+  usePharmacyWaitingList,
+  useStockRequests,
+  type PharmacyWaitingRow,
+} from '@/db/stock'
 import type { PatientRecord } from '@/db/types'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import { formatTime } from '@/lib/format'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { isUnpaidWalkIn } from '@/rules/cashier'
-import { openEmergencyVisitOp } from '@/sync/stockApply'
+import { closeStockRequestOp, openEmergencyVisitOp } from '@/sync/stockApply'
 
 interface PharmacyOutletContext {
   activeStaffId?: string
@@ -125,6 +131,28 @@ export function PharmacyWaitingView() {
     clinicId,
     query,
   )
+  const stockRequests = useStockRequests(normalizedCode, {
+    includeRecentDay: true,
+  })
+
+  const takeBackRequest = (requestId: string) => {
+    if (!clinicId || submitting) return
+    void runLocked(async () => {
+      await closeStockRequestOp({
+        hospitalCode: normalizedCode,
+        clinicId,
+        staffId,
+        deviceId: outletCtx?.activeDeviceId,
+        payload: {
+          request_id: requestId,
+          reason: t('pharmacy:askStore.takenBackReason'),
+        },
+      })
+      appFeedback.showToast({
+        message: t('pharmacy:askStore.takenBackToast'),
+      })
+    })
+  }
 
   useEffect(() => {
     if (!emergencyOpen || !clinicId || !emergencyQuery.trim()) {
@@ -293,6 +321,15 @@ export function PharmacyWaitingView() {
             <Button
               type="button"
               variant="other"
+              onClick={() =>
+                navigate(hospitalPath(normalizedCode, 'pharmacy/ask-store'))
+              }
+            >
+              {t('pharmacy:askStore.button')}
+            </Button>
+            <Button
+              type="button"
+              variant="other"
               onClick={() => setEmergencyOpen(true)}
             >
               {t('pharmacy:emergency')}
@@ -308,6 +345,56 @@ export function PharmacyWaitingView() {
               {t('pharmacy:newList.button')}
             </Button>
           </div>
+        }
+        notice={
+          stockRequests.length > 0 ? (
+            <div className="flex flex-col gap-2">
+              {stockRequests.map((req) => {
+                const lineSummary = req.lines
+                  .map((l) => `${l.name} (${l.quantity})`)
+                  .join(', ')
+                const sentSummary = req.sentLines
+                  .map((l) => `${l.name} (${l.quantity})`)
+                  .join(', ')
+                const title =
+                  req.request.status === 'open'
+                    ? t('pharmacy:askStore.openNotice', { lines: lineSummary })
+                    : req.request.status === 'sent'
+                      ? t('pharmacy:askStore.sentNotice', {
+                          lines: sentSummary || lineSummary,
+                        })
+                      : t('pharmacy:askStore.closedNotice', {
+                          reason: req.request.reason ?? '—',
+                        })
+                return (
+                  <Notice
+                    key={req.id}
+                    tone={
+                      req.request.status === 'open'
+                        ? 'info'
+                        : req.request.status === 'sent'
+                          ? 'ok'
+                          : 'warn'
+                    }
+                    title={title}
+                    action={
+                      req.request.status === 'open' ? (
+                        <Button
+                          type="button"
+                          variant="other"
+                          size="sm"
+                          disabled={submitting}
+                          onClick={() => takeBackRequest(req.id)}
+                        >
+                          {t('pharmacy:askStore.takeBack')}
+                        </Button>
+                      ) : undefined
+                    }
+                  />
+                )
+              })}
+            </div>
+          ) : undefined
         }
         controls={
           <SearchBox

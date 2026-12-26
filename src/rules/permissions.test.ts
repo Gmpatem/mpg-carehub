@@ -31,14 +31,27 @@ describe('permissions rules', () => {
     expect(roleAllowsAction(['pharmacist'], 'patient.create')).toBe(true)
     expect(roleAllowsAction(['pharmacist'], 'bill.add_items')).toBe(true)
     expect(roleAllowsAction(['pharmacist'], 'bill.cancel_item')).toBe(true)
+    expect(roleAllowsAction(['pharmacist'], 'stock.request')).toBe(true)
+    expect(roleAllowsAction(['pharmacist'], 'stock.close_request')).toBe(true)
     expect(roleAllowsAction(['pharmacist'], 'patient.update')).toBe(false)
 
     expect(roleAllowsAction(['storekeeper'], 'stock.receive')).toBe(true)
+    expect(roleAllowsAction(['storekeeper'], 'stock.fix_delivery')).toBe(true)
+    expect(roleAllowsAction(['storekeeper'], 'stock.close_request')).toBe(true)
+    expect(roleAllowsAction(['storekeeper'], 'product.add')).toBe(true)
     expect(roleAllowsAction(['storekeeper'], 'barcode.link')).toBe(true)
     expect(roleAllowsAction(['storekeeper'], 'service.save')).toBe(false)
+    expect(roleAllowsAction(['storekeeper'], 'product.save')).toBe(false)
+
+    expect(roleAllowsAction(['accountant'], 'ops.read')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'reports.view')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'cash.receive')).toBe(true)
+    expect(roleAllowsAction(['accountant'], 'cash.close')).toBe(false)
+    expect(roleAllowsAction(['accountant'], 'service.save')).toBe(false)
 
     expect(roleAllowsAction(['viewer'], 'ops.read')).toBe(true)
     expect(roleAllowsAction(['viewer'], 'reports.view')).toBe(true)
+    expect(roleAllowsAction(['viewer'], 'cash.receive')).toBe(false)
     for (const op of OP_TYPES) {
       expect(roleAllowsAction(['viewer'], op)).toBe(false)
     }
@@ -46,6 +59,7 @@ describe('permissions rules', () => {
     expect(roleAllowsAction(['admin'], 'service.save')).toBe(true)
     expect(roleAllowsAction(['admin'], 'product.save')).toBe(true)
     expect(roleAllowsAction(['admin'], 'clinic.save')).toBe(true)
+    expect(roleAllowsAction(['admin'], 'cash.receive')).toBe(true)
     expect(roleAllowsAction(['admin'], 'op.set_aside')).toBe(true)
     expect(roleAllowsAction(['admin'], 'device.manage')).toBe(true)
     expect(roleAllowsAction(['admin'], 'patient.create')).toBe(false)
@@ -72,8 +86,12 @@ describe('permissions rules', () => {
 
   it('identifies pharmacy and inventory ops gated by module settings', () => {
     expect(isPharmacyModuleOp('product.save')).toBe(true)
+    expect(isPharmacyModuleOp('product.add')).toBe(true)
     expect(isPharmacyModuleOp('barcode.link')).toBe(true)
     expect(isPharmacyModuleOp('stock.receive')).toBe(true)
+    expect(isPharmacyModuleOp('stock.fix_delivery')).toBe(true)
+    expect(isPharmacyModuleOp('stock.request')).toBe(true)
+    expect(isPharmacyModuleOp('stock.close_request')).toBe(true)
     expect(isPharmacyModuleOp('dispense.record')).toBe(true)
     expect(isPharmacyModuleOp('patient.create')).toBe(false)
     expect(isPharmacyModuleOp('service.save')).toBe(false)

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { Choice } from '@/components/shared/Choice'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { BodyText, HelpText } from '@/components/shared/Text'
@@ -33,6 +33,7 @@ export function UnknownBarcodeDialog({
   onSearchChange,
   products,
   submitting = false,
+  extraAction,
   onOpenChange,
   onConfirm,
 }: {
@@ -50,6 +51,7 @@ export function UnknownBarcodeDialog({
   onSearchChange: (q: string) => void
   products: readonly UnknownBarcodeProductChoice[]
   submitting?: boolean
+  extraAction?: ReactNode
   onOpenChange: (open: boolean) => void
   onConfirm: (productId: string, unitId: string) => void
 }) {
@@ -126,6 +128,7 @@ export function UnknownBarcodeDialog({
           ) : null}
 
           <DialogFooter>
+            {extraAction}
             <Button
               type="button"
               variant="other"

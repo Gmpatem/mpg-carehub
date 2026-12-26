@@ -209,7 +209,8 @@ export function ProductStockView() {
           m.kind === 'dispense' ||
           m.kind === 'return' ||
           m.kind === 'count' ||
-          m.kind === 'opening'
+          m.kind === 'opening' ||
+          m.kind === 'fix_delivery'
         ) {
           what = t(`inventory:product.moveKinds.${m.kind}`)
         }
@@ -350,8 +351,15 @@ export function ProductStockView() {
       setRemoveError(t('inventory:remove.errorReason'))
       return
     }
-    if (removeReason === 'other' && !removeNote.trim()) {
-      setRemoveError(t('inventory:remove.errorNote'))
+    if (
+      (removeReason === 'other' || removeReason === 'sent_back_to_supplier') &&
+      !removeNote.trim()
+    ) {
+      setRemoveError(
+        removeReason === 'sent_back_to_supplier'
+          ? t('inventory:remove.errorSupplier')
+          : t('inventory:remove.errorNote'),
+      )
       return
     }
     setRemoveError('')
@@ -516,6 +524,10 @@ export function ProductStockView() {
                       label: t('inventory:remove.reasons.lost'),
                     },
                     {
+                      value: 'sent_back_to_supplier',
+                      label: t('inventory:remove.reasons.sent_back_to_supplier'),
+                    },
+                    {
                       value: 'other',
                       label: t('inventory:remove.reasons.other'),
                     },
@@ -525,9 +537,11 @@ export function ProductStockView() {
 
               <Field
                 label={
-                  removeReason === 'other'
-                    ? t('inventory:remove.noteRequired')
-                    : t('inventory:remove.noteOptional')
+                  removeReason === 'sent_back_to_supplier'
+                    ? t('inventory:remove.supplierLabel')
+                    : removeReason === 'other'
+                      ? t('inventory:remove.noteRequired')
+                      : t('inventory:remove.noteOptional')
                 }
                 value={removeNote}
                 onChange={setRemoveNote}

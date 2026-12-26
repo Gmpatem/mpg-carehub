@@ -202,5 +202,32 @@
     "cancelConfirm": "Retirer l'article",
     "cancelError": "Saisissez un motif."
   },
+  "askStore": {
+    "button": "Demander au magasin",
+    "title": "Demander au magasin",
+    "subtitle": "Les produits en rupture à la pharmacie mais disponibles au magasin apparaissent en premier.",
+    "searchLabel": "Chercher un produit",
+    "searchPlaceholder": "Tapez un nom ou un dosage",
+    "outInPharmacy": "Rupture en pharmacie",
+    "columns": {
+      "product": "Produit",
+      "inPharmacy": "Pharmacie",
+      "inStore": "Magasin",
+      "askQty": "Demander"
+    },
+    "summaryTitle": "Cette demande",
+    "productsCount": "Produits",
+    "emptySelected": "Saisissez les quantités pour les produits souhaités.",
+    "noteOptional": "Remarque (facultatif)",
+    "draftHint": "Enregistré sur cet ordinateur jusqu'à l'envoi. Le stock ne change pas.",
+    "send": "Envoyer",
+    "sentToast": "Demande envoyée au magasin. {{count}} produits.",
+    "openNotice": "En attente du magasin : {{lines}}",
+    "sentNotice": "Envoyé par le magasin : {{lines}}",
+    "closedNotice": "Demande fermée : {{reason}}",
+    "takeBack": "Retirer",
+    "takenBackReason": "Retirée par la pharmacie",
+    "takenBackToast": "Demande retirée."
+  },
   "byColumn": "Par"
 }

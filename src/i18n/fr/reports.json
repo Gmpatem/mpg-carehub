@@ -195,6 +195,7 @@
       "expired": "Périmé",
       "damaged": "Endommagé",
       "lost": "Perdu",
+      "sent_back_to_supplier": "Renvoyé au fournisseur",
       "other": "Autre"
     }
   },

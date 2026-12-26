@@ -258,6 +258,32 @@ const MESSAGES: Record<
     fr: () =>
       "Cette anomalie n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
   },
+  closing_not_found: {
+    en: () =>
+      'This cash closing has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Cette clôture de caisse n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  request_not_found: {
+    en: () =>
+      'This stock request has not arrived on the server yet. Waiting for the next update.',
+    fr: () =>
+      "Cette demande de stock n'est pas encore arrivée sur le serveur. En attente de la prochaine mise à jour.",
+  },
+  own_closing_forbidden: {
+    en: () => 'Another person must confirm your own cash closing.',
+    fr: () => 'Une autre personne doit confirmer votre propre clôture.',
+  },
+  reason_required: {
+    en: () => 'Please give a short reason before saving.',
+    fr: () => "Veuillez indiquer une courte raison avant d'enregistrer.",
+  },
+  product_already_exists: {
+    en: () =>
+      'This product already exists. Open it in Settings to make changes.',
+    fr: () =>
+      'Ce produit existe déjà. Ouvrez-le dans les paramètres pour le modifier.',
+  },
 }
 
 export function describeOpReason(

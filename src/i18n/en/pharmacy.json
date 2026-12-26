@@ -202,5 +202,32 @@
     "cancelConfirm": "Remove item",
     "cancelError": "Enter a reason."
   },
+  "askStore": {
+    "button": "Ask the store",
+    "title": "Ask the store",
+    "subtitle": "Products that are out in the pharmacy but available in the store appear first.",
+    "searchLabel": "Find a product",
+    "searchPlaceholder": "Type a name or strength",
+    "outInPharmacy": "Out in pharmacy",
+    "columns": {
+      "product": "Product",
+      "inPharmacy": "In pharmacy",
+      "inStore": "In store",
+      "askQty": "Ask for"
+    },
+    "summaryTitle": "This request",
+    "productsCount": "Products",
+    "emptySelected": "Enter quantities for the products you need.",
+    "noteOptional": "Note (optional)",
+    "draftHint": "Saved on this computer until you send it. Nothing in stock changes.",
+    "send": "Send",
+    "sentToast": "Request sent to the store. {{count}} products.",
+    "openNotice": "Waiting for the store: {{lines}}",
+    "sentNotice": "Store sent: {{lines}}",
+    "closedNotice": "Request closed: {{reason}}",
+    "takeBack": "Take back",
+    "takenBackReason": "Taken back by pharmacy",
+    "takenBackToast": "Request taken back."
+  },
   "byColumn": "By"
 }

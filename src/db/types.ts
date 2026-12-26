@@ -11,9 +11,11 @@ export const SYNCED_TABLES = [
   'bed_stays',
   'bill_items',
   'cash_closings',
+  'cash_handovers',
   'payments',
   'batches',
   'stock_documents',
+  'stock_requests',
   'dispenses',
   'stock_movements',
   'stock_levels',
@@ -44,6 +46,8 @@ export interface ClinicRecord {
   time_zone: string
   payment_methods: string[]
   modules: string[]
+  cash_handover_enabled?: boolean
+  cash_handover_from?: string
   payment_status: string
   data_version: number
   last_seq: number
@@ -224,6 +228,43 @@ export interface CashClosingRecord {
   seq: number
 }
 
+export interface CashHandoverRecord {
+  id: string
+  clinic_id: string
+  closing_id: string
+  amount_received: number
+  difference: number
+  reason: string | null
+  received_by: string
+  received_at: string
+  corrects_handover_id: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface StockRequestLine {
+  product_id: string
+  quantity: number
+}
+
+export interface StockRequestRecord {
+  id: string
+  clinic_id: string
+  asked_by: string
+  asked_at: string
+  lines: StockRequestLine[]
+  note: string | null
+  status: 'open' | 'sent' | 'closed'
+  closed_by: string | null
+  closed_at: string | null
+  reason: string | null
+  document_id: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
 export interface PaymentRecord {
   id: string
   clinic_id: string
@@ -261,13 +302,27 @@ export interface BatchRecord {
 export interface StockDocumentRecord {
   id: string
   clinic_id: string
-  kind: 'delivery' | 'transfer' | 'count' | 'opening' | 'given' | 'removed'
+  kind:
+    | 'delivery'
+    | 'transfer'
+    | 'count'
+    | 'opening'
+    | 'given'
+    | 'removed'
+    | 'fix_delivery'
   doc_date: string
   supplier: string | null
   supplier_invoice: string | null
   location: string | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
-  reason?: 'expired' | 'damaged' | 'lost' | 'other' | null
+  reason?:
+    | 'expired'
+    | 'damaged'
+    | 'lost'
+    | 'sent_back_to_supplier'
+    | 'other'
+    | null
+  fixes_document_id?: string | null
   note: string | null
   created_by: string
   created_at: string
@@ -304,13 +359,20 @@ export interface StockMovementRecord {
     | 'opening'
     | 'given'
     | 'removed'
+    | 'fix_delivery'
   document_id: string | null
   dispense_id: string | null
   unit_cost?: number | null
   cost_unit_name?: string | null
   cost_unit_size?: number | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
-  reason?: 'expired' | 'damaged' | 'lost' | 'other' | null
+  reason?:
+    | 'expired'
+    | 'damaged'
+    | 'lost'
+    | 'sent_back_to_supplier'
+    | 'other'
+    | null
   note?: string | null
   created_by: string
   created_at: string
@@ -338,6 +400,7 @@ export interface IssueRecord {
     | 'overpaid'
     | 'payment_changed_twice'
     | 'clock_wrong'
+    | 'cash_confirmed_twice'
   record_id: string
   details: Record<string, unknown>
   resolved_at: string | null

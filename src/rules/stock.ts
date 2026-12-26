@@ -3,7 +3,12 @@ import { uuidV5 } from '@/lib/uuidV5'
 export type StockLocation = 'store' | 'pharmacy'
 export type StockDepartment =
   'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other'
-export type StockRemovalReason = 'expired' | 'damaged' | 'lost' | 'other'
+export type StockRemovalReason =
+  | 'expired'
+  | 'damaged'
+  | 'lost'
+  | 'sent_back_to_supplier'
+  | 'other'
 export type StockWarningCode =
   'stopped' | 'expired' | 'out_of_stock' | 'expiring' | 'low'
 

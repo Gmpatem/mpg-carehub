@@ -76,7 +76,7 @@ export default function DrugsSection() {
 
   useEffect(() => {
     let cancelled = false
-    void import('@/features/settings/data/common-drugs.json').then((mod) => {
+    void import('@/lib/common-drugs.json').then((mod) => {
       if (!cancelled) {
         const parsed = mod.default as { drugs: CommonDrugItem[] }
         setCommonDrugs(parsed.drugs)

@@ -111,6 +111,11 @@ export function StockReportSection({
               data.summary.removedTotalProducts,
               data.summary.removedTotalValue,
             ],
+            [
+              t('stock.reasons.sent_back_to_supplier'),
+              data.summary.sentBackToSupplier.productCount,
+              data.summary.sentBackToSupplier.value,
+            ],
           ],
         },
       ],
@@ -370,6 +375,10 @@ export function StockReportSection({
                     productCount: s.removedTotalProducts,
                     value: s.removedTotalValue,
                     isTotal: true,
+                  },
+                  {
+                    id: 'sent_back_to_supplier',
+                    ...s.sentBackToSupplier,
                   },
                 ]}
               />

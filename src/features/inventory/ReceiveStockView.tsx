@@ -41,6 +41,7 @@ import {
   packsToSmallest,
   parseExpiryMonthYear,
 } from '@/rules/stock'
+import { AddNewProductDialog } from '@/features/inventory/AddNewProductDialog'
 import { Choice } from '@/components/shared/Choice'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { recordStockReceiveOp } from '@/sync/stockApply'
@@ -118,6 +119,10 @@ export function ReceiveStockView() {
   const [showErrors, setShowErrors] = useState(false)
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null)
   const [unknownSearch, setUnknownSearch] = useState('')
+  const [newProductOpen, setNewProductOpen] = useState(false)
+  const [newProductBarcode, setNewProductBarcode] = useState<string | null>(
+    null,
+  )
   const [inputMode, setInputMode] = useState<'scan' | 'type'>(() => {
     try {
       const saved = localStorage.getItem(RECEIVE_MODE_STORAGE_KEY)
@@ -522,23 +527,36 @@ export function ReceiveStockView() {
               />
             </div>
             <div className="flex flex-col gap-2">
-              <Choice
-                ariaLabel={t('inventory:receive.modeLabel')}
-                value={inputMode}
-                onChange={(v) => {
-                  const next = v as 'scan' | 'type'
-                  setInputMode(next)
-                  try {
-                    localStorage.setItem(RECEIVE_MODE_STORAGE_KEY, next)
-                  } catch {
-                    // ignore storage errors
-                  }
-                }}
-                options={[
-                  { value: 'scan', label: t('inventory:receive.modeScan') },
-                  { value: 'type', label: t('inventory:receive.modeType') },
-                ]}
-              />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Choice
+                  ariaLabel={t('inventory:receive.modeLabel')}
+                  value={inputMode}
+                  onChange={(v) => {
+                    const next = v as 'scan' | 'type'
+                    setInputMode(next)
+                    try {
+                      localStorage.setItem(RECEIVE_MODE_STORAGE_KEY, next)
+                    } catch {
+                      // ignore storage errors
+                    }
+                  }}
+                  options={[
+                    { value: 'scan', label: t('inventory:receive.modeScan') },
+                    { value: 'type', label: t('inventory:receive.modeType') },
+                  ]}
+                />
+                <Button
+                  type="button"
+                  variant="other"
+                  size="sm"
+                  onClick={() => {
+                    setNewProductBarcode(null)
+                    setNewProductOpen(true)
+                  }}
+                >
+                  {t('inventory:receive.addNewProduct')}
+                </Button>
+              </div>
               {inputMode === 'scan' ? (
                 <div className="flex min-h-11 items-center px-1">
                   <HelpText>{t('inventory:receive.scanHint')}</HelpText>
@@ -789,6 +807,20 @@ export function ReceiveStockView() {
         onSearchChange={setUnknownSearch}
         products={unknownProducts}
         submitting={submitting}
+        extraAction={
+          <Button
+            type="button"
+            variant="other"
+            onClick={() => {
+              const bc = unknownBarcode
+              setUnknownBarcode(null)
+              setNewProductBarcode(bc)
+              setNewProductOpen(true)
+            }}
+          >
+            {t('inventory:receive.addNewProduct')}
+          </Button>
+        }
         onOpenChange={(open) => {
           if (!open) setUnknownBarcode(null)
         }}
@@ -816,6 +848,52 @@ export function ReceiveStockView() {
             })
             setUnknownBarcode(null)
           })
+        }}
+      />
+
+      <AddNewProductDialog
+        open={newProductOpen}
+        onOpenChange={setNewProductOpen}
+        hospitalCode={normalizedCode}
+        clinicId={clinicId}
+        staffId={staffId}
+        deviceId={outletCtx?.activeDeviceId}
+        barcode={newProductBarcode}
+        initialName={inputMode === 'type' ? searchQuery.trim() : ''}
+        onCreated={(prod, units) => {
+          const preferred = units.find((u) => u.size > 1) ?? units[0]
+          addProductLine(
+            {
+              product: prod,
+              units,
+              smallestUnit: units.find((u) => u.size === 1) ?? units[0] ?? null,
+              storeQty: 0,
+              pharmacyQty: 0,
+              packSize: units.reduce((m, u) => Math.max(m, u.size), 1),
+              pharmacyBatches: [],
+            },
+            preferred?.id,
+          )
+          appFeedback.showToast({
+            message: t('inventory:newProduct.addedToast', { name: prod.name }),
+          })
+          setSearchQuery('')
+        }}
+        onUseExisting={(prod, units) => {
+          const preferred = units.find((u) => u.size > 1) ?? units[0]
+          addProductLine(
+            {
+              product: prod,
+              units,
+              smallestUnit: units.find((u) => u.size === 1) ?? units[0] ?? null,
+              storeQty: 0,
+              pharmacyQty: 0,
+              packSize: units.reduce((m, u) => Math.max(m, u.size), 1),
+              pharmacyBatches: [],
+            },
+            preferred?.id,
+          )
+          setSearchQuery('')
         }}
       />
     </>

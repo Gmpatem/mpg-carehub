@@ -669,6 +669,7 @@ export interface StockReportSummary {
   removedByReason: StockReportRemovedReasonRow[]
   removedTotalProducts: number
   removedTotalValue: number
+  sentBackToSupplier: StockReportRemovedReasonRow
 }
 
 export function computeStockReportSummary(input: {
@@ -845,13 +846,22 @@ export function computeStockReportSummary(input: {
     .filter((c) => c.difference !== 0)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))
 
-  // Group removed stock by reason
-  const reasons: StockRemovalReason[] = ['expired', 'damaged', 'lost', 'other']
+  // Group removed stock by reason (sent_back_to_supplier is kept on its own line, not in losses)
+  const lossReasons: StockRemovalReason[] = [
+    'expired',
+    'damaged',
+    'lost',
+    'other',
+  ]
+  const allReasons: StockRemovalReason[] = [
+    ...lossReasons,
+    'sent_back_to_supplier',
+  ]
   const removedProductsByReason = new Map<StockRemovalReason, Set<string>>(
-    reasons.map((r) => [r, new Set<string>()]),
+    allReasons.map((r) => [r, new Set<string>()]),
   )
   const removedValueByReason = new Map<StockRemovalReason, number>(
-    reasons.map((r) => [r, 0]),
+    allReasons.map((r) => [r, 0]),
   )
   const allRemovedProducts = new Set<string>()
   let allRemovedNumerator = 0
@@ -860,7 +870,9 @@ export function computeStockReportSummary(input: {
     const reason: StockRemovalReason = m.reason ?? 'other'
     const qty = Math.abs(m.quantity)
     removedProductsByReason.get(reason)?.add(m.product_id)
-    allRemovedProducts.add(m.product_id)
+    if (reason !== 'sent_back_to_supplier') {
+      allRemovedProducts.add(m.product_id)
+    }
     const batch = batchById.get(m.batch_id)
     if (
       batch &&
@@ -873,17 +885,24 @@ export function computeStockReportSummary(input: {
         reason,
         (removedValueByReason.get(reason) ?? 0) + val,
       )
-      allRemovedNumerator += val
+      if (reason !== 'sent_back_to_supplier') {
+        allRemovedNumerator += val
+      }
     }
   }
 
-  const removedByReason: StockReportRemovedReasonRow[] = reasons.map(
+  const removedByReason: StockReportRemovedReasonRow[] = lossReasons.map(
     (reason) => ({
       reason,
       productCount: removedProductsByReason.get(reason)?.size ?? 0,
       value: Math.round(removedValueByReason.get(reason) ?? 0),
     }),
   )
+  const sentBackToSupplier: StockReportRemovedReasonRow = {
+    reason: 'sent_back_to_supplier',
+    productCount: removedProductsByReason.get('sent_back_to_supplier')?.size ?? 0,
+    value: Math.round(removedValueByReason.get('sent_back_to_supplier') ?? 0),
+  }
 
   return {
     stockValue,
@@ -898,5 +917,6 @@ export function computeStockReportSummary(input: {
     removedByReason,
     removedTotalProducts: allRemovedProducts.size,
     removedTotalValue: Math.round(allRemovedNumerator),
+    sentBackToSupplier,
   }
 }

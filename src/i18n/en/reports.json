@@ -195,6 +195,7 @@
       "expired": "Expired",
       "damaged": "Damaged",
       "lost": "Lost",
+      "sent_back_to_supplier": "Sent back to the supplier",
       "other": "Other"
     }
   },
