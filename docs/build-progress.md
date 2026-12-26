@@ -143,4 +143,5 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 14. done (added EN/FR `issues.kinds.transfer_confirmed_twice_title` & `_body` and subject formatting in `IssuesSection.tsx`; added `src/i18n/dbKeysCoverage.test.ts` 4/4 passing covering all issue kinds, movement kinds, count reasons, and `OP_REASONS`)
 - 15. done (`useI18nNamespaces` in `src/i18n/index.ts` retries 3 times via `loadWithRetry`, throws into `PanelErrorBoundary` on failure, and retries automatically on `'online'`)
 - 16. done (added `matchesAllWords` in `src/rules/patients.ts` and used it across `src/db/cashier.ts`, `src/db/stock.ts`, and `StockListView.tsx`; `PharmacyWaitingView.tsx` shows `Nothing matches your search.` instead of `No bills waiting for drugs.` twice)
+- 17. done (`DispenseView.tsx`: repeat scan on a new draft row adds 1 and keeps checked count synced; admitted total includes room via `computeRoomCharges` + `computeBillTotalsWithRoom`; batch override on new draft rows updates Expiry column; scan-added items stay checked)
 - 18. done (`SearchBox.tsx` stacks `meta` number/phone under the full `name` instead of truncating)
