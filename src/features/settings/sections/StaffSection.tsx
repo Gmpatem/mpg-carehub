@@ -138,6 +138,10 @@ export default function StaffSection({
           setFallbackRoles(staff.roles)
         }
       })
+      // The page was left and its database closed before the answer came.
+      .catch((error: unknown) => {
+        if (!cancelled) throw error
+      })
     return () => {
       cancelled = true
     }

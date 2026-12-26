@@ -122,7 +122,7 @@ export function PanelTitle({
   className?: string
 }) {
   return (
-    <h2 className={cn('truncate text-lg font-bold text-ink', className)}>
+    <h2 className={cn('min-w-0 text-lg font-bold text-ink', className)}>
       {children}
     </h2>
   )
@@ -345,7 +345,7 @@ export function UnderlineTabs<T extends string = string>({
       role="tablist"
       aria-label={ariaLabel}
       className={cn(
-        'flex items-center gap-7 border-b border-line px-1 overflow-x-auto',
+        'flex shrink-0 items-center gap-7 border-b border-line px-1 overflow-x-auto',
         className,
       )}
     >
@@ -1116,7 +1116,7 @@ export function WsTable({
 }) {
   const list = variant === 'list'
   return (
-    <div className={cn(!list && 'overflow-x-auto', className)}>
+    <div className={cn(!list && 'shrink-0 overflow-x-auto', className)}>
       <table className="w-full border-collapse">
         <thead className={list ? 'sticky top-0 z-10 bg-surface' : undefined}>
           <tr

@@ -98,7 +98,7 @@ export function MethodTiles<T extends string = string>({
             ) : null}
             <span
               className={cn(
-                'w-full truncate',
+                'w-full break-words',
                 align === 'start'
                   ? 'text-item font-bold'
                   : 'text-table font-semibold',
@@ -107,7 +107,7 @@ export function MethodTiles<T extends string = string>({
               {opt.label}
             </span>
             {opt.hint ? (
-              <span className="w-full truncate text-label font-normal text-ink-quiet">
+              <span className="w-full text-label font-normal text-ink-quiet">
                 {opt.hint}
               </span>
             ) : null}
