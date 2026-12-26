@@ -370,12 +370,16 @@ export function ProductStockView() {
         },
       })
       setCountLowerOpen(false)
+      const keepNotice =
+        removeReason === 'damaged' || removeReason === 'expired'
+          ? ` ${t('inventory:remove.keepBoxesNotice')}`
+          : ''
       setRemoveTarget(null)
       appFeedback.showToast({
-        message: t('inventory:remove.doneToast', {
+        message: `${t('inventory:remove.doneToast', {
           qty,
           name: product.name,
-        }),
+        })}${keepNotice}`,
       })
     })
   }
@@ -393,7 +397,10 @@ export function ProductStockView() {
       return
     }
     if (
-      (removeReason === 'other' || removeReason === 'sent_back_to_supplier') &&
+      (removeReason === 'lost' ||
+        removeReason === 'damaged' ||
+        removeReason === 'other' ||
+        removeReason === 'sent_back_to_supplier') &&
       !removeNote.trim()
     ) {
       setRemoveError(
@@ -652,7 +659,9 @@ export function ProductStockView() {
                 label={
                   removeReason === 'sent_back_to_supplier'
                     ? t('inventory:remove.supplierLabel')
-                    : removeReason === 'other'
+                    : removeReason === 'lost' ||
+                        removeReason === 'damaged' ||
+                        removeReason === 'other'
                       ? t('inventory:remove.noteRequired')
                       : t('inventory:remove.noteOptional')
                 }

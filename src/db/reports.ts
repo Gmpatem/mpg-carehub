@@ -662,6 +662,7 @@ async function loadStockSummary(
     .map((m) => ({
       id: m.id,
       product_id: m.product_id,
+      batch_id: m.batch_id,
       document_id: m.document_id,
       quantity: m.quantity,
       created_by: m.created_by,
@@ -681,12 +682,26 @@ async function loadStockSummary(
       reason: m.reason ?? null,
     }))
 
+  const productUnits = await db.product_units
+    .where('clinic_id')
+    .equals(clinicId)
+    .toArray()
+  const sellingPriceByProduct: Record<string, number> = {}
+  for (const u of productUnits) {
+    if (!u.active || u.selling_price === null) continue
+    const perPiece = u.selling_price / Math.max(1, u.size)
+    if (u.size === 1 || sellingPriceByProduct[u.product_id] === undefined) {
+      sellingPriceByProduct[u.product_id] = perPiece
+    }
+  }
+
   const summary = computeStockReportSummary({
     products,
     batches,
     levels,
     countMovements,
     removedMovements,
+    sellingPriceByProduct,
     todayIsoDate: todayIso,
     expiryWarningDays: clinic.expiry_warning_days,
   })

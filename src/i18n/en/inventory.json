@@ -101,6 +101,7 @@
     "errorQty": "Enter a whole quantity greater than 0.",
     "confirm": "Remove from stock",
     "doneToast": "Removed from stock: {{qty}} {{name}}.",
+    "keepBoxesNotice": "Keep the boxes until someone has checked them.",
     "countLowerBody": "The count may be wrong. Continue only if the quantity you typed is right."
   },
   "receive": {

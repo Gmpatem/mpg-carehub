@@ -101,6 +101,7 @@
     "errorQty": "Saisissez une quantité entière supérieure à 0.",
     "confirm": "Retirer du stock",
     "doneToast": "Retiré du stock : {{qty}} {{name}}.",
+    "keepBoxesNotice": "Gardez les boîtes jusqu'à ce qu'elles soient contrôlées.",
     "countLowerBody": "Le stock affiché est peut-être faux. Continuez seulement si la quantité saisie est juste."
   },
   "receive": {

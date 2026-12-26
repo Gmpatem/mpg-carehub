@@ -296,9 +296,14 @@ export function StockReportSection({
         header: t('stock.colValue'),
         align: 'right',
         render: (row) => (
-          <BodyText weight={row.isTotal ? 'bold' : 'normal'} numeric>
-            <Money amount={row.value} currency={currency} locale={lang} />
-          </BodyText>
+          <div className="flex flex-col items-end gap-0.5">
+            <BodyText weight={row.isTotal ? 'bold' : 'normal'} numeric>
+              <Money amount={row.value} currency={currency} locale={lang} />
+            </BodyText>
+            {row.atSellingPrice ? (
+              <HelpText>{t('stock.atSellingPrice')}</HelpText>
+            ) : null}
+          </div>
         ),
       },
     ],
