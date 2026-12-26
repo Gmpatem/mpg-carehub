@@ -304,8 +304,11 @@ export function isSubPathAllowedForMenu(
   if (
     roles &&
     roles.length > 0 &&
-    clean.startsWith('stock/product/') &&
-    roleAllowsAction(roles, 'reports.view')
+    roleAllowsAction(roles, 'reports.view') &&
+    (clean.startsWith('stock/product/') ||
+      clean.startsWith('stock/deliveries/') ||
+      clean.startsWith('cashier/bill/') ||
+      clean.startsWith('pharmacy/dispense/'))
   ) {
     return true
   }

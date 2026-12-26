@@ -20,6 +20,8 @@ import {
 import type { ClinicRecord } from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatTime } from '@/lib/format'
+import { formatMoney } from '@/lib/money'
+import { paymentMethodLabel } from '@/lib/paymentMethod'
 import {
   defaultDevicesServerFetcher,
   refreshDevicesFromServer,
@@ -78,6 +80,27 @@ export function LiveSection({
   }
 
   const timeZone = clinic.time_zone
+  const describeAction = (a: LiveActionItem): string => {
+    const methodLabel = a.method ? paymentMethodLabel(t, a.method) : ''
+    const amountLabel =
+      a.amount !== undefined && a.amount !== null
+        ? formatMoney(a.amount, clinic.currency, lang, true)
+        : ''
+    const statusLabel = a.status
+      ? t(`reports:live.requestStatuses.${a.status}`, {
+          defaultValue: a.status,
+        })
+      : ''
+    return t(`reports:live.actions.${a.kind}`, {
+      method: methodLabel,
+      receipt: a.receiptNumber ?? '',
+      amount: amountLabel,
+      qty: a.quantity ?? 0,
+      detail: a.detail ? ` — ${a.detail}` : '',
+      status: statusLabel,
+    })
+  }
+
   const renderActionRow = (a: LiveActionItem) => (
     <div
       key={a.id}
@@ -85,14 +108,13 @@ export function LiveSection({
     >
       <div className="flex flex-col gap-0.5">
         <BodyText>
-          {formatTime(a.at, lang, timeZone)} · {a.staffName} · {a.summary}
+          {formatTime(a.at, lang, timeZone)} · {a.staffName} ·{' '}
+          {describeAction(a)}
         </BodyText>
       </div>
       <div className="flex items-center gap-2">
         {a.amount !== undefined && a.amount !== null ? (
           <Money amount={a.amount} currency={clinic.currency} locale={lang} />
-        ) : a.quantity !== undefined && a.quantity !== null ? (
-          <BodyText numeric>{a.quantity}</BodyText>
         ) : null}
         {a.linkTo ? (
           <Button
@@ -175,7 +197,7 @@ export function LiveSection({
                 {
                   key: 'what',
                   header: t('reports:live.colWhat'),
-                  render: (a) => a.summary,
+                  render: (a) => describeAction(a),
                 },
                 {
                   key: 'value',
@@ -239,7 +261,7 @@ export function LiveSection({
             <div className="flex flex-wrap gap-2">
               {Object.entries(data.cashier.receivedByMethod).map(([m, amt]) => (
                 <HelpText key={m}>
-                  {m}:{' '}
+                  {paymentMethodLabel(t, m)}:{' '}
                   <Money
                     amount={amt}
                     currency={clinic.currency}
@@ -254,9 +276,10 @@ export function LiveSection({
               })}
             </HelpText>
             {data.cashier.openShifts.map((s) => (
-              <HelpText key={s.staffId}>
+              <HelpText key={s.key}>
                 {t('reports:live.openShiftSince', {
                   name: s.name,
+                  device: s.deviceLabel,
                   time: formatTime(s.since, lang, timeZone),
                 })}
               </HelpText>
