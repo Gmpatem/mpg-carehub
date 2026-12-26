@@ -393,4 +393,206 @@ test.describe('Part A fixes', () => {
       await deleteE2eHospital(code)
     }
   })
+
+  test('3: Refused offline discharge does not double the room on bill or paper', async ({
+    browser,
+  }) => {
+    test.setTimeout(150_000)
+    const code = `fx3e-${Date.now().toString(36)}`
+    const hosp = await createE2eHospital({
+      code,
+      name: 'Fix 3 Hospital',
+      shortName: 'FX3',
+      staffSpecs: [
+        {
+          username: 'cashier1',
+          full_name: 'Grace Ndi',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+        {
+          username: 'cashier2',
+          full_name: 'Daniel Mba',
+          roles: ['cashier'],
+          must_change_password: false,
+        },
+      ],
+    })
+    const admin = makeE2eAdminClient()
+    const staffId = hosp.staff[0].staffId
+    const wardId = randomUUID()
+    const consultId = randomUUID()
+    await admin.from('services').insert([
+      {
+        id: wardId,
+        clinic_id: hosp.clinicId,
+        name: 'Shared ward',
+        category: 'room',
+        price: 5000,
+        active: true,
+        created_by: staffId,
+        seq: 2,
+      },
+      {
+        id: consultId,
+        clinic_id: hosp.clinicId,
+        name: 'General consult',
+        category: 'consultation',
+        price: 2000,
+        active: true,
+        created_by: staffId,
+        seq: 3,
+      },
+    ])
+    await admin.from('clinics').update({ last_seq: 3 }).eq('id', hosp.clinicId)
+
+    const ctx1 = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+    const ctx2 = await browser.newContext({
+      viewport: { width: 1366, height: 768 },
+    })
+    const p1 = await ctx1.newPage()
+    const p2 = await ctx2.newPage()
+    for (const p of [p1, p2]) {
+      await p.addInitScript(() => {
+        ;(window as unknown as { __printed: string[] }).__printed = []
+        window.print = () => {
+          const el = document.querySelector(
+            '[data-testid="paper-receipt"]',
+          ) as HTMLElement | null
+          ;(window as unknown as { __printed: string[] }).__printed.push(
+            el?.innerText ?? '',
+          )
+          window.setTimeout(() => {
+            window.dispatchEvent(new Event('afterprint'))
+          }, 40)
+        }
+      })
+    }
+
+    try {
+      const pw1 = hosp.staff.find((s) => s.username === 'cashier1')!.password
+      const pw2 = hosp.staff.find((s) => s.username === 'cashier2')!.password
+      await loginAndSetup(p1, code, 'cashier1', pw1, /Cashier/i)
+      await loginAndSetup(p2, code, 'cashier2', pw2, /Cashier/i)
+
+      // Computer 1 creates & admits patient 3 days ago (room = 15,000, total = 15,000)
+      await p1
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
+      await p1.getByLabel('Full name').fill('Paul Ewane')
+      await p1.getByRole('radio', { name: 'Male', exact: true }).click()
+      await p1.getByRole('textbox', { name: 'Age' }).fill('50')
+      await p1.getByRole('button', { name: /Save and open bill/i }).click()
+
+      const billSearch = p1.getByRole('combobox').first()
+      await expect(billSearch).toBeVisible({ timeout: 15_000 })
+      await billSearch.fill('General consult')
+      await p1
+        .getByRole('option', { name: /General consult/i })
+        .first()
+        .click()
+      await p1.getByRole('button', { name: 'Admit', exact: true }).click()
+      await expect(
+        p1.getByRole('heading', { name: /Admit Paul Ewane/i }),
+      ).toBeVisible({ timeout: 15_000 })
+      await p1.getByRole('radio', { name: /Shared ward/i }).click()
+      await p1.getByLabel('Bed').fill('B2')
+      const threeDaysAgo = new Date(Date.now() - 3 * 86_400_000)
+        .toISOString()
+        .slice(0, 10)
+      await p1.getByLabel(/Admitted at, date/i).fill(threeDaysAgo)
+      await p1.getByLabel('Time', { exact: true }).fill('12:00')
+      await p1.getByRole('button', { name: /^Admit\b/i }).first().click()
+      await expect(
+        p1.getByRole('heading', { name: 'Paul Ewane' }),
+      ).toBeVisible({ timeout: 15_000 })
+
+      // Wait for Computer 2 to receive the admitted patient
+      await p2.getByRole('link', { name: 'Admitted' }).click()
+      await expect(
+        p2.getByRole('button', { name: 'Paul Ewane' }),
+      ).toBeVisible({ timeout: 25_000 })
+      await p2.getByRole('button', { name: 'Paul Ewane' }).click()
+      await expect(
+        p2.getByRole('heading', { name: 'Paul Ewane' }),
+      ).toBeVisible({ timeout: 15_000 })
+
+      // Both go offline and discharge the same patient
+      await ctx1.setOffline(true)
+      await ctx2.setOffline(true)
+
+      for (const p of [p1, p2]) {
+        await p.getByRole('button', { name: 'Discharge' }).click()
+        await expect(
+          p.getByRole('heading', { name: /Discharge Paul Ewane/i }),
+        ).toBeVisible({ timeout: 15_000 })
+        await p.getByRole('button', { name: /Discharge and print bill/i }).click()
+        await p
+          .getByRole('dialog')
+          .getByRole('button', { name: /Discharge and print bill/i })
+          .click()
+        await expect(
+          p.getByRole('button', { name: 'Undo discharge' }),
+        ).toBeVisible({ timeout: 15_000 })
+      }
+
+      // Computer 1 reconnects first -> accepted
+      await ctx1.setOffline(false)
+      await expect
+        .poll(
+          async () => {
+            const { data } = await admin
+              .from('bill_items')
+              .select('id, amount, kind')
+              .eq('clinic_id', hosp.clinicId)
+              .eq('kind', 'room')
+            return data?.length ?? 0
+          },
+          { timeout: 20_000 },
+        )
+        .toBe(1)
+
+      // Computer 2 reconnects -> its discharge is rejected by server
+      await ctx2.setOffline(false)
+      await p2.waitForTimeout(3500)
+
+      // Must show Total 17,000 (2,000 consult + 15,000 room), NOT 32,000!
+      await expect(p2.getByText('17,000 XAF').first()).toBeVisible({
+        timeout: 15_000,
+      })
+      await expect(p2.getByText('32,000 XAF')).toHaveCount(0)
+      await expect(
+        p2.locator('table tbody tr', { hasText: 'Shared ward' }),
+      ).toHaveCount(1)
+
+      // Paper must also show 17,000, NOT 32,000
+      const beforePrints = await p2.evaluate(
+        () => (window as unknown as { __printed: string[] }).__printed.length,
+      )
+      await p2.getByRole('button', { name: /Print bill/i }).click()
+      await expect
+        .poll(
+          () =>
+            p2.evaluate(
+              () =>
+                (window as unknown as { __printed: string[] }).__printed.length,
+            ),
+          { timeout: 10_000 },
+        )
+        .toBe(beforePrints + 1)
+      const paper = await p2.evaluate(
+        () =>
+          (window as unknown as { __printed: string[] }).__printed.at(-1) ?? '',
+      )
+      expect(paper).toContain('17,000')
+      expect(paper).not.toContain('32,000')
+    } finally {
+      await ctx1.close()
+      await ctx2.close()
+      await deleteE2eHospital(code)
+    }
+  })
 })
