@@ -31,6 +31,7 @@ import {
   computeCashClosingPreview,
   computeVisitSummaryRecord,
   isVisitOpenForBilling,
+  isWalkInVisibleInLists,
   type CashClosingPreview,
 } from '@/rules/cashier'
 import { normalizePatientSearchText } from '@/rules/patients'
@@ -62,13 +63,18 @@ export function useCashierTodayBills(
   const result = useLiveQuery(async () => {
     if (!valid) return []
     const db = getHospitalDb(normalized)
-    const { startIso, endIso } = hospitalDayRangeUtcIso(new Date(), timeZone)
+    const now = new Date()
+    const { startIso, endIso } = hospitalDayRangeUtcIso(now, timeZone)
+    const { startIso: yesterdayStartIso } = hospitalDayRangeUtcIso(
+      new Date(now.getTime() - 86_400_000),
+      timeZone,
+    )
 
     const totalsList = await db.visit_totals
       .where('[clinic_id+last_activity_at]')
-      .between([clinicId, startIso], [clinicId, endIso], true, true)
+      .between([clinicId, yesterdayStartIso], [clinicId, endIso], true, true)
       .reverse()
-      .limit(limit)
+      .limit(limit + 50)
       .toArray()
 
     if (totalsList.length === 0) return []
@@ -120,8 +126,23 @@ export function useCashierTodayBills(
 
     const rows: CashierTodayBillRow[] = []
     for (const totals of totalsList) {
+      if (rows.length >= limit) break
       const visit = visitById.get(totals.visit_id)
       if (!visit) continue
+      const isToday = totals.last_activity_at >= startIso
+      if (!isToday) {
+        if (
+          !(
+            visit.is_walk_in &&
+            totals.paid <= 0 &&
+            isWalkInVisibleInLists(visit, totals.paid, now, timeZone)
+          )
+        ) {
+          continue
+        }
+      } else if (!isWalkInVisibleInLists(visit, totals.paid, now, timeZone)) {
+        continue
+      }
       rows.push({
         visit_id: visit.id,
         visit,

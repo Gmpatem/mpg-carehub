@@ -13,6 +13,7 @@ import type {
   VisitRecord,
   VisitTotalsRecord,
 } from '@/db/types'
+import { isWalkInVisibleInLists } from '@/rules/cashier'
 import {
   computeProductStockWarnings,
   type BatchStockCandidate,
@@ -423,8 +424,7 @@ export function usePharmacyWaitingList(
           .toLowerCase()
         if (!hay.includes(query)) continue
       } else {
-        // Walk-in sales appear only once paid
-        if (visit.is_walk_in && tot.balance > 0) continue
+        if (!isWalkInVisibleInLists(visit, tot.paid, new Date(nowMs))) continue
         const isRecentEmergency =
           visit.is_emergency && visit.opened_at >= cutoff24hIso
         if (drugsToGive <= 0 && !isRecentEmergency) continue
@@ -478,6 +478,7 @@ export function useDispenseDetail(
       bedStays,
       services,
       staffRows,
+      paymentCount,
     ] = await Promise.all([
       visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
       db.bill_items.where('visit_id').equals(visitId).toArray(),
@@ -486,6 +487,7 @@ export function useDispenseDetail(
       db.bed_stays.where('visit_id').equals(visitId).toArray(),
       db.services.toArray(),
       db.staff.toArray(),
+      db.payments.where('visit_id').equals(visitId).count(),
     ])
 
     const productIds = Array.from(
@@ -605,6 +607,7 @@ export function useDispenseDetail(
       movsByDispense,
       batchById,
       staffNames,
+      paymentCount,
       activeBed: activeBed
         ? {
             bed_label: activeBed.bed_label,

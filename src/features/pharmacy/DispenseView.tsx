@@ -61,13 +61,18 @@ import {
   isExpirySoon,
   selectBatchesForOutflow,
 } from '@/rules/stock'
+import { isUnpaidWalkIn } from '@/rules/cashier'
+import { roleAllowsAction } from '@/rules/permissions'
+import { cancelBillItemOp } from '@/sync/cashierOps'
 import { enqueueAndApplyOp } from '@/sync/localApply'
+import { useSyncSnapshot } from '@/sync/receiver'
 import { recordDispenseOp, recordDispenseReturnOp } from '@/sync/stockApply'
 
 interface PharmacyOutletContext {
   activeStaffId?: string
   activeStaffName?: string
   activeStaffUsername?: string
+  activeStaffRoles?: readonly string[]
   activeDeviceId?: string
 }
 
@@ -170,6 +175,16 @@ export function DispenseView() {
   const [returnTarget, setReturnTarget] = useState<DispenseRecord | null>(null)
   const [unknownBarcode, setUnknownBarcode] = useState<string | null>(null)
   const [unknownSearch, setUnknownSearch] = useState('')
+  const [cancelTarget, setCancelTarget] = useState<{
+    id: string
+    name: string
+  } | null>(null)
+  const [cancelReason, setCancelReason] = useState('')
+  const [cancelError, setCancelError] = useState('')
+  const syncSnap = useSyncSnapshot(normalizedCode)
+  const staffRoles = outletCtx?.activeStaffRoles ?? []
+  const canCancelOnDispense =
+    staffRoles.length === 0 || roleAllowsAction(staffRoles, 'bill.cancel_item')
   const { submitting, runLocked } = useSubmitLock()
 
   const draftLoadedRef = useRef('')
@@ -286,8 +301,20 @@ export function DispenseView() {
   const paidAmount = detail?.totals?.paid ?? 0
   const balanceAmount = totalAmount - paidAmount
   const isUnpaid = balanceAmount > 0
+  const isWalkInUnpaid = Boolean(
+    visit &&
+      (isUnpaidWalkIn(visit, paidAmount) || (visit.is_walk_in && isUnpaid)),
+  )
+  const isWalkInBlockedOnline = isWalkInUnpaid && syncSnap.online
+  const isWalkInWarnOffline = isWalkInUnpaid && !syncSnap.online
+  const billHasNoPayments = (detail?.paymentCount ?? 0) === 0
   const isBlocked =
-    isUnpaid && !isEmergency && !isAdmitted && unpaidSetting === 'block'
+    isWalkInBlockedOnline ||
+    (isUnpaid &&
+      !isWalkInUnpaid &&
+      !isEmergency &&
+      !isAdmitted &&
+      unpaidSetting === 'block')
 
   const rows = useMemo<DispenseTableRow[]>(() => {
     if (!detail || !clinicId) return []
@@ -787,6 +814,22 @@ export function DispenseView() {
                   })
                 }}
               />
+            ) : canCancelOnDispense &&
+              billHasNoPayments &&
+              detail?.items.find((d) => d.item.id === row.id)
+                ?.dispensedSmallest === 0 ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setCancelReason('')
+                  setCancelError('')
+                  setCancelTarget({ id: row.id, name: row.name })
+                }}
+              >
+                {t('pharmacy:newList.cancelItem')}
+              </Button>
             ) : null}
           </div>
         ),
@@ -1072,7 +1115,17 @@ export function DispenseView() {
           </div>
         }
         notice={
-          isBlocked ? (
+          isWalkInBlockedOnline ? (
+            <Notice
+              tone="bad"
+              title={t('pharmacy:newList.walkInBlocked')}
+            />
+          ) : isWalkInWarnOffline ? (
+            <Notice
+              tone="warn"
+              title={t('pharmacy:newList.walkInOfflineWarn')}
+            />
+          ) : isBlocked ? (
             <Notice tone="bad" title={t('pharmacy:dispense.unpaidBlock')} />
           ) : isUnpaid && !isEmergency && !isAdmitted ? (
             <Notice tone="warn" title={t('pharmacy:dispense.unpaidWarn')} />
@@ -1095,6 +1148,7 @@ export function DispenseView() {
               />
               <SearchBox
                 label={t('pharmacy:dispense.addDrugLabel')}
+                visibleLabel
                 placeholder={t('pharmacy:dispense.addDrugPlaceholder')}
                 value={drugQuery}
                 onChange={setDrugQuery}
@@ -1310,6 +1364,67 @@ export function DispenseView() {
           }}
         />
       ) : null}
+
+      <Dialog
+        open={cancelTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setCancelTarget(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {t('pharmacy:newList.cancelTitle', {
+                name: cancelTarget?.name ?? '',
+              })}
+            </DialogTitle>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (!cancelTarget) return
+              const clean = cancelReason.trim()
+              if (!clean) {
+                setCancelError(t('pharmacy:newList.cancelError'))
+                return
+              }
+              void runLocked(async () => {
+                await cancelBillItemOp({
+                  hospitalCode: normalizedCode,
+                  clinicId,
+                  staffId,
+                  deviceId: outletCtx?.activeDeviceId,
+                  billItemId: cancelTarget.id,
+                  reason: clean,
+                })
+                setCancelTarget(null)
+              })
+            }}
+          >
+            <Field
+              label={t('pharmacy:newList.cancelReasonLabel')}
+              placeholder={t('pharmacy:newList.cancelReasonPlaceholder')}
+              value={cancelReason}
+              onChange={setCancelReason}
+              error={cancelError || undefined}
+              autoFocus
+            />
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="other"
+                onClick={() => setCancelTarget(null)}
+              >
+                {t('common:actions.cancel')}
+              </Button>
+              <Button type="submit" variant="danger" disabled={submitting}>
+                {t('pharmacy:newList.cancelConfirm')}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
       <UnknownBarcodeDialog
         open={unknownBarcode !== null}

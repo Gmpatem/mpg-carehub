@@ -46,6 +46,7 @@
     "cancelled": "Cancelled",
     "late": "Late",
     "waiting": "Waiting",
+    "waitingForPayment": "Waiting for payment",
     "not_saved": "Not saved",
     "price_needed": "Price needed",
     "out_of_stock": "Out of stock",

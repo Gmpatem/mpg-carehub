@@ -46,6 +46,7 @@
     "cancelled": "Annulé",
     "late": "Tardif",
     "waiting": "En attente",
+    "waitingForPayment": "En attente de paiement",
     "not_saved": "Non enregistré",
     "price_needed": "Prix nécessaire",
     "out_of_stock": "Rupture de stock",

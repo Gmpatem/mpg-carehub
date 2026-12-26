@@ -31,6 +31,7 @@ import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import { formatTime } from '@/lib/format'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { isUnpaidWalkIn } from '@/rules/cashier'
 import { openEmergencyVisitOp } from '@/sync/stockApply'
 
 interface PharmacyOutletContext {
@@ -228,6 +229,14 @@ export function PharmacyWaitingView() {
         header: t('pharmacy:columns.payment'),
         align: 'right',
         render: (row) => {
+          if (isUnpaidWalkIn(row.visit, row.totals.paid)) {
+            return (
+              <Status
+                tone="warn"
+                label={t('pharmacy:newList.waitingForPayment')}
+              />
+            )
+          }
           const st = paymentStatusInfo(row.totals)
           return (
             <Status tone={st.tone} label={t(`pharmacy:status.${st.key}`)} />

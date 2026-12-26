@@ -14,6 +14,7 @@ import type {
 } from '@/db/types'
 import { datePartsInTimeZone, hospitalDayRangeUtcIso } from '@/lib/format'
 import { computeRoomCharges, type RoomChargeRule } from '@/rules/admission'
+import { shouldCountVisitInReports } from '@/rules/cashier'
 import {
   computeDayMoneyReport,
   computeDebtsReport,
@@ -231,6 +232,32 @@ async function loadMoneyInputsForRange(
     })
   }
 
+  // Exclude bill items from unpaid walk-in lists (Item 12)
+  const allItemVisitIds = Array.from(
+    new Set(Array.from(itemMap.values()).map((it) => it.visit_id)),
+  )
+  if (allItemVisitIds.length > 0) {
+    const [itemVisits, itemTotals] = await Promise.all([
+      db.visits.bulkGet(allItemVisitIds),
+      db.visit_totals.bulkGet(allItemVisitIds),
+    ])
+    const unpaidWalkInIds = new Set<string>()
+    for (let i = 0; i < allItemVisitIds.length; i += 1) {
+      const v = itemVisits[i]
+      const tot = itemTotals[i]
+      if (v && !shouldCountVisitInReports(v, tot?.paid ?? 0)) {
+        unpaidWalkInIds.add(v.id)
+      }
+    }
+    if (unpaidWalkInIds.size > 0) {
+      for (const [id, it] of itemMap) {
+        if (unpaidWalkInIds.has(it.visit_id)) {
+          itemMap.delete(id)
+        }
+      }
+    }
+  }
+
   const serviceCategoryById = new Map(services.map((s) => [s.id, s.category]))
   const staffNameById = new Map(staffList.map((s) => [s.id, s.full_name]))
 
@@ -379,7 +406,10 @@ async function loadDebtsSummary(
     candidateIdsArr.length > 0 ? await db.visits.bulkGet(candidateIdsArr) : []
 
   const validVisits = candidateVisits.filter(
-    (v): v is VisitRecord => Boolean(v) && v!.clinic_id === clinicId,
+    (v): v is VisitRecord =>
+      Boolean(v) &&
+      v!.clinic_id === clinicId &&
+      shouldCountVisitInReports(v!, totalsById.get(v!.id)?.paid ?? 0),
   )
   const patientIds = Array.from(
     new Set(

@@ -45,6 +45,7 @@ import { formatDate } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { isUnpaidWalkIn } from '@/rules/cashier'
 import { openVisitOp } from '@/sync/cashierOps'
 
 interface CashierOutletContext {
@@ -307,6 +308,11 @@ export function CashierHomeView() {
             <div className="flex flex-wrap items-center gap-1">
               {isEmptyBill ? (
                 <Status tone="info" label={t('cashier:status.no_items')} />
+              ) : isUnpaidWalkIn(row.visit, row.totals.paid) ? (
+                <Status
+                  tone="warn"
+                  label={t('cashier:status.waitingForPayment')}
+                />
               ) : (
                 <Status
                   tone={billStatusTone(row.totals.status)}

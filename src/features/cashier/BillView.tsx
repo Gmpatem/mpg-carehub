@@ -1459,6 +1459,7 @@ export function BillView() {
             ) : null}
             <SearchBox
               label={t('cashier:bill.searchItemsLabel')}
+              visibleLabel
               placeholder={
                 isWalkIn
                   ? t('cashier:bill.searchProductsOnlyPlaceholder')
