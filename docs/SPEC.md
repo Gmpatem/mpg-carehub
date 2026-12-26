@@ -435,6 +435,7 @@ All reports use the synced local data, state when it was last updated, and expor
 | Report | Shows |
 | --- | --- |
 | Overview | Money received today and this month, debts, admitted patients, stock warnings. Each opens the report behind it |
+| Live | What happens now at the cashier, in the pharmacy and in the store, see Live |
 | Money | For any day or month: billed, received by method, money by cashier, income by service category, and a list of every refund with patient, amount, cashier and reason. A month also has one row for each day, and equals the sum of its days |
 | Debts | Patients who owe, amount and age of debt, counted from the oldest unpaid visit. Opens their unpaid visits, for reading only |
 | Closings | Money not closed yet, for each person and computer, then every cash closing with its period and its difference, and whether its cash was received, by whom and how much |
@@ -447,6 +448,16 @@ All reports use the synced local data, state when it was last updated, and expor
 | Issues | Flagged problems, which an Admin can mark as checked, or open again |
 
 **Which day something counts on:** a payment on the day it was taken, a refund on the day the money was given back, and a bill item on the day it was given, or typed if no other day was entered. Room charges count on the day the patient left. A correction counts on the day of the payment it corrects, so that day becomes right. Cancelled items do not count. A past day can therefore still change, while a cash closing never does.
+
+### Live
+
+Asked for by Malcom on December 26, 2026: the treasurer, the accountant or the director sees what happens at the cashier, in the pharmacy and in the store from their own computer. It is a page in Reports, for everyone who can open reports, and it is for reading only. A director gets the Viewer or Admin role.
+
+1. **Three cards:** Cashier, Pharmacy and Store. Each shows who is working, the main numbers of today, what waits, and the last 5 actions. New actions appear by themselves.
+2. **A card opens the place,** with all its actions for today or another day. **A name opens the person,** with the numbers and actions of that person, and their open shift. An action opens its bill, product, delivery or shift report, for reading only.
+3. **Working means their work, not their presence.** A person shows as working when they saved something in the last 30 minutes. Otherwise the card says when their last action was. An open shift shows since when. This is not an attendance record.
+4. **Silence is explained.** Each computer that was used that day shows when it was last connected. After 15 minutes without contact, the card says “Not connected since 14:10. Work done there appears later.” Work that arrives late takes its place at the time it was done.
+5. It shows saved work, never the screen of another person or something half typed. It uses the data that already comes to every computer, so it costs nothing more and slows nobody down.
 
 ### Settings (Admin)
 

@@ -1,8 +1,8 @@
-# Next build: close shift, camera scanning and stock control
+# Next build: close shift, camera scanning, stock control and Live
 
 Start only when the 32 numbers of docs/prompts/fixes-and-pharmacy.md are finished and pushed. This builds on them.
 
-Read docs/SPEC.md again: Close shift, The shift report, Cash handover, Close shift for the pharmacist, Inventory, Stock control, Barcode scanner, Scanning with a camera, Reports and the list of ops. Where docs/DESIGN.md or the 32 numbers say something else, this file wins. Use the existing components and look. Do the numbers in order.
+Read docs/SPEC.md again: Close shift, The shift report, Cash handover, Close shift for the pharmacist, Inventory, Stock control, Barcode scanner, Scanning with a camera, Reports, Live and the list of ops. Where docs/DESIGN.md or the 32 numbers say something else, this file wins. Use the existing components and look. Do the numbers in order.
 
 # PART A. CLOSE SHIFT
 
@@ -161,13 +161,29 @@ Read Stock control in docs/SPEC.md. No step here blocks a delivery, a send-out o
 - In Settings, Staff, when one person gets Storekeeper together with Pharmacist or Cashier, an info notice: "This person can receive, give out and count alone. Let another person do the counts." It never blocks.
 - An issue that a person caused themselves and marks as checked says "Checked by the same person".
 
-# PART D. FINISHING
+# PART D. LIVE
 
-## 21. Sample hospital
+## 21. See the cashier, the pharmacy and the store from another computer
+
+Read Live in docs/SPEC.md. Build it only from what is saved already: no new table, no new op, no copy of a screen, no attendance.
+
+- New section in Reports, after Overview: "Live" / "En direct", for everyone with reports.view, on a computer and on a phone. Reading only: no button that changes anything.
+- One shared list of actions, made from the local records: payments, refunds, corrections, cancelled items, closings, cash received; given out, taken back, pharmacy shifts; deliveries, corrected deliveries, send-outs and what arrived, gifts to departments, removals, counts, requests. One line each: time, person, what, and the amount or quantity. Use the sentences of the activity log where they fit. A payment and the items of one bill saved in one step are one line each, not one for every row.
+- Cashier card: received and refunded today for each method, bills waiting for payment, open shifts with "since". Pharmacy card: bills given out today, bills waiting, requests to the store without an answer. Store card: deliveries and send-outs today, requests without an answer, send-outs not confirmed. Use the calculations that Reports and the lists already have, so that numbers are equal everywhere.
+- Each card: the people, with "Working" / "Au travail" when they saved something in the last 30 minutes, otherwise "Last action 09:10" / "Dernière action 09:10". Then the last 5 actions, and Open.
+- The page of a place: a day, today at first, a filter by person, and all actions, 50 at a time. The page of a person: the same for that person, with their numbers of the day and their open or last shift report. A line opens the bill, product history, delivery or shift report that already exist for reading. Someone with two jobs shows in both places.
+- A place without work today says "Nothing yet today". A module that is switched off has no card.
+- Connection: last_seen makes no change number, so the local copy can be old. While this page is open and visible, read last_seen of the devices from the server once a minute, one small request. After 15 minutes without contact, show "Not connected since 14:10. Work done there appears later." When the computer of the viewer is offline, say when the data was last updated, as in the other reports.
+- New actions come through the sync that exists. Only the new line appears and only its number changes: no loading, no jump of the row being read, no request for the whole list. Actions that arrive late go to the place of their own time.
+- Speed: do not read whole tables on each change. Use an index, also for a hospital with 20,000 patients and a year of payments. When the page is closed, its listeners and timer are gone.
+
+# PART E. FINISHING
+
+## 22. Sample hospital
 
 Add treasurer1, one closing of a night shift (payments from 19:00 to 06:30, closed at 07:00) that still waits, one received with a remark, and one pharmacy shift with a note. Also: one send-out where 2 boxes less arrived, one count with a difference, one delivery to check, one lost item, one supply given to the ward with a name, and three products with real check digits for their barcodes. Write a printable page docs/test-barcodes.html with an ordinary barcode for each of the three and one square code with batch and expiry.
 
-## 22. Tests, with a fixed clock
+## 23. Tests, with a fixed clock
 
 For part A:
 - Payments at 22:00 and 02:00, closed at 07:00: one closing with both, the right period and counts, and each payment on its own date in the day report.
@@ -193,6 +209,15 @@ For part C:
 - A send-out of 100 of which 80 arrive: store and pharmacy are right, also when some were already given to a patient before the confirmation. The sender is refused. Two offline confirmations change stock once.
 - stock.check: each role allowed or refused, own work refused, another hospital refused, stock unchanged, rows cannot be changed.
 - A Viewer opens a product history and sees "Left after" equal to the stock level at the end, and no patient name.
+
+For part D:
+- viewer1 has Live open. cashier1 takes a payment on another computer: the line and the total appear without a reload, and the rest of the page does not move. The same for a send-out and for drugs given out.
+- A computer that worked offline and connects later: its actions stand at their own time.
+- With last_seen 20 minutes ago the notice shows. It is read once a minute at most, and not after leaving the page.
+- Totals on the Cashier card equal Reports, Money, for that day.
+- A cashier, pharmacist or storekeeper without a reports role cannot open it, also by typing the address.
+
+For all parts:
 - Change old tests only where they look for old words, moved lists or the count page before Compare. Say which ones.
 
 ## At the end
