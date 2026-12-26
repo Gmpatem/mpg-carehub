@@ -932,7 +932,7 @@ export function AppShell({
     boundaryKey = 'auth',
   ) => (
     <div className="flex min-h-screen flex-col bg-page text-ink">
-      <header className="flex h-strip shrink-0 items-center justify-between border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink">
+      <header className="flex min-h-8 shrink-0 items-center justify-between border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink">
         <span>{t('shell.testDataBanner')}</span>
         {updateReady ? (
           <Button
@@ -1356,7 +1356,7 @@ export function AppShell({
   return (
     <div className="flex h-screen overflow-hidden bg-page text-ink">
       {/* Desktop & compact tablet side menu */}
-      <aside className="hidden h-full shrink-0 flex-col justify-between overflow-hidden border-r border-line bg-surface md:flex md:w-menu-sm md:px-1.5 md:py-3 lg:w-menu lg:p-3">
+      <aside className="hidden h-full shrink-0 flex-col justify-between overflow-hidden border-r border-line bg-surface md:flex md:w-menu lg:p-3 md:p-2">
         <div className="flex min-h-0 flex-1 flex-col gap-4">
           <div className="hidden shrink-0 lg:block">
             <HospitalMark
@@ -1429,7 +1429,7 @@ export function AppShell({
       {/* Main area */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         {/* Top strip (28 px high on tablet/desktop) */}
-        <header className="flex min-h-strip shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink md:h-strip">
+        <header className="flex min-h-8 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line bg-warn-bg px-4 text-sm font-bold text-ink">
           <div className="flex items-center gap-3">
             <div className="flex items-center gap-2 md:hidden">
               <Button

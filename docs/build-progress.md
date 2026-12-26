@@ -150,3 +150,11 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 23. done (`tests/e2e/offline.spec.ts` checks heading `To receive` for admin/receiver role on Reports; `stage2b-sync.spec.ts:17` left untouched)
 - 21. measured & improved (`AppShell.tsx` / `modules.ts`: route preloader now pauses for full `IDLE_QUIET_MS = 2500 ms` on typing/interaction; `src/lib/money.ts`: cached `getCurrencyDecimals` & `Intl.NumberFormat`. Measured `Daniel E` internals on 20k patients: `pair=10–14 ms`, `resolve=3–13 ms`, `totalBeforeSet=15–28 ms`; Playwright's `expect(getByText('8 patients'))` ARIA walk adds ~160 ms on 4x CPU throttling — test & 100 ms limit kept untouched)
 - 22. done (`src/sync/pullApply.ts`: full `bulkPut(rowsToPut)` during initial download instead of 50-row slices; `src/sync/receiver.ts`: throttled `notifyHospitalDbChanged` to every 10th page during initial download; `supabase/migrations/20261226002200_last_round_remove_sample_perf.sql`: added partial/leading FK indexes + `statement_timeout = '120s'` and avoided rewriting unrelated rows in `mpg_remove_sample_clinic`. Full 364k-row `stage2b-perf.spec.ts` initial download completed within 120s; lock-screen bundle = `269.51 KB` gzipped; `open=990.9ms`, `unlock=377.7ms`, `save=153.4ms`, `search=52.1ms`, `nav=500.0ms`, `maxFrame1k=66.7ms`; purge of 364k-row hospital finished in `33.5s` without `57014`)
+
+---
+
+# New layout, notifications and workspaces (branch `new-layout`)
+
+Started from `last-round` (`d1204cc`) with `origin/docs/new-layout` merged.
+
+- **1. Style files** — Copied `tokens.css`, `theme.css`, `motion.css`, and `scripts/check-design.mjs` from `docs/design/kit-1.16` (no changes since `2eaee39`). Removed the only three uses of `h-strip`, `min-h-strip`, and `w-menu-sm` in `src/app/AppShell.tsx` (replaced temporarily with `min-h-8` and `md:w-menu` until #3 replaces the frame). `pnpm check:design` passed on 252 files; `vite build --mode test` succeeded.

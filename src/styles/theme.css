@@ -20,10 +20,13 @@
 @theme inline {
   --font-sans: var(--font);
 
+  --text-xs: var(--size-tiny);
+  --text-xs--line-height: var(--line-tiny);
   --text-sm: var(--size-small);
   --text-sm--line-height: var(--line-small);
   --text-base: var(--size-normal);
   --text-base--line-height: var(--line-normal);
+  --text-input: var(--size-input);
   --text-lg: var(--size-section);
   --text-lg--line-height: var(--line-section);
   --text-2xl: var(--size-page);
@@ -41,10 +44,13 @@
   --spacing-control-lg: var(--high-large);
   --spacing-row: var(--high-row);
   --spacing-heading: var(--high-heading);
-  --spacing-strip: var(--high-strip);
+  --spacing-menu-item: var(--high-menu);
+  --spacing-header: var(--high-header);
   --spacing-scan-h: var(--high-scan);
   --spacing-menu: var(--wide-menu);
-  --spacing-menu-sm: var(--wide-menu-small);
+  --spacing-queue: var(--wide-queue);
+  --spacing-notes: var(--wide-notes);
+  --spacing-toast: var(--wide-toast);
   --spacing-panel: var(--wide-panel);
   --spacing-dialog: var(--wide-dialog);
   --spacing-login: var(--wide-login);
@@ -54,6 +60,13 @@
   --color-main: var(--main);
   --color-main-dark: var(--main-dark);
   --color-main-soft: var(--main-soft);
+  --color-side: var(--side);
+  --color-online: var(--online);
+  --color-badge: var(--badge);
+  --color-badge-ink: var(--badge-ink);
+  --color-chart-cash: var(--chart-cash);
+  --color-chart-mtn: var(--chart-mtn);
+  --color-chart-orange: var(--chart-orange);
   --color-ink: var(--ink);
   --color-ink-menu: var(--ink-menu);
   --color-ink-quiet: var(--ink-quiet);
