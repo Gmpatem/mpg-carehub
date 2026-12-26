@@ -7,6 +7,7 @@ import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
 import { Notice } from '@/components/shared/Notice'
+import { PharmacyShiftPaper } from '@/components/shared/paper/PharmacyShiftPaper'
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
@@ -30,7 +31,12 @@ import {
 } from '@/db/cashier'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
-import type { CashClosingRecord, ComputerConfig } from '@/db/types'
+import { usePharmacyShiftData, type PharmacyShiftProductRow } from '@/db/stock'
+import type {
+  CashClosingRecord,
+  ComputerConfig,
+  PharmacyShiftRecord,
+} from '@/db/types'
 import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
 import { useI18nNamespaces } from '@/i18n'
 import { formatDateTime } from '@/lib/format'
@@ -40,16 +46,18 @@ import type { MethodTotalsRow } from '@/rules/cashier'
 import { isNoCashClosing } from '@/rules/reports'
 import { closeCashDayOp } from '@/sync/cashierOps'
 import { useSyncSnapshot } from '@/sync/receiver'
+import { closePharmacyShiftOp } from '@/sync/stockApply'
 
 interface CloseDayOutletContext {
   activeStaffId?: string
   activeStaffName?: string
   activeStaffUsername?: string
+  activeStaffRoles?: readonly string[]
   activeDeviceId?: string
 }
 
 export function CloseDayPage() {
-  const i18nReady = useI18nNamespaces(['cashier'])
+  const i18nReady = useI18nNamespaces(['cashier', 'pharmacy'])
   if (!i18nReady) {
     return <LoadingRows rows={5} />
   }
@@ -59,7 +67,7 @@ export function CloseDayPage() {
 function CloseDayPageContent() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
-  const { t, i18n } = useTranslation(['cashier', 'common'])
+  const { t, i18n } = useTranslation(['cashier', 'pharmacy', 'common'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
   const outletCtx = useOutletContext<CloseDayOutletContext | undefined>()
@@ -114,16 +122,32 @@ function CloseDayPageContent() {
 
   const staffId = outletCtx?.activeStaffId || fallback?.staffId || ''
   const staffName = outletCtx?.activeStaffName || fallback?.staffName || ''
+  const staffRoles = outletCtx?.activeStaffRoles ?? []
+  const isCashier = staffRoles.includes('cashier') || staffRoles.length === 0
+  const isPharmacist = staffRoles.includes('pharmacist')
+  const isPharmacistOnly = isPharmacist && !isCashier
   const deviceId = outletCtx?.activeDeviceId || fallback?.deviceId || ''
   const deviceLabel = fallback?.deviceLabel || ''
 
   const { data: closingData, loading } = useCashClosingData(
     normalizedCode,
-    clinicId,
+    isCashier ? clinicId : '',
     staffId,
     deviceId,
     clinicMethods,
   )
+  const { data: pharmShiftData, loading: pharmLoading } = usePharmacyShiftData(
+    normalizedCode,
+    isPharmacist ? clinicId : '',
+    staffId,
+    deviceId,
+  )
+  const [pharmNote, setPharmNote] = useState('')
+  const [savedPharmShift, setSavedPharmShift] = useState<{
+    record: PharmacyShiftRecord
+    rows: PharmacyShiftProductRow[]
+  } | null>(null)
+  const [pharmPrintKey, setPharmPrintKey] = useState<number | null>(null)
   const recentClosings = useCashierRecentClosings(
     normalizedCode,
     clinic ?? undefined,
@@ -202,33 +226,94 @@ function CloseDayPageContent() {
 
   const handleConfirm = (event?: React.FormEvent) => {
     event?.preventDefault()
-    if (!closingData || openCount === 0 || !clinicId) return
-    if (!hasCounted || !Number.isFinite(parsedCounted) || parsedCounted < 0) {
+    if (!clinicId) return
+    const doCash = isCashier && Boolean(closingData) && openCount > 0
+    const doPharm = isPharmacist && Boolean(pharmShiftData?.hasActivity)
+    if (!doCash && !doPharm) return
+    if (
+      doCash &&
+      (!hasCounted || !Number.isFinite(parsedCounted) || parsedCounted < 0)
+    ) {
       setError(t('cashier:closeDay.errorCounted'))
       return
     }
-    const snapshotRows = closingData.preview.expectedRows.map((r) => ({ ...r }))
+    const snapshotRows = doCash
+      ? closingData!.preview.expectedRows.map((r) => ({ ...r }))
+      : []
+    const snapshotPharmRows = doPharm
+      ? pharmShiftData!.rows.map((r) => ({ ...r }))
+      : []
     setError(undefined)
     void runLocked(async () => {
-      const res = await closeCashDayOp({
-        hospitalCode: normalizedCode,
-        clinicId,
-        staffId,
-        deviceId,
-        countedCash: parsedCounted,
-        note: note.trim() || null,
-        paymentIds: closingData.preview.paymentIdsToClose,
-      })
-      setSavedClosing({
-        record: res.closing,
-        rows: snapshotRows,
-        periodFrom: closingData.preview.periodStart,
-      })
-      setPrintKey(Date.now())
+      if (doCash) {
+        const res = await closeCashDayOp({
+          hospitalCode: normalizedCode,
+          clinicId,
+          staffId,
+          deviceId,
+          countedCash: parsedCounted,
+          note: note.trim() || null,
+          paymentIds: closingData!.preview.paymentIdsToClose,
+        })
+        setSavedClosing({
+          record: res.closing,
+          rows: snapshotRows,
+          periodFrom: closingData!.preview.periodStart,
+        })
+        setPrintKey(Date.now())
+      }
+      if (doPharm) {
+        const pRes = await closePharmacyShiftOp({
+          hospitalCode: normalizedCode,
+          clinicId,
+          staffId,
+          deviceId,
+          periodFrom: pharmShiftData?.periodFrom ?? null,
+          note: pharmNote.trim() || null,
+        })
+        setSavedPharmShift({ record: pRes.shift, rows: snapshotPharmRows })
+        setPharmNote('')
+      }
     })
   }
 
-  if (loading || !clinic) {
+  const pharmColumns = useMemo<
+    readonly DataTableColumn<PharmacyShiftProductRow>[]
+  >(
+    () => [
+      {
+        key: 'name',
+        header: t('pharmacy:shift.colProduct'),
+        render: (r) => r.name,
+      },
+      {
+        key: 'given',
+        header: t('pharmacy:shift.colGiven'),
+        align: 'right',
+        render: (r) => `${r.givenOut} ${r.unitName}`,
+      },
+      {
+        key: 'returned',
+        header: t('pharmacy:shift.colReturned'),
+        align: 'right',
+        render: (r) => `${r.takenBack} ${r.unitName}`,
+      },
+      {
+        key: 'removed',
+        header: t('pharmacy:shift.colRemoved'),
+        align: 'right',
+        render: (r) => `${r.removed} ${r.unitName}`,
+      },
+      {
+        key: 'reason',
+        header: t('pharmacy:shift.colReason'),
+        render: (r) => r.reasons.join(', ') || '—',
+      },
+    ],
+    [t],
+  )
+
+  if ((isCashier && loading) || (isPharmacist && pharmLoading) || !clinic) {
     return <LoadingRows rows={5} />
   }
 
@@ -256,19 +341,24 @@ function CloseDayPageContent() {
     )
   }
 
-  const facts: SidePanelFact[] = [
-    {
-      label: t('cashier:closeDay.expectedCashLabel'),
-      value: (
-        <Money
-          amount={expectedCash}
-          currency={currency}
-          locale={lang}
-          showCurrency
-        />
-      ),
-    },
-  ]
+  const pharmHasActivity = Boolean(isPharmacist && pharmShiftData?.hasActivity)
+  const canConfirmClose = (isCashier && openCount > 0) || pharmHasActivity
+
+  const facts: SidePanelFact[] = isCashier
+    ? [
+        {
+          label: t('cashier:closeDay.expectedCashLabel'),
+          value: (
+            <Money
+              amount={expectedCash}
+              currency={currency}
+              locale={lang}
+              showCurrency
+            />
+          ),
+        },
+      ]
+    : []
 
   const correctionEntries = Object.entries(
     closingData?.preview.correctionsByMethod ?? {},
@@ -277,26 +367,41 @@ function CloseDayPageContent() {
   return (
     <>
       <WorkPage
-        title={t('cashier:closeDay.title')}
+        title={
+          isPharmacistOnly
+            ? t('pharmacy:shift.title')
+            : t('cashier:closeDay.title')
+        }
         subtitle={
-          closingData?.preview.periodStart
-            ? t('cashier:closeDay.periodLabel', {
-                from: formatDateTime(
-                  closingData.preview.periodStart,
-                  lang,
-                  timeZone,
-                ),
-                to: formatDateTime(new Date().toISOString(), lang, timeZone),
-              })
-            : closingData?.lastClosing
-              ? t('cashier:closeDay.lastClosedLabel', {
-                  when: formatDateTime(
-                    closingData.lastClosing.closed_at,
+          isPharmacistOnly
+            ? pharmShiftData?.periodFrom
+              ? t('cashier:closeDay.periodLabel', {
+                  from: formatDateTime(
+                    pharmShiftData.periodFrom,
                     lang,
                     timeZone,
                   ),
+                  to: formatDateTime(new Date().toISOString(), lang, timeZone),
                 })
-              : t('cashier:closeDay.noPreviousClosing')
+              : undefined
+            : closingData?.preview.periodStart
+              ? t('cashier:closeDay.periodLabel', {
+                  from: formatDateTime(
+                    closingData.preview.periodStart,
+                    lang,
+                    timeZone,
+                  ),
+                  to: formatDateTime(new Date().toISOString(), lang, timeZone),
+                })
+              : closingData?.lastClosing
+                ? t('cashier:closeDay.lastClosedLabel', {
+                    when: formatDateTime(
+                      closingData.lastClosing.closed_at,
+                      lang,
+                      timeZone,
+                    ),
+                  })
+                : t('cashier:closeDay.noPreviousClosing')
         }
         notice={
           notices.length > 0 ? (
@@ -305,13 +410,19 @@ function CloseDayPageContent() {
         }
         panel={
           <SidePanel
-            title={t('cashier:closeDay.title')}
+            title={
+              isPharmacistOnly
+                ? t('pharmacy:shift.title')
+                : t('cashier:closeDay.title')
+            }
             facts={facts}
             amountLabel={
-              hasCounted ? t('cashier:closeDay.differenceLabel') : undefined
+              isCashier && hasCounted
+                ? t('cashier:closeDay.differenceLabel')
+                : undefined
             }
             amountValue={
-              hasCounted ? (
+              isCashier && hasCounted ? (
                 <Money
                   amount={difference}
                   currency={currency}
@@ -327,49 +438,90 @@ function CloseDayPageContent() {
                 type="button"
                 variant="main"
                 size="lg"
-                disabled={openCount === 0}
+                disabled={!canConfirmClose}
                 loading={submitting}
                 onClick={() => handleConfirm()}
               >
-                {t('cashier:closeDay.confirm')}
+                {isPharmacistOnly
+                  ? t('pharmacy:shift.confirm')
+                  : t('cashier:closeDay.confirm')}
               </Button>
             }
           >
             <form onSubmit={handleConfirm} className="flex flex-col gap-3">
-              <Field
-                label={t('cashier:closeDay.cashCountedLabel')}
-                help={t('cashier:closeDay.cashCountedHelp')}
-                type="number-formatted"
-                autoFocus
-                disabled={openCount === 0}
-                value={countedStr}
-                onChange={(val) => {
-                  setCountedStr(val)
-                  if (error) setError(undefined)
-                }}
-              />
-              {hasCounted ? (
-                <HelpText>
-                  {difference === 0
-                    ? t('cashier:closeDay.differenceExact')
-                    : difference > 0
-                      ? t('cashier:closeDay.differenceOver')
-                      : t('cashier:closeDay.differenceShort')}
-                </HelpText>
+              {isCashier ? (
+                <>
+                  <Field
+                    label={t('cashier:closeDay.cashCountedLabel')}
+                    help={t('cashier:closeDay.cashCountedHelp')}
+                    type="number-formatted"
+                    autoFocus
+                    disabled={openCount === 0}
+                    value={countedStr}
+                    onChange={(val) => {
+                      setCountedStr(val)
+                      if (error) setError(undefined)
+                    }}
+                  />
+                  {hasCounted ? (
+                    <HelpText>
+                      {difference === 0
+                        ? t('cashier:closeDay.differenceExact')
+                        : difference > 0
+                          ? t('cashier:closeDay.differenceOver')
+                          : t('cashier:closeDay.differenceShort')}
+                    </HelpText>
+                  ) : null}
+                  <Field
+                    label={t('cashier:closeDay.noteLabel')}
+                    placeholder={t('cashier:closeDay.notePlaceholder')}
+                    maxLength={500}
+                    disabled={openCount === 0}
+                    value={note}
+                    onChange={setNote}
+                  />
+                </>
               ) : null}
-              <Field
-                label={t('cashier:closeDay.noteLabel')}
-                placeholder={t('cashier:closeDay.notePlaceholder')}
-                maxLength={500}
-                disabled={openCount === 0}
-                value={note}
-                onChange={setNote}
-              />
+              {isPharmacist ? (
+                <Field
+                  label={t('pharmacy:shift.noteLabel')}
+                  maxLength={500}
+                  disabled={!pharmHasActivity}
+                  value={pharmNote}
+                  onChange={setPharmNote}
+                />
+              ) : null}
             </form>
           </SidePanel>
         }
       >
-        {openCount === 0 ? (
+        {isPharmacistOnly ? (
+          pharmHasActivity && pharmShiftData ? (
+            <SectionCard title={t('pharmacy:shift.heading')}>
+              <DataTable
+                compact
+                columns={pharmColumns}
+                rows={pharmShiftData.rows}
+              />
+            </SectionCard>
+          ) : (
+            <EmptyState
+              title={t('pharmacy:shift.nothingToClose')}
+              body={t('pharmacy:shift.nothingToCloseBody')}
+              action={
+                <Button
+                  type="button"
+                  variant="other"
+                  onClick={() =>
+                    navigate(hospitalPath(normalizedCode, 'pharmacy'))
+                  }
+                >
+                  {t('pharmacy:dispense.backToList')}
+                </Button>
+              }
+            />
+          )
+        ) : openCount === 0 && !pharmHasActivity ? (
           <EmptyState
             title={t('cashier:closeDay.nothingToCloseTitle')}
             body={t('cashier:closeDay.nothingToCloseBody')}
@@ -497,9 +649,58 @@ function CloseDayPageContent() {
                 </div>
               </SectionCard>
             ) : null}
+
+            {isPharmacist && pharmShiftData ? (
+              <SectionCard title={t('pharmacy:shift.heading')}>
+                {pharmHasActivity ? (
+                  <DataTable
+                    compact
+                    columns={pharmColumns}
+                    rows={pharmShiftData.rows}
+                  />
+                ) : (
+                  <HelpText>{t('pharmacy:shift.nothingToClose')}</HelpText>
+                )}
+              </SectionCard>
+            ) : null}
           </div>
         )}
       </WorkPage>
+
+      <Dialog
+        open={savedPharmShift !== null && savedClosing === null}
+        onOpenChange={(open) => {
+          if (!open) setSavedPharmShift(null)
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('pharmacy:shift.doneTitle')}</DialogTitle>
+            <DialogDescription>
+              {t('pharmacy:shift.doneBody')}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setPharmPrintKey(Date.now())}
+            >
+              {t('pharmacy:shift.printSummary')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              onClick={() => {
+                setSavedPharmShift(null)
+                navigate(hospitalPath(normalizedCode, 'pharmacy'))
+              }}
+            >
+              {t('pharmacy:dispense.backToList')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Dialog
         open={savedClosing !== null}
@@ -546,6 +747,52 @@ function CloseDayPageContent() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <PrintPortal
+        triggerKey={pharmPrintKey}
+        onAfterPrint={() => setPharmPrintKey(null)}
+      >
+        {savedPharmShift ? (
+          <PharmacyShiftPaper
+            hospitalName={clinic.name}
+            isTestData={clinic.is_sample}
+            testLabel={t('cashier:paper.testData')}
+            title={t('pharmacy:shift.paperTitle')}
+            pharmacistName={staffName}
+            computerLabel={deviceLabel || undefined}
+            periodLabel={
+              savedPharmShift.record.period_from
+                ? t('cashier:closeDay.periodLabel', {
+                    from: formatDateTime(
+                      savedPharmShift.record.period_from,
+                      lang,
+                      timeZone,
+                    ),
+                    to: formatDateTime(
+                      savedPharmShift.record.closed_at,
+                      lang,
+                      timeZone,
+                    ),
+                  })
+                : formatDateTime(
+                    savedPharmShift.record.closed_at,
+                    lang,
+                    timeZone,
+                  )
+            }
+            labels={{
+              product: t('pharmacy:shift.colProduct'),
+              given: t('pharmacy:shift.colGiven'),
+              returned: t('pharmacy:shift.colReturned'),
+              removed: t('pharmacy:shift.colRemoved'),
+              reason: t('pharmacy:shift.colReason'),
+              note: t('pharmacy:shift.noteLabel'),
+            }}
+            rows={savedPharmShift.rows}
+            note={savedPharmShift.record.note}
+          />
+        ) : null}
+      </PrintPortal>
 
       <PrintPortal triggerKey={printKey} onAfterPrint={() => setPrintKey(null)}>
         {savedClosing ? (

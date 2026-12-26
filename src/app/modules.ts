@@ -199,7 +199,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'close-day',
     module: 'cashier',
-    allowedRoles: ['cashier'],
+    allowedRoles: ['cashier', 'pharmacist'],
     path: 'close-day',
     labelKey: 'common:menu.closeDay',
     Icon: Calculator,

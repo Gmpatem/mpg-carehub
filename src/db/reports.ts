@@ -1253,14 +1253,21 @@ export function useToReceiveData(
     const rangeFrom = shiftDateKey(todayDateKey, -14)
     const rangeTo = shiftDateKey(todayDateKey, -1)
 
-    const [closings, handovers, staffList, devicesList, inputs] =
-      await Promise.all([
-        db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
-        db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
-        db.staff.where('clinic_id').equals(clinicId).toArray(),
-        db.devices.where('clinic_id').equals(clinicId).toArray(),
-        loadMoneyInputsForRange(code, clinicId, rangeFrom, rangeTo, timeZone),
-      ])
+    const [
+      closings,
+      handovers,
+      staffList,
+      devicesList,
+      pharmacyShifts,
+      inputs,
+    ] = await Promise.all([
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+      db.devices.where('clinic_id').equals(clinicId).toArray(),
+      db.pharmacy_shifts.where('clinic_id').equals(clinicId).toArray(),
+      loadMoneyInputsForRange(code, clinicId, rangeFrom, rangeTo, timeZone),
+    ])
 
     const handoversByClosing = new Map<string, CashHandoverRecord[]>()
     for (const h of handovers) {
@@ -1357,6 +1364,9 @@ export function useToReceiveData(
       periodFromByClosing,
       paymentsByClosing,
       dayReports,
+      pharmacyShifts: [...pharmacyShifts]
+        .sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+        .slice(0, 30),
       staffById: new Map(staffList.map((s) => [s.id, s])),
       deviceById,
     }

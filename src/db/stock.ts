@@ -1494,3 +1494,128 @@ export function useDeliveryDetail(code: string, documentId: string) {
     }
   }, [normalized, valid, documentId])
 }
+
+export interface PharmacyShiftProductRow {
+  id: string
+  productId: string
+  name: string
+  unitName: string
+  givenOut: number
+  takenBack: number
+  removed: number
+  reasons: string[]
+}
+
+export function usePharmacyShiftData(
+  code: string,
+  clinicId: string,
+  staffId: string | null | undefined,
+  deviceId: string | null | undefined,
+) {
+  const normalized = normalizeHospitalCode(code)
+  const valid =
+    isValidHospitalCode(normalized) &&
+    Boolean(clinicId) &&
+    Boolean(staffId) &&
+    Boolean(deviceId)
+  const data = useLiveQuery(async () => {
+    if (!valid || !staffId || !deviceId) return null
+    const db = getHospitalDb(normalized)
+    const [shifts, movements, products, docs] = await Promise.all([
+      db.pharmacy_shifts
+        .where('clinic_id')
+        .equals(clinicId)
+        .and((s) => s.pharmacist_id === staffId && s.device_id === deviceId)
+        .toArray(),
+      db.stock_movements
+        .where('clinic_id')
+        .equals(clinicId)
+        .and((m) => m.location === 'pharmacy' && m.created_by === staffId)
+        .toArray(),
+      db.products.where('clinic_id').equals(clinicId).toArray(),
+      db.stock_documents.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    shifts.sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    const lastShift = shifts[0] ?? null
+    const sinceIso = lastShift?.closed_at ?? ''
+    const prodById = new Map(products.map((p) => [p.id, p]))
+    const docById = new Map(docs.map((d) => [d.id, d]))
+    const rowMap = new Map<string, PharmacyShiftProductRow>()
+    let periodFrom: string | null = null
+
+    for (const m of movements) {
+      if (sinceIso && m.created_at <= sinceIso) continue
+      if (
+        m.kind !== 'dispense' &&
+        m.kind !== 'return' &&
+        m.kind !== 'removed'
+      ) {
+        continue
+      }
+      if (m.kind === 'removed') {
+        const doc = m.document_id ? docById.get(m.document_id) : undefined
+        if (doc && doc.created_by !== staffId) continue
+      }
+      if (!periodFrom || m.created_at < periodFrom) {
+        periodFrom = m.created_at
+      }
+      const p = prodById.get(m.product_id)
+      const cur = rowMap.get(m.product_id) ?? {
+        id: m.product_id,
+        productId: m.product_id,
+        name: p ? [p.name, p.strength].filter(Boolean).join(' ') : m.product_id,
+        unitName: p?.smallest_unit_name ?? '',
+        givenOut: 0,
+        takenBack: 0,
+        removed: 0,
+        reasons: [],
+      }
+      if (m.kind === 'dispense') cur.givenOut += Math.abs(m.quantity)
+      else if (m.kind === 'return') cur.takenBack += Math.abs(m.quantity)
+      else if (m.kind === 'removed') {
+        cur.removed += Math.abs(m.quantity)
+        if (m.reason && !cur.reasons.includes(m.reason)) {
+          cur.reasons.push(m.reason)
+        }
+      }
+      rowMap.set(m.product_id, cur)
+    }
+
+    const rows = Array.from(rowMap.values()).sort((a, b) =>
+      a.name.localeCompare(b.name),
+    )
+    return {
+      rows,
+      periodFrom,
+      lastShift,
+      hasActivity: rows.length > 0,
+    }
+  }, [normalized, valid, clinicId, staffId, deviceId])
+  return { data: data ?? null, loading: valid && data === undefined }
+}
+
+export function useLastPharmacyShiftNote(code: string, clinicId: string) {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+  return useLiveQuery(async () => {
+    if (!valid) return null
+    const db = getHospitalDb(normalized)
+    const [shifts, staff] = await Promise.all([
+      db.pharmacy_shifts.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000
+    const withNote = shifts
+      .filter((s) => s.note && Date.parse(s.closed_at) >= cutoff)
+      .sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    const latest = withNote[0]
+    if (!latest) return null
+    const staffById = new Map(staff.map((s) => [s.id, s.full_name]))
+    return {
+      id: latest.id,
+      note: latest.note!,
+      closedAt: latest.closed_at,
+      pharmacistName: staffById.get(latest.pharmacist_id) ?? '—',
+    }
+  }, [normalized, valid, clinicId])
+}

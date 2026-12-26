@@ -29,7 +29,9 @@
     "dayReportsHelp": "Each payment counts on its own date, so a night shift shows on two days. A day can still change when something is typed late.",
     "colDay": "Day",
     "colNotClosed": "Not closed",
-    "incompleteDevice": "May be incomplete: {{device}} last synced {{time}}."
+    "incompleteDevice": "May be incomplete: {{device}} last synced {{time}}.",
+    "pharmacyShiftsHeading": "Pharmacy shifts",
+    "nonePharmacyShifts": "No pharmacy shifts yet."
   },
   "overview": {
     "title": "Overview",

@@ -52,6 +52,7 @@ export type StockOpType =
   | 'stock.count'
   | 'stock.opening'
   | 'product.add'
+  | 'pharmacy.close_shift'
 
 interface ActorInput {
   hospitalCode: string
@@ -1319,6 +1320,72 @@ export async function recordBillTakeOffReturnOp(
  * Opens an emergency visit for a Pharmacist (or Cashier).
  * When creating an unknown patient, sends BOTH placeholder patient and visit in ONE visit.open op.
  */
+export async function closePharmacyShiftOp(params: {
+  hospitalCode: string
+  clinicId: string
+  staffId: string
+  deviceId?: string
+  periodFrom: string | null
+  note?: string | null
+}): Promise<{ shift: import('@/db/types').PharmacyShiftRecord }> {
+  const code = normalizeHospitalCode(params.hospitalCode)
+  const db = getHospitalDb(code)
+  const { maker, deviceId } = await resolveActor(
+    code,
+    params.staffId,
+    params.deviceId,
+  )
+  const id = crypto.randomUUID()
+  const nowIso = new Date().toISOString()
+  const shift: import('@/db/types').PharmacyShiftRecord = {
+    id,
+    clinic_id: params.clinicId,
+    pharmacist_id: maker.staffId,
+    device_id: deviceId,
+    period_from: params.periodFrom,
+    closed_at: nowIso,
+    note: params.note?.trim() || null,
+    created_by: maker.staffId,
+    created_at: nowIso,
+    seq: 0,
+  }
+  beginLocalSave()
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.pharmacy_shifts,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+      ],
+      async () => {
+        await saveShadowIfAbsent(db, 'pharmacy_shifts', id, undefined)
+        await db.pharmacy_shifts.put(shift)
+        await finalizeStockOp(db, {
+          type: 'pharmacy.close_shift',
+          deviceId,
+          maker,
+          createdAt: nowIso,
+          payload: {
+            id,
+            period_from: params.periodFrom,
+            closed_at: nowIso,
+            note: params.note?.trim() || null,
+          },
+          affected: [{ table: 'pharmacy_shifts', id }],
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(code).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
+  return { shift }
+}
+
 export async function openEmergencyVisitOp(
   input: ActorInput & {
     existingPatientId?: string | null

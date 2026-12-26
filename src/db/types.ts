@@ -12,6 +12,7 @@ export const SYNCED_TABLES = [
   'bill_items',
   'cash_closings',
   'cash_handovers',
+  'pharmacy_shifts',
   'payments',
   'batches',
   'stock_documents',
@@ -240,6 +241,19 @@ export interface CashHandoverRecord {
   received_by: string
   received_at: string
   corrects_handover_id: string | null
+  created_by: string
+  created_at: string
+  seq: number
+}
+
+export interface PharmacyShiftRecord {
+  id: string
+  clinic_id: string
+  pharmacist_id: string
+  device_id: string
+  period_from: string | null
+  closed_at: string
+  note: string | null
   created_by: string
   created_at: string
   seq: number

@@ -1279,7 +1279,13 @@ export function AppShell({
             }
           >
             <Icon className="size-5 shrink-0" />
-            <span>{t(mod.labelKey)}</span>
+            <span>
+              {mod.id === 'close-day' &&
+              activeStaffRoles.includes('pharmacist') &&
+              !activeStaffRoles.includes('cashier')
+                ? t('common:menu.endShift')
+                : t(mod.labelKey)}
+            </span>
             {mod.id === 'reports' && waitingCashBadge > 0 ? (
               <span
                 aria-label={String(waitingCashBadge)}

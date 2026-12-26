@@ -302,6 +302,39 @@ export function ToReceiveSection({
             />
           </div>
         </SectionCard>
+
+        <SectionCard title={t('reports:toReceive.pharmacyShiftsHeading')}>
+          {data.pharmacyShifts.length === 0 ? (
+            <HelpText>{t('reports:toReceive.nonePharmacyShifts')}</HelpText>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {data.pharmacyShifts.map((s) => (
+                <div
+                  key={s.id}
+                  className="flex flex-wrap items-start justify-between gap-2 pb-2"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <BodyText weight="semibold">
+                      {data.staffById.get(s.pharmacist_id)?.full_name ?? '—'}
+                    </BodyText>
+                    <HelpText>
+                      {s.period_from
+                        ? t('cashier:closeDay.periodLabel', {
+                            from: formatDateTime(s.period_from, lang, timeZone),
+                            to: formatDateTime(s.closed_at, lang, timeZone),
+                          })
+                        : formatDateTime(s.closed_at, lang, timeZone)}
+                    </HelpText>
+                    {s.note ? <BodyText>{s.note}</BodyText> : null}
+                  </div>
+                  <HelpText>
+                    {data.deviceById.get(s.device_id)?.label ?? ''}
+                  </HelpText>
+                </div>
+              ))}
+            </div>
+          )}
+        </SectionCard>
       </div>
 
       <Dialog

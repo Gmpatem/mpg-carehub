@@ -15,6 +15,7 @@ import { patientUpdatePayloadSchema } from '@/sync/ops/patient.update'
 import { paymentCorrectPayloadSchema } from '@/sync/ops/payment.correct'
 import { paymentRecordPayloadSchema } from '@/sync/ops/payment.record'
 import { paymentRefundPayloadSchema } from '@/sync/ops/payment.refund'
+import { pharmacyCloseShiftPayloadSchema } from '@/sync/ops/pharmacy.close_shift'
 import { productAddPayloadSchema } from '@/sync/ops/product.add'
 import { productSavePayloadSchema } from '@/sync/ops/product.save'
 import { serviceSavePayloadSchema } from '@/sync/ops/service.save'
@@ -54,6 +55,7 @@ export const OP_PAYLOAD_SCHEMAS = {
   'payment.correct': paymentCorrectPayloadSchema,
   'cash.close': cashClosePayloadSchema,
   'cash.receive': cashReceivePayloadSchema,
+  'pharmacy.close_shift': pharmacyCloseShiftPayloadSchema,
   'dispense.record': dispenseRecordPayloadSchema,
   'dispense.return': dispenseReturnPayloadSchema,
   'stock.receive': stockReceivePayloadSchema,

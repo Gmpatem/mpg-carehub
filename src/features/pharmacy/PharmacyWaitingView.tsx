@@ -28,6 +28,7 @@ import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
 import { searchPatients } from '@/db/patients'
 import {
+  useLastPharmacyShiftNote,
   usePharmacyWaitingList,
   useStockRequests,
   type PharmacyWaitingRow,
@@ -90,6 +91,17 @@ export function PharmacyWaitingView() {
     if (!normalizedCode || !clinicId) return
     void backfillVisitTotalsIfPending(normalizedCode)
   }, [normalizedCode, clinicId])
+
+  const lastShiftNote = useLastPharmacyShiftNote(normalizedCode, clinicId)
+  const [dismissedNoteId, setDismissedNoteId] = useState<string>(() => {
+    try {
+      return (
+        localStorage.getItem(`mpg_dismissed_pharm_note:${normalizedCode}`) ?? ''
+      )
+    } catch {
+      return ''
+    }
+  })
 
   const [query, setQuery] = useState('')
   const [printBlankKey, setPrintBlankKey] = useState<number | null>(null)
@@ -347,8 +359,39 @@ export function PharmacyWaitingView() {
           </div>
         }
         notice={
+          (lastShiftNote && lastShiftNote.id !== dismissedNoteId) ||
           stockRequests.length > 0 ? (
             <div className="flex flex-col gap-2">
+              {lastShiftNote && lastShiftNote.id !== dismissedNoteId ? (
+                <Notice
+                  tone="info"
+                  title={t('pharmacy:shift.lastNoteTitle', {
+                    name: lastShiftNote.pharmacistName,
+                    time: formatTime(lastShiftNote.closedAt, lang, timeZone),
+                  })}
+                  body={lastShiftNote.note}
+                  action={
+                    <Button
+                      type="button"
+                      variant="other"
+                      size="sm"
+                      onClick={() => {
+                        setDismissedNoteId(lastShiftNote.id)
+                        try {
+                          localStorage.setItem(
+                            `mpg_dismissed_pharm_note:${normalizedCode}`,
+                            lastShiftNote.id,
+                          )
+                        } catch {
+                          // ignore storage errors
+                        }
+                      }}
+                    >
+                      {t('pharmacy:shift.dismissNote')}
+                    </Button>
+                  }
+                />
+              ) : null}
               {stockRequests.map((req) => {
                 const lineSummary = req.lines
                   .map((l) => `${l.name} (${l.quantity})`)
