@@ -73,6 +73,7 @@ export const SAMPLE_STAFF_SPECS = [
   { username: 'pharmacist1', full_name: 'Joseph Tabi', roles: ['pharmacist'] },
   { username: 'store1', full_name: 'Ruth Ndive', roles: ['storekeeper'] },
   { username: 'accountant1', full_name: 'Claudine Mba', roles: ['accountant'] },
+  { username: 'treasurer1', full_name: 'Henriette Fon', roles: ['treasurer'] },
   { username: 'viewer1', full_name: 'Dr. Paul Enow', roles: ['viewer'] },
   {
     username: 'both1',
@@ -1454,6 +1455,7 @@ export async function seedFilledSampleHospital({
     payload: {
       document_id: randomUUID(),
       department: 'laboratory',
+      taken_by: 'Lab Tech Samuel',
       doc_date: daysAgoDate(12),
       note: 'Weekly lab supplies',
       lines: [
@@ -2004,6 +2006,7 @@ export async function seedFilledSampleHospital({
           payload: {
             document_id: randomUUID(),
             department: 'ward',
+            taken_by: 'Sister Beatrice',
             doc_date: daysAgoDate(2),
             note: 'Urgent ward request',
             lines: [
@@ -2122,8 +2125,32 @@ export async function seedFilledSampleHospital({
   await pushBatch(cashier1, hospitalCode, closeOps1, 'close1')
   await pushBatch(cashier2, hospitalCode, closeOps2, 'close2')
   if (accountant1 && handoverOps.length > 0) {
+    if (handoverOps[0]?.payload) {
+      handoverOps[0].payload.remark = 'Counted together, all bills clean.'
+    }
     await pushBatch(accountant1, hospitalCode, handoverOps, 'handovers')
   }
+
+  // One pharmacy shift with a note for the next pharmacist
+  await pushBatch(
+    pharmacist1,
+    hospitalCode,
+    [
+      {
+        op_id: randomUUID(),
+        type: 'pharmacy.close_shift',
+        device_id: devPharm1.id,
+        created_at: daysAgoIso(1, 18, 30),
+        payload: {
+          id: randomUUID(),
+          period_from: daysAgoIso(1, 8, 0),
+          closed_at: daysAgoIso(1, 18, 30),
+          note: 'Check fridge temperature in the morning.',
+        },
+      },
+    ],
+    'pharm-shift',
+  )
 
   return {
     patients: patients.length,

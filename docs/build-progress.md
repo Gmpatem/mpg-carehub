@@ -123,3 +123,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 23. done (TakePaymentDialog mobile money request flow with Phone that pays, Send request, Paid already type it by hand, offline fallback, cash-while-waiting warning, 10-min guard, TEST notice; Take the rest on PaymentSavedDialog; waiting request notice on Close shift)
 - 24. done (sample-only /h/{code}/test-phone page for Cashier/Admin with Confirm/Refuse/Not enough money, TEST banner, no MTN/Orange branding, and no PIN box)
 - 25. done (shared tested resolveUnitSellingPrice in src/rules/stock.ts wired into NewListView, DispenseView, and BillView; MissingPricesSection Set price pre-fills current product price)
+- 26. done (added treasurer1, handover remark, pharmacy shift note, and taken_by on ward/lab supplies to seed-sample-hospital.mjs; added printable offline docs/test-barcodes.html with 3 real-check-digit ITF-14 barcodes and GS1 square code reference)

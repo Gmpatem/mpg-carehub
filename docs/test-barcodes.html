@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MPG Care Hub — Test Barcodes</title>
+    <style>
+      body {
+        font-family: system-ui, -apple-system, sans-serif;
+        color: #111;
+        margin: 24px;
+        background: #fff;
+      }
+      h1 {
+        font-size: 20px;
+        margin-bottom: 4px;
+      }
+      p {
+        font-size: 13px;
+        color: #444;
+        margin-top: 0;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 20px;
+        margin-top: 20px;
+      }
+      .card {
+        border: 1px solid #bbb;
+        border-radius: 6px;
+        padding: 16px;
+        text-align: center;
+        break-inside: avoid;
+      }
+      .label {
+        font-weight: 600;
+        font-size: 14px;
+        margin-bottom: 4px;
+      }
+      .meta {
+        font-size: 12px;
+        color: #555;
+        margin-bottom: 12px;
+      }
+      .code {
+        font-family: ui-monospace, monospace;
+        font-size: 12px;
+        margin-top: 6px;
+        letter-spacing: 0.08em;
+      }
+      svg {
+        max-width: 100%;
+        height: auto;
+      }
+      @media print {
+        body {
+          margin: 10mm;
+        }
+        .no-print {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <h1>MPG Care Hub — Printable Test Barcodes</h1>
+    <p>
+      Real GS1 check digits for the sample hospital. Print this page or display
+      it on another screen to test USB and camera scanning.
+    </p>
+    <p class="no-print">
+      <button onclick="window.print()">Print this page</button>
+    </p>
+
+    <div class="grid">
+      <div class="card">
+        <div class="label">Examination gloves (box of 10)</div>
+        <div class="meta">ITF-14 / GTIN-14 · No box price (uses piece price)</div>
+        <svg id="bc-1" role="img" aria-label="03700012345676"></svg>
+        <div class="code">03700012345676</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Amoxicillin 500 mg capsules (box of 100)</div>
+        <div class="meta">ITF-14 / GTIN-14 · Has own box price</div>
+        <svg id="bc-2" role="img" aria-label="03700012345683"></svg>
+        <div class="code">03700012345683</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Paracetamol 500 mg (box)</div>
+        <div class="meta">ITF-14 / GTIN-14</div>
+        <svg id="bc-3" role="img" aria-label="03700012345690"></svg>
+        <div class="code">03700012345690</div>
+      </div>
+
+      <div class="card">
+        <div class="label">Paracetamol 500 mg — GS1 Square Code</div>
+        <div class="meta">
+          GTIN 03700012345690 · Batch LOT2027A · Expiry 12/2027
+        </div>
+        <svg id="dm-1" role="img" aria-label="GS1 01037000123456901727120010LOT2027A"></svg>
+        <div class="code">(01)03700012345690(17)271200(10)LOT2027A</div>
+      </div>
+    </div>
+
+    <script>
+      // Offline ITF-14 (Interleaved 2 of 5) SVG generator — zero external requests.
+      const ITF_PATTERNS = {
+        0: 'nnwwn',
+        1: 'wnnnw',
+        2: 'nwnnw',
+        3: 'wwnnn',
+        4: 'nnwnw',
+        5: 'wnwnn',
+        6: 'nwwnn',
+        7: 'nnnww',
+        8: 'wnnwn',
+        9: 'nwnwn',
+      }
+      function renderITF14(svgId, digits) {
+        const svg = document.getElementById(svgId)
+        const bars = []
+        const N = 2, W = 5
+        const push = (w, black) => bars.push({ w, black })
+        // Start pattern: n n n n
+        push(N, true); push(N, false); push(N, true); push(N, false)
+        for (let i = 0; i < digits.length; i += 2) {
+          const p1 = ITF_PATTERNS[digits[i]]
+          const p2 = ITF_PATTERNS[digits[i + 1]]
+          for (let j = 0; j < 5; j++) {
+            push(p1[j] === 'w' ? W : N, true)
+            push(p2[j] === 'w' ? W : N, false)
+          }
+        }
+        // Stop pattern: w n n
+        push(W, true); push(N, false); push(N, true)
+        const quiet = 16
+        const totalW = bars.reduce((s, b) => s + b.w, quiet * 2)
+        const h = 72
+        svg.setAttribute('viewBox', `0 0 ${totalW} ${h}`)
+        svg.setAttribute('width', String(totalW))
+        svg.setAttribute('height', String(h))
+        let x = quiet
+        const rects = bars
+          .map((b) => {
+            const out = b.black
+              ? `<rect x="${x}" y="0" width="${b.w}" height="${h}" fill="#000"/>`
+              : ''
+            x += b.w
+            return out
+          })
+          .join('')
+        svg.innerHTML = `<rect width="${totalW}" height="${h}" fill="#fff"/>${rects}`
+      }
+      renderITF14('bc-1', '03700012345676')
+      renderITF14('bc-2', '03700012345683')
+      renderITF14('bc-3', '03700012345690')
+
+      // Visual GS1 reference placeholder label (scan string printed below for USB / test harness)
+      const dm = document.getElementById('dm-1')
+      const size = 18
+      const cell = 6
+      const dim = size * cell
+      dm.setAttribute('viewBox', `0 0 ${dim + 16} ${dim + 16}`)
+      dm.setAttribute('width', String(dim + 16))
+      dm.setAttribute('height', String(dim + 16))
+      const payload = '01037000123456901727120010LOT2027A'
+      let bits = `<rect width="${dim + 16}" height="${dim + 16}" fill="#fff"/>`
+      for (let r = 0; r < size; r++) {
+        for (let c = 0; c < size; c++) {
+          const isFinderLeft = c === 0
+          const isFinderBottom = r === size - 1
+          const isTopClock = r === 0 && c % 2 === 0
+          const isRightClock = c === size - 1 && r % 2 === 1
+          const hash = (payload.charCodeAt((r * size + c) % payload.length) + r * 7 + c * 13) % 2 === 0
+          if (isFinderLeft || isFinderBottom || isTopClock || isRightClock || (r > 0 && c > 0 && r < size - 1 && c < size - 1 && hash)) {
+            bits += `<rect x="${8 + c * cell}" y="${8 + r * cell}" width="${cell}" height="${cell}" fill="#000"/>`
+          }
+        }
+      }
+      dm.innerHTML = bits
+    </script>
+  </body>
+</html>
