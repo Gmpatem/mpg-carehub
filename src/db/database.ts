@@ -17,6 +17,7 @@ import type {
   LocalAppErrorRecord,
   LocalOpRecord,
   LocalStaffAuthRecord,
+  NotificationReadRecord,
   PatientRecord,
   PaymentRecord,
   PaymentRequestRecord,
@@ -73,6 +74,7 @@ export class CareHubDatabase extends Dexie {
   device_settings!: Table<DeviceSettingRecord, string>
   local_staff_auth!: Table<LocalStaffAuthRecord, string>
   local_app_errors!: Table<LocalAppErrorRecord, string>
+  notification_reads!: Table<NotificationReadRecord, string>
   visit_totals!: Table<VisitTotalsRecord, string>
 
   constructor(code: string) {
@@ -286,6 +288,11 @@ export class CareHubDatabase extends Dexie {
         '&id, clinic_id, status, asked_at, seq, [clinic_id+created_at]',
       payment_requests:
         '&id, clinic_id, visit_id, state, asked_by, asked_at, seq, [clinic_id+asked_at]',
+    })
+
+    // v14 adds local-only per-person notification read marks (new-layout #8)
+    this.version(14).stores({
+      notification_reads: '&key, staff_id, read_at',
     })
 
     const notifiedTxs = new WeakSet<Transaction>()

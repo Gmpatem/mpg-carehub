@@ -9,7 +9,13 @@ import commonFr from './fr/common.json'
 
 export type AppLanguage = 'en' | 'fr'
 export type LazyI18nNamespace =
-  'patients' | 'settings' | 'cashier' | 'pharmacy' | 'inventory' | 'reports'
+  | 'patients'
+  | 'settings'
+  | 'cashier'
+  | 'pharmacy'
+  | 'inventory'
+  | 'reports'
+  | 'notifications'
 
 const LANG_STORAGE_KEY = 'mpg-carehub:lang'
 
@@ -65,6 +71,11 @@ async function loadNamespaceModules(
       return Promise.all([
         import('./en/reports.json'),
         import('./fr/reports.json'),
+      ])
+    case 'notifications':
+      return Promise.all([
+        import('./en/notifications.json'),
+        import('./fr/notifications.json'),
       ])
   }
 }

@@ -1,8 +1,49 @@
 import { useEffect } from 'react'
 import type * as React from 'react'
-import { X } from 'lucide-react'
+import {
+  AlertTriangle,
+  Bell,
+  FileCheck2,
+  Package,
+  Pill,
+  Tag,
+  UserPlus,
+  Wallet,
+  X,
+} from 'lucide-react'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
+
+export type NotificationIconName =
+  | 'package'
+  | 'pill'
+  | 'alert'
+  | 'wallet'
+  | 'tag'
+  | 'user-plus'
+  | 'file-check'
+  | 'bell'
+
+export function NotificationIcon({ name }: { name: NotificationIconName }) {
+  switch (name) {
+    case 'package':
+      return <Package className="h-4 w-4" aria-hidden />
+    case 'pill':
+      return <Pill className="h-4 w-4" aria-hidden />
+    case 'alert':
+      return <AlertTriangle className="h-4 w-4" aria-hidden />
+    case 'wallet':
+      return <Wallet className="h-4 w-4" aria-hidden />
+    case 'tag':
+      return <Tag className="h-4 w-4" aria-hidden />
+    case 'user-plus':
+      return <UserPlus className="h-4 w-4" aria-hidden />
+    case 'file-check':
+      return <FileCheck2 className="h-4 w-4" aria-hidden />
+    default:
+      return <Bell className="h-4 w-4" aria-hidden />
+  }
+}
 
 export type NotificationIconTone = 'ok' | 'warn' | 'bad' | 'info' | 'main'
 

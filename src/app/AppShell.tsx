@@ -48,6 +48,7 @@ import {
   useHospitalRecord,
   useWaitingCashBadgeCount,
 } from '@/db/hospital'
+import { useNotifications } from '@/db/notifications'
 import { canReceiveCashForClinic } from '@/rules/permissions'
 import { startWaitingRequestsPoller } from '@/sync/mobileMoney'
 import { requestPersistentStorage } from '@/db/persistence'
@@ -59,8 +60,8 @@ import { retryableLazy } from '@/lib/lazyWithRetry'
 import { formatTime } from '@/lib/format'
 
 const LazyNotificationPanel = retryableLazy(() =>
-  import('@/components/shared/NotificationPanel').then((m) => ({
-    default: m.NotificationPanel,
+  import('@/features/notifications/NotificationsDrawer').then((m) => ({
+    default: m.NotificationsDrawer,
   })),
 ).Component
 
@@ -237,6 +238,25 @@ export function AppShell({
   const [headerOverride, setHeaderOverride] =
     useState<AppHeaderOverride | null>(null)
   const [retryCount, setRetryCount] = useState(0)
+  const prevUnreadRef = useRef<number | null>(null)
+  const wasOfflineRef = useRef(false)
+
+  const currentLangTop: AppLanguage = i18n.language.startsWith('fr')
+    ? 'fr'
+    : 'en'
+  const notificationsState = useNotifications(
+    normalizedCode,
+    clinicRecord,
+    unlockedStaff
+      ? { staffId: unlockedStaff.staff_id, roles: unlockedStaff.roles }
+      : null,
+    authOverview?.computer?.device_kind === 'store_phone',
+    {
+      t: (key, opts) =>
+        t(`notifications:${key}`, { defaultValue: key, ...opts }),
+      lang: currentLangTop,
+    },
+  )
 
   const effectiveOnlineTop = syncSnap.online || browserOnline
   useEffect(() => {
@@ -246,6 +266,34 @@ export function AppShell({
       setOfflineSinceIso((prev) => prev ?? new Date().toISOString())
     }
   }, [effectiveOnlineTop])
+
+  // Show one summary toast when returning online with new notifications (never one per event).
+  useEffect(() => {
+    const count = notificationsState.unreadCount
+    if (!effectiveOnlineTop) {
+      wasOfflineRef.current = true
+      if (prevUnreadRef.current === null) prevUnreadRef.current = count
+      return
+    }
+    if (
+      wasOfflineRef.current &&
+      prevUnreadRef.current !== null &&
+      count > prevUnreadRef.current
+    ) {
+      const added = count - prevUnreadRef.current
+      appFeedback.showToast({
+        tone: 'info',
+        message: t('shell.newNotificationsToast', { count: added }),
+        actionLabel: t('shell.openNotifications'),
+        onAction: () => {
+          setBellLoaded(true)
+          setBellOpen(true)
+        },
+      })
+    }
+    wasOfflineRef.current = false
+    prevUnreadRef.current = count
+  }, [effectiveOnlineTop, notificationsState.unreadCount, t])
 
   useEffect(() => {
     setHeaderOverride(null)
@@ -1395,7 +1443,7 @@ export function AppShell({
       setBellLoaded(true)
       setBellOpen(true)
     },
-    unreadCount: 0,
+    unreadCount: notificationsState.unreadCount,
   }
 
   return (
@@ -1462,7 +1510,7 @@ export function AppShell({
             }
             bell={
               <NotificationBell
-                unreadCount={0}
+                unreadCount={notificationsState.unreadCount}
                 open={bellOpen}
                 onClick={() => {
                   setBellLoaded(true)
@@ -1586,17 +1634,19 @@ export function AppShell({
           <Suspense fallback={null}>
             <LazyNotificationPanel
               open={bellOpen}
-              title={t('shell.notifications')}
-              markAllLabel={t('shell.markAllRead')}
-              closeLabel={t('actions.close')}
-              onMarkAllRead={() => undefined}
-              onClose={() => setBellOpen(false)}
+              hospitalCode={normalizedCode}
+              staffId={unlockedStaff.staff_id}
+              timeZone={clinicRecord?.time_zone}
               offlineTitle={offlineLabel}
               offlineBody={
                 offlineLabel ? t('shell.statusOfflineDetail') : undefined
               }
-              groups={[]}
-              emptyText={t('shell.emptyNotifications')}
+              items={notificationsState.items}
+              onClose={() => setBellOpen(false)}
+              onOpenConnection={() => {
+                setSyncDialogLoaded(true)
+                setSyncDialogOpen(true)
+              }}
             />
           </Suspense>
         ) : null}

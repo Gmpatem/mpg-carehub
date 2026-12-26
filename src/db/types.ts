@@ -607,6 +607,13 @@ export interface LocalStaffAuthRecord {
   session_storage_key: string
 }
 
+export interface NotificationReadRecord {
+  key: string
+  staff_id: string
+  notification_id: string
+  read_at: string
+}
+
 export interface LocalAppErrorRecord {
   id: string
   hospital_code: string
