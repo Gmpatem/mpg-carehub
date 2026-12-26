@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { ScanResult, type ScanResultKind } from '@/components/shared/ScanResult'
 import { Toast, type ToastTone } from '@/components/shared/Toast'
 

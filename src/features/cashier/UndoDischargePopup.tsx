@@ -1,39 +1,37 @@
-import { useEffect, useState } from 'react'
+import { useId, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popup } from '@/components/shared/Popup'
 import { ToneArea } from '@/components/shared/ToneArea'
-import {
-  WsFieldLabel,
-  WsText,
-  WsTextInput,
-} from '@/components/shared/WorkspaceParts'
+import { WsField, WsText } from '@/components/shared/WorkspaceParts'
 import { Button } from '@/components/ui/button'
 
 export interface UndoDischargePopupProps {
-  open: boolean
+  /** "Grace Ewane · V-01869" */
+  subtitle: string
+  /** "Room 1 · Bed 4", empty when it is not known. */
+  previousRoom: string
   submitting: boolean
   onClose: () => void
   onConfirm: (reason: string) => void
 }
 
 export function UndoDischargePopup({
-  open,
+  subtitle,
+  previousRoom,
   submitting,
   onClose,
   onConfirm,
 }: UndoDischargePopupProps) {
   const { t } = useTranslation(['cashier', 'common'])
+  const formId = useId()
   const [reason, setReason] = useState('')
-
-  useEffect(() => {
-    if (open) setReason('')
-  }, [open])
 
   return (
     <Popup
-      open={open}
-      size="md"
+      open
+      size="edit"
       title={t('cashier:admission.undoTitle')}
+      subtitle={subtitle}
       closeLabel={t('common:actions.close')}
       onClose={onClose}
       footer={
@@ -42,32 +40,45 @@ export function UndoDischargePopup({
             {t('common:actions.cancel')}
           </Button>
           <Button
-            type="button"
+            type="submit"
+            form={formId}
             variant="danger"
             disabled={!reason.trim()}
             loading={submitting}
-            onClick={() => onConfirm(reason.trim())}
           >
             {t('cashier:admission.undoDischarge')}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-3">
-        <ToneArea tone="warn" compact>
-          <WsText tone="warn">{t('cashier:admission.undoBody')}</WsText>
+      <form
+        id={formId}
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (reason.trim()) onConfirm(reason.trim())
+        }}
+      >
+        <ToneArea tone="warn">
+          <WsText weight="bold" tone="warn" className="mb-1 block">
+            {t('cashier:admission.undoBody')}
+          </WsText>
+          <WsText tone="warn">{t('cashier:admission.undoBodyHint')}</WsText>
         </ToneArea>
-        <div className="flex flex-col gap-1.5">
-          <WsFieldLabel>{t('cashier:admission.undoReason')}</WsFieldLabel>
-          <WsTextInput
-            ariaLabel={t('cashier:admission.undoReason')}
-            maxLength={240}
-            focusedBorder
-            value={reason}
-            onChange={setReason}
-          />
-        </div>
-      </div>
+        <WsField
+          label={t('cashier:admission.undoReason')}
+          required
+          autoFocus
+          maxLength={240}
+          value={reason}
+          onChange={setReason}
+        />
+        {previousRoom ? (
+          <WsText tone="quiet">
+            {t('cashier:admission.previousRoom', { place: previousRoom })}
+          </WsText>
+        ) : null}
+      </form>
     </Popup>
   )
 }

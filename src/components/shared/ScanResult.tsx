@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { CheckIcon, InfoIcon, XIcon } from 'lucide-react'
 
 export type ScanResultKind = 'ok' | 'warn' | 'bad'

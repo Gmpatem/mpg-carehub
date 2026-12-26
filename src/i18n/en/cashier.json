@@ -267,12 +267,14 @@
     "changeBed": "Change bed",
     "discharge": "Discharge",
     "undoDischarge": "Undo discharge",
-    "undoTitle": "Undo discharge?",
-    "undoBody": "The patient is admitted again in the same bed and the room nights continue.",
+    "undoTitle": "Undo discharge",
+    "undoBody": "This restores the admission and reopens the bed stay.",
     "undoReason": "Reason",
     "viewMode": "View mode",
     "byItem": "By item",
-    "dayByDay": "Day by day"
+    "dayByDay": "Day by day",
+    "undoBodyHint": "Final room charges will be reversed and recalculated.",
+    "previousRoom": "Previous room: {{place}}"
   },
   "refund": {
     "title": "Refund payment {{receipt}}",

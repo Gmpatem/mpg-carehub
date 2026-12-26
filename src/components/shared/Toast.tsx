@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, AlertTriangle, Check, Info, X } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/button'
 
 export type ToastTone = 'ok' | 'info' | 'warn' | 'bad'

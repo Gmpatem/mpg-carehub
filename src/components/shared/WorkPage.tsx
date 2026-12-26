@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface WorkPageProps {
   /** Page title (24 px bold). Omit when nested inside a frame that renders the page title. */

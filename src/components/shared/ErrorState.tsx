@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface ErrorStateProps {
   /** Bold summary of what happened. */

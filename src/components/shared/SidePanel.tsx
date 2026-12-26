@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { Status, type StatusTone } from '@/components/shared/Status'
 
 export interface SidePanelFact {

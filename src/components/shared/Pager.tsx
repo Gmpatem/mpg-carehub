@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface PagerProps {
   /** Translated summary e.g. "6 of 18 bills" or "1–6 of 18". */

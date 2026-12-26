@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, subscribeDraftsChanges } from '@/db/database'
+import { loadRoomSoFar, withRoomSoFar } from '@/db/roomSoFar'
 import { searchPatients } from '@/db/patients'
 import { computeLiveStockByProduct } from '@/db/stock'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
@@ -133,9 +134,11 @@ export function useCashierTodayBills(
       else pendingVisitIds.add(m.record_id)
     }
 
+    const roomSoFar = await loadRoomSoFar(db, visits)
     const rows: CashierTodayBillRow[] = []
-    for (const totals of totalsList) {
+    for (const saved of totalsList) {
       if (rows.length >= limit) break
+      const totals = withRoomSoFar(saved, roomSoFar.get(saved.visit_id))
       const visit = visitById.get(totals.visit_id)
       if (!visit) continue
       const isToday = totals.last_activity_at >= startIso
@@ -317,9 +320,18 @@ export function useCashierSearch(
     const ptVisitIds = ptVisits.map((v) => v.id)
     const ptTotalsRaw =
       ptVisitIds.length > 0 ? await db.visit_totals.bulkGet(ptVisitIds) : []
+    const searchRoomSoFar = await loadRoomSoFar(db, [
+      ...ptVisits,
+      ...rVisitsRaw.flatMap((v) => (v ? [v] : [])),
+    ])
     const ptTotalsMap = new Map<string, VisitTotalsRecord>()
     for (const t of ptTotalsRaw) {
-      if (t) ptTotalsMap.set(t.visit_id, t)
+      if (t) {
+        ptTotalsMap.set(
+          t.visit_id,
+          withRoomSoFar(t, searchRoomSoFar.get(t.visit_id)),
+        )
+      }
     }
 
     const rVisitMap = new Map<string, VisitRecord>()
@@ -372,6 +384,10 @@ export function useCashierSearch(
           patient_id: v.patient_id,
         })
       }
+    }
+
+    for (const [id, tot] of rTotalsMap) {
+      rTotalsMap.set(id, withRoomSoFar(tot, searchRoomSoFar.get(id)))
     }
 
     const patients: CashierSearchPatientHit[] = patientRows.map((patient) => {
@@ -708,9 +724,15 @@ export function useEarlierVisitsForPatient(
       .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
       .slice(0, limit)
     if (filtered.length === 0) return []
-    const totals = await db.visit_totals.bulkGet(filtered.map((v) => v.id))
+    const [totals, roomSoFar] = await Promise.all([
+      db.visit_totals.bulkGet(filtered.map((v) => v.id)),
+      loadRoomSoFar(db, filtered),
+    ])
     return filtered.map((visit, idx) => {
-      const tot = totals[idx]
+      const saved = totals[idx]
+      const tot = saved
+        ? withRoomSoFar(saved, roomSoFar.get(visit.id))
+        : undefined
       return {
         visit,
         total: tot?.total ?? 0,
@@ -889,12 +911,16 @@ export function usePendingBillPatientInfo(
       ])
       const vIds = otherVisits.map((v) => v.id)
       const totals = vIds.length > 0 ? await db.visit_totals.bulkGet(vIds) : []
+      const roomSoFar = await loadRoomSoFar(db, otherVisits)
       let olderDebtTotal = 0
       let olderDebtVisitCount = 0
       let oldestDebtVisitId: string | null = null
       let oldestDebtDate = ''
       for (let i = 0; i < otherVisits.length; i += 1) {
-        const tot = totals[i]
+        const saved = totals[i]
+        const tot = saved
+          ? withRoomSoFar(saved, roomSoFar.get(saved.visit_id))
+          : undefined
         if (tot && tot.balance > 0) {
           olderDebtTotal += tot.balance
           olderDebtVisitCount += 1
@@ -984,7 +1010,14 @@ export function useBillDetail(
     if (otherVisitIds.length > 0) {
       const otherTotals = await db.visit_totals.bulkGet(otherVisitIds)
       const otherVisitById = new Map(otherVisits.map((v) => [v.id, v]))
-      for (const tot of otherTotals) {
+      const roomSoFar = await loadRoomSoFar(
+        db,
+        otherVisits.filter((v) => v.id !== visitId),
+      )
+      for (const saved of otherTotals) {
+        const tot = saved
+          ? withRoomSoFar(saved, roomSoFar.get(saved.visit_id))
+          : undefined
         if (tot && tot.balance > 0) {
           olderDebtTotal += tot.balance
           olderDebtVisitCount += 1

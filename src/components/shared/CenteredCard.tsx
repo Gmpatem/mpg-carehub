@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface CenteredCardProps {
   /** Card width: 400 px for login/code/PIN, 560 px for lock/computer setup. */

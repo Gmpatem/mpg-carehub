@@ -267,12 +267,14 @@
     "changeBed": "Changer de lit",
     "discharge": "Sortie",
     "undoDischarge": "Annuler la sortie",
-    "undoTitle": "Annuler la sortie ?",
-    "undoBody": "Le patient est réhospitalisé dans le même lit et les nuits continuent.",
+    "undoTitle": "Annuler la sortie",
+    "undoBody": "Cela rétablit l'hospitalisation et rouvre le séjour dans le lit.",
     "undoReason": "Motif",
     "viewMode": "Mode d'affichage",
     "byItem": "Par article",
-    "dayByDay": "Jour par jour"
+    "dayByDay": "Jour par jour",
+    "undoBodyHint": "Les frais de chambre définitifs seront annulés et recalculés.",
+    "previousRoom": "Chambre précédente : {{place}}"
   },
   "refund": {
     "title": "Rembourser le paiement {{receipt}}",

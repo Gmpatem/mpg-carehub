@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { CheckIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Status } from '@/components/shared/Status'

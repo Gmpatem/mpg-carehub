@@ -1,4 +1,4 @@
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { formatMoney } from '@/lib/money'
 
 export interface MoneyProps {

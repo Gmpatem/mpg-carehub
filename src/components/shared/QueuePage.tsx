@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { ArrowLeft } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface QueuePageProps {
   /** Left QueueList pane (368 px desktop, 310 px tablet landscape, full screen on mobile when nothing selected). */

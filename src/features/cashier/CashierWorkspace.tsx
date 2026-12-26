@@ -58,7 +58,6 @@ import type {
   DraftBillItem,
   PendingVisitMeta,
 } from '@/features/cashier/cashierWorkspaceTypes'
-import { ChangeBedDialog } from '@/features/cashier/ChangeBedDialog'
 import { CorrectPaymentDialog } from '@/features/cashier/CorrectPaymentDialog'
 import { InsufficientStockPopup } from '@/features/cashier/InsufficientStockPopup'
 import { PaymentEarlierPopup } from '@/features/cashier/PaymentEarlierPopup'
@@ -69,9 +68,28 @@ import {
 import { RefundPaymentDialog } from '@/features/cashier/RefundPaymentDialog'
 import { SetMissingPricePopup } from '@/features/cashier/SetMissingPricePopup'
 import { StartWalkInScanPopup } from '@/features/cashier/StartWalkInScanPopup'
-import { UndoDischargePopup } from '@/features/cashier/UndoDischargePopup'
 import { WhoIsPatientDialog } from '@/features/cashier/WhoIsPatientDialog'
 
+const LazyAdmitPatientPopup = lazy(() =>
+  import('@/features/cashier/AdmitPatientPopup').then((m) => ({
+    default: m.AdmitPatientPopup,
+  })),
+)
+const LazyDischargePatientPopup = lazy(() =>
+  import('@/features/cashier/DischargePatientPopup').then((m) => ({
+    default: m.DischargePatientPopup,
+  })),
+)
+const LazyChangeBedDialog = lazy(() =>
+  import('@/features/cashier/ChangeBedDialog').then((m) => ({
+    default: m.ChangeBedDialog,
+  })),
+)
+const LazyUndoDischargePopup = lazy(() =>
+  import('@/features/cashier/UndoDischargePopup').then((m) => ({
+    default: m.UndoDischargePopup,
+  })),
+)
 const LazyNewBillPopup = lazy(() =>
   import('@/features/cashier/NewBillPopup').then((m) => ({
     default: m.NewBillPopup,
@@ -141,7 +159,8 @@ type PrintJobState =
   | { kind: 'bill'; snapshot: PrintBillSnapshot; key: number }
 
 export interface CashierWorkspaceProps {
-  initialPopup?: 'new' | 'emergency' | null
+  /** Pop-up that belongs to the address, over the queue or the bill. */
+  initialPopup?: 'new' | 'emergency' | 'admit' | 'discharge' | null
 }
 
 export function CashierWorkspace({
@@ -951,6 +970,29 @@ export function CashierWorkspace({
           .join(' · ')
       : null
 
+  const lastStay = (bedData?.stays ?? [])
+    .filter((b) => b.ended_at !== b.started_at)
+    .at(-1)
+  const lastRoomLabel = lastStay
+    ? [bedData?.roomNames.get(lastStay.room_service_id), lastStay.bed_label]
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+  const billLine = [patientLabel, visit?.visit_number]
+    .filter(Boolean)
+    .join(' · ')
+
+  /** From cashier/bill/…/admit or …/discharge back to the bill itself. */
+  const leaveBillPopup = (state?: { depositMode: boolean }) => {
+    void navigate(
+      hospitalPath(normalizedCode, `cashier/bill/${routeVisitId}`),
+      {
+        replace: true,
+        state,
+      },
+    )
+  }
+
   const handleSelectBill = (visitId: string) => {
     setPhoneStep('bill')
     void navigate(hospitalPath(normalizedCode, `cashier/bill/${visitId}`))
@@ -1676,24 +1718,27 @@ export function CashierWorkspace({
           }}
         />
 
-        <UndoDischargePopup
-          open={undoDischargeOpen}
-          submitting={submitting}
-          onClose={() => setUndoDischargeOpen(false)}
-          onConfirm={(reason) => {
-            void runLocked(async () => {
-              await undoDischargeOp({
-                hospitalCode: normalizedCode,
-                clinicId,
-                staffId,
-                deviceId: outletCtx?.activeDeviceId,
-                visitId: selectedVisitId,
-                reason,
+        {undoDischargeOpen ? (
+          <LazyUndoDischargePopup
+            subtitle={billLine}
+            previousRoom={lastRoomLabel}
+            submitting={submitting}
+            onClose={() => setUndoDischargeOpen(false)}
+            onConfirm={(reason) => {
+              void runLocked(async () => {
+                await undoDischargeOp({
+                  hospitalCode: normalizedCode,
+                  clinicId,
+                  staffId,
+                  deviceId: outletCtx?.activeDeviceId,
+                  visitId: selectedVisitId,
+                  reason,
+                })
+                setUndoDischargeOpen(false)
               })
-              setUndoDischargeOpen(false)
-            })
-          }}
-        />
+            }}
+          />
+        ) : null}
 
         {refundTarget && visit ? (
           <RefundPaymentDialog
@@ -1826,9 +1871,9 @@ export function CashierWorkspace({
         activeBedStay &&
         visit?.admitted_at &&
         bedData ? (
-          <ChangeBedDialog
-            open
-            onOpenChange={setChangeBedOpen}
+          <LazyChangeBedDialog
+            subtitle={billLine}
+            onClose={() => setChangeBedOpen(false)}
             hospitalCode={normalizedCode}
             clinicId={clinicId}
             visitId={selectedVisitId}
@@ -1855,6 +1900,26 @@ export function CashierWorkspace({
                 setChangeBedOpen(false)
               })
             }}
+          />
+        ) : null}
+
+        {initialPopup === 'admit' && routeVisitId && canAdmit && !isAdmitted ? (
+          <LazyAdmitPatientPopup
+            hospitalCode={normalizedCode}
+            visitId={routeVisitId}
+            onClose={() => leaveBillPopup()}
+            onAdmitted={(takeDeposit) =>
+              leaveBillPopup(takeDeposit ? { depositMode: true } : undefined)
+            }
+          />
+        ) : null}
+
+        {initialPopup === 'discharge' && routeVisitId && canAdmit ? (
+          <LazyDischargePatientPopup
+            hospitalCode={normalizedCode}
+            visitId={routeVisitId}
+            onClose={() => leaveBillPopup()}
+            onDischarged={() => leaveBillPopup()}
           />
         ) : null}
 

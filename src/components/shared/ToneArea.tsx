@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export type ToneAreaTone = 'main' | 'ok' | 'warn' | 'debt' | 'bad' | 'info'
 

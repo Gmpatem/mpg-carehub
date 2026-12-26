@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { ChevronDown, ChevronRight, LogOut } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface SideMenuItem {
   id: string

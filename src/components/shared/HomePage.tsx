@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface HomePageProps {
   /** Main column holding 2 to 4 sections on surface. */

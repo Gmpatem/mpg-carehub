@@ -1,19 +1,26 @@
-import { useMemo, useState } from 'react'
+import { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { MethodTiles } from '@/components/shared/MethodTiles'
 import { Popup } from '@/components/shared/Popup'
 import { Segment } from '@/components/shared/Segment'
-import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  WsFieldLabel,
+  WsField,
+  WsFieldBox,
+  WsQuietBox,
+  WsSummaryRow,
   WsText,
-  WsTextInput,
+  WsRule,
 } from '@/components/shared/WorkspaceParts'
 import { Button } from '@/components/ui/button'
-import { useOccupiedBedsInRoom, useRoomServices } from '@/db/admission'
 import type { BedStayRecord } from '@/db/types'
 import {
+  RoomAndBedFields,
+  useRoomAndBed,
+  type RoomAndBedValue,
+} from '@/features/cashier/RoomAndBedFields'
+import {
   dateTimeInputPartsInTimeZone,
+  formatDayMonth,
+  formatTime,
   localHospitalDateTimeToIso,
 } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
@@ -21,9 +28,30 @@ import { computeRoomCharges, type RoomChargeRule } from '@/rules/admission'
 
 type MoveMode = 'now' | 'start' | 'custom'
 
+export interface ChangeBedDialogProps {
+  /** "John Fon · V-01870" */
+  subtitle: string
+  hospitalCode: string
+  clinicId: string
+  visitId: string
+  admittedAt: string
+  rule: RoomChargeRule
+  timeZone: string | null
+  currency: string
+  allStays: readonly BedStayRecord[]
+  roomNames: Map<string, string>
+  currentStay: BedStayRecord
+  submitting: boolean
+  onClose: () => void
+  onConfirm: (data: {
+    roomServiceId: string
+    bedLabel: string
+    changedAt: string
+  }) => void
+}
+
 export function ChangeBedDialog({
-  open,
-  onOpenChange,
+  subtitle,
   hospitalCode,
   clinicId,
   visitId,
@@ -35,208 +63,172 @@ export function ChangeBedDialog({
   roomNames,
   currentStay,
   submitting,
+  onClose,
   onConfirm,
-}: {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  hospitalCode: string
-  clinicId: string
-  visitId: string
-  admittedAt: string
-  rule: RoomChargeRule
-  timeZone?: string | null
-  currency: string
-  allStays: readonly BedStayRecord[]
-  roomNames: Map<string, string>
-  currentStay: BedStayRecord
-  submitting: boolean
-  onConfirm: (data: {
-    roomServiceId: string
-    bedLabel: string
-    changedAt: string
-  }) => void
-}) {
+}: ChangeBedDialogProps) {
   const { t, i18n } = useTranslation(['patients', 'common'])
-  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
-  const rooms = useRoomServices(hospitalCode, clinicId)
-
-  const [roomId, setRoomId] = useState(currentStay.room_service_id)
-  const [bedLabel, setBedLabel] = useState('')
+  const lang = i18n.language
+  const formId = useId()
+  const [place, setPlace] = useState<RoomAndBedValue>({
+    roomId: currentStay.room_service_id,
+    bedLabel: '',
+    usedAnyway: '',
+  })
   const [mode, setMode] = useState<MoveMode>('now')
+  const [errors, setErrors] = useState<{ room?: string; bed?: string }>({})
   const nowParts = useMemo(
     () => dateTimeInputPartsInTimeZone(new Date(), timeZone),
     [timeZone],
   )
-  const [customDateOverride, setCustomDateOverride] = useState<string | null>(
-    null,
-  )
-  const [customTimeOverride, setCustomTimeOverride] = useState<string | null>(
-    null,
-  )
-  const customDate = customDateOverride ?? nowParts.date
-  const customTime = customTimeOverride ?? nowParts.time
-  const [error, setError] = useState('')
-
-  const occupied = useOccupiedBedsInRoom(hospitalCode, roomId, visitId)
-  const selectedRoom = rooms.find((r) => r.id === roomId) ?? null
-  const curRoomName = roomNames.get(currentStay.room_service_id) ?? ''
-
-  const effectiveChangedAt = useMemo(() => {
-    if (mode === 'start') return currentStay.started_at
-    if (mode === 'custom') {
-      return (
-        localHospitalDateTimeToIso(customDate, customTime, timeZone) ??
-        new Date().toISOString()
-      )
-    }
-    return new Date().toISOString()
-  }, [mode, currentStay.started_at, customDate, customTime, timeZone])
-
-  const beforeAfter = useMemo(() => {
-    if (mode !== 'start' || !selectedRoom || selectedRoom.price === null) {
-      return null
-    }
-    const nowIso = new Date().toISOString()
-    const before = computeRoomCharges({
-      admittedAt,
-      leavingAt: nowIso,
-      rule,
-      timeZone,
-      bedStays: allStays.map((s) => ({
-        ...s,
-        room_name: roomNames.get(s.room_service_id) ?? '',
-      })),
-    })
-    const replaced = allStays.map((s) =>
-      s.id === currentStay.id ? { ...s, ended_at: currentStay.started_at } : s,
-    )
-    replaced.push({
-      id: 'preview-next',
-      clinic_id: clinicId,
-      visit_id: visitId,
-      room_service_id: selectedRoom.id,
-      bed_label: bedLabel.trim() || '—',
-      started_at: currentStay.started_at,
-      ended_at: null,
-      price_per_night: selectedRoom.price,
-      created_by: currentStay.created_by,
-      created_at: currentStay.created_at,
-      seq: 0,
-    })
-    const after = computeRoomCharges({
-      admittedAt,
-      leavingAt: nowIso,
-      rule,
-      timeZone,
-      bedStays: replaced.map((s) => ({
-        ...s,
-        room_name: roomNames.get(s.room_service_id) ?? '',
-      })),
-    })
-    return { before: before.totalAmount, after: after.totalAmount }
-  }, [
-    mode,
-    selectedRoom,
-    admittedAt,
-    rule,
-    timeZone,
-    allStays,
-    roomNames,
-    currentStay,
+  const [date, setDate] = useState(nowParts.date)
+  const [time, setTime] = useState(nowParts.time)
+  const { room, mustConfirmBed } = useRoomAndBed(
+    hospitalCode,
     clinicId,
     visitId,
-    bedLabel,
-  ])
+    place,
+  )
 
-  const handleSubmit = () => {
-    if (!selectedRoom || selectedRoom.price === null) {
-      setError(t('patients:admission.roomRequired'))
-      return
+  const customIso = localHospitalDateTimeToIso(date, time, timeZone)
+  const timeError =
+    mode !== 'custom'
+      ? undefined
+      : !customIso
+        ? t('patients:admission.timeRequired')
+        : Date.parse(customIso) > Date.now() + 60_000
+          ? t('patients:admission.futureError')
+          : Date.parse(customIso) < Date.parse(currentStay.started_at) - 60_000
+            ? t('patients:admission.leftEarlyError', {
+                when: `${formatDayMonth(currentStay.started_at, lang, timeZone)} · ${formatTime(currentStay.started_at, lang, timeZone)}`,
+              })
+            : undefined
+
+  const beforeAfter = useMemo(() => {
+    if (mode !== 'start' || !room || room.price === null) return null
+    const leavingAt = new Date().toISOString()
+    const chargesFor = (stays: readonly BedStayRecord[]) =>
+      computeRoomCharges({
+        admittedAt,
+        leavingAt,
+        rule,
+        timeZone,
+        bedStays: stays.map((s) => ({
+          ...s,
+          room_name: roomNames.get(s.room_service_id) ?? '',
+        })),
+      }).totalAmount
+    const corrected = allStays.map((s) =>
+      s.id === currentStay.id
+        ? { ...s, room_service_id: room.id, price_per_night: room.price! }
+        : s,
+    )
+    return { before: chargesFor(allStays), after: chargesFor(corrected) }
+  }, [mode, room, admittedAt, rule, timeZone, allStays, roomNames, currentStay])
+
+  const money = (amount: number) => formatMoney(amount, currency, lang, true)
+  const blocked = submitting || Boolean(timeError) || mustConfirmBed
+
+  const submit = () => {
+    const found = {
+      room:
+        !room || room.price === null
+          ? t('patients:admission.roomRequired')
+          : undefined,
+      bed: place.bedLabel.trim()
+        ? undefined
+        : t('patients:admission.bedRequired'),
     }
-    if (!bedLabel.trim()) {
-      setError(t('patients:admission.bedRequired'))
-      return
-    }
-    setError('')
+    setErrors(found)
+    if (found.room || found.bed || !room || blocked) return
     onConfirm({
-      roomServiceId: selectedRoom.id,
-      bedLabel: bedLabel.trim(),
-      changedAt: effectiveChangedAt,
+      roomServiceId: room.id,
+      bedLabel: place.bedLabel.trim(),
+      changedAt:
+        mode === 'start'
+          ? currentStay.started_at
+          : mode === 'custom' && customIso
+            ? customIso
+            : new Date().toISOString(),
     })
   }
 
+  const difference = beforeAfter ? beforeAfter.after - beforeAfter.before : 0
+
   return (
     <Popup
-      open={open}
-      size="md"
+      open
+      size="patient"
       title={t('patients:admission.changeBedTitle')}
-      subtitle={t('patients:admission.changeBedNow', {
-        room: curRoomName,
-        bed: currentStay.bed_label,
-        price: formatMoney(currentStay.price_per_night, currency, lang, true),
-      })}
+      subtitle={subtitle}
       closeLabel={t('common:actions.close')}
-      onClose={() => onOpenChange(false)}
+      onClose={onClose}
       footer={
         <>
-          <Button
-            type="button"
-            variant="other"
-            onClick={() => onOpenChange(false)}
-          >
+          <Button type="button" variant="other" onClick={onClose}>
             {t('common:actions.cancel')}
           </Button>
           <Button
-            type="button"
+            type="submit"
+            form={formId}
             variant="main"
-            loading={submitting}
-            onClick={handleSubmit}
+            className="md:min-w-44"
+            disabled={blocked}
           >
             {t('patients:admission.changeBedButton')}
           </Button>
         </>
       }
     >
-      <div className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <WsFieldLabel>{t('patients:admission.newRoom')}</WsFieldLabel>
-          <MethodTiles
-            ariaLabel={t('patients:admission.newRoom')}
-            value={roomId}
-            onChange={setRoomId}
-            options={rooms.map((rm) => ({
-              value: rm.id,
-              disabled: rm.price === null,
-              label: rm.name,
-              hint:
-                rm.price !== null
-                  ? formatMoney(rm.price, currency, lang, true)
-                  : undefined,
-            }))}
-          />
-        </div>
-
-        <div className="flex flex-col gap-1">
-          <WsFieldLabel>{t('patients:admission.bedLabel')}</WsFieldLabel>
-          <WsTextInput
-            ariaLabel={t('patients:admission.bedLabel')}
-            value={bedLabel}
-            onChange={setBedLabel}
-            maxLength={40}
-            focusedBorder
-          />
-          {occupied.length > 0 ? (
-            <WsText size="label" tone="warn">
-              {t('patients:admission.bedInUse', {
-                beds: occupied.map((b) => b.bedLabel).join(', '),
-              })}
+      <form
+        id={formId}
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          submit()
+        }}
+      >
+        <WsQuietBox>
+          <WsText tone="quiet" className="block">
+            {t('patients:admission.currentRoom')}
+          </WsText>
+          <div className="mt-1 flex items-baseline justify-between gap-3">
+            <WsText size="item" weight="bold">
+              {[
+                roomNames.get(currentStay.room_service_id),
+                currentStay.bed_label,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
             </WsText>
-          ) : null}
-        </div>
+            <WsText tone="quiet" numeric>
+              {t(
+                rule === 'per_day'
+                  ? 'patients:admission.perDay'
+                  : 'patients:admission.perNight',
+                { amount: money(currentStay.price_per_night) },
+              )}
+            </WsText>
+          </div>
+        </WsQuietBox>
 
-        <div className="flex flex-col gap-1.5">
-          <WsFieldLabel>{t('patients:admission.whenMoved')}</WsFieldLabel>
+        <RoomAndBedFields
+          hospitalCode={hospitalCode}
+          clinicId={clinicId}
+          visitId={visitId}
+          currency={currency}
+          rule={rule}
+          roomLabel={t('patients:admission.newRoom')}
+          value={place}
+          errors={errors}
+          onChange={(next) => {
+            setPlace(next)
+            setErrors({})
+          }}
+        />
+
+        <WsFieldBox label={t('patients:admission.whenMoved')}>
           <Segment<MoveMode>
+            kind="choice"
             ariaLabel={t('patients:admission.whenMoved')}
             value={mode}
             onChange={setMode}
@@ -249,58 +241,55 @@ export function ChangeBedDialog({
               },
             ]}
           />
-          {mode === 'now' ? (
-            <WsText size="label" tone="quiet">
-              {t('patients:admission.moveNowHint')}
-            </WsText>
-          ) : null}
-          {mode === 'start' && beforeAfter ? (
-            <ToneArea tone="info" compact>
-              <WsText size="label">
-                {t('patients:admission.moveReplaceHint', {
-                  room: curRoomName,
-                  bed: currentStay.bed_label,
-                  before: formatMoney(beforeAfter.before, currency, lang, true),
-                  after: formatMoney(beforeAfter.after, currency, lang, true),
-                })}
-              </WsText>
-            </ToneArea>
-          ) : null}
-        </div>
+        </WsFieldBox>
 
-        {mode === 'custom' ? (
-          <div className="grid grid-cols-2 gap-3">
-            <div className="flex flex-col gap-1">
-              <WsFieldLabel>
-                {t('patients:admission.admittedAtDate')}
-              </WsFieldLabel>
-              <WsTextInput
-                type="date"
-                ariaLabel={t('patients:admission.admittedAtDate')}
-                value={customDate}
-                onChange={setCustomDateOverride}
-              />
-            </div>
-            <div className="flex flex-col gap-1">
-              <WsFieldLabel>{t('patients:admission.timeLabel')}</WsFieldLabel>
-              <WsTextInput
-                type="time"
-                ariaLabel={t('patients:admission.timeLabel')}
-                value={customTime}
-                onChange={setCustomTimeOverride}
-              />
-            </div>
+        {mode === 'now' ? (
+          <WsText tone="quiet">{t('patients:admission.moveNowHint')}</WsText>
+        ) : null}
+
+        {beforeAfter ? (
+          <div className="flex flex-col gap-2">
+            <WsSummaryRow
+              label={t('patients:admission.chargesBefore')}
+              value={money(beforeAfter.before)}
+            />
+            <WsSummaryRow
+              label={t('patients:admission.chargesAfter')}
+              value={money(beforeAfter.after)}
+            />
+            <WsRule />
+            <WsSummaryRow
+              strong
+              label={t('patients:admission.chargesDifference')}
+              value={`${difference > 0 ? '+' : ''}${money(difference)}`}
+              tone={difference > 0 ? 'debt' : 'ok'}
+            />
           </div>
         ) : null}
 
-        {error ? (
-          <ToneArea tone="bad" compact>
-            <WsText size="label" tone="bad">
-              {error}
+        {mode === 'custom' ? (
+          <>
+            <div className="grid grid-cols-2 gap-5">
+              <WsField
+                label={t('patients:admission.moveDate')}
+                type="date"
+                value={date}
+                error={timeError}
+                onChange={setDate}
+              />
+              <WsField
+                label={t('patients:admission.timeLabel')}
+                type="time"
+                value={time}
+                onChange={setTime}
+              />
+            </div>
+            <WsText tone="quiet">
+              {t('patients:admission.moveCustomHint')}
             </WsText>
-          </ToneArea>
+          </>
         ) : null}
-      </div>
+      </form>
     </Popup>
   )
 }

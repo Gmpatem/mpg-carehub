@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface SearchBoxResult {
   id: string

@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { Button } from '@/components/ui/button'
 
 export type YesCardIconTone = 'ok' | 'warn' | 'bad' | 'info' | 'main'

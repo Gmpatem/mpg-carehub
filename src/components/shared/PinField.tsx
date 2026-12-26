@@ -1,5 +1,5 @@
 import { useEffect, useRef } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface PinFieldProps {
   /** Label shown above the 4 PIN boxes. */

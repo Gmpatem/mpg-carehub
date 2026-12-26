@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import type { BrandColour } from '@/config/brand'
 
 export interface ChoiceOption<T extends string = string> {

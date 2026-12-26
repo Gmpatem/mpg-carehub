@@ -53,6 +53,7 @@
   --radius-card: var(--corner-card);
   --radius-full: var(--corner-full);
   --shadow-lg: var(--float);
+  --shadow-row-bar: var(--row-bar);
 
   --spacing-control-sm: var(--high-small);
   --spacing-control: var(--high);
@@ -84,7 +85,15 @@
   --spacing-toast: var(--wide-toast);
   --spacing-panel: var(--wide-panel);
   --spacing-dialog: var(--wide-dialog);
+  --spacing-ws-search: var(--wide-ws-search);
   --spacing-popup-md: var(--wide-popup-md);
+  --spacing-popup-patient: var(--wide-popup-patient);
+  --spacing-popup-edit: var(--wide-popup-edit);
+  --spacing-popup-select: var(--wide-popup-select);
+  --spacing-popup-slip: var(--wide-popup-slip);
+  --spacing-popup-admit-side: var(--wide-popup-admit-side);
+  --spacing-popup-discharge-side: var(--wide-popup-discharge-side);
+  --spacing-popup-bill-side: var(--wide-popup-bill-side);
   --spacing-popup-lg-w: var(--wide-popup-lg);
   --spacing-popup-lg-h: var(--high-popup-lg);
   --spacing-popup-discharge-w: var(--wide-popup-discharge);
@@ -115,6 +124,7 @@
   --color-page: var(--page);
   --color-surface: var(--surface);
   --color-veil: var(--veil);
+  --color-stripe: var(--stripe);
   --color-line: var(--line);
   --color-line-soft: var(--line-soft);
   --color-line-strong: var(--line-strong);

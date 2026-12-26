@@ -1,9 +1,10 @@
-import { forwardRef, useState } from 'react'
+import { forwardRef, useId, useState } from 'react'
 import type * as React from 'react'
 import {
   AlertCircle,
   AlertTriangle,
   Banknote,
+  BedDouble,
   CalendarClock,
   Check,
   ChevronRight,
@@ -13,11 +14,14 @@ import {
   MoreHorizontal,
   Plus,
   Printer,
+  ReceiptText,
   Search,
   Smartphone,
+  Users,
   X,
 } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
+import { formatThousands } from '@/lib/format'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -41,15 +45,20 @@ export type SharedIconName =
   | 'minus'
   | 'search'
   | 'x'
+  | 'users'
+  | 'receipt'
+  | 'bed'
 
 export function SharedIcon({
   name,
+  tone,
   className,
 }: {
   name: SharedIconName
+  tone?: ToneTextVariant
   className?: string
 }) {
-  const cls = cn('h-4 w-4 shrink-0', className)
+  const cls = cn('h-4 w-4 shrink-0', tone && TONE_TEXT[tone], className)
   switch (name) {
     case 'check':
       return <Check className={cls} aria-hidden />
@@ -79,6 +88,12 @@ export function SharedIcon({
       return <Minus className={cls} aria-hidden />
     case 'search':
       return <Search className={cls} aria-hidden />
+    case 'receipt':
+      return <ReceiptText className={cls} aria-hidden />
+    case 'bed':
+      return <BedDouble className={cls} aria-hidden />
+    case 'users':
+      return <Users className={cls} aria-hidden />
     case 'x':
       return <X className={cls} aria-hidden />
   }
@@ -112,16 +127,35 @@ export function RecordTitle({
 
 export function SubHeading({
   children,
+  size = 'item',
   className,
 }: {
   children: React.ReactNode
+  /** 'section' heads a column or the place of a patient. */
+  size?: 'item' | 'section'
   className?: string
 }) {
   return (
-    <h4 className={cn('text-item font-semibold text-ink', className)}>
+    <h4
+      className={cn(
+        'font-bold text-ink',
+        size === 'section' ? 'text-lg' : 'text-item',
+        className,
+      )}
+    >
       {children}
     </h4>
   )
+}
+
+/** Thin line between two parts of a pop-up or panel. */
+export function WsRule() {
+  return <hr className="border-line" />
+}
+
+/** Arrow at the end of a row that opens something. */
+export function RowArrow() {
+  return <SharedIcon name="chevron-right" tone="quiet" className="inline" />
 }
 
 export type ToneTextVariant =
@@ -342,6 +376,7 @@ export const WsSearchInput = forwardRef<
     onSelectResult?: (key: string) => void
     compact?: boolean
     active?: boolean
+    autoFocus?: boolean
     className?: string
   }
 >(function WsSearchInput(
@@ -359,6 +394,7 @@ export const WsSearchInput = forwardRef<
     onSelectResult,
     compact = false,
     active = false,
+    autoFocus = false,
     className,
   },
   ref,
@@ -385,6 +421,7 @@ export const WsSearchInput = forwardRef<
         value={value}
         aria-label={ariaLabel}
         placeholder={placeholder}
+        autoFocus={autoFocus}
         onFocus={() => setFocused(true)}
         onBlur={() => window.setTimeout(() => setFocused(false), 160)}
         onChange={(e) => onChange(e.target.value)}
@@ -471,6 +508,8 @@ export const WsMoneyInput = forwardRef<
     size?: 'cash' | 'item'
     selectOnFocus?: boolean
     autoFocus?: boolean
+    /** Language of the thousands separator, the page's own when left out. */
+    locale?: string
     onChange: (digitsOnly: string) => void
     onEnter?: () => void
     className?: string
@@ -479,6 +518,7 @@ export const WsMoneyInput = forwardRef<
   {
     value,
     suffix,
+    locale = document.documentElement.lang || 'en',
     placeholder = '0',
     ariaLabel,
     size = 'cash',
@@ -490,6 +530,7 @@ export const WsMoneyInput = forwardRef<
   },
   ref,
 ) {
+  const [focused, setFocused] = useState(false)
   return (
     <div className={cn('relative flex items-center', className)}>
       <input
@@ -497,10 +538,14 @@ export const WsMoneyInput = forwardRef<
         type="text"
         inputMode="numeric"
         aria-label={ariaLabel}
-        value={value}
+        value={focused ? value : formatThousands(value, locale)}
         placeholder={placeholder}
         autoFocus={autoFocus}
-        onFocus={selectOnFocus ? (e) => e.currentTarget.select() : undefined}
+        onFocus={(e) => {
+          setFocused(true)
+          if (selectOnFocus) e.currentTarget.select()
+        }}
+        onBlur={() => setFocused(false)}
         onChange={(e) => onChange(e.target.value.replace(/[^\d]/g, ''))}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
@@ -529,39 +574,205 @@ export const WsMoneyInput = forwardRef<
   )
 })
 
-export function WsTextInput({
-  value,
-  type = 'text',
-  placeholder,
-  maxLength,
-  ariaLabel,
-  focusedBorder = false,
-  onChange,
-  className,
-}: {
+export interface WsTextInputProps {
   value: string
   type?: 'text' | 'tel' | 'date' | 'time'
+  /** Digits only, with the number keys on a phone. */
+  digitsOnly?: boolean
+  id?: string
   placeholder?: string
   maxLength?: number
   ariaLabel?: string
+  /** Text under the field that explains it or says what is wrong. */
+  describedBy?: string
+  required?: boolean
+  invalid?: boolean
   focusedBorder?: boolean
+  autoFocus?: boolean
+  inputRef?: React.Ref<HTMLInputElement>
   onChange: (value: string) => void
   className?: string
-}) {
+}
+
+export function WsTextInput({
+  value,
+  type = 'text',
+  digitsOnly = false,
+  id,
+  placeholder,
+  maxLength,
+  ariaLabel,
+  describedBy,
+  required,
+  invalid = false,
+  focusedBorder = false,
+  autoFocus = false,
+  inputRef,
+  onChange,
+  className,
+}: WsTextInputProps) {
   return (
     <input
+      ref={inputRef}
+      id={id}
       type={type}
+      inputMode={digitsOnly ? 'numeric' : undefined}
       value={value}
       maxLength={maxLength}
       aria-label={ariaLabel}
+      aria-describedby={describedBy}
+      aria-required={required || undefined}
+      aria-invalid={invalid || undefined}
+      autoFocus={autoFocus}
       placeholder={placeholder}
-      onChange={(e) => onChange(e.target.value)}
+      onChange={(e) =>
+        onChange(
+          digitsOnly ? e.target.value.replace(/\D+/g, '') : e.target.value,
+        )
+      }
       className={cn(
-        'h-control w-full rounded-md border bg-surface px-3 text-table text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
+        'h-11 w-full min-w-0 rounded-md border bg-surface px-3 text-item text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
         focusedBorder ? 'border-main' : 'border-field-edge',
+        invalid &&
+          'border-danger focus:border-danger focus:ring-field-ring-bad',
         className,
       )}
     />
+  )
+}
+
+function WsFieldNote({
+  id,
+  error,
+  help,
+}: {
+  id: string
+  error?: string
+  help?: string
+}) {
+  if (error) {
+    return (
+      <p id={id} className="text-label font-bold text-bad-ink">
+        {error}
+      </p>
+    )
+  }
+  return help ? (
+    <p id={id} className="text-label text-ink-quiet">
+      {help}
+    </p>
+  ) : null
+}
+
+/** Field of an approved pop-up: small bold label, star when it must be filled. */
+export function WsField({
+  label,
+  error,
+  help,
+  children,
+  className,
+  ...input
+}: Omit<
+  WsTextInputProps,
+  'id' | 'ariaLabel' | 'describedBy' | 'invalid' | 'className'
+> & {
+  label: string
+  error?: string
+  help?: string
+  /** A choice that stands beside the field, such as Years or Months. */
+  children?: React.ReactNode
+  className?: string
+}) {
+  const id = useId()
+  const noteId = `${id}-note`
+  const field = (
+    <WsTextInput
+      {...input}
+      id={id}
+      invalid={Boolean(error)}
+      describedBy={error || help ? noteId : undefined}
+      className={children ? 'w-24 shrink-0' : undefined}
+    />
+  )
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
+      <div className="flex gap-1 text-table font-semibold text-ink">
+        <label htmlFor={id}>{label}</label>
+        {input.required ? <span aria-hidden>*</span> : null}
+      </div>
+      {children ? (
+        <div className="flex items-center gap-3">
+          {field}
+          {children}
+        </div>
+      ) : (
+        field
+      )}
+      <WsFieldNote id={noteId} error={error} help={help} />
+    </div>
+  )
+}
+
+/** Same label and note as WsField, around a choice instead of an input. */
+export function WsFieldBox({
+  label,
+  required = false,
+  error,
+  help,
+  children,
+  className,
+}: {
+  label: string
+  required?: boolean
+  error?: string
+  help?: string
+  children: React.ReactNode
+  className?: string
+}) {
+  const id = useId()
+  return (
+    <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
+      <span className="text-table font-semibold text-ink">
+        {label}
+        {required ? <span aria-hidden> *</span> : null}
+      </span>
+      {children}
+      <WsFieldNote id={id} error={error} help={help} />
+    </div>
+  )
+}
+
+/** One line of a summary: what it is at the left, the figure at the right. */
+export function WsSummaryRow({
+  label,
+  value,
+  tone = 'ink',
+  strong = false,
+}: {
+  label: React.ReactNode
+  value: React.ReactNode
+  tone?: ToneTextVariant
+  strong?: boolean
+}) {
+  return (
+    <div className="flex items-baseline justify-between gap-3">
+      <span
+        className={cn(
+          'text-item',
+          strong ? 'font-bold text-ink' : 'text-ink-quiet',
+        )}
+      >
+        {label}
+      </span>
+      <span
+        className={cn(
+          'text-right text-item font-bold tabular-nums',
+          TONE_TEXT[tone],
+        )}
+      >
+        {value}
+      </span>
+    </div>
   )
 }
 
@@ -751,22 +962,32 @@ export interface WsTableColumn {
 export function WsTable({
   columns,
   children,
+  variant = 'bill',
   className,
 }: {
   columns: readonly WsTableColumn[]
   children: React.ReactNode
+  /** 'bill' has a tinted head; 'list' is the plain head of a long list. */
+  variant?: 'bill' | 'list'
   className?: string
 }) {
+  const list = variant === 'list'
   return (
-    <div className={cn('overflow-x-auto', className)}>
+    <div className={cn(!list && 'overflow-x-auto', className)}>
       <table className="w-full border-collapse">
-        <thead>
-          <tr className="bg-line-soft text-label font-semibold text-ink-quiet">
+        <thead className={list ? 'sticky top-0 z-10 bg-surface' : undefined}>
+          <tr
+            className={cn(
+              'text-label font-semibold text-ink-quiet',
+              list ? 'border-b border-line' : 'bg-line-soft',
+            )}
+          >
             {columns.map((col, idx) => (
               <th
                 key={col.key}
                 className={cn(
-                  'py-2 px-2 whitespace-nowrap',
+                  'px-2 whitespace-nowrap',
+                  list ? 'py-3' : 'py-2.5',
                   idx === 0 && 'rounded-l-sm pl-2.5',
                   idx === columns.length - 1 && 'rounded-r-sm pr-2.5',
                   col.align === 'right'
@@ -790,22 +1011,72 @@ export function WsTable({
 export function WsTableRow({
   children,
   cancelled = false,
+  tall = false,
+  roomy = false,
+  striped = false,
+  selected = false,
+  highlighted = false,
+  onClick,
   className,
 }: {
   children: React.ReactNode
   cancelled?: boolean
+  /** Height of a patient row. */
+  tall?: boolean
+  striped?: boolean
+  selected?: boolean
+  /** Two lines with room around them, as in the record of a patient. */
+  roomy?: boolean
+  /** Lights up for a moment after a change from another computer. */
+  highlighted?: boolean
+  /** Press anywhere on the row; the first cell holds the button for the keyboard. */
+  onClick?: () => void
   className?: string
 }) {
   return (
     <tr
+      onClick={onClick}
+      data-selected={selected || undefined}
       className={cn(
         'group border-b border-line-soft last:border-b-0',
         cancelled && 'opacity-50 line-through',
+        tall && 'h-row-patient',
+        roomy && '[&>td]:py-4',
+        onClick && 'cursor-pointer',
+        selected
+          ? 'bg-main-chosen-bg shadow-row-bar'
+          : cn(striped && 'even:bg-stripe', onClick && 'hover:bg-page'),
+        highlighted && 'animate-glow',
         className,
       )}
     >
       {children}
     </tr>
+  )
+}
+
+/** Button in the first cell of a row that opens it, for keyboard and readers. */
+export function WsRowButton({
+  children,
+  onClick,
+  current = false,
+}: {
+  children: React.ReactNode
+  onClick: () => void
+  current?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      aria-current={current || undefined}
+      onClick={(e) => {
+        e.stopPropagation()
+        onClick()
+      }}
+      className="max-w-full rounded-sm text-left outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+    >
+      {children}
+    </button>
   )
 }
 
@@ -825,7 +1096,7 @@ export function WsTableCell({
   return (
     <td
       className={cn(
-        'py-2.5 px-2 text-table text-ink',
+        'py-1.5 px-2 text-table text-ink',
         first && 'pl-2.5',
         last && 'pr-2.5',
         align === 'right'
@@ -844,15 +1115,19 @@ export function WsTableCell({
 export function WsButtonSurface({
   children,
   onClick,
+  pressed,
   className,
 }: {
   children: React.ReactNode
   onClick: () => void
+  /** Set when the row is one of several to choose from. */
+  pressed?: boolean
   className?: string
 }) {
   return (
     <button
       type="button"
+      aria-pressed={pressed}
       onClick={onClick}
       className={cn(
         'flex w-full items-center justify-between gap-2 px-2 py-2 text-left hover:bg-page',
@@ -861,6 +1136,54 @@ export function WsButtonSurface({
     >
       {children}
     </button>
+  )
+}
+
+/** Quiet picture, one line and what to do next, where a list has nothing. */
+export function WsEmptyState({
+  icon,
+  title,
+  body,
+  action,
+}: {
+  icon: SharedIconName
+  title: React.ReactNode
+  body?: React.ReactNode
+  action?: React.ReactNode
+}) {
+  return (
+    <div className="flex flex-col items-center gap-1.5 px-4 py-12 text-center">
+      <SharedIcon name={icon} className="mb-2 h-7 w-7 text-ink-quiet" />
+      <p className="text-item font-bold text-ink">{title}</p>
+      {body ? <p className="text-table text-ink-quiet">{body}</p> : null}
+      {action ? <div className="mt-4">{action}</div> : null}
+    </div>
+  )
+}
+
+/** Small quiet label with its value underneath. */
+export function WsFact({
+  label,
+  value,
+  missing = false,
+}: {
+  label: string
+  value: React.ReactNode
+  /** The value only says that nothing is known. */
+  missing?: boolean
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <span className="text-table text-ink-quiet">{label}</span>
+      <span
+        className={cn(
+          'text-item break-words',
+          missing ? 'text-ink-quiet' : 'text-ink',
+        )}
+      >
+        {value}
+      </span>
+    </div>
   )
 }
 
@@ -946,19 +1269,120 @@ export function WsQuickChip({
   )
 }
 
+/** Filter over a list: its name and how many it holds. */
+export function WsFilterChip({
+  label,
+  count,
+  selected,
+  onClick,
+}: {
+  label: string
+  count: number
+  selected: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-9 shrink-0 items-center gap-6 rounded-md border pr-2 pl-2.5 text-table whitespace-nowrap outline-none transition-colors duration-[var(--time-press)] focus-visible:outline-3 focus-visible:outline-focus',
+        selected
+          ? 'border-main-chosen-line bg-main-chosen-bg font-bold text-main-dark'
+          : 'border-line bg-surface text-ink-quiet hover:bg-page hover:text-ink',
+      )}
+    >
+      <span>{label}</span>
+      <span
+        className={cn(
+          'inline-flex h-5 min-w-5 items-center justify-center rounded-label px-1.5 text-label font-bold tabular-nums',
+          selected ? 'bg-main-chosen-line' : 'bg-line-soft text-ink-quiet',
+        )}
+      >
+        {count}
+      </span>
+    </button>
+  )
+}
+
+/** Card to choose one record from a few, tinted with a check when chosen. */
+export function WsChoiceCard({
+  selected,
+  disabled = false,
+  onClick,
+  children,
+}: {
+  selected: boolean
+  disabled?: boolean
+  onClick: () => void
+  children: React.ReactNode
+}) {
+  return (
+    <button
+      type="button"
+      aria-pressed={selected}
+      disabled={disabled}
+      onClick={onClick}
+      className={cn(
+        'flex w-full shrink-0 flex-col items-start gap-0.5 rounded-md border px-3.5 py-2.5 text-left outline-none focus-visible:outline-3 focus-visible:outline-focus disabled:cursor-default',
+        selected
+          ? 'border-main-chosen-line bg-main-chosen-bg'
+          : 'border-line bg-surface enabled:hover:bg-page',
+      )}
+    >
+      {children}
+    </button>
+  )
+}
+
+/** Quiet grey area for what is true now, before a change. */
+export function WsQuietBox({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="rounded-md border border-line bg-line-soft px-3.5 py-3">
+      {children}
+    </div>
+  )
+}
+
+const SPLIT_SIDE: Record<'bill' | 'admit' | 'discharge', string> = {
+  bill: 'md:w-popup-bill-side',
+  admit: 'md:w-popup-admit-side',
+  discharge: 'md:w-popup-discharge-side',
+}
+
+/**
+ * Two columns of a large pop-up. The narrow one is the patient at the left
+ * (New bill) or the summary at the right (Admit, Discharge).
+ */
 export function WsSplitPopupBody({
   left,
   right,
+  layout = 'bill',
 }: {
   left: React.ReactNode
   right: React.ReactNode
+  layout?: 'bill' | 'admit' | 'discharge'
 }) {
+  const narrowLeft = layout === 'bill'
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
-      <div className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-line p-5 md:w-ws-pay md:border-r md:border-b-0">
+    <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+      <div
+        className={cn(
+          'flex w-full flex-col gap-3 border-b border-line px-6 py-5 md:overflow-y-auto md:border-r md:border-b-0',
+          narrowLeft
+            ? cn('shrink-0 md:px-5', SPLIT_SIDE[layout])
+            : 'min-w-0 md:flex-1',
+        )}
+      >
         {left}
       </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
+      <div
+        className={cn(
+          'flex w-full min-w-0 flex-col gap-3 px-6 py-5 md:overflow-y-auto',
+          narrowLeft ? 'md:flex-1 md:px-5' : cn('shrink-0', SPLIT_SIDE[layout]),
+        )}
+      >
         {right}
       </div>
     </div>

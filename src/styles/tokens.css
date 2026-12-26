@@ -81,6 +81,7 @@
   /* Lines */
   --line: #e9efef;
   --line-soft: #f1f5f5;
+  --stripe: #f9fbfb;
   --line-strong: #c9d5d6;
   --field-edge: #c9d5d6; /* subtle border for fields on white */
   --control: #6f868a; /* field and button edges meeting 3:1 contrast */
@@ -157,6 +158,7 @@
   --corner-small: 4px;
   --corner-full: 999px;
   --float: 0 0 0 1px rgba(23, 43, 50, 0.1), 0 12px 32px rgba(23, 43, 50, 0.18);
+  --row-bar: inset 3px 0 0 var(--main);
 
   /* Spacing & Workspace layout */
   --gap-workspace: 18px;
@@ -177,7 +179,15 @@
   --high-popup-discharge: 698px;
   --wide-popup-admit: 964px;
   --high-popup-admit: 626px;
+  --wide-ws-search: 437px;
   --wide-popup-md: 680px;
+  --wide-popup-patient: 660px;
+  --wide-popup-edit: 650px;
+  --wide-popup-select: 720px;
+  --wide-popup-slip: 520px;
+  --wide-popup-admit-side: 384px;
+  --wide-popup-discharge-side: 402px;
+  --wide-popup-bill-side: 324px;
   --gap-popup-edge: 24px;
   --high-head-compact: 52px;
   --high-area-compact: 64px;

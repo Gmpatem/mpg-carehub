@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface ListPageProps {
   /** Page title (24 px bold). Omit or set hideHeader when PageHeader renders the title. */

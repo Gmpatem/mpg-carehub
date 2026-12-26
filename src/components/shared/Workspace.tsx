@@ -1,8 +1,10 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface WorkspaceProps {
   children: React.ReactNode
+  /** Fixed bar over all panels, such as search and filters. */
+  head?: React.ReactNode
   /** Optional class override on the outer padded container. */
   className?: string
   /** Optional class override on the white card frame. */
@@ -16,6 +18,7 @@ export interface WorkspaceProps {
  */
 export function Workspace({
   children,
+  head,
   className,
   cardClassName,
   ariaLabel,
@@ -31,11 +34,23 @@ export function Workspace({
     >
       <div
         className={cn(
-          'flex min-h-0 flex-1 flex-row overflow-hidden rounded-card border border-line bg-surface',
+          'flex min-h-0 flex-1 overflow-hidden rounded-card border border-line bg-surface',
+          head ? 'flex-col' : 'flex-row',
           cardClassName,
         )}
       >
-        {children}
+        {head ? (
+          <>
+            <div className="shrink-0 border-b border-line px-4 py-4">
+              {head}
+            </div>
+            <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+              {children}
+            </div>
+          </>
+        ) : (
+          children
+        )}
       </div>
     </div>
   )

@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface SegmentOption<T extends string = string> {
   value: T
@@ -10,9 +10,12 @@ export interface SegmentOption<T extends string = string> {
 
 export interface SegmentProps<T extends string = string> {
   ariaLabel: string
-  value: T
+  /** Empty text: nothing is chosen yet. */
+  value: T | ''
   options: readonly SegmentOption<T>[]
   onChange: (value: T) => void
+  /** 'choice' for an answer in a form (Sex, Age unit); 'tabs' switches a view. */
+  kind?: 'tabs' | 'choice'
   className?: string
 }
 
@@ -25,9 +28,13 @@ export function Segment<T extends string = string>({
   value,
   options,
   onChange,
+  kind = 'tabs',
   className,
 }: SegmentProps<T>) {
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([])
+
+  const chosenIdx = options.findIndex((opt) => opt.value === value)
+  const tabStopIdx = chosenIdx === -1 ? 0 : chosenIdx
 
   const move = (fromIdx: number, delta: number) => {
     if (options.length === 0) return
@@ -44,7 +51,7 @@ export function Segment<T extends string = string>({
 
   return (
     <div
-      role="tablist"
+      role={kind === 'choice' ? 'radiogroup' : 'tablist'}
       aria-label={ariaLabel}
       data-slot="segment"
       className={cn(
@@ -62,9 +69,10 @@ export function Segment<T extends string = string>({
               buttonsRef.current[idx] = el
             }}
             type="button"
-            role="tab"
-            aria-selected={selected}
-            tabIndex={selected ? 0 : -1}
+            role={kind === 'choice' ? 'radio' : 'tab'}
+            aria-selected={kind === 'choice' ? undefined : selected}
+            aria-checked={kind === 'choice' ? selected : undefined}
+            tabIndex={idx === tabStopIdx ? 0 : -1}
             disabled={opt.disabled}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => {
@@ -79,7 +87,7 @@ export function Segment<T extends string = string>({
             className={cn(
               'inline-flex min-h-control-sm min-w-0 flex-1 items-center justify-center gap-1.5 rounded-md px-2 text-table whitespace-nowrap transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50',
               selected
-                ? 'border border-line bg-surface font-semibold text-ink'
+                ? 'border border-line bg-surface font-bold text-main-dark'
                 : 'border border-transparent font-medium text-ink-quiet hover:text-ink',
             )}
           >

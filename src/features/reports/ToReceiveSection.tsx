@@ -2,11 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext } from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
-import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
-import { PrintPortal } from '@/components/shared/paper/PrintHost'
-import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { ShiftReportCard } from '@/components/shared/ShiftReportCard'
 import { ShiftSteps } from '@/components/shared/ShiftSteps'
@@ -16,7 +13,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -32,14 +28,13 @@ import type {
   CashHandoverRecord,
   ClinicRecord,
 } from '@/db/types'
+import { CashReceivedPopup } from '@/features/reports/CashReceivedPopup'
+import { ReceiveCashPopup } from '@/features/reports/ReceiveCashPopup'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatDateTime, formatTime } from '@/lib/format'
-import { formatMoney } from '@/lib/money'
 import { paymentMethodLabel } from '@/lib/paymentMethod'
-import { useSubmitLock } from '@/lib/useSubmitLock'
 import { comparePaymentsOrder } from '@/rules/cashier'
 import { canReceiveCashWithFallback } from '@/rules/permissions'
-import { receiveCashOp } from '@/sync/cashierOps'
 
 export function ToReceiveSection({
   hospitalCode,
@@ -91,62 +86,21 @@ export function ToReceiveSection({
     closing: CashClosingRecord
     handover: CashHandoverRecord
   } | null>(null)
-  const [slipPrintKey, setSlipPrintKey] = useState<number | null>(null)
-  const [amountStr, setAmountStr] = useState('')
-  const [reason, setReason] = useState('')
-  const [remark, setRemark] = useState('')
-  const [error, setError] = useState('')
-  const { submitting, runLocked } = useSubmitLock()
 
   useEffect(() => {
     setHeading(t('reports:toReceive.title'))
     setExportSpec(null)
   }, [setHeading, setExportSpec, t])
 
-  const parsedAmount = amountStr.replace(/\D+/g, '')
-  const hasAmount = parsedAmount.length > 0
-  const numericAmount = hasAmount ? Number(parsedAmount) : 0
-  const liveDiff = receiveTarget
-    ? numericAmount - receiveTarget.counted_cash
-    : 0
-  const needsReason = Boolean(receiveTarget && hasAmount && liveDiff !== 0)
+  const cashierNameOf = (closing: CashClosingRecord) =>
+    data?.staffById.get(closing.cashier_id)?.full_name ?? ''
+  const computerLabelOf = (closing: CashClosingRecord) =>
+    data?.deviceById.get(closing.device_id)?.label ?? ''
 
   const openReceive = (closing: CashClosingRecord) => {
-    setAmountStr('')
-    setReason('')
-    setRemark('')
-    setError('')
+    // One pop-up at a time: the report closes when the counting starts.
+    setSelectedClosing(null)
     setReceiveTarget(closing)
-  }
-
-  const handleConfirm = () => {
-    if (!receiveTarget || submitting) return
-    if (!hasAmount || !Number.isFinite(numericAmount) || numericAmount < 0) {
-      setError(t('reports:closings.amountRequired'))
-      return
-    }
-    if (needsReason && !reason.trim()) {
-      setError(t('reports:closings.reasonRequired'))
-      return
-    }
-    setError('')
-    const target = receiveTarget
-    void runLocked(async () => {
-      const { handover } = await receiveCashOp({
-        hospitalCode,
-        clinicId: clinic.id,
-        staffId: activeStaffId,
-        deviceId: outletCtx?.activeDeviceId,
-        closingId: target.id,
-        countedCash: target.counted_cash,
-        amountReceived: numericAmount,
-        reason: reason.trim() || null,
-        remark: remark.trim() || null,
-      })
-      setReceiveTarget(null)
-      setSelectedClosing(null)
-      setLastSlip({ closing: target, handover })
-    })
   }
 
   const waitingColumns = useMemo<readonly DataTableColumn<CashClosingRecord>[]>(
@@ -529,199 +483,39 @@ export function ToReceiveSection({
         </DialogContent>
       </Dialog>
 
-      <Dialog
-        open={receiveTarget !== null}
-        onOpenChange={(open) => {
-          if (!open) setReceiveTarget(null)
-        }}
-      >
-        <DialogContent>
-          {receiveTarget ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {t('reports:closings.receiveTitle', {
-                    name:
-                      data.staffById.get(receiveTarget.cashier_id)?.full_name ??
-                      '',
-                  })}
-                </DialogTitle>
-                <DialogDescription>
-                  {formatDateTime(receiveTarget.closed_at, lang, timeZone)}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <BodyText>{t('reports:closings.cashCounted')}</BodyText>
-                  <Money
-                    amount={receiveTarget.counted_cash}
-                    currency={currency}
-                    locale={lang}
-                  />
-                </div>
-                <Field
-                  label={t('reports:closings.amountReceivedLabel')}
-                  type="number-formatted"
-                  value={amountStr}
-                  onChange={(val) => {
-                    setAmountStr(val)
-                    setError('')
-                  }}
-                  autoFocus
-                />
-                {hasAmount ? (
-                  <div className="flex items-center justify-between">
-                    <BodyText>{t('reports:closings.difference')}</BodyText>
-                    <ToneText tone={liveDiff === 0 ? 'ok' : 'bad'} numeric>
-                      {liveDiff > 0 ? '+' : ''}
-                      {formatMoney(liveDiff, currency, lang, true)}
-                    </ToneText>
-                  </div>
-                ) : null}
-                {needsReason ? (
-                  <Field
-                    label={t('reports:closings.reasonLabel')}
-                    value={reason}
-                    onChange={(val) => {
-                      setReason(val)
-                      setError('')
-                    }}
-                    maxLength={240}
-                  />
-                ) : null}
-                <Field
-                  label={t('reports:closings.remarkLabel')}
-                  value={remark}
-                  onChange={setRemark}
-                  maxLength={300}
-                />
-                {error ? (
-                  <ToneText tone="bad" size="base">
-                    {error}
-                  </ToneText>
-                ) : null}
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="other"
-                  onClick={() => setReceiveTarget(null)}
-                >
-                  {t('reports:closings.cancelReceive')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="main"
-                  disabled={submitting}
-                  onClick={handleConfirm}
-                >
-                  {t('reports:closings.confirmReceive')}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      {receiveTarget ? (
+        <ReceiveCashPopup
+          hospitalCode={hospitalCode}
+          clinicId={clinic.id}
+          currency={currency}
+          timeZone={timeZone}
+          staffId={activeStaffId}
+          deviceId={outletCtx?.activeDeviceId}
+          closing={receiveTarget}
+          cashierName={cashierNameOf(receiveTarget)}
+          computerLabel={computerLabelOf(receiveTarget)}
+          onClose={() => setReceiveTarget(null)}
+          onReceived={(handover) => {
+            setReceiveTarget(null)
+            setSelectedClosing(null)
+            setLastSlip({ closing: receiveTarget, handover })
+          }}
+        />
+      ) : null}
 
-      <Dialog
-        open={lastSlip !== null}
-        onOpenChange={(open) => {
-          if (!open) setLastSlip(null)
-        }}
-      >
-        <DialogContent>
-          {lastSlip ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{t('reports:closings.slipTitle')}</DialogTitle>
-                <DialogDescription>
-                  {t('reports:closings.receivedByShort', {
-                    name:
-                      data.staffById.get(lastSlip.handover.received_by)
-                        ?.full_name ?? '—',
-                    when: formatDateTime(
-                      lastSlip.handover.received_at,
-                      lang,
-                      timeZone,
-                    ),
-                    amount: formatMoney(
-                      lastSlip.handover.amount_received,
-                      currency,
-                      lang,
-                      true,
-                    ),
-                  })}
-                </DialogDescription>
-              </DialogHeader>
-              <ShiftSteps
-                steps={[
-                  { label: t('cashier:closeDay.stepClosed'), state: 'done' },
-                  { label: t('cashier:closeDay.stepBringCash'), state: 'done' },
-                  { label: t('cashier:closeDay.stepReceived'), state: 'done' },
-                ]}
-              />
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="other"
-                  onClick={() => setSlipPrintKey(Date.now())}
-                >
-                  {t('reports:closings.printSlip')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="main"
-                  onClick={() => setLastSlip(null)}
-                >
-                  {t('reports:closings.close')}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-
-      <PrintPortal
-        triggerKey={slipPrintKey}
-        onAfterPrint={() => setSlipPrintKey(null)}
-      >
-        {lastSlip ? (
-          <ReceiptPaper
-            header={{
-              hospitalName: clinic.name,
-              address: clinic.address,
-              phone: clinic.phone,
-              footer: clinic.receipt_footer,
-              isTestData: clinic.is_sample,
-            }}
-            title={t('reports:closings.slipTitle')}
-            isClosingSummary
-            dateLabel={formatDateTime(
-              lastSlip.closing.closed_at,
-              lang,
-              timeZone,
-            )}
-            cashierName={
-              data.staffById.get(lastSlip.closing.cashier_id)?.full_name ?? ''
-            }
-            currency={currency}
-            countedCash={lastSlip.closing.counted_cash}
-            expectedCash={lastSlip.closing.expected_by_method.cash ?? 0}
-            difference={lastSlip.handover.difference}
-            note={lastSlip.handover.reason}
-            showHandoverLines
-            receivedByName={
-              data.staffById.get(lastSlip.handover.received_by)?.full_name ?? ''
-            }
-            receivedAtLabel={formatDateTime(
-              lastSlip.handover.received_at,
-              lang,
-              timeZone,
-            )}
-            receivedAmount={lastSlip.handover.amount_received}
-          />
-        ) : null}
-      </PrintPortal>
+      {lastSlip ? (
+        <CashReceivedPopup
+          clinic={clinic}
+          closing={lastSlip.closing}
+          handover={lastSlip.handover}
+          cashierName={cashierNameOf(lastSlip.closing)}
+          computerLabel={computerLabelOf(lastSlip.closing)}
+          receiverName={
+            data.staffById.get(lastSlip.handover.received_by)?.full_name ?? ''
+          }
+          onClose={() => setLastSlip(null)}
+        />
+      ) : null}
     </>
   )
 }

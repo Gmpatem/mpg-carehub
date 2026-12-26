@@ -477,3 +477,19 @@ export function computeCashClosingPreview(
 }
 
 export type VisitPaymentStatusLabel = VisitPaymentStatus
+
+/** Cash handed over against what the cashier counted when closing. */
+export function compareReceivedCash(input: {
+  countedCash: number
+  /** Null while nothing is typed. */
+  received: number | null
+  isCorrection: boolean
+}): { difference: number | null; needsReason: boolean } {
+  const difference =
+    input.received === null ? null : input.received - input.countedCash
+  return {
+    difference,
+    needsReason:
+      input.isCorrection || (difference !== null && difference !== 0),
+  }
+}

@@ -99,6 +99,54 @@ export function formatDate(
   }).format(date)
 }
 
+function formatDateInWords(
+  iso: string | null | undefined,
+  locale: string,
+  timeZone: string | null | undefined,
+  withYear: boolean,
+): string {
+  if (!iso) return ''
+  const date = new Date(iso)
+  if (Number.isNaN(date.getTime())) return ''
+  const intlLocale = locale.startsWith('fr') ? 'fr-FR' : 'en-GB'
+  const options: Intl.DateTimeFormatOptions = {
+    day: '2-digit',
+    month: 'short',
+    year: withYear ? 'numeric' : undefined,
+  }
+  const cleanTz = timeZone?.trim()
+  const key = `w${withYear ? 'y' : ''}:${intlLocale}`
+  if (cleanTz) {
+    try {
+      return getCachedDateTimeFormat(intlLocale, `${key}:${cleanTz}`, {
+        ...options,
+        timeZone: cleanTz,
+      }).format(date)
+    } catch {
+      // Fallback to local time zone if invalid
+    }
+  }
+  return getCachedDateTimeFormat(intlLocale, `${key}:`, options).format(date)
+}
+
+/** "26 Dec", for narrow lists of recent dates. */
+export function formatDayMonth(
+  iso: string | null | undefined,
+  locale = 'en',
+  timeZone?: string | null,
+): string {
+  return formatDateInWords(iso, locale, timeZone, false)
+}
+
+/** "26 Dec 2026", the date of the approved cashier pages. */
+export function formatDayMonthYear(
+  iso: string | null | undefined,
+  locale = 'en',
+  timeZone?: string | null,
+): string {
+  return formatDateInWords(iso, locale, timeZone, true)
+}
+
 export function formatTime(
   iso: string | null | undefined,
   locale = 'en',
@@ -328,4 +376,15 @@ export function todayIsoDateInTimeZone(
 ): string {
   const { year, month, day } = datePartsInTimeZone(refDate, timeZone)
   return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+}
+
+/** Digits of an amount field with thousands separators, empty when empty. */
+export function formatThousands(raw: string, locale: string): string {
+  const digits = raw.replace(/\D+/g, '')
+  if (!digits) return ''
+  const intlLocale = locale.startsWith('fr') ? 'fr-FR' : 'en-US'
+  return new Intl.NumberFormat(intlLocale, {
+    maximumFractionDigits: 0,
+    useGrouping: true,
+  }).format(Number(digits))
 }

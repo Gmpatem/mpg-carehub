@@ -572,3 +572,54 @@ export function resolveUnitSellingPrice(
   }
   return { price: null, fromPiece: false }
 }
+
+export interface UndispensedBillLine {
+  id: string
+  kind: string
+  quantity: number
+  unit_size: number
+  cancelled_at: string | null
+  takes_back_item_id?: string | null
+}
+
+/** Drugs that are on the bill but were not, or not all, handed over. */
+export function listUndispensedItems<T extends UndispensedBillLine>(
+  items: readonly T[],
+  dispenses: readonly {
+    bill_item_id: string
+    kind: string
+    quantity: number
+  }[],
+): { item: T; left: LeftToDispenseResult }[] {
+  const given = new Map<string, { dispensed: number; returned: number }>()
+  for (const d of dispenses) {
+    const sum = given.get(d.bill_item_id) ?? { dispensed: 0, returned: 0 }
+    if (d.kind === 'dispense') sum.dispensed += d.quantity
+    else sum.returned += d.quantity
+    given.set(d.bill_item_id, sum)
+  }
+  const takenOff = new Map<string, number>()
+  for (const it of items) {
+    if (it.cancelled_at || !it.takes_back_item_id) continue
+    takenOff.set(
+      it.takes_back_item_id,
+      (takenOff.get(it.takes_back_item_id) ?? 0) + Math.abs(it.quantity),
+    )
+  }
+  return items
+    .filter(
+      (it) =>
+        it.kind === 'product' && !it.cancelled_at && !it.takes_back_item_id,
+    )
+    .map((item) => ({
+      item,
+      left: computeLeftToDispense({
+        itemQuantity: item.quantity,
+        unitSize: item.unit_size,
+        takenOffUnits: takenOff.get(item.id) ?? 0,
+        dispensedSmallest: given.get(item.id)?.dispensed ?? 0,
+        returnedSmallest: given.get(item.id)?.returned ?? 0,
+      }),
+    }))
+    .filter((x) => x.left.leftSmallest > 0)
+}

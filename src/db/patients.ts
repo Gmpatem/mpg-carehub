@@ -6,6 +6,7 @@ import {
   subscribeHospitalDbChanges,
   subscribePatientsChanges,
 } from '@/db/database'
+import { loadRoomSoFar, withRoomSoFar } from '@/db/roomSoFar'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
 import type {
   BedStayRecord,
@@ -632,9 +633,9 @@ export function usePatientsPageList(
     const totalsRows =
       visitIds.length > 0 ? await db.visit_totals.bulkGet(visitIds) : []
     const missingIds = visitIds.filter((_, idx) => !totalsRows[idx])
-    const totalsMap = new Map<string, { balance: number }>()
+    const totalsMap = new Map<string, VisitTotalsSummary>()
     for (const row of totalsRows) {
-      if (row) totalsMap.set(row.visit_id, { balance: row.balance })
+      if (row) totalsMap.set(row.visit_id, row)
     }
 
     if (missingIds.length > 0) {
@@ -665,6 +666,7 @@ export function usePatientsPageList(
       }
     }
 
+    const roomSoFar = await loadRoomSoFar(db, visits)
     const balanceByPatient = new Map<string, number>()
     const lastVisitByPatient = new Map<string, string>()
 
@@ -678,7 +680,8 @@ export function usePatientsPageList(
       if (summary) {
         balanceByPatient.set(
           v.patient_id,
-          (balanceByPatient.get(v.patient_id) ?? 0) + summary.balance,
+          (balanceByPatient.get(v.patient_id) ?? 0) +
+            withRoomSoFar(summary, roomSoFar.get(v.id)).balance,
         )
       }
     }
@@ -833,9 +836,9 @@ export async function findDuplicateCandidates(
   const vIds = visits.map((v) => v.id)
   const totalsRows = vIds.length > 0 ? await db.visit_totals.bulkGet(vIds) : []
   const missingIds = vIds.filter((_, idx) => !totalsRows[idx])
-  const totalsMap = new Map<string, { balance: number }>()
+  const totalsMap = new Map<string, VisitTotalsSummary>()
   for (const row of totalsRows) {
-    if (row) totalsMap.set(row.visit_id, { balance: row.balance })
+    if (row) totalsMap.set(row.visit_id, row)
   }
   if (missingIds.length > 0) {
     const [items, pays] = await Promise.all([
@@ -853,13 +856,16 @@ export async function findDuplicateCandidates(
     }
   }
 
+  const roomSoFar = await loadRoomSoFar(db, visits)
   return matched.map((patient) => {
     const pVisits = visits.filter((v) => v.patient_id === patient.id)
     let lastVisitAt: string | null = null
     let balance = 0
     for (const v of pVisits) {
       if (!lastVisitAt || v.opened_at > lastVisitAt) lastVisitAt = v.opened_at
-      balance += totalsMap.get(v.id)?.balance ?? 0
+      const summary = totalsMap.get(v.id)
+      if (summary)
+        balance += withRoomSoFar(summary, roomSoFar.get(v.id)).balance
     }
     return { patient, lastVisitAt, balance }
   })
@@ -1036,13 +1042,14 @@ export function usePatientDetail(
         ? await db.bill_items.where('visit_id').anyOf(missingIds).toArray()
         : []
 
+    const roomSoFar = await loadRoomSoFar(db, visits)
     const visitRows: PatientDetailVisitRow[] = []
     let totalOwed = 0
     let unpaidVisitCount = 0
     for (let i = 0; i < visits.length; i += 1) {
       const v = visits[i]
       const cached = totalsRows[i]
-      const summary = cached
+      const saved = cached
         ? {
             total: cached.total,
             paid: cached.paid,
@@ -1053,6 +1060,7 @@ export function usePatientDetail(
             fallbackItems.filter((it) => it.visit_id === v.id),
             rawPayments.filter((p) => p.visit_id === v.id),
           )
+      const summary = withRoomSoFar(saved, roomSoFar.get(v.id))
       visitRows.push({ id: v.id, visit: v, summary })
       totalOwed += summary.balance
       if (summary.balance > 0) unpaidVisitCount += 1

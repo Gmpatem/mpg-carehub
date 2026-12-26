@@ -1,9 +1,7 @@
 import { Navigate, Route, Routes, useParams } from 'react-router'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
-import { AdmitView } from '@/features/cashier/AdmitView'
 import { CashierWorkspace } from '@/features/cashier/CashierWorkspace'
-import { DischargeView } from '@/features/cashier/DischargeView'
 import { useI18nNamespaces } from '@/i18n'
 
 export function CashierPage() {
@@ -27,8 +25,14 @@ function CashierPageContent() {
         element={<CashierWorkspace initialPopup="emergency" />}
       />
       <Route path="bill/:visitId" element={<CashierWorkspace />} />
-      <Route path="bill/:visitId/admit" element={<AdmitView />} />
-      <Route path="bill/:visitId/discharge" element={<DischargeView />} />
+      <Route
+        path="bill/:visitId/admit"
+        element={<CashierWorkspace initialPopup="admit" />}
+      />
+      <Route
+        path="bill/:visitId/discharge"
+        element={<CashierWorkspace initialPopup="discharge" />}
+      />
       <Route
         path="*"
         element={<Navigate to={hospitalPath(normalized, 'cashier')} replace />}

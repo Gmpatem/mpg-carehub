@@ -1,6 +1,6 @@
 import type * as React from 'react'
 import { Menu } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface PageHeaderProps {
   /** Page title (24 px bold). */

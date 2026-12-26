@@ -1,160 +1,191 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Popup } from '@/components/shared/Popup'
-import { RowList, RowListItem } from '@/components/shared/RowList'
-import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  ActionLink,
-  WsEmptyBox,
+  SharedIcon,
+  SubHeading,
+  WsChoiceCard,
   WsSearchInput,
   WsText,
+  WsRule,
 } from '@/components/shared/WorkspaceParts'
 import { Button } from '@/components/ui/button'
-import { findLatestOpenVisitForPatient } from '@/db/cashier'
-import { searchPatients } from '@/db/patients'
-import type { PatientRecord } from '@/db/types'
+import {
+  searchPatientsForAdmission,
+  type AdmissionCandidate,
+} from '@/db/admissionCandidates'
+import { formatMoney } from '@/lib/money'
+import { usePatientLines } from '@/i18n/usePatientLines'
 
 export interface AdmitSelectPatientPopupProps {
-  open: boolean
   hospitalCode: string
-  timeZone?: string | null
+  currency: string
+  timeZone: string | null
   onClose: () => void
   onSelectVisit: (visitId: string) => void
   onOpenPatients: () => void
 }
 
 export function AdmitSelectPatientPopup({
-  open,
   hospitalCode,
+  currency,
   timeZone,
   onClose,
   onSelectVisit,
   onOpenPatients,
 }: AdmitSelectPatientPopupProps) {
-  const { t } = useTranslation(['patients', 'common'])
+  const { t, i18n } = useTranslation(['patients', 'common'])
+  const { nameOf, numberSexAgeLine } = usePatientLines(timeZone)
   const [query, setQuery] = useState('')
-  const [hits, setHits] = useState<
-    Array<{ patient: PatientRecord; openVisitId: string | null }>
-  >([])
-  const [selectedVisitId, setSelectedVisitId] = useState('')
+  const [found, setFound] = useState<{
+    query: string
+    rows: AdmissionCandidate[]
+  } | null>(null)
+  const [chosenId, setChosenId] = useState('')
 
   useEffect(() => {
-    if (!open) return
     let cancelled = false
     const timer = window.setTimeout(() => {
-      void (async () => {
-        const rows = await searchPatients(hospitalCode, query, 10)
-        const withVisits = await Promise.all(
-          rows
-            .filter((p) => !p.is_unknown_patient)
-            .map(async (patient) => {
-              const visit = await findLatestOpenVisitForPatient(
-                hospitalCode,
-                patient.id,
-                timeZone,
-              )
-              return {
-                patient,
-                openVisitId:
-                  visit && !visit.admitted_at && !visit.discharged_at
-                    ? visit.id
-                    : null,
-              }
-            }),
-        )
-        if (!cancelled) setHits(withVisits)
-      })()
+      void searchPatientsForAdmission(hospitalCode, query, timeZone).then(
+        (rows) => {
+          if (!cancelled) setFound({ query, rows })
+        },
+      )
     }, 80)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [open, hospitalCode, query, timeZone])
+  }, [hospitalCode, query, timeZone])
+
+  const rows = found?.rows ?? []
+  const settled = found?.query === query
+  // One hit is the patient, as long as the search is not empty.
+  const chosen =
+    rows.find((r) => r.visit?.id === chosenId) ??
+    (query.trim() && rows.length === 1 && rows[0]!.visit ? rows[0]! : null)
+
+  const continueWithChosen = () => {
+    if (settled && chosen?.visit) onSelectVisit(chosen.visit.id)
+  }
+
+  const note = (row: AdmissionCandidate) =>
+    row.visit
+      ? t('patients:admittedWs.openBillNumber', {
+          number: row.visit.visit_number,
+        })
+      : row.admitted
+        ? t('patients:admittedWs.alreadyAdmitted')
+        : t('patients:admittedWs.noOpenBill')
 
   return (
     <Popup
-      open={open}
-      size="md"
-      title={t('patients:admittedWs.selectPatientTitle')}
+      open
+      size="select"
+      title={t('patients:admittedWs.admitPatient')}
       subtitle={t('patients:admittedWs.selectPatientSub')}
       closeLabel={t('common:actions.close')}
       onClose={onClose}
-      footerStart={
-        <ActionLink onClick={onOpenPatients}>
-          {t('patients:admittedWs.openPatients')}
-        </ActionLink>
-      }
       footer={
-        <>
-          <Button type="button" variant="other" onClick={onClose}>
-            {t('common:actions.cancel')}
-          </Button>
-          <Button
-            type="button"
-            variant="main"
-            disabled={!selectedVisitId}
-            onClick={() => selectedVisitId && onSelectVisit(selectedVisitId)}
-          >
-            {t('patients:admittedWs.continueToRoom')}
-          </Button>
-        </>
+        <Button type="button" variant="other" onClick={onClose}>
+          {t('common:actions.cancel')}
+        </Button>
       }
     >
-      <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-4">
         <WsSearchInput
           value={query}
           ariaLabel={t('patients:findPatientLabel')}
           placeholder={t('patients:findPatientPlaceholder')}
-          onChange={(val) => {
-            setQuery(val)
-            setSelectedVisitId('')
+          clearLabel={t('common:actions.close')}
+          autoFocus
+          active
+          onChange={(next) => {
+            setQuery(next)
+            setChosenId('')
           }}
           onClear={() => {
             setQuery('')
-            setSelectedVisitId('')
+            setChosenId('')
           }}
-          active
+          onEnter={continueWithChosen}
         />
 
-        <ToneArea tone="info" compact>
-          <WsText size="label">
+        {settled && query.trim() && rows.length === 0 ? (
+          <WsText tone="quiet">{t('patients:nobodyMatches')}</WsText>
+        ) : (
+          <div
+            role="group"
+            aria-label={t('patients:title')}
+            className="flex max-h-72 flex-col gap-2 overflow-y-auto"
+          >
+            {rows.map((row) => {
+              const selected = chosen?.patient.id === row.patient.id
+              return (
+                <WsChoiceCard
+                  key={row.patient.id}
+                  selected={selected}
+                  disabled={!row.visit}
+                  onClick={() => setChosenId(row.visit?.id ?? '')}
+                >
+                  <div className="flex w-full items-center justify-between gap-3">
+                    <WsText size="item" weight="bold">
+                      {nameOf(row.patient)}
+                    </WsText>
+                    {selected ? <SharedIcon name="check" tone="main" /> : null}
+                  </div>
+                  <WsText tone="quiet" numeric>
+                    {numberSexAgeLine(row.patient)}
+                  </WsText>
+                  <div className="mt-1 flex w-full items-center justify-between gap-3">
+                    <WsText
+                      weight={row.visit ? 'bold' : 'normal'}
+                      tone={row.visit ? 'main' : 'quiet'}
+                      numeric
+                    >
+                      {note(row)}
+                    </WsText>
+                    {row.visit && row.balance > 0 ? (
+                      <WsText weight="bold" tone="debt" numeric>
+                        {t('patients:admittedWs.amountDue', {
+                          amount: formatMoney(
+                            row.balance,
+                            currency,
+                            i18n.language,
+                            true,
+                          ),
+                        })}
+                      </WsText>
+                    ) : null}
+                  </div>
+                </WsChoiceCard>
+              )
+            })}
+          </div>
+        )}
+
+        <Button
+          type="button"
+          variant="main"
+          size="lg"
+          className="w-full"
+          disabled={!settled || !chosen}
+          onClick={continueWithChosen}
+        >
+          {t('patients:admittedWs.continueToRoom')}
+        </Button>
+
+        <WsRule />
+        <div className="flex flex-col items-start gap-2">
+          <SubHeading>{t('patients:admittedWs.noOpenBillTitle')}</SubHeading>
+          <WsText tone="quiet">
             {t('patients:admittedWs.noOpenBillHint')}
           </WsText>
-        </ToneArea>
-
-        {hits.length === 0 ? (
-          <WsEmptyBox>{t('patients:emptyTitle')}</WsEmptyBox>
-        ) : (
-          <RowList ariaLabel={t('patients:title')}>
-            {hits.map(({ patient, openVisitId }) => (
-              <RowListItem
-                key={patient.id}
-                selected={Boolean(
-                  openVisitId && selectedVisitId === openVisitId,
-                )}
-                onClick={
-                  openVisitId
-                    ? () => setSelectedVisitId(openVisitId)
-                    : undefined
-                }
-              >
-                <div className="min-w-0 flex-1 flex flex-col">
-                  <WsText size="item" weight="semibold" truncate>
-                    {patient.full_name}
-                  </WsText>
-                  <WsText size="label" tone="quiet">
-                    {patient.patient_number}
-                  </WsText>
-                </div>
-                {!openVisitId ? (
-                  <WsText size="label" tone="quiet">
-                    —
-                  </WsText>
-                ) : null}
-              </RowListItem>
-            ))}
-          </RowList>
-        )}
+          <Button type="button" variant="other" onClick={onOpenPatients}>
+            <SharedIcon name="users" />
+            {t('patients:admittedWs.openPatients')}
+          </Button>
+        </div>
       </div>
     </Popup>
   )

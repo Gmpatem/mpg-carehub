@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export type NoticeTone = 'ok' | 'warn' | 'bad' | 'info'
 

@@ -253,7 +253,7 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
     expect(screen.getByText('3 patients')).toBeInTheDocument()
 
     // Accent-insensitive search finds Aïssatou Bello
-    const search = screen.getByPlaceholderText('Number, name or phone')
+    const search = screen.getByPlaceholderText('Name, patient number or phone')
     await user.type(search, 'aissatou')
     expect(await screen.findByText('Aïssatou Bello')).toBeInTheDocument()
     expect(screen.queryByText('Florence Mokube Enanga')).toBeNull()
@@ -262,11 +262,12 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
     await user.clear(search)
     await user.type(search, 'Grace Eyong')
     const regBtn = await screen.findByRole('button', {
-      name: 'Register "Grace Eyong"',
+      name: 'Register Grace Eyong',
     })
     await user.click(regBtn)
     expect(await screen.findByLabelText('Full name')).toHaveValue('Grace Eyong')
-    expect(screen.getByText('P-0143')).toBeInTheDocument()
+    // The number is given when saving; the next test reads it on the record.
+    expect(screen.getByText(/number/i)).toBeInTheDocument()
   })
 
   it('detects potential duplicate on New patient, saves new patient atomically clearing draft, and keeps birth_date on unrelated edit', async () => {
@@ -278,12 +279,12 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
 
     // Duplicate match appears cleanly in right panel
     expect(
-      await screen.findByText('Is this the same person?'),
+      await screen.findByText('Is this the same patient?'),
     ).toBeInTheDocument()
 
     // Dismiss and enter distinct new patient
     await user.click(
-      screen.getByRole('button', { name: 'No, register a new patient' }),
+      screen.getByRole('button', { name: 'Register new anyway' }),
     )
     await user.clear(nameInput)
     await user.type(nameInput, 'Grace Eyong')
@@ -293,7 +294,9 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
 
     // Navigates to patient detail page with reserved number & Stage 4 New bill action
     expect(await screen.findByText('Grace Eyong')).toBeInTheDocument()
-    expect(screen.getByText('P-0143')).toBeInTheDocument()
+    expect(
+      screen.getAllByText('P-0143 · Female, 29 years')[0],
+    ).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /New bill/ })).toBeInTheDocument()
 
     const db = getHospitalDb(CODE)
@@ -309,7 +312,7 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
     const phoneInput = await screen.findByLabelText(/Phone/)
     await user.type(phoneInput, '670 00 01 42')
     expect(
-      await screen.findByText('Another patient uses this phone number.'),
+      await screen.findByText('This phone is used by another patient.'),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /Save/ }))
 

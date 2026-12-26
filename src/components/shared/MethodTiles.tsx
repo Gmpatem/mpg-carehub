@@ -1,6 +1,6 @@
 import { useRef } from 'react'
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface MethodTileOption<T extends string = string> {
   value: T
@@ -15,6 +15,8 @@ export interface MethodTilesProps<T extends string = string> {
   value: T
   options: readonly MethodTileOption<T>[]
   onChange: (value: T) => void
+  /** 'start' puts name and price at the left (rooms), 'center' is for ways of paying. */
+  align?: 'center' | 'start'
   className?: string
 }
 
@@ -27,9 +29,13 @@ export function MethodTiles<T extends string = string>({
   value,
   options,
   onChange,
+  align = 'center',
   className,
 }: MethodTilesProps<T>) {
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([])
+
+  const chosenIdx = options.findIndex((opt) => opt.value === value)
+  const tabStopIdx = Math.max(0, chosenIdx)
 
   const move = (fromIdx: number, delta: number) => {
     if (options.length === 0) return
@@ -62,7 +68,7 @@ export function MethodTiles<T extends string = string>({
             type="button"
             role="radio"
             aria-checked={selected}
-            tabIndex={selected ? 0 : -1}
+            tabIndex={idx === tabStopIdx ? 0 : -1}
             disabled={opt.disabled}
             onClick={() => onChange(opt.value)}
             onKeyDown={(e) => {
@@ -75,7 +81,10 @@ export function MethodTiles<T extends string = string>({
               }
             }}
             className={cn(
-              'flex min-h-control-lg min-w-0 flex-col items-center justify-center gap-0.5 rounded-md border px-2 py-2 text-center transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-disabled-bg disabled:text-disabled-ink',
+              'flex min-h-control-lg min-w-0 flex-col justify-center rounded-md border transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-disabled-bg disabled:text-disabled-ink',
+              align === 'start'
+                ? 'items-start gap-2 px-3 py-3 text-left'
+                : 'items-center gap-0.5 px-2 py-2 text-center',
               selected
                 ? 'border-main bg-main-chosen-bg font-semibold text-main-dark'
                 : 'border-field-edge bg-surface font-medium text-ink hover:bg-page',
@@ -86,7 +95,14 @@ export function MethodTiles<T extends string = string>({
                 {opt.icon}
               </span>
             ) : null}
-            <span className="w-full truncate text-table">{opt.label}</span>
+            <span
+              className={cn(
+                'w-full truncate',
+                align === 'start' ? 'text-item font-bold' : 'text-table',
+              )}
+            >
+              {opt.label}
+            </span>
             {opt.hint ? (
               <span className="w-full truncate text-label font-normal text-ink-quiet">
                 {opt.hint}

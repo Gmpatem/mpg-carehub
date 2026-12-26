@@ -1,4 +1,4 @@
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 

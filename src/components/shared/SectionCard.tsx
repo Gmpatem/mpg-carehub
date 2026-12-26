@@ -1,5 +1,5 @@
 import type * as React from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { HelpText, SectionHeading } from '@/components/shared/Text'
 
 export interface SectionCardProps {

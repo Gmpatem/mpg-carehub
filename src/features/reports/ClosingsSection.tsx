@@ -4,7 +4,6 @@ import { useOutletContext, useSearchParams } from 'react-router'
 import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
-import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
@@ -13,7 +12,7 @@ import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { ShiftReportCard } from '@/components/shared/ShiftReportCard'
 import { Status } from '@/components/shared/Status'
-import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
+import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -35,11 +34,12 @@ import type {
   PaymentRecord,
 } from '@/db/types'
 import { paymentMethodLabel } from '@/lib/paymentMethod'
+import { CashReceivedPopup } from '@/features/reports/CashReceivedPopup'
+import { ReceiveCashPopup } from '@/features/reports/ReceiveCashPopup'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import type { ExcelSheetSpec } from '@/lib/exportExcel'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
-import { useSubmitLock } from '@/lib/useSubmitLock'
 import { canReceiveCashWithFallback } from '@/rules/permissions'
 import { comparePaymentsOrder } from '@/rules/cashier'
 import {
@@ -47,7 +47,6 @@ import {
   monthKeyFromDateKey,
   type NotClosedYetRow,
 } from '@/rules/reports'
-import { receiveCashOp } from '@/sync/cashierOps'
 
 interface ReceiveDialogState {
   closing: CashClosingRecord
@@ -101,7 +100,6 @@ export function ClosingsSection({
     }
   }, [hospitalCode, selected])
   const [printKey, setPrintKey] = useState<number | null>(null)
-  const [slipPrintKey, setSlipPrintKey] = useState<number | null>(null)
   const [lastSlip, setLastSlip] = useState<{
     closing: CashClosingRecord
     handover: CashHandoverRecord
@@ -110,11 +108,6 @@ export function ClosingsSection({
   const [receiveState, setReceiveState] = useState<ReceiveDialogState | null>(
     null,
   )
-  const [amountStr, setAmountStr] = useState('')
-  const [reason, setReason] = useState('')
-  const [remark, setRemark] = useState('')
-  const [receiveError, setReceiveError] = useState('')
-  const { submitting, runLocked } = useSubmitLock()
 
   const [fallbackStaff, setFallbackStaff] = useState<{
     id: string
@@ -182,56 +175,15 @@ export function ClosingsSection({
     closing: CashClosingRecord,
     correctsHandoverId: string | null = null,
   ) => {
-    setAmountStr('')
-    setReason('')
-    setRemark('')
-    setReceiveError('')
+    // One pop-up at a time: the report closes when the counting starts.
+    setSelected(null)
     setReceiveState({ closing, correctsHandoverId })
   }
 
-  const parsedAmount = amountStr.replace(/\D+/g, '')
-  const hasAmount = parsedAmount.length > 0
-  const numericAmount = hasAmount ? Number(parsedAmount) : 0
-  const liveDiff = receiveState
-    ? numericAmount - receiveState.closing.counted_cash
-    : 0
-  const needsReason = Boolean(
-    receiveState &&
-    (receiveState.correctsHandoverId !== null || (hasAmount && liveDiff !== 0)),
-  )
-
-  const handleConfirmReceive = () => {
-    if (!receiveState || submitting) return
-    if (!hasAmount || !Number.isFinite(numericAmount) || numericAmount < 0) {
-      setReceiveError(t('reports:closings.amountRequired'))
-      return
-    }
-    if (needsReason && !reason.trim()) {
-      setReceiveError(t('reports:closings.reasonRequired'))
-      return
-    }
-    setReceiveError('')
-    const targetClosing = receiveState.closing
-    const corrId = receiveState.correctsHandoverId
-    void runLocked(async () => {
-      const res = await receiveCashOp({
-        hospitalCode,
-        clinicId: clinic.id,
-        staffId: activeStaffId,
-        deviceId: outletCtx?.activeDeviceId,
-        closingId: targetClosing.id,
-        countedCash: targetClosing.counted_cash,
-        amountReceived: numericAmount,
-        reason: reason.trim() || null,
-        remark: remark.trim() || null,
-        correctsHandoverId: corrId,
-      })
-      setReceiveState(null)
-      setSelected(null)
-      setLastSlip({ closing: targetClosing, handover: res.handover })
-      appFeedback.showToast({ message: t('reports:closings.slipTitle') })
-    })
-  }
+  const cashierNameOf = (closing: CashClosingRecord) =>
+    data?.staffById.get(closing.cashier_id)?.full_name ?? ''
+  const computerLabelOf = (closing: CashClosingRecord) =>
+    data?.deviceById.get(closing.device_id)?.label ?? ''
 
   const exportSpec = useMemo((): {
     fileName: string
@@ -749,202 +701,40 @@ export function ClosingsSection({
         </DialogContent>
       </Dialog>
 
-      {/* Receive cash / Correct handover dialog */}
-      <Dialog
-        open={receiveState !== null}
-        onOpenChange={(open) => {
-          if (!open) setReceiveState(null)
-        }}
-      >
-        <DialogContent>
-          {receiveState ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {receiveState.correctsHandoverId
-                    ? t('reports:closings.receiveCorrectTitle', {
-                        name:
-                          data.staffById.get(receiveState.closing.cashier_id)
-                            ?.full_name ?? '',
-                      })
-                    : t('reports:closings.receiveTitle', {
-                        name:
-                          data.staffById.get(receiveState.closing.cashier_id)
-                            ?.full_name ?? '',
-                      })}
-                </DialogTitle>
-                <DialogDescription>
-                  {formatDateTime(
-                    receiveState.closing.closed_at,
-                    lang,
-                    timeZone,
-                  )}
-                </DialogDescription>
-              </DialogHeader>
+      {receiveState ? (
+        <ReceiveCashPopup
+          hospitalCode={hospitalCode}
+          clinicId={clinic.id}
+          currency={currency}
+          timeZone={timeZone}
+          staffId={activeStaffId}
+          deviceId={outletCtx?.activeDeviceId}
+          closing={receiveState.closing}
+          correctsHandoverId={receiveState.correctsHandoverId}
+          cashierName={cashierNameOf(receiveState.closing)}
+          computerLabel={computerLabelOf(receiveState.closing)}
+          onClose={() => setReceiveState(null)}
+          onReceived={(handover) => {
+            setReceiveState(null)
+            setSelected(null)
+            setLastSlip({ closing: receiveState.closing, handover })
+          }}
+        />
+      ) : null}
 
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between">
-                  <BodyText>{t('reports:closings.cashExpected')}</BodyText>
-                  <Money
-                    amount={receiveState.closing.expected_by_method.cash ?? 0}
-                    currency={currency}
-                    locale={lang}
-                  />
-                </div>
-                <div className="flex items-center justify-between">
-                  <BodyText weight="semibold">
-                    {t('reports:closings.cashCounted')}
-                  </BodyText>
-                  <Money
-                    amount={receiveState.closing.counted_cash}
-                    currency={currency}
-                    locale={lang}
-                  />
-                </div>
-
-                {methods.filter((m) => m !== 'cash').length > 0 ? (
-                  <div className="flex flex-col gap-0.5">
-                    <HelpText>{t('reports:closings.mobileMoneyInfo')}</HelpText>
-                    {methods
-                      .filter((m) => m !== 'cash')
-                      .map((m) => (
-                        <div
-                          key={m}
-                          className="flex items-center justify-between"
-                        >
-                          <HelpText>{paymentMethodLabel(t, m)}</HelpText>
-                          <HelpText>
-                            {formatMoney(
-                              receiveState.closing.expected_by_method[m] ?? 0,
-                              currency,
-                              lang,
-                            )}
-                          </HelpText>
-                        </div>
-                      ))}
-                  </div>
-                ) : null}
-
-                <Field
-                  label={t('reports:closings.amountReceivedLabel')}
-                  type="number-formatted"
-                  value={amountStr}
-                  onChange={(val) => {
-                    setAmountStr(val)
-                    setReceiveError('')
-                  }}
-                  autoFocus
-                />
-
-                {hasAmount ? (
-                  <div className="flex items-center justify-between">
-                    <BodyText>{t('reports:closings.difference')}</BodyText>
-                    <ToneText tone={liveDiff === 0 ? 'ok' : 'bad'} numeric>
-                      {liveDiff > 0 ? '+' : ''}
-                      {formatMoney(liveDiff, currency, lang, true)}
-                    </ToneText>
-                  </div>
-                ) : null}
-
-                {needsReason ? (
-                  <Field
-                    label={t('reports:closings.reasonLabel')}
-                    value={reason}
-                    onChange={(val) => {
-                      setReason(val)
-                      setReceiveError('')
-                    }}
-                    maxLength={240}
-                  />
-                ) : null}
-
-                <Field
-                  label={t('reports:closings.remarkLabel')}
-                  value={remark}
-                  onChange={setRemark}
-                  maxLength={300}
-                />
-
-                {receiveError ? (
-                  <ToneText tone="bad" size="base">
-                    {receiveError}
-                  </ToneText>
-                ) : null}
-              </div>
-
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="other"
-                  onClick={() => setReceiveState(null)}
-                >
-                  {t('reports:closings.cancelReceive')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="main"
-                  disabled={submitting}
-                  onClick={handleConfirmReceive}
-                >
-                  {t('reports:closings.confirmReceive')}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-
-      {/* Slip printed after Receive cash */}
-      <Dialog
-        open={lastSlip !== null}
-        onOpenChange={(open) => {
-          if (!open) setLastSlip(null)
-        }}
-      >
-        <DialogContent>
-          {lastSlip ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{t('reports:closings.slipTitle')}</DialogTitle>
-                <DialogDescription>
-                  {t('reports:closings.receivedByShort', {
-                    name:
-                      data.staffById.get(lastSlip.handover.received_by)
-                        ?.full_name ?? '—',
-                    when: formatDateTime(
-                      lastSlip.handover.received_at,
-                      lang,
-                      timeZone,
-                    ),
-                    amount: formatMoney(
-                      lastSlip.handover.amount_received,
-                      currency,
-                      lang,
-                      true,
-                    ),
-                  })}
-                </DialogDescription>
-              </DialogHeader>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="other"
-                  onClick={() => setSlipPrintKey(Date.now())}
-                >
-                  {t('reports:closings.printSlip')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="main"
-                  onClick={() => setLastSlip(null)}
-                >
-                  {t('reports:closings.close')}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      {lastSlip ? (
+        <CashReceivedPopup
+          clinic={clinic}
+          closing={lastSlip.closing}
+          handover={lastSlip.handover}
+          cashierName={cashierNameOf(lastSlip.closing)}
+          computerLabel={computerLabelOf(lastSlip.closing)}
+          receiverName={
+            data.staffById.get(lastSlip.handover.received_by)?.full_name ?? ''
+          }
+          onClose={() => setLastSlip(null)}
+        />
+      ) : null}
 
       <PrintPortal triggerKey={printKey} onAfterPrint={() => setPrintKey(null)}>
         {selected ? (
@@ -996,48 +786,6 @@ export function ClosingsSection({
                 : null
             }
             receivedAmount={selectedEffHandover?.amount_received ?? null}
-          />
-        ) : null}
-      </PrintPortal>
-
-      <PrintPortal
-        triggerKey={slipPrintKey}
-        onAfterPrint={() => setSlipPrintKey(null)}
-      >
-        {lastSlip ? (
-          <ReceiptPaper
-            header={{
-              hospitalName: clinic.name,
-              address: clinic.address,
-              phone: clinic.phone,
-              footer: clinic.receipt_footer,
-              isTestData: clinic.is_sample,
-            }}
-            title={t('reports:closings.slipTitle')}
-            isClosingSummary
-            dateLabel={formatDateTime(
-              lastSlip.closing.closed_at,
-              lang,
-              timeZone,
-            )}
-            cashierName={
-              data.staffById.get(lastSlip.closing.cashier_id)?.full_name ?? ''
-            }
-            currency={currency}
-            countedCash={lastSlip.closing.counted_cash}
-            expectedCash={lastSlip.closing.expected_by_method.cash ?? 0}
-            difference={lastSlip.handover.difference}
-            note={lastSlip.handover.reason}
-            showHandoverLines
-            receivedByName={
-              data.staffById.get(lastSlip.handover.received_by)?.full_name ?? ''
-            }
-            receivedAtLabel={formatDateTime(
-              lastSlip.handover.received_at,
-              lang,
-              timeZone,
-            )}
-            receivedAmount={lastSlip.handover.amount_received}
           />
         ) : null}
       </PrintPortal>

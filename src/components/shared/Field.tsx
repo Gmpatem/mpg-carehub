@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
+import { formatThousands } from '@/lib/format'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -49,16 +50,6 @@ export interface FieldProps {
   className?: string
   inputRef?: React.Ref<HTMLInputElement>
   onKeyDown?: React.KeyboardEventHandler<HTMLInputElement | HTMLTextAreaElement>
-}
-
-function formatThousands(raw: string, locale: string): string {
-  const digits = raw.replace(/\D+/g, '')
-  if (!digits) return ''
-  const intlLocale = locale.startsWith('fr') ? 'fr-FR' : 'en-US'
-  return new Intl.NumberFormat(intlLocale, {
-    maximumFractionDigits: 0,
-    useGrouping: true,
-  }).format(Number(digits))
 }
 
 export function Field({

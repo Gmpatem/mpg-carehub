@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type * as React from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 
 export interface FoldProps {
   title: string

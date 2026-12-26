@@ -1,33 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Choice, type ChoiceOption } from '@/components/shared/Choice'
-import { Field } from '@/components/shared/Field'
-import { FieldGroup } from '@/components/shared/FieldGroup'
-import { Notice } from '@/components/shared/Notice'
+import { Popup } from '@/components/shared/Popup'
+import { Segment } from '@/components/shared/Segment'
+import { ToneArea } from '@/components/shared/ToneArea'
+import { WsField, WsFieldBox, WsText } from '@/components/shared/WorkspaceParts'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { getHospitalDb } from '@/db/database'
 import { readPersonDraft, savePersonDraft } from '@/db/drafts'
 import type { PatientRecord } from '@/db/types'
 import { findSharedPhonePatient } from '@/db/patients'
+import { SharedPhoneRemark } from '@/features/patients/SharedPhoneRemark'
 import { updatePatientOp } from '@/features/patients/patientOps'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { ageFromBirthDate, birthDateFromAge } from '@/rules/patients'
 
 export interface EditPatientDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
   hospitalCode: string
   clinicId: string
   clinicTimeZone?: string | null
   staffId?: string
   patient: PatientRecord
+  /** The cross or Escape: what was typed stays as a draft. */
+  onClose: () => void
+  /** Cancel: the draft goes away. */
+  onCancel: () => void
   onSaved: () => void
 }
 
@@ -41,17 +37,18 @@ type DirtyFields = {
 }
 
 export function EditPatientDialog({
-  open,
-  onOpenChange,
   hospitalCode,
   clinicId,
   clinicTimeZone,
   staffId,
   patient,
+  onClose,
+  onCancel,
   onSaved,
 }: EditPatientDialogProps) {
   const { t } = useTranslation(['patients', 'common'])
   const { submitting, runLocked } = useSubmitLock()
+  const formId = useId()
 
   const initialAge = ageFromBirthDate(
     patient.birth_date,
@@ -88,6 +85,7 @@ export function EditPatientDialog({
   const draftScreen = `patients_detail:${patient.id}`
   const draftTimerRef = useRef<number | null>(null)
   const pendingDraftPayloadRef = useRef<Record<string, unknown> | null>(null)
+  const lastDraftPayloadRef = useRef<Record<string, unknown> | null>(null)
   const suppressFlushRef = useRef(false)
 
   useEffect(() => {
@@ -151,7 +149,7 @@ export function EditPatientDialog({
   }, [patient, clinicTimeZone, t])
 
   useEffect(() => {
-    if (!open || !staffId) return
+    if (!staffId) return
     suppressFlushRef.current = false
     let cancelled = false
     void readPersonDraft(hospitalCode, staffId, draftScreen).then((draft) => {
@@ -264,7 +262,7 @@ export function EditPatientDialog({
     return () => {
       cancelled = true
     }
-  }, [open, hospitalCode, staffId, draftScreen, clinicTimeZone])
+  }, [hospitalCode, staffId, draftScreen, clinicTimeZone])
 
   const scheduleDraft = useCallback(
     (next: {
@@ -295,6 +293,7 @@ export function EditPatientDialog({
       if (next.dirty.nextOfKin) payload.nextOfKin = next.nextOfKin
 
       pendingDraftPayloadRef.current = payload
+      lastDraftPayloadRef.current = payload
       if (draftTimerRef.current !== null) {
         window.clearTimeout(draftTimerRef.current)
       }
@@ -327,7 +326,6 @@ export function EditPatientDialog({
   }, [hospitalCode, staffId, draftScreen])
 
   useEffect(() => {
-    if (!open) return
     let cancelled = false
     const timer = window.setTimeout(() => {
       void findSharedPhonePatient(hospitalCode, phone, patient.id).then(
@@ -340,16 +338,7 @@ export function EditPatientDialog({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [open, hospitalCode, phone, patient.id])
-
-  const sexOptions: ChoiceOption<'female' | 'male'>[] = [
-    { value: 'female', label: t('patients:sexFemale') },
-    { value: 'male', label: t('patients:sexMale') },
-  ]
-  const ageUnitOptions: ChoiceOption<'years' | 'months'>[] = [
-    { value: 'years', label: t('patients:ageUnitYears') },
-    { value: 'months', label: t('patients:ageUnitMonths') },
-  ]
+  }, [hospitalCode, phone, patient.id])
 
   const handleSave = () => {
     const trimmedName = fullName.trim()
@@ -430,7 +419,6 @@ export function EditPatientDialog({
           clearDraftScreen: staffId ? draftScreen : undefined,
           payload,
         })
-        onOpenChange(false)
         onSaved()
       } catch {
         suppressFlushRef.current = false
@@ -439,239 +427,214 @@ export function EditPatientDialog({
     })
   }
 
+  const change = (
+    part: Partial<{
+      fullName: string
+      phone: string
+      sex: 'female' | 'male' | ''
+      age: string
+      ageUnit: 'years' | 'months'
+      address: string
+      nextOfKin: string
+    }>,
+  ) => {
+    const next = {
+      fullName,
+      phone,
+      sex,
+      age,
+      ageUnit,
+      address,
+      nextOfKin,
+      ...part,
+    }
+    const touchedAge = part.age !== undefined || part.ageUnit !== undefined
+    const nextDirty: DirtyFields = { ...dirtyRef.current }
+    if (part.fullName !== undefined) nextDirty.fullName = true
+    if (part.phone !== undefined) nextDirty.phone = true
+    if (part.sex !== undefined) nextDirty.sex = true
+    if (touchedAge) nextDirty.age = true
+    if (part.address !== undefined) nextDirty.address = true
+    if (part.nextOfKin !== undefined) nextDirty.nextOfKin = true
+    dirtyRef.current = nextDirty
+    setDirtyFields(nextDirty)
+    setFullName(next.fullName)
+    setPhone(next.phone)
+    setSex(next.sex)
+    setAge(next.age)
+    setAgeUnit(next.ageUnit)
+    setAddress(next.address)
+    setNextOfKin(next.nextOfKin)
+    if (touchedAge) setAgeDirty(true)
+    setErrors((prev) => ({
+      ...prev,
+      fullName: part.fullName === undefined ? prev.fullName : undefined,
+      sex: part.sex === undefined ? prev.sex : undefined,
+      age: part.age === undefined ? prev.age : undefined,
+    }))
+    scheduleDraft({
+      ...next,
+      ageDirty: ageDirty || touchedAge,
+      dirty: nextDirty,
+    })
+  }
+
+  const stopDraftTimer = () => {
+    if (draftTimerRef.current !== null) {
+      window.clearTimeout(draftTimerRef.current)
+      draftTimerRef.current = null
+    }
+  }
+
+  const handleClose = () => {
+    // Kept for the next press on Edit details, but it does not open by itself.
+    const payload = lastDraftPayloadRef.current
+    suppressFlushRef.current = true
+    pendingDraftPayloadRef.current = null
+    stopDraftTimer()
+    if (payload && staffId) {
+      void savePersonDraft(hospitalCode, staffId, draftScreen, {
+        ...payload,
+        open: false,
+      })
+    }
+    onClose()
+  }
+
+  const handleCancel = () => {
+    suppressFlushRef.current = true
+    pendingDraftPayloadRef.current = null
+    stopDraftTimer()
+    onCancel()
+  }
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) => {
-        if (!nextOpen) {
-          suppressFlushRef.current = true
-          pendingDraftPayloadRef.current = null
-          if (draftTimerRef.current !== null) {
-            window.clearTimeout(draftTimerRef.current)
-            draftTimerRef.current = null
-          }
-        }
-        onOpenChange(nextOpen)
-      }}
+    <Popup
+      open
+      size="edit"
+      title={t('patients:editPopup.title')}
+      subtitle={[
+        patient.is_unknown_patient
+          ? t('patients:unknownPatient')
+          : patient.full_name,
+        patient.patient_number,
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      closeLabel={t('common:actions.close')}
+      onClose={handleClose}
+      footer={
+        <>
+          <Button type="button" variant="other" onClick={handleCancel}>
+            {t('common:actions.cancel')}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="main"
+            loading={submitting}
+          >
+            {t('patients:editPopup.save')}
+          </Button>
+        </>
+      }
     >
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t('patients:editDetails')}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            handleSave()
-          }}
-        >
-          {remoteUpdatedLabels.length > 0 ? (
-            <Notice
-              tone="info"
-              title={t('patients:remoteUpdatedNotice', {
+      <form
+        id={formId}
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          handleSave()
+        }}
+      >
+        {remoteUpdatedLabels.length > 0 ? (
+          <ToneArea tone="main" compact>
+            <WsText weight="bold" tone="main" className="block">
+              {t('patients:remoteUpdatedNotice', {
                 fields: remoteUpdatedLabels.join(', '),
               })}
+            </WsText>
+            <WsText tone="main">{t('patients:editPopup.remoteApplied')}</WsText>
+          </ToneArea>
+        ) : null}
+        <WsField
+          label={t('patients:fullNameLabel')}
+          required
+          inputRef={fullNameRef}
+          autoFocus
+          maxLength={200}
+          value={fullName}
+          error={errors.fullName}
+          onChange={(val) => change({ fullName: val })}
+        />
+        <div className="grid gap-4 md:grid-cols-2 md:gap-6">
+          <WsField
+            label={t('patients:phoneOptionalLabel')}
+            type="tel"
+            maxLength={40}
+            value={phone}
+            onChange={(val) => change({ phone: val })}
+          />
+          <WsFieldBox
+            label={t('patients:sexLabel')}
+            required
+            error={errors.sex}
+          >
+            <Segment<'female' | 'male'>
+              kind="choice"
+              ariaLabel={t('patients:sexLabel')}
+              value={sex}
+              options={[
+                { value: 'female', label: t('patients:sexFemale') },
+                { value: 'male', label: t('patients:sexMale') },
+              ]}
+              onChange={(val) => change({ sex: val })}
             />
-          ) : null}
-          <Field
-            label={t('patients:fullNameLabel')}
-            inputRef={fullNameRef}
-            autoFocus
+          </WsFieldBox>
+        </div>
+        {sharedPhoneRemark ? <SharedPhoneRemark /> : null}
+        <WsField
+          label={t('patients:ageLabel')}
+          digitsOnly
+          maxLength={3}
+          value={age}
+          error={errors.age}
+          className="md:w-3/5"
+          onChange={(val) => change({ age: val })}
+        >
+          <Segment<'years' | 'months'>
+            kind="choice"
+            ariaLabel={t('patients:ageUnitAria')}
+            value={ageUnit}
+            options={[
+              { value: 'years', label: t('patients:ageUnitYears') },
+              { value: 'months', label: t('patients:ageUnitMonths') },
+            ]}
+            onChange={(val) => change({ ageUnit: val })}
+          />
+        </WsField>
+        <div className="grid gap-4 md:grid-cols-2 md:gap-6">
+          <WsField
+            label={t('patients:addressOptionalLabel')}
+            maxLength={240}
+            value={address}
+            onChange={(val) => change({ address: val })}
+          />
+          <WsField
+            label={t('patients:nextOfKinOptionalLabel')}
             maxLength={200}
-            value={fullName}
-            error={errors.fullName}
-            onChange={(val) => {
-              const nextDirty = { ...dirtyRef.current, fullName: true }
-              setDirtyFields(nextDirty)
-              setFullName(val)
-              if (errors.fullName)
-                setErrors((p) => ({ ...p, fullName: undefined }))
-              scheduleDraft({
-                fullName: val,
-                phone,
-                sex,
-                age,
-                ageUnit,
-                ageDirty,
-                address,
-                nextOfKin,
-                dirty: nextDirty,
-              })
-            }}
+            value={nextOfKin}
+            onChange={(val) => change({ nextOfKin: val })}
           />
-
-          <div className="flex flex-wrap items-start gap-4">
-            <div className="min-w-0 flex-1">
-              <Field
-                label={t('patients:phoneOptionalLabel')}
-                type="tel"
-                maxLength={40}
-                value={phone}
-                onChange={(val) => {
-                  const nextDirty = { ...dirtyRef.current, phone: true }
-                  setDirtyFields(nextDirty)
-                  setPhone(val)
-                  scheduleDraft({
-                    fullName,
-                    phone: val,
-                    sex,
-                    age,
-                    ageUnit,
-                    ageDirty,
-                    address,
-                    nextOfKin,
-                    dirty: nextDirty,
-                  })
-                }}
-              />
-            </div>
-            <FieldGroup label={t('patients:sexLabel')} error={errors.sex}>
-              <Choice
-                ariaLabel={t('patients:sexLabel')}
-                options={sexOptions}
-                value={sex}
-                onChange={(val) => {
-                  const nextDirty = { ...dirtyRef.current, sex: true }
-                  setDirtyFields(nextDirty)
-                  setSex(val)
-                  if (errors.sex) setErrors((p) => ({ ...p, sex: undefined }))
-                  scheduleDraft({
-                    fullName,
-                    phone,
-                    sex: val,
-                    age,
-                    ageUnit,
-                    ageDirty,
-                    address,
-                    nextOfKin,
-                    dirty: nextDirty,
-                  })
-                }}
-              />
-            </FieldGroup>
-          </div>
-          {sharedPhoneRemark ? (
-            <Notice tone="info" title={t('patients:sharedPhoneRemark')} />
-          ) : null}
-
-          <Field
-            label={t('patients:ageLabel')}
-            type="number-formatted"
-            compact
-            maxLength={3}
-            value={age}
-            error={errors.age}
-            onChange={(val) => {
-              const nextDirty = { ...dirtyRef.current, age: true }
-              setDirtyFields(nextDirty)
-              setAge(val)
-              setAgeDirty(true)
-              if (errors.age) setErrors((p) => ({ ...p, age: undefined }))
-              scheduleDraft({
-                fullName,
-                phone,
-                sex,
-                age: val,
-                ageUnit,
-                ageDirty: true,
-                address,
-                nextOfKin,
-                dirty: nextDirty,
-              })
-            }}
-            inline={
-              <Choice<'years' | 'months'>
-                ariaLabel={t('patients:ageUnitAria')}
-                options={ageUnitOptions}
-                value={ageUnit}
-                onChange={(val) => {
-                  const nextDirty = { ...dirtyRef.current, age: true }
-                  setDirtyFields(nextDirty)
-                  setAgeUnit(val)
-                  setAgeDirty(true)
-                  scheduleDraft({
-                    fullName,
-                    phone,
-                    sex,
-                    age,
-                    ageUnit: val,
-                    ageDirty: true,
-                    address,
-                    nextOfKin,
-                    dirty: nextDirty,
-                  })
-                }}
-              />
-            }
-          />
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field
-              label={t('patients:addressOptionalLabel')}
-              maxLength={240}
-              value={address}
-              onChange={(val) => {
-                const nextDirty = { ...dirtyRef.current, address: true }
-                setDirtyFields(nextDirty)
-                setAddress(val)
-                scheduleDraft({
-                  fullName,
-                  phone,
-                  sex,
-                  age,
-                  ageUnit,
-                  ageDirty,
-                  address: val,
-                  nextOfKin,
-                  dirty: nextDirty,
-                })
-              }}
-            />
-            <Field
-              label={t('patients:nextOfKinOptionalLabel')}
-              maxLength={200}
-              value={nextOfKin}
-              onChange={(val) => {
-                const nextDirty = { ...dirtyRef.current, nextOfKin: true }
-                setDirtyFields(nextDirty)
-                setNextOfKin(val)
-                scheduleDraft({
-                  fullName,
-                  phone,
-                  sex,
-                  age,
-                  ageUnit,
-                  ageDirty,
-                  address,
-                  nextOfKin: val,
-                  dirty: nextDirty,
-                })
-              }}
-            />
-          </div>
-
-          {errors.server ? <Notice tone="bad" title={errors.server} /> : null}
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="other"
-              shortcut="Esc"
-              onClick={() => onOpenChange(false)}
-            >
-              {t('common:actions.cancel')}
-            </Button>
-            <Button
-              type="submit"
-              variant="main"
-              shortcut="Enter"
-              loading={submitting}
-            >
-              {t('common:actions.save')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </div>
+        {errors.server ? (
+          <ToneArea tone="bad" compact>
+            <WsText weight="bold" tone="bad">
+              {errors.server}
+            </WsText>
+          </ToneArea>
+        ) : null}
+      </form>
+    </Popup>
   )
 }

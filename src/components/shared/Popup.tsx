@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef } from 'react'
 import type * as React from 'react'
 import { X } from 'lucide-react'
-import { cn } from 'cn'
+import { cn } from '@/lib/cn'
 import { registerScannerClaim, type ScanEvent } from '@/lib/scanner'
 
-export type PopupSize = 'md' | 'admit' | 'discharge' | 'lg'
+export type PopupSize =
+  'md' | 'patient' | 'edit' | 'select' | 'slip' | 'admit' | 'discharge' | 'lg'
 
 export interface PopupProps {
   open: boolean
@@ -22,6 +23,8 @@ export interface PopupProps {
   footer?: React.ReactNode
   /** Optional left footer content (e.g. Discard draft link or total summary). */
   footerStart?: React.ReactNode
+  /** The main button fills the footer beside one small button (slips). */
+  wideMain?: boolean
   /** Scroll body or let custom split layout manage its own scroll areas. */
   bodyScroll?: boolean
   bodyClassName?: string
@@ -31,9 +34,13 @@ export interface PopupProps {
 
 const SIZE_CLASSES: Record<PopupSize, string> = {
   md: 'md:w-popup-md md:max-h-full',
-  admit: 'md:w-popup-admit md:h-popup-admit md:max-h-full',
-  discharge: 'md:w-popup-discharge md:h-popup-discharge md:max-h-full',
-  lg: 'md:w-popup-lg md:h-popup-lg md:max-h-full',
+  patient: 'md:w-popup-patient md:max-h-full',
+  edit: 'md:w-popup-edit md:max-h-full',
+  select: 'md:w-popup-select md:max-h-full',
+  slip: 'md:w-popup-slip md:max-h-full',
+  admit: 'md:w-popup-admit-w md:h-popup-admit-h md:max-h-full',
+  discharge: 'md:w-popup-discharge-w md:h-popup-discharge-h md:max-h-full',
+  lg: 'md:w-popup-lg-w md:h-popup-lg-h md:max-h-full',
 }
 
 const popupStack: string[] = []
@@ -70,6 +77,7 @@ export function Popup({
   onScan,
   footer,
   footerStart,
+  wideMain = false,
   bodyScroll = true,
   bodyClassName,
   className,
@@ -183,7 +191,7 @@ export function Popup({
           className,
         )}
       >
-        <header className="flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line px-5 py-3">
+        <header className="flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line px-6 py-3">
           <div className="min-w-0 flex-1">
             <h2
               id={titleId}
@@ -214,7 +222,7 @@ export function Popup({
           className={cn(
             'min-h-0 flex-1',
             bodyScroll
-              ? 'overflow-y-auto px-5 py-4'
+              ? 'overflow-y-auto px-6 py-5'
               : 'flex flex-col overflow-hidden',
             bodyClassName,
           )}
@@ -223,9 +231,14 @@ export function Popup({
         </div>
 
         {footer || footerStart ? (
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-5 py-3">
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-6 py-4 [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:px-6">
             <div className="flex min-w-0 items-center gap-2">{footerStart}</div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
+            <div
+              className={cn(
+                'flex flex-wrap items-center justify-end gap-2',
+                wideMain && 'flex-1 [&_[data-slot=button]]:flex-1',
+              )}
+            >
               {footer}
             </div>
           </footer>
