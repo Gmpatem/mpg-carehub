@@ -53,7 +53,7 @@ export function useCashierTodayBills(
   code: string,
   clinicId: string,
   timeZone?: string | null,
-  limit = 100,
+  limit = 500,
 ): { rows: CashierTodayBillRow[]; loading: boolean } {
   const normalized = normalizeHospitalCode(code)
   const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
@@ -430,6 +430,49 @@ export function useCashierSearch(
     receipts: result?.receipts ?? [],
     loading: valid && result === undefined,
   }
+}
+
+export interface EarlierVisitRow {
+  visit: VisitRecord
+  total: number
+  paid: number
+  balance: number
+  status: VisitTotalsRecord['status']
+}
+
+export function useEarlierVisitsForPatient(
+  code: string,
+  patientId: string | null | undefined,
+  excludeVisitId: string,
+  limit = 10,
+): EarlierVisitRow[] {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(patientId)
+  const result = useLiveQuery(async (): Promise<EarlierVisitRow[]> => {
+    if (!valid || !patientId) return []
+    const db = getHospitalDb(normalized)
+    const visits = await db.visits
+      .where('patient_id')
+      .equals(patientId)
+      .toArray()
+    const filtered = visits
+      .filter((v) => v.id !== excludeVisitId)
+      .sort((a, b) => b.opened_at.localeCompare(a.opened_at))
+      .slice(0, limit)
+    if (filtered.length === 0) return []
+    const totals = await db.visit_totals.bulkGet(filtered.map((v) => v.id))
+    return filtered.map((visit, idx) => {
+      const tot = totals[idx]
+      return {
+        visit,
+        total: tot?.total ?? 0,
+        paid: tot?.paid ?? 0,
+        balance: tot?.balance ?? 0,
+        status: tot?.status ?? 'unpaid',
+      }
+    })
+  }, [normalized, valid, patientId, excludeVisitId, limit])
+  return result ?? []
 }
 
 export async function findLatestOpenVisitForPatient(
