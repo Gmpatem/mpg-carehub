@@ -1,19 +1,25 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { ActionBar } from '@/components/shared/ActionBar'
+import { Choice } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
-import { ListPage } from '@/components/shared/ListPage'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
 import { Notice } from '@/components/shared/Notice'
 import { BlankPaperForm } from '@/components/shared/paper/BlankPaperForm'
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
-import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
+import { QueueList, type QueueListGroup } from '@/components/shared/QueueList'
+import { QueuePage } from '@/components/shared/QueuePage'
+import { SearchBox } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { Status } from '@/components/shared/Status'
+import { Tabs } from '@/components/shared/Tabs'
+import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
 import {
   Dialog,
   DialogContent,
@@ -26,6 +32,7 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import {
   findLatestOpenVisitForPatient,
   findProductOptionByBarcode,
+  useBillDetail,
   useCashierSearch,
   useCashierTodayBills,
   useUnfinishedBillDrafts,
@@ -41,11 +48,11 @@ import {
   billStatusTone,
   paymentMethodLabel,
 } from '@/features/cashier/cashierFormat'
-import { formatDate } from '@/lib/format'
+import { useAppHeader } from '@/lib/appHeaderContext'
+import { formatDate, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import { isUnpaidWalkIn } from '@/rules/cashier'
 import { openVisitOp } from '@/sync/cashierOps'
 
 interface CashierOutletContext {
@@ -60,6 +67,7 @@ export function CashierHomeView() {
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['cashier', 'common'])
   const navigate = useNavigate()
+  const { setHeader } = useAppHeader()
   const outletCtx = useOutletContext<CashierOutletContext | undefined>()
   const clinic = useHospitalRecord(normalizedCode)
   const clinicId = clinic?.id ?? ''
@@ -83,6 +91,9 @@ export function CashierHomeView() {
   }, [outletCtx?.activeStaffId, normalizedCode])
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
 
+  const [activeTab, setActiveTab] = useState<'to_pay' | 'paid'>('to_pay')
+  const [selectedVisitId, setSelectedVisitId] = useState<string>('')
+  const [preferredMethod, setPreferredMethod] = useState<string>('cash')
   const [query, setQuery] = useState('')
   const [printBlankKey, setPrintBlankKey] = useState<number | null>(null)
   const [scannedWalkIn, setScannedWalkIn] =
@@ -97,9 +108,43 @@ export function CashierHomeView() {
   const unfinishedDrafts = useUnfinishedBillDrafts(normalizedCode, staffId)
   const searchData = useCashierSearch(normalizedCode, clinicId, query, timeZone)
 
+  const paymentMethods = clinic?.payment_methods ?? [
+    'cash',
+    'mtn_momo',
+    'orange_money',
+  ]
+
   const goNewBill = useCallback(() => {
     navigate(`${hospitalPath(normalizedCode, 'patients/new')}?mode=bill`)
   }, [navigate, normalizedCode])
+
+  useEffect(() => {
+    setHeader({
+      title: t('cashier:title'),
+      flush: true,
+      actions: (
+        <>
+          <Button
+            type="button"
+            variant="other"
+            size="sm"
+            onClick={() => setPrintBlankKey(Date.now())}
+          >
+            {t('cashier:printBlankForms')}
+          </Button>
+          <Button
+            type="button"
+            variant="main"
+            size="sm"
+            shortcut="F2"
+            onClick={goNewBill}
+          >
+            {t('cashier:newBill')}
+          </Button>
+        </>
+      ),
+    })
+  }, [setHeader, t, goNewBill])
 
   const openPatientBill = useCallback(
     async (patientId: string) => {
@@ -128,16 +173,73 @@ export function CashierHomeView() {
     [clinicId, normalizedCode, timeZone, navigate],
   )
 
+  const { toPayRows, paidRows } = useMemo(() => {
+    const unpaid: CashierTodayBillRow[] = []
+    const paid: CashierTodayBillRow[] = []
+    for (const r of todayRows) {
+      if (r.totals.balance > 0 || r.has_waiting_payment_request) {
+        unpaid.push(r)
+      } else {
+        paid.push(r)
+      }
+    }
+    return { toPayRows: unpaid, paidRows: paid }
+  }, [todayRows])
+
+  const activeRows = activeTab === 'to_pay' ? toPayRows : paidRows
+  const effectiveVisitId = useMemo(() => {
+    if (query.trim().length > 0) return ''
+    if (
+      selectedVisitId &&
+      activeRows.some((r) => r.visit_id === selectedVisitId)
+    ) {
+      return selectedVisitId
+    }
+    return activeRows[0]?.visit_id ?? ''
+  }, [query, selectedVisitId, activeRows])
+
+  const { data: openBillRaw } = useBillDetail(
+    normalizedCode,
+    clinicId,
+    effectiveVisitId || null,
+  )
+  const openBill =
+    openBillRaw && openBillRaw.visit && openBillRaw.totals
+      ? {
+          ...openBillRaw,
+          visit: openBillRaw.visit,
+          totals: openBillRaw.totals,
+        }
+      : null
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'F2') {
         event.preventDefault()
         goNewBill()
+      } else if (
+        event.key === 'F4' &&
+        effectiveVisitId &&
+        openBill &&
+        openBill.totals.balance > 0
+      ) {
+        event.preventDefault()
+        navigate(
+          hospitalPath(normalizedCode, `cashier/bill/${effectiveVisitId}`),
+          { state: { openTakePayment: true, preferredMethod } },
+        )
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [goNewBill])
+  }, [
+    goNewBill,
+    effectiveVisitId,
+    openBill,
+    navigate,
+    normalizedCode,
+    preferredMethod,
+  ])
 
   useEffect(() => {
     if (!clinicId) return
@@ -160,7 +262,7 @@ export function CashierHomeView() {
         })
       },
     })
-  }, [normalizedCode, clinicId, t])
+  }, [clinicId, normalizedCode, t])
 
   const handleConfirmWalkInScan = () => {
     if (!scannedWalkIn || !clinicId) return
@@ -194,241 +296,133 @@ export function CashierHomeView() {
     })
   }
 
-  const searchBoxResults = useMemo<SearchBoxResult[]>(() => {
-    const out: SearchBoxResult[] = []
-    for (const r of searchData.receipts.slice(0, 4)) {
-      const name = r.visit.is_walk_in
-        ? r.visit.buyer_name || t('cashier:status.walk_in')
-        : r.patient?.full_name || r.visit.visit_number
-      if (r.payment) {
-        out.push({
-          id: `rec:${r.visit.id}:${r.payment.id}`,
-          name: `${r.payment.receipt_number} — ${name}`,
-          meta: `${paymentMethodLabel(t, r.payment.method)} · ${formatDate(r.payment.taken_at, lang, timeZone)}`,
-          trailing: formatMoney(r.payment.amount, currency, lang),
-        })
-      } else {
-        out.push({
-          id: `rec:${r.visit.id}:${r.visit.id}`,
-          name: `${r.visit.visit_number} — ${name}`,
-          meta: formatDate(r.visit.opened_at, lang, timeZone),
-          trailing: r.totals
-            ? formatMoney(r.totals.total, currency, lang)
-            : undefined,
-        })
-      }
-    }
-    for (const hit of searchData.patients.slice(0, 4)) {
-      out.push({
-        id: `pt:${hit.patient.id}`,
-        name: hit.patient.full_name,
-        meta: [hit.patient.patient_number, hit.patient.phone]
-          .filter(Boolean)
-          .join(' · '),
-        trailing:
-          hit.balance > 0
-            ? formatMoney(hit.balance, currency, lang)
-            : undefined,
-      })
-    }
-    return out
-  }, [searchData, t, lang, timeZone, currency])
+  const rowToQueueItem = (row: CashierTodayBillRow) => {
+    const name = row.visit.is_walk_in
+      ? row.visit.buyer_name || t('cashier:status.walk_in')
+      : row.patient?.is_unknown_patient
+        ? t('cashier:unknownPatient')
+        : row.patient?.full_name || row.visit.visit_number
+    const number =
+      row.receipt_number ||
+      row.patient?.patient_number ||
+      row.visit.visit_number
+    const subtitle = row.visit.is_walk_in
+      ? `${number}, ${t('cashier:status.walk_in')}`
+      : number
+    const statusLabel = row.visit.is_emergency
+      ? t('cashier:status.emergency')
+      : row.has_waiting_payment_request
+        ? t('cashier:bill.mobileMoney.waitingChip')
+        : row.totals.balance > 0
+          ? formatMoney(row.totals.balance, currency, lang, false)
+          : t('cashier:status.paid')
+    const statusTone: 'ok' | 'warn' | 'bad' | 'info' = row.visit.is_emergency
+      ? 'bad'
+      : row.has_waiting_payment_request
+        ? 'warn'
+        : row.totals.balance > 0
+          ? 'warn'
+          : 'ok'
 
-  const handleSearchSelect = (item: SearchBoxResult) => {
-    if (item.id.startsWith('rec:')) {
-      const visitId = item.id.split(':')[1]
-      navigate(hospitalPath(normalizedCode, `cashier/bill/${visitId}`))
-    } else if (item.id.startsWith('pt:')) {
-      const patientId = item.id.slice(3)
-      void openPatientBill(patientId)
+    return {
+      id: row.visit_id,
+      name,
+      time: formatTime(row.totals.last_activity_at, lang, timeZone),
+      subtitle,
+      statusLabel,
+      statusTone,
     }
   }
 
-  const todayColumns = useMemo<
-    readonly DataTableColumn<CashierTodayBillRow & { id: string }>[]
-  >(
-    () => [
-      {
-        key: 'patient',
-        header: t('cashier:columns.patient'),
-        render: (row) => (
-          <div className="flex flex-wrap items-center gap-2">
-            {row.visit.is_walk_in ? (
-              <>
-                {row.visit.buyer_name ? (
-                  <span>{row.visit.buyer_name}</span>
-                ) : null}
-                <Status tone="info" label={t('cashier:status.walk_in')} />
-              </>
-            ) : (
-              <>
-                <span>{row.patient?.full_name ?? row.visit.visit_number}</span>
-                {row.visit.is_emergency ? (
-                  <Status tone="bad" label={t('cashier:status.emergency')} />
-                ) : null}
-              </>
-            )}
-          </div>
-        ),
-      },
-      {
-        key: 'number',
-        header: t('cashier:columns.number'),
-        render: (row) =>
-          row.visit.is_walk_in && row.receipt_number
-            ? row.receipt_number
-            : (row.patient?.patient_number ?? row.visit.visit_number),
-      },
-      {
-        key: 'total',
-        header: t('cashier:columns.total'),
-        align: 'right',
-        render: (row) => (
-          <Money amount={row.totals.total} currency={currency} locale={lang} />
-        ),
-      },
-      {
-        key: 'paid',
-        header: t('cashier:columns.paid'),
-        align: 'right',
-        render: (row) => (
-          <Money amount={row.totals.paid} currency={currency} locale={lang} />
-        ),
-      },
-      {
-        key: 'balance',
-        header: t('cashier:columns.balance'),
-        align: 'right',
-        render: (row) => (
-          <Money
-            amount={row.totals.balance}
-            currency={currency}
-            locale={lang}
-          />
-        ),
-      },
-      {
-        key: 'status',
-        header: t('cashier:columns.status'),
-        render: (row) => {
-          const isEmptyBill =
-            row.totals.total === 0 &&
-            row.totals.paid === 0 &&
-            row.totals.missing_prices === 0
-          return (
-            <div className="flex flex-wrap items-center gap-1">
-              {isEmptyBill ? (
-                <Status tone="info" label={t('cashier:status.no_items')} />
-              ) : isUnpaidWalkIn(row.visit, row.totals.paid) ? (
-                <Status
-                  tone="warn"
-                  label={t('cashier:status.waitingForPayment')}
-                />
-              ) : (
-                <Status
-                  tone={billStatusTone(row.totals.status)}
-                  label={t(`cashier:status.${row.totals.status}`)}
-                />
-              )}
-              {row.totals.missing_prices > 0 ? (
-                <Status tone="warn" label={t('cashier:status.price_needed')} />
-              ) : null}
-              {row.has_waiting_payment_request ? (
-                <Status
-                  tone="info"
-                  label={t('cashier:bill.mobileMoney.waitingBadge')}
-                />
-              ) : null}
-              {row.has_rejected ? (
-                <Status tone="bad" label={t('cashier:status.not_saved')} />
-              ) : row.has_pending ? (
-                <Status tone="warn" label={t('cashier:status.waiting')} />
-              ) : null}
-            </div>
-          )
-        },
-      },
-    ],
-    [t, currency, lang],
-  )
+  const queueGroups: QueueListGroup[] =
+    activeTab === 'to_pay'
+      ? [
+          {
+            id: 'waiting',
+            label: t('cashier:queue.groupWaiting'),
+            count: toPayRows.length,
+            items: toPayRows.map(rowToQueueItem),
+          },
+        ]
+      : [
+          {
+            id: 'paid',
+            label: t('cashier:queue.groupPaid'),
+            count: paidRows.length,
+            items: paidRows.map(rowToQueueItem),
+          },
+        ]
 
-  const patientHitColumns = useMemo<
-    readonly DataTableColumn<CashierSearchPatientHit & { id: string }>[]
-  >(
-    () => [
-      {
-        key: 'patient',
-        header: t('cashier:columns.patient'),
-        render: (row) => row.patient.full_name,
-      },
-      {
-        key: 'number',
-        header: t('cashier:columns.number'),
-        render: (row) => row.patient.patient_number,
-      },
-      {
-        key: 'balance',
-        header: t('cashier:columns.balance'),
-        align: 'right',
-        render: (row) => (
-          <Money amount={row.balance} currency={currency} locale={lang} />
+  const receiptHitColumns: readonly DataTableColumn<
+    CashierSearchReceiptHit & { id: string }
+  >[] = [
+    {
+      key: 'receipt',
+      header: t('cashier:columns.receipt'),
+      render: (r) => r.payment?.receipt_number ?? r.visit.visit_number,
+    },
+    {
+      key: 'patient',
+      header: t('cashier:columns.patient'),
+      render: (r) =>
+        r.visit.is_walk_in
+          ? t('cashier:status.walk_in')
+          : r.patient?.full_name || r.visit.visit_number,
+    },
+    {
+      key: 'method',
+      header: t('cashier:columns.method'),
+      render: (r) =>
+        r.payment ? paymentMethodLabel(t, r.payment.method) : '—',
+    },
+    {
+      key: 'amount',
+      header: t('cashier:columns.amount'),
+      align: 'right',
+      render: (r) =>
+        r.payment ? (
+          <Money amount={r.payment.amount} currency={currency} locale={lang} />
+        ) : (
+          '—'
         ),
-      },
-    ],
-    [t, currency, lang],
-  )
+    },
+    {
+      key: 'date',
+      header: t('cashier:columns.date'),
+      render: (r) =>
+        formatDate(r.payment?.taken_at ?? r.visit.opened_at, lang, timeZone),
+    },
+  ]
 
-  const receiptHitColumns = useMemo<
-    readonly DataTableColumn<CashierSearchReceiptHit & { id: string }>[]
-  >(
-    () => [
-      {
-        key: 'receipt',
-        header: t('cashier:columns.receipt'),
-        render: (row) =>
-          row.payment ? row.payment.receipt_number : row.visit.visit_number,
-      },
-      {
-        key: 'patient',
-        header: t('cashier:columns.patient'),
-        render: (row) =>
-          row.visit.is_walk_in
-            ? row.visit.buyer_name || t('cashier:status.walk_in')
-            : (row.patient?.full_name ?? row.visit.visit_number),
-      },
-      {
-        key: 'date',
-        header: t('cashier:columns.date'),
-        render: (row) =>
-          formatDate(
-            row.payment ? row.payment.taken_at : row.visit.opened_at,
-            lang,
-            timeZone,
-          ),
-      },
-      {
-        key: 'method',
-        header: t('cashier:columns.method'),
-        render: (row) =>
-          row.payment ? paymentMethodLabel(t, row.payment.method) : '—',
-      },
-      {
-        key: 'amount',
-        header: t('cashier:columns.amount'),
-        align: 'right',
-        render: (row) => (
-          <Money
-            amount={row.payment ? row.payment.amount : (row.totals?.total ?? 0)}
-            currency={currency}
-            locale={lang}
-          />
-        ),
-      },
-    ],
-    [t, currency, lang, timeZone],
-  )
+  const patientHitColumns: readonly DataTableColumn<
+    CashierSearchPatientHit & { id: string }
+  >[] = [
+    {
+      key: 'name',
+      header: t('cashier:columns.patient'),
+      render: (p) => p.patient.full_name,
+    },
+    {
+      key: 'number',
+      header: t('cashier:columns.number'),
+      render: (p) => p.patient.patient_number,
+    },
+    {
+      key: 'phone',
+      header: t('patients:fields.phone', { defaultValue: 'Phone' }),
+      render: (p) => p.patient.phone || '—',
+    },
+    {
+      key: 'balance',
+      header: t('cashier:columns.balance'),
+      align: 'right',
+      render: (p) => (
+        <Money amount={p.balance} currency={currency} locale={lang} />
+      ),
+    },
+  ]
 
-  const notices =
+  const unfinishedNotices =
     unfinishedDrafts.length > 0 ? (
       <div className="flex flex-col gap-2">
         {unfinishedDrafts.map((draft) => {
@@ -479,44 +473,126 @@ export function CashierHomeView() {
           )
         })}
       </div>
-    ) : undefined
+    ) : null
+
+  const queueElement = (
+    <QueueList
+      ariaLabel={t('cashier:title')}
+      tabs={
+        <Tabs
+          ariaLabel={t('cashier:title')}
+          value={activeTab}
+          onChange={setActiveTab}
+          options={[
+            {
+              value: 'to_pay',
+              label: t('cashier:queue.tabToPay'),
+              badge: toPayRows.length,
+            },
+            {
+              value: 'paid',
+              label: t('cashier:queue.tabPaidToday'),
+            },
+          ]}
+        />
+      }
+      search={
+        <SearchBox
+          label={t('cashier:title')}
+          placeholder={t('cashier:searchPlaceholder')}
+          value={query}
+          onChange={setQuery}
+          results={[]}
+          emptyText=""
+          onSelect={() => undefined}
+          autoFocus
+          clearOnSelect={false}
+        />
+      }
+      groups={query.trim().length > 0 ? [] : queueGroups}
+      selectedId={effectiveVisitId}
+      onSelect={(id) => {
+        setSelectedVisitId(id)
+      }}
+      emptyMessage={
+        query.trim().length > 0
+          ? ''
+          : todayLoading
+            ? undefined
+            : t('cashier:queue.nothingWaits')
+      }
+    />
+  )
+
+  const openBillStatus = openBill
+    ? {
+        tone: billStatusTone(openBill.totals.status),
+        key: openBill.totals.status,
+      }
+    : null
 
   return (
     <>
-      <ListPage
-        title={t('cashier:title')}
-        action={
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => setPrintBlankKey(Date.now())}
-            >
-              {t('cashier:printBlankForms')}
-            </Button>
-            <Button
-              type="button"
-              variant="main"
-              shortcut="F2"
-              onClick={goNewBill}
-            >
-              {t('cashier:newBill')}
-            </Button>
-          </div>
-        }
-        notice={notices}
-        controls={
-          <SearchBox
-            label={t('cashier:title')}
-            placeholder={t('cashier:searchPlaceholder')}
-            value={query}
-            onChange={setQuery}
-            results={/^V-?\d/i.test(query.trim()) ? [] : searchBoxResults}
-            onSelect={handleSearchSelect}
-            emptyText=""
-            autoFocus
-            clearOnSelect={false}
-          />
+      <QueuePage
+        queue={queueElement}
+        hasSelection={Boolean(effectiveVisitId) || query.trim().length > 0}
+        backLabel={t('cashier:queue.backToList')}
+        onBack={() => {
+          setQuery('')
+          setSelectedVisitId('')
+        }}
+        actionBar={
+          query.trim().length === 0 && effectiveVisitId && openBill ? (
+            <ActionBar
+              help={
+                openBill.totals.balance > 0
+                  ? t('cashier:queue.takePaymentHelp')
+                  : t('cashier:queue.paidHelp')
+              }
+              actions={
+                <>
+                  <Button
+                    type="button"
+                    variant="other"
+                    onClick={() =>
+                      navigate(
+                        hospitalPath(
+                          normalizedCode,
+                          `cashier/bill/${effectiveVisitId}`,
+                        ),
+                      )
+                    }
+                  >
+                    {t('cashier:openBill')}
+                  </Button>
+                  {openBill.totals.balance > 0 ? (
+                    <Button
+                      type="button"
+                      variant="main"
+                      size="lg"
+                      shortcut="F4"
+                      onClick={() =>
+                        navigate(
+                          hospitalPath(
+                            normalizedCode,
+                            `cashier/bill/${effectiveVisitId}`,
+                          ),
+                          {
+                            state: {
+                              openTakePayment: true,
+                              preferredMethod,
+                            },
+                          },
+                        )
+                      }
+                    >
+                      {t('cashier:bill.takePayment')}
+                    </Button>
+                  ) : null}
+                </>
+              }
+            />
+          ) : undefined
         }
       >
         {query.trim().length > 0 ? (
@@ -563,29 +639,123 @@ export function CashierHomeView() {
           </div>
         ) : todayLoading ? (
           <LoadingRows rows={6} />
+        ) : openBill ? (
+          <div className="flex flex-col gap-5">
+            {unfinishedNotices}
+
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-col gap-1">
+                <BodyText weight="bold">
+                  {openBill.visit.is_walk_in
+                    ? openBill.visit.buyer_name || t('cashier:status.walk_in')
+                    : openBill.patient?.is_unknown_patient
+                      ? t('cashier:unknownPatient')
+                      : openBill.patient?.full_name ||
+                        openBill.visit.visit_number}
+                </BodyText>
+                <HelpText>
+                  {[
+                    openBill.patient?.patient_number,
+                    openBill.visit.visit_number,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </HelpText>
+              </div>
+              {openBillStatus ? (
+                <Status
+                  tone={openBillStatus.tone}
+                  label={t(`cashier:status.${openBillStatus.key}`)}
+                />
+              ) : null}
+            </div>
+
+            <DataTable
+              compact
+              columns={[
+                {
+                  key: 'item',
+                  header: t('cashier:columns.item'),
+                  render: (row) => (
+                    <BodyText weight="semibold">{row.name}</BodyText>
+                  ),
+                },
+                {
+                  key: 'qty',
+                  header: t('cashier:columns.qty'),
+                  align: 'right',
+                  render: (row) => (
+                    <BodyText numeric>
+                      {row.quantity} {row.unit_name}
+                    </BodyText>
+                  ),
+                },
+                {
+                  key: 'amount',
+                  header: t('cashier:columns.amount'),
+                  align: 'right',
+                  render: (row) =>
+                    row.amount !== null ? (
+                      <Money
+                        amount={row.amount}
+                        currency={currency}
+                        locale={lang}
+                      />
+                    ) : (
+                      <Status
+                        tone="warn"
+                        label={t('cashier:bill.priceNeeded')}
+                      />
+                    ),
+                },
+              ]}
+              rows={openBill.billItems.filter((i) => !i.cancelled_at)}
+            />
+
+            <Separator />
+            <div className="flex flex-wrap items-end gap-8">
+              <div className="flex flex-col gap-1">
+                <HelpText>{t('cashier:queue.stillToPay')}</HelpText>
+                <Money
+                  amount={Math.max(0, openBill.totals.balance)}
+                  currency={currency}
+                  locale={lang}
+                  showCurrency
+                  size="balance"
+                />
+              </div>
+
+              {openBill.totals.balance > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  <HelpText>{t('cashier:queue.paidWith')}</HelpText>
+                  <Choice
+                    ariaLabel={t('cashier:queue.paidWith')}
+                    value={preferredMethod}
+                    onChange={setPreferredMethod}
+                    options={paymentMethods.map((m) => ({
+                      value: m,
+                      label: paymentMethodLabel(t, m),
+                    }))}
+                  />
+                </div>
+              ) : null}
+            </div>
+          </div>
         ) : (
-          <DataTable
-            columns={todayColumns}
-            rows={todayRows.map((r) => ({ ...r, id: r.visit_id }))}
-            onRowOpen={(row) =>
-              navigate(
-                hospitalPath(normalizedCode, `cashier/bill/${row.visit_id}`),
-              )
-            }
-            empty={
-              <EmptyState
-                title={t('cashier:emptyTitle')}
-                body={t('cashier:emptyBody')}
-                action={
-                  <Button type="button" variant="main" onClick={goNewBill}>
-                    {t('cashier:newBill')}
-                  </Button>
-                }
-              />
-            }
-          />
+          <div className="flex flex-col gap-4">
+            {unfinishedNotices}
+            <EmptyState
+              title={t('cashier:emptyTitle')}
+              body={t('cashier:emptyBody')}
+              action={
+                <Button type="button" variant="main" onClick={goNewBill}>
+                  {t('cashier:newBill')}
+                </Button>
+              }
+            />
+          </div>
         )}
-      </ListPage>
+      </QueuePage>
 
       <Dialog
         open={scannedWalkIn !== null}

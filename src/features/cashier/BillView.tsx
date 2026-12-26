@@ -368,7 +368,11 @@ export function BillView() {
     null,
   )
   const [setPriceStr, setSetPriceStr] = useState('')
-  const [takePayOpen, setTakePayOpen] = useState(false)
+  const [takePayOpen, setTakePayOpen] = useState(() =>
+    Boolean(
+      (location.state as { openTakePayment?: boolean } | null)?.openTakePayment,
+    ),
+  )
   const [savedPayment, setSavedPayment] = useState<PaymentRecord | null>(null)
   const [refundTarget, setRefundTarget] = useState<PaymentRecord | null>(null)
   const [correctTarget, setCorrectTarget] = useState<PaymentRecord | null>(null)

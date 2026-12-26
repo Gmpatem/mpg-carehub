@@ -16,6 +16,19 @@
   "unfinishedWalkInNotice_plural": "Unfinished walk-in sale ({{count}} unsaved items). ",
   "openBill": "Open bill",
   "discardDraft": "Discard",
+  "queue": {
+    "tabToPay": "To pay",
+    "tabPaidToday": "Paid today",
+    "groupWaiting": "Waiting for payment",
+    "groupPaid": "Paid today",
+    "nothingWaits": "Nothing waits. New work comes here by itself.",
+    "backToList": "Back to the list",
+    "stillToPay": "Still to pay",
+    "paidWith": "Paid with",
+    "takePaymentHelp": "Open the bill to add items, or take payment now.",
+    "paidHelp": "This bill is paid. Open it to refund, correct or print again.",
+    "selectPrompt": "Choose a bill from the list or search for a patient."
+  },
   "columns": {
     "patient": "Patient",
     "number": "Number",
