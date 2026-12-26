@@ -52,6 +52,7 @@
   "allGiven": "All given",
   "emptyTitle": "No bills waiting for drugs.",
   "emptyBody": "Paid bills and emergencies appear here automatically.",
+  "searchNoMatches": "Nothing matches your search.",
   "printBlankForms": "Print blank forms",
   "printBlankFormsHelp": "For writing on paper when the power is out.",
   "unknownPatient": "Unknown patient",

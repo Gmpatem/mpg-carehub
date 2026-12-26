@@ -13,6 +13,13 @@ export function normalizePatientSearchText(text: string): string {
     .trim()
 }
 
+export function matchesAllWords(haystack: string, query: string): boolean {
+  const normQuery = normalizePatientSearchText(query)
+  if (!normQuery) return true
+  const normHay = normalizePatientSearchText(haystack)
+  return normQuery.split(' ').every((w) => normHay.includes(w))
+}
+
 export function normalizePhoneDigits(phone: string | null | undefined): string {
   if (!phone) return ''
   return phone.replace(/\D+/g, '')

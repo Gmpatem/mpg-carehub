@@ -507,7 +507,11 @@ export function PharmacyWaitingView() {
                 hospitalPath(normalizedCode, `pharmacy/dispense/${res.id}`),
               )
             }}
-            emptyText={t('pharmacy:emptyTitle')}
+            emptyText={
+              query.trim()
+                ? t('pharmacy:searchNoMatches')
+                : t('pharmacy:emptyTitle')
+            }
             clearOnSelect={false}
           />
         }
@@ -518,8 +522,12 @@ export function PharmacyWaitingView() {
               <LoadingRows rows={5} />
             ) : tableRows.length === 0 ? (
               <EmptyState
-                title={t('pharmacy:emptyTitle')}
-                body={t('pharmacy:emptyBody')}
+                title={
+                  query.trim()
+                    ? t('pharmacy:searchNoMatches')
+                    : t('pharmacy:emptyTitle')
+                }
+                body={query.trim() ? '' : t('pharmacy:emptyBody')}
               />
             ) : (
               <DataTable
@@ -566,7 +574,7 @@ export function PharmacyWaitingView() {
               onChange={setEmergencyQuery}
               results={emergencySearchResults}
               onSelect={(res) => openEmergency(res.id)}
-              emptyText={t('pharmacy:emptyTitle')}
+              emptyText={t('pharmacy:searchNoMatches')}
               clearOnSelect={false}
               autoFocus
             />
@@ -597,7 +605,9 @@ export function PharmacyWaitingView() {
             </div>
 
             {emergencyQuery.trim() && emergencyPatients.length === 0 ? (
-              <BodyText tone="quiet">{t('pharmacy:emptyTitle')}</BodyText>
+              <BodyText tone="quiet">
+                {t('pharmacy:searchNoMatches')}
+              </BodyText>
             ) : null}
           </div>
           <DialogFooter>

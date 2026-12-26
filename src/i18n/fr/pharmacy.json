@@ -52,6 +52,7 @@
   "allGiven": "Tout délivré",
   "emptyTitle": "Aucune facture en attente.",
   "emptyBody": "Les factures payées et les urgences apparaissent ici automatiquement.",
+  "searchNoMatches": "Aucun résultat ne correspond à votre recherche.",
   "printBlankForms": "Imprimer des fiches vierges",
   "printBlankFormsHelp": "Pour écrire sur papier en cas de coupure de courant.",
   "unknownPatient": "Patient inconnu",

@@ -17,6 +17,7 @@ import type {
   VisitTotalsRecord,
 } from '@/db/types'
 import { isWalkInVisibleInLists } from '@/rules/cashier'
+import { matchesAllWords } from '@/rules/patients'
 import {
   computeProductStockWarnings,
   pickProductsToCountThisWeek,
@@ -854,9 +855,10 @@ export function useProductCatalogSearch(
     const matched = products
       .filter((p) => (includeInactive ? true : p.active))
       .filter((p) =>
-        `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`
-          .toLowerCase()
-          .includes(query),
+        matchesAllWords(
+          `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`,
+          query,
+        ),
       )
       .slice(0, limit)
     if (matched.length === 0) return { items: [], resolvedQuery: rawQuery }
@@ -1277,8 +1279,14 @@ export function useAskStoreProducts(
     for (const p of products) {
       if (!p.active) continue
       if (query) {
-        const hay = `${p.name} ${p.strength ?? ''} ${p.category}`.toLowerCase()
-        if (!hay.includes(query)) continue
+        if (
+          !matchesAllWords(
+            `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`,
+            query,
+          )
+        ) {
+          continue
+        }
       }
       const live = liveByProd.get(p.id) ?? { store: 0, pharmacy: 0 }
       const pUnits = (unitsByProd.get(p.id) ?? []).sort(

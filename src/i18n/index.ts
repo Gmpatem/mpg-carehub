@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import i18n from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import { loadWithRetry } from '@/lib/lazyWithRetry'
 import authEn from './en/auth.json'
 import commonEn from './en/common.json'
 import authFr from './fr/auth.json'
@@ -111,24 +112,55 @@ export function useI18nNamespaces(
 ): boolean {
   const nsKey = namespaces.join(',')
   const [ready, setReady] = useState(() => hasI18nNamespaces(namespaces))
+  const [loadError, setLoadError] = useState<Error | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (hasI18nNamespaces(namespaces)) {
       setReady(true)
+      setLoadError(null)
       return
     }
     let cancelled = false
-    void ensureI18nNamespaces(namespaces)
+    setLoadError(null)
+    void loadWithRetry(() => ensureI18nNamespaces(namespaces), 3)
       .then(() => {
-        if (!cancelled) setReady(true)
+        if (!cancelled) {
+          setReady(true)
+          setLoadError(null)
+        }
       })
-      .catch(() => undefined)
+      .catch((err) => {
+        if (!cancelled) {
+          setLoadError(
+            err instanceof Error
+              ? err
+              : new Error('Could not load page texts.'),
+          )
+        }
+      })
     return () => {
       cancelled = true
     }
     // nsKey stabilizes the namespace list across renders
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [nsKey])
+  }, [nsKey, attempt])
+
+  useEffect(() => {
+    if (!loadError || typeof window === 'undefined') return
+    const onOnline = () => {
+      setLoadError(null)
+      setAttempt((a) => a + 1)
+    }
+    window.addEventListener('online', onOnline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+    }
+  }, [loadError])
+
+  if (loadError) {
+    throw loadError
+  }
 
   return ready
 }

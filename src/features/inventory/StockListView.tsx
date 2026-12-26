@@ -25,6 +25,7 @@ import {
 } from '@/db/stock'
 import { formatInteger } from '@/lib/format'
 import { registerScannerClaim } from '@/lib/scanner'
+import { matchesAllWords } from '@/rules/patients'
 import {
   formatBoxesAndPieces,
   formatExpiryMonthYear,
@@ -160,9 +161,14 @@ export function StockListView() {
     return rows.filter((r) => {
       if (filter !== 'all' && !r.warnings.includes(filter)) return false
       if (q) {
-        const hay =
-          `${r.product.name} ${r.product.strength ?? ''} ${r.product.category}`.toLowerCase()
-        if (!hay.includes(q)) return false
+        if (
+          !matchesAllWords(
+            `${r.product.name} ${r.product.strength ?? ''} ${r.product.form ?? ''} ${r.product.category}`,
+            q,
+          )
+        ) {
+          return false
+        }
       }
       return true
     })

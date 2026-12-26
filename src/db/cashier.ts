@@ -36,7 +36,7 @@ import {
   type CashClosingPreview,
 } from '@/rules/cashier'
 import { pickScannedProductUnit } from '@/rules/stock'
-import { normalizePatientSearchText } from '@/rules/patients'
+import { matchesAllWords, normalizePatientSearchText } from '@/rules/patients'
 
 export interface CashierTodayBillRow {
   visit_id: string
@@ -826,9 +826,7 @@ export function useCatalogSearchForBill(
       for (const s of services) {
         if (
           queryNorm &&
-          !normalizePatientSearchText(`${s.name} ${s.category}`).includes(
-            queryNorm,
-          )
+          !matchesAllWords(`${s.name} ${s.category}`, queryNorm)
         ) {
           continue
         }
@@ -856,10 +854,10 @@ export function useCatalogSearchForBill(
       .toArray()
     const matchedProducts = products.filter((p) => {
       if (!queryNorm) return true
-      const hay = normalizePatientSearchText(
+      return matchesAllWords(
         `${p.name} ${p.strength ?? ''} ${p.form ?? ''} ${p.category}`,
+        queryNorm,
       )
-      return hay.includes(queryNorm)
     })
 
     const sliceProducts = matchedProducts.slice(0, limit)
