@@ -1,9 +1,8 @@
 import { Navigate, Route, Routes, useParams } from 'react-router'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
-import { PatientDetailView } from '@/features/patients/PatientDetailView'
-import { PatientListView } from '@/features/patients/PatientListView'
 import { PatientNewView } from '@/features/patients/PatientNewView'
+import { PatientsWorkspace } from '@/features/patients/PatientsWorkspace'
 import { useI18nNamespaces } from '@/i18n'
 
 export function PatientsPage() {
@@ -20,9 +19,9 @@ function PatientsPageContent() {
 
   return (
     <Routes>
-      <Route index element={<PatientListView />} />
+      <Route index element={<PatientsWorkspace />} />
       <Route path="new" element={<PatientNewView />} />
-      <Route path=":patientId" element={<PatientDetailView />} />
+      <Route path=":patientId" element={<PatientsWorkspace />} />
       <Route
         path="*"
         element={
