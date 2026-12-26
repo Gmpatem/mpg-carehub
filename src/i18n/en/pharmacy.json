@@ -32,7 +32,9 @@
     "allArrived": "All arrived",
     "saveQty": "Save arrived quantities",
     "savedToast": "Transfer confirmed.",
-    "ownTransferError": "Another person must confirm what you sent out."
+    "ownTransferError": "Another person must confirm what you sent out.",
+    "moreThanSentWarning": "More than was sent. Is this right?",
+    "confirmMoreYes": "Yes, save"
   },
   "title": "Waiting for drugs",
   "countBills_one": "{{count}} bill",

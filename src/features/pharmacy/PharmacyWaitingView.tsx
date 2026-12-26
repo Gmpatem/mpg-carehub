@@ -111,6 +111,7 @@ export function PharmacyWaitingView() {
   const [arrivedMap, setArrivedMap] = useState<Record<string, string>>({})
   const [transferNote, setTransferNote] = useState('')
   const [transferError, setTransferError] = useState('')
+  const [confirmMoreOpen, setConfirmMoreOpen] = useState(false)
   const [dismissedNoteId, setDismissedNoteId] = useState<string>(() => {
     try {
       return (
@@ -438,6 +439,7 @@ export function PharmacyWaitingView() {
                           setArrivedMap(init)
                           setTransferNote('')
                           setTransferError('')
+                          setConfirmMoreOpen(false)
                         }}
                       >
                         {t('pharmacy:confirmTransfer.open')}
@@ -693,86 +695,101 @@ export function PharmacyWaitingView() {
                 value={transferNote}
                 onChange={setTransferNote}
               />
+              {confirmMoreOpen ? (
+                <Notice
+                  tone="warn"
+                  title={t('pharmacy:confirmTransfer.moreThanSentWarning')}
+                />
+              ) : null}
             </div>
           ) : null}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="other"
-              disabled={submitting || !confirmTransfer}
-              onClick={() => {
-                if (!confirmTransfer || !clinicId) return
-                void runLocked(async () => {
-                  try {
-                    await confirmStockTransferOp({
-                      hospitalCode: normalizedCode,
-                      clinicId,
-                      staffId,
-                      deviceId: outletCtx?.activeDeviceId,
-                      documentId: confirmTransfer.documentId,
-                      note: transferNote.trim() || null,
-                      lines: confirmTransfer.lines.map((l) => ({
-                        productId: l.productId,
-                        batchId: l.batchId,
-                        sentQuantity: l.sentQuantity,
-                        arrivedQuantity: Math.trunc(
-                          Number(
-                            arrivedMap[`${l.productId}:${l.batchId}`] || '0',
+          {(() => {
+            const hasChangedArrived = Boolean(
+              confirmTransfer?.lines.some((l) => {
+                const raw = arrivedMap[`${l.productId}:${l.batchId}`]
+                const val =
+                  raw === undefined || raw === ''
+                    ? l.sentQuantity
+                    : Math.trunc(Number(raw))
+                return val !== l.sentQuantity
+              }),
+            )
+            const hasMoreThanSent = Boolean(
+              confirmTransfer?.lines.some((l) => {
+                const raw = arrivedMap[`${l.productId}:${l.batchId}`]
+                const val =
+                  raw === undefined || raw === ''
+                    ? l.sentQuantity
+                    : Math.trunc(Number(raw))
+                return val > l.sentQuantity
+              }),
+            )
+            const saveLines = (useAllArrived: boolean) => {
+              if (!confirmTransfer || !clinicId) return
+              if (!useAllArrived && hasMoreThanSent && !confirmMoreOpen) {
+                setConfirmMoreOpen(true)
+                return
+              }
+              void runLocked(async () => {
+                try {
+                  await confirmStockTransferOp({
+                    hospitalCode: normalizedCode,
+                    clinicId,
+                    staffId,
+                    deviceId: outletCtx?.activeDeviceId,
+                    documentId: confirmTransfer.documentId,
+                    note: transferNote.trim() || null,
+                    lines: confirmTransfer.lines.map((l) => ({
+                      productId: l.productId,
+                      batchId: l.batchId,
+                      sentQuantity: l.sentQuantity,
+                      arrivedQuantity: useAllArrived
+                        ? l.sentQuantity
+                        : Math.trunc(
+                            Number(
+                              arrivedMap[`${l.productId}:${l.batchId}`] ??
+                                String(l.sentQuantity),
+                            ),
                           ),
-                        ),
-                      })),
-                    })
-                    setConfirmTransfer(null)
-                    appFeedback.showToast({
-                      message: t('pharmacy:confirmTransfer.savedToast'),
-                    })
-                  } catch {
-                    setTransferError(
-                      t('pharmacy:confirmTransfer.ownTransferError'),
-                    )
-                  }
-                })
-              }}
-            >
-              {t('pharmacy:confirmTransfer.saveQty')}
-            </Button>
-            <Button
-              type="button"
-              variant="main"
-              disabled={submitting || !confirmTransfer}
-              onClick={() => {
-                if (!confirmTransfer || !clinicId) return
-                void runLocked(async () => {
-                  try {
-                    await confirmStockTransferOp({
-                      hospitalCode: normalizedCode,
-                      clinicId,
-                      staffId,
-                      deviceId: outletCtx?.activeDeviceId,
-                      documentId: confirmTransfer.documentId,
-                      note: transferNote.trim() || null,
-                      lines: confirmTransfer.lines.map((l) => ({
-                        productId: l.productId,
-                        batchId: l.batchId,
-                        sentQuantity: l.sentQuantity,
-                        arrivedQuantity: l.sentQuantity,
-                      })),
-                    })
-                    setConfirmTransfer(null)
-                    appFeedback.showToast({
-                      message: t('pharmacy:confirmTransfer.savedToast'),
-                    })
-                  } catch {
-                    setTransferError(
-                      t('pharmacy:confirmTransfer.ownTransferError'),
-                    )
-                  }
-                })
-              }}
-            >
-              {t('pharmacy:confirmTransfer.allArrived')}
-            </Button>
-          </DialogFooter>
+                    })),
+                  })
+                  setConfirmTransfer(null)
+                  setConfirmMoreOpen(false)
+                  appFeedback.showToast({
+                    message: t('pharmacy:confirmTransfer.savedToast'),
+                  })
+                } catch {
+                  setTransferError(
+                    t('pharmacy:confirmTransfer.ownTransferError'),
+                  )
+                }
+              })
+            }
+            return (
+              <DialogFooter>
+                <Button
+                  type="button"
+                  variant={hasChangedArrived ? 'main' : 'other'}
+                  disabled={submitting || !confirmTransfer}
+                  onClick={() => saveLines(false)}
+                >
+                  {confirmMoreOpen
+                    ? t('pharmacy:confirmTransfer.confirmMoreYes')
+                    : t('pharmacy:confirmTransfer.saveQty')}
+                </Button>
+                {!hasChangedArrived ? (
+                  <Button
+                    type="button"
+                    variant="main"
+                    disabled={submitting || !confirmTransfer}
+                    onClick={() => saveLines(true)}
+                  >
+                    {t('pharmacy:confirmTransfer.allArrived')}
+                  </Button>
+                ) : null}
+              </DialogFooter>
+            )
+          })()}
         </DialogContent>
       </Dialog>
 

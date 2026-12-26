@@ -32,7 +32,9 @@
     "allArrived": "Tout est arrivé",
     "saveQty": "Enregistrer les quantités arrivées",
     "savedToast": "Transfert confirmé.",
-    "ownTransferError": "Une autre personne doit confirmer votre propre envoi."
+    "ownTransferError": "Une autre personne doit confirmer votre propre envoi.",
+    "moreThanSentWarning": "Plus que la quantité envoyée. Est-ce exact ?",
+    "confirmMoreYes": "Oui, enregistrer"
   },
   "title": "En attente de délivrance",
   "countBills_one": "{{count}} facture",
