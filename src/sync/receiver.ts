@@ -1,6 +1,10 @@
 import { useSyncExternalStore } from 'react'
 import { normalizeHospitalCode } from '@/config/hospital'
-import { getHospitalDb, subscribeHospitalDbChanges } from '@/db/database'
+import {
+  getHospitalDb,
+  subscribeHospitalDbChanges,
+  subscribeOpSaved,
+} from '@/db/database'
 import { startSyncLeaderLock } from '@/db/locks'
 import type { ReservedNumbersState, SyncStateMeta } from '@/db/types'
 import { backfillVisitTotalsIfPending } from '@/db/visitTotals'
@@ -54,7 +58,10 @@ export const SAFETY_POLL_DISCONNECTED_MS = 60 * 1000
 
 export interface SyncEngineSnapshot {
   hospitalCode: string
+  /** True only while the last contact with the server worked. */
   online: boolean
+  /** False until the first contact with the server has worked or failed. */
+  contactTried: boolean
   isLeader: boolean
   phase: 'idle' | 'sending' | 'receiving'
   lastSyncAt: string | null
@@ -114,6 +121,7 @@ export class SyncEngine {
   private syncChannel: BroadcastChannel | null = null
   private syncChannelListener: ((ev: MessageEvent) => void) | null = null
   private unsubDbChanges: (() => void) | null = null
+  private unsubOpSaved: (() => void) | null = null
   private scheduler: RetryBackoffScheduler
   private listeners = new Set<() => void>()
 
@@ -135,6 +143,7 @@ export class SyncEngine {
     this.snapshot = {
       hospitalCode: this.hospitalCode,
       online: false,
+      contactTried: false,
       isLeader: false,
       phase: 'idle',
       lastSyncAt: null,
@@ -182,7 +191,13 @@ export class SyncEngine {
   }
 
   private updateSnapshotLocal(partial: Partial<SyncEngineSnapshot>): void {
-    this.snapshot = { ...this.snapshot, ...partial }
+    this.snapshot = {
+      ...this.snapshot,
+      ...partial,
+      contactTried:
+        partial.contactTried ??
+        (this.snapshot.contactTried || partial.online !== undefined),
+    }
     for (const listener of this.listeners) {
       listener()
     }
@@ -193,6 +208,7 @@ export class SyncEngine {
   ): Partial<SyncEngineSnapshot> {
     return {
       online: source.online,
+      contactTried: source.contactTried,
       phase: source.phase,
       lastSyncAt: source.lastSyncAt,
       lastSeq: source.lastSeq,
@@ -418,6 +434,9 @@ export class SyncEngine {
         },
       )
     }
+    this.unsubOpSaved ??= subscribeOpSaved(this.hospitalCode, () =>
+      this.requestSaveSync(),
+    )
     if (this.stopLeaderLock) return
     if (!this.isLeader && this.syncChannel) {
       try {
@@ -480,6 +499,8 @@ export class SyncEngine {
     this.stopLeaderLock = null
     this.unsubDbChanges?.()
     this.unsubDbChanges = null
+    this.unsubOpSaved?.()
+    this.unsubOpSaved = null
     if (this.syncChannel && this.syncChannelListener) {
       this.syncChannel.removeEventListener('message', this.syncChannelListener)
     }
@@ -559,14 +580,19 @@ export class SyncEngine {
           this.handleRealtimeSignal(changeSeq)
         }).subscribe((status) => {
           if (this.stopped || seq !== this.realtimeConnectSeq) return
+          const wasConnected = this.channelConnected
           if (status === 'SUBSCRIBED') {
             this.setChannelConnected(true)
+            // Fetch what was missed while the live connection was away.
+            if (!wasConnected) void this.triggerSyncNow()
           } else if (
             status === 'CHANNEL_ERROR' ||
             status === 'TIMED_OUT' ||
             status === 'CLOSED'
           ) {
             this.setChannelConnected(false)
+            // Find out at once whether the server can still be reached.
+            if (wasConnected) void this.triggerSyncNow()
           }
         })
         this.realtimeUnsubscribe = () => {

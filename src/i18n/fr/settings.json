@@ -366,7 +366,9 @@
     "pinLockedOut": "Trop de PIN incorrects. Attendez {{time}} puis réessayez.",
     "pinWrongTries": "PIN incorrect. {{count}} essais restants.",
     "savedTakenBack": "Liste de prix retirée.",
-    "empty": "Aucune liste de prix pour l'instant."
+    "empty": "Aucune liste de prix pour l'instant.",
+    "noteFirstPrice": "Premier prix",
+    "sizeChange": "{{before}} à {{after}} pièces"
   },
   "staffRequests": {
     "waitingHeading": "En attente de votre accord",
@@ -386,10 +388,30 @@
     "approvedToast": "Approuvé. {{name}} peut recevoir un premier mot de passe.",
     "refusedToast": "Demande refusée.",
     "keptToast": "Conservé.",
-    "undoneToast": "Connexion désactivée. Le travail déjà fait reste enregistré.",
     "cannotChangeOwnRoles": "Vous ne pouvez pas changer vos propres rôles.",
     "cannotResetOffice": "Seul le Directeur peut réinitialiser ce mot de passe.",
     "directorOnlyReactivate": "Seul le Directeur peut réactiver une personne annulée.",
-    "empty": "Aucune demande de personnel en attente."
+    "empty": "Aucune demande de personnel en attente.",
+    "askTitle": {
+      "add": "Ajouter {{name}}",
+      "set_roles": "Changer le rôle de {{name}}",
+      "deactivate": "Désactiver {{name}}",
+      "activate": "Réactiver {{name}}"
+    },
+    "awayTitle": {
+      "add": "Ajout de {{name}}",
+      "set_roles": "Changement du rôle de {{name}}",
+      "deactivate": "Désactivation de {{name}}",
+      "activate": "Réactivation de {{name}}"
+    },
+    "undoneToastFor": {
+      "add": "Compte de {{name}} désactivé. Le travail déjà fait reste.",
+      "set_roles": "{{name}} retrouve son ancien rôle.",
+      "deactivate": "{{name}} peut de nouveau se connecter.",
+      "activate": "Compte de {{name}} de nouveau désactivé."
+    },
+    "alreadyActive": "Ce compte est déjà actif.",
+    "approvedDoneToast": "Approuvé. Le changement est appliqué.",
+    "rolesChange": "{{before}} → {{after}}"
   }
 }

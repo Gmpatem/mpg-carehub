@@ -119,7 +119,7 @@ import {
   startMobileMoneyRequest,
   waitForVisitOpsSynced,
 } from '@/sync/mobileMoney'
-import { getHospitalSyncEngine, useSyncSnapshot } from '@/sync/receiver'
+import { useSyncSnapshot } from '@/sync/receiver'
 import { recordBillTakeOffReturnOp } from '@/sync/stockApply'
 
 interface CashierOutletContext {
@@ -1817,7 +1817,6 @@ export function CashierWorkspace({
               visitId: visit.id,
               targetPatientId: newPtId,
             })
-            getHospitalSyncEngine(normalizedCode).requestSaveSync()
             setWhoIsOpen(false)
           }}
         />

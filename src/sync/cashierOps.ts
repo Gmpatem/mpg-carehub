@@ -13,7 +13,6 @@ import {
   type OpMakerInfo,
 } from '@/sync/localApply'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 async function resolveMaker(
   hospitalCode: string,
@@ -66,7 +65,6 @@ export async function openVisitOp(params: {
       items: params.items ?? [],
     },
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
   return {
     visitId,
     visitNumber: String(op.payload.visit_number ?? ''),
@@ -97,7 +95,6 @@ export async function moveVisitOp(params: {
       target_patient_id: params.targetPatientId,
     },
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
 
 export async function addBillItemsOp(params: {
@@ -132,7 +129,6 @@ export async function addBillItemsOp(params: {
     clearDraftScreen: params.clearDraftScreen,
     pendingVisit: params.pendingVisit,
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
 
 export async function cancelBillItemOp(params: {
@@ -159,7 +155,6 @@ export async function cancelBillItemOp(params: {
       reason: params.reason.trim(),
     },
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
 
 export async function setBillItemPriceOp(params: {
@@ -186,7 +181,6 @@ export async function setBillItemPriceOp(params: {
       unit_price: params.unitPrice,
     },
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
 
 export async function saveDraftAndRecordPaymentOp(params: {
@@ -234,7 +228,6 @@ export async function saveDraftAndRecordPaymentOp(params: {
     clearDraftScreen: params.clearDraftScreen,
     pendingVisit: params.pendingVisit,
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
   if (!res.paymentRecord) {
     throw new Error('payment_not_created')
   }
@@ -275,7 +268,6 @@ export async function refundPaymentOp(params: {
       taken_at: nowIso,
     },
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
   const saved = await getHospitalDb(params.hospitalCode).payments.get(id)
   if (!saved) throw new Error('refund_not_created')
   return { refund: saved }
@@ -320,7 +312,6 @@ export async function correctPaymentOp(params: {
       reason: params.reason.trim(),
     },
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
   const db = getHospitalDb(params.hospitalCode)
   const [correction, replacement] = await Promise.all([
     db.payments.get(corrId),
@@ -360,7 +351,6 @@ export async function closeCashDayOp(params: {
       payment_ids: params.paymentIds,
     },
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
   const saved = await getHospitalDb(params.hospitalCode).cash_closings.get(id)
   if (!saved) throw new Error('closing_not_created')
   return { closing: saved }
@@ -471,7 +461,6 @@ export async function receiveCashOp(params: {
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(params.hospitalCode), 0)
   return { handover }
 }

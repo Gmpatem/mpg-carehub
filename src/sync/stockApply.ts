@@ -38,7 +38,6 @@ import type { StockRemovePayload } from '@/sync/ops/stock.remove'
 import type { StockRequestPayload } from '@/sync/ops/stock.request'
 import type { StockTransferPayload } from '@/sync/ops/stock.transfer'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 export type StockOpType =
   | 'dispense.record'
@@ -354,7 +353,6 @@ export async function recordStockReceiveOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -504,7 +502,6 @@ export async function recordStockTransferOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -611,7 +608,6 @@ export async function recordStockGiveOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -695,7 +691,6 @@ export async function recordStockRemoveOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -834,7 +829,6 @@ export async function recordStockCountOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -941,7 +935,6 @@ export async function recordStockOpeningOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -1119,7 +1112,6 @@ export async function recordDispenseOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -1266,7 +1258,6 @@ export async function recordDispenseReturnOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -1348,7 +1339,6 @@ export async function recordBillTakeOffReturnOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -1437,7 +1427,6 @@ export async function recordStockCheckOp(input: {
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return checkRow
 }
@@ -1606,7 +1595,6 @@ export async function confirmStockTransferOp(input: {
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return { alreadyConfirmed, totalDiff }
 }
@@ -1672,7 +1660,6 @@ export async function closePharmacyShiftOp(params: {
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return { shift }
 }
@@ -1837,7 +1824,6 @@ export async function openEmergencyVisitOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => {
     notifyHospitalDbChanged(code)
   }, 0)
@@ -1902,7 +1888,6 @@ export async function requestStockOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -1963,7 +1948,6 @@ export async function closeStockRequestOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -2085,7 +2069,6 @@ export async function recordStockFixDeliveryOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -2213,7 +2196,6 @@ export async function addProductOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return { op, product, units }
 }

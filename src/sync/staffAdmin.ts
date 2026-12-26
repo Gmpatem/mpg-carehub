@@ -63,6 +63,7 @@ export type StaffAdminResult =
         | 'request_mismatch'
         | 'request_wrong_owner'
         | 'request_already_answered'
+        | 'staff_already_active'
         | 'auth_ended'
         | 'offline_or_network'
         | 'error'
@@ -142,6 +143,19 @@ export const defaultStaffAdminCaller: StaffAdminCaller = async ({
   ) {
     return { ok: false, kind: 'last_admin' }
   }
+  // Before the check for 'already' below: these codes contain that word too.
+  if (errCode === 'request_mismatch') {
+    return { ok: false, kind: 'request_mismatch' }
+  }
+  if (errCode === 'request_wrong_owner') {
+    return { ok: false, kind: 'request_wrong_owner' }
+  }
+  if (errCode === 'request_already_answered') {
+    return { ok: false, kind: 'request_already_answered' }
+  }
+  if (errCode === 'staff_already_active') {
+    return { ok: false, kind: 'staff_already_active' }
+  }
   if (
     errCode === 'auth_create_failed' ||
     errCode === 'staff_create_failed' ||
@@ -164,15 +178,6 @@ export const defaultStaffAdminCaller: StaffAdminCaller = async ({
   }
   if (errCode === 'director_only_reactivate') {
     return { ok: false, kind: 'director_only_reactivate' }
-  }
-  if (errCode === 'request_mismatch') {
-    return { ok: false, kind: 'request_mismatch' }
-  }
-  if (errCode === 'request_wrong_owner') {
-    return { ok: false, kind: 'request_wrong_owner' }
-  }
-  if (errCode === 'request_already_answered') {
-    return { ok: false, kind: 'request_already_answered' }
   }
   if (
     res.status === 401 ||

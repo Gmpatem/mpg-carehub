@@ -200,6 +200,8 @@ export interface BedStayRecord {
 }
 
 export interface BillItemRecord {
+  /** Set by the local database only, on lines that still need a price. */
+  missing_price?: 1
   id: string
   clinic_id: string
   visit_id: string
@@ -648,6 +650,9 @@ export interface PriceListItem {
   name?: string
   old_price?: number | null
   new_price?: number | null
+  /** Only when the size of a unit changes too, e.g. Box of 100 becomes 200. */
+  old_size?: number
+  new_size?: number
   old_value?: unknown
   new_value?: unknown
 }
@@ -696,6 +701,10 @@ export interface StaffRequestRecord {
   full_name: string
   username: string
   roles: string[]
+  /** The state before the change, so Undo can restore it. */
+  previous_roles?: string[] | null
+  previous_active?: boolean | null
+  previous_undone_by_director?: boolean | null
   status: StaffRequestStatus
   asked_by: string
   asked_at: string

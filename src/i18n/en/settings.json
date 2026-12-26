@@ -366,7 +366,9 @@
     "pinLockedOut": "Too many wrong PINs. Wait {{time}} and try again.",
     "pinWrongTries": "Wrong PIN. {{count}} tries left.",
     "savedTakenBack": "Price list taken back.",
-    "empty": "No price lists yet."
+    "empty": "No price lists yet.",
+    "noteFirstPrice": "First price",
+    "sizeChange": "{{before}} to {{after}} pieces"
   },
   "staffRequests": {
     "waitingHeading": "Waiting for your yes",
@@ -386,10 +388,30 @@
     "approvedToast": "Approved. {{name}} can now get a first password.",
     "refusedToast": "Request refused.",
     "keptToast": "Kept.",
-    "undoneToast": "Login switched off. Work already done stays.",
     "cannotChangeOwnRoles": "You cannot change your own roles.",
     "cannotResetOffice": "Only the Director can reset this password.",
     "directorOnlyReactivate": "Only the Director can switch on a person they undid.",
-    "empty": "No pending staff requests."
+    "empty": "No pending staff requests.",
+    "askTitle": {
+      "add": "Add {{name}}",
+      "set_roles": "Change the role of {{name}}",
+      "deactivate": "Switch off {{name}}",
+      "activate": "Switch on {{name}} again"
+    },
+    "awayTitle": {
+      "add": "{{name}} was added",
+      "set_roles": "The role of {{name}} was changed",
+      "deactivate": "{{name}} was switched off",
+      "activate": "{{name}} was switched on again"
+    },
+    "undoneToastFor": {
+      "add": "{{name}} is switched off. Work already done stays.",
+      "set_roles": "{{name}} has the old role again.",
+      "deactivate": "{{name}} can log in again.",
+      "activate": "{{name}} is switched off again."
+    },
+    "alreadyActive": "This person is already active.",
+    "approvedDoneToast": "Approved. It counts now.",
+    "rolesChange": "{{before}} → {{after}}"
   }
 }

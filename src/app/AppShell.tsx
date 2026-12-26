@@ -140,6 +140,9 @@ import {
   useSyncSnapshot,
 } from '@/sync/receiver'
 
+/** New lines after an outage arrive one after the other; this is the quiet time before counting. */
+const NEW_LINES_SETTLE_MS = 1500
+
 type AuthSubFlow =
   | { kind: 'default' }
   | { kind: 'login'; prefillUsername?: string }
@@ -305,7 +308,7 @@ export function AppShell({
   const headerOverride =
     headerState?.pathname === location.pathname ? headerState.value : null
   const [retryCount, setRetryCount] = useState(0)
-  const prevUnreadRef = useRef<number | null>(null)
+  const prevUnreadRef = useRef(0)
   const wasOfflineRef = useRef(false)
   const offlineSinceMsRef = useRef<number | null>(null)
 
@@ -346,9 +349,13 @@ export function AppShell({
     },
   )
 
-  const effectiveOnlineTop = syncSnap.online || browserOnline
+  // Offline means that the last contact with the server failed. Until the first
+  // contact, the browser is the only one who knows.
+  const effectiveOnline = syncSnap.contactTried
+    ? syncSnap.online || syncSnap.needsLogin
+    : browserOnline
   useEffect(() => {
-    if (effectiveOnlineTop) {
+    if (effectiveOnline) {
       setOfflineSinceIso(null)
     } else {
       setOfflineSinceIso((prev) => prev ?? new Date().toISOString())
@@ -356,49 +363,43 @@ export function AppShell({
         offlineSinceMsRef.current = Date.now()
       }
     }
-  }, [effectiveOnlineTop])
+  }, [effectiveOnline])
 
-  // Show one summary toast when returning online AFTER the first sync completes (never before).
+  // After an outage, one message says how many lines are new. It waits until the bell
+  // has counted what the first sync brought, and until no more lines arrive.
   useEffect(() => {
     const count = notificationsState.unreadCount
-    if (!effectiveOnlineTop) {
+    if (!effectiveOnline) {
       wasOfflineRef.current = true
-      if (prevUnreadRef.current === null) prevUnreadRef.current = count
-      return
-    }
-    if (wasOfflineRef.current) {
-      const offlineAt = offlineSinceMsRef.current ?? 0
-      const syncMs = syncSnap.lastSyncAt ? Date.parse(syncSnap.lastSyncAt) : 0
-      const firstSyncAfterReconnectDone =
-        syncSnap.phase === 'idle' &&
-        Number.isFinite(syncMs) &&
-        syncMs >= offlineAt
-      if (!firstSyncAfterReconnectDone) {
-        return
-      }
-      if (prevUnreadRef.current !== null && count > prevUnreadRef.current) {
-        const added = count - prevUnreadRef.current
-        appFeedback.showToast({
-          tone: 'info',
-          message: t('shell.newNotificationsToast', { count: added }),
-          actionLabel: t('shell.openNotifications'),
-          onAction: () => {
-            setBellLoaded(true)
-            setBellOpen(true)
-          },
-        })
-      }
-      wasOfflineRef.current = false
-      offlineSinceMsRef.current = null
       prevUnreadRef.current = count
       return
     }
-    prevUnreadRef.current = count
+    if (!wasOfflineRef.current) return
+    const countedMs = Date.parse(notificationsState.countedSyncAt ?? '')
+    const firstSyncCounted =
+      syncSnap.phase === 'idle' && countedMs >= (offlineSinceMsRef.current ?? 0)
+    if (!firstSyncCounted) return
+    const timerId = window.setTimeout(() => {
+      const added = count - prevUnreadRef.current
+      wasOfflineRef.current = false
+      offlineSinceMsRef.current = null
+      if (added <= 0) return
+      appFeedback.showToast({
+        tone: 'info',
+        message: t('shell.newNotificationsToast', { count: added }),
+        actionLabel: t('shell.openNotifications'),
+        onAction: () => {
+          setBellLoaded(true)
+          setBellOpen(true)
+        },
+      })
+    }, NEW_LINES_SETTLE_MS)
+    return () => window.clearTimeout(timerId)
   }, [
-    effectiveOnlineTop,
+    effectiveOnline,
     notificationsState.unreadCount,
+    notificationsState.countedSyncAt,
     syncSnap.phase,
-    syncSnap.lastSyncAt,
     t,
   ])
 
@@ -1105,7 +1106,6 @@ export function AppShell({
   }
 
   const currentLang: AppLanguage = i18n.language.startsWith('fr') ? 'fr' : 'en'
-  const effectiveOnline = syncSnap.online || browserOnline
 
   const testDataLabel = clinicRecord?.is_sample
     ? t('shell.testDataLabel')
@@ -1162,6 +1162,53 @@ export function AppShell({
     engine.setActiveStaffId(staffId)
     void engine.triggerSyncNow()
   }
+
+  const renderLoginPage = () => (
+    <LoginPage
+      hospitalCode={normalizedCode}
+      brand={brand}
+      initialUsername={
+        authSubFlow.kind === 'login' ? authSubFlow.prefillUsername : ''
+      }
+      hasKnownPeople={knownPeople.length > 0}
+      backLabel={unlockedStaff ? t('common:actions.cancel') : undefined}
+      onBackToNames={() => setAuthSubFlow({ kind: 'default' })}
+      onMustChangePassword={(info) =>
+        setAuthSubFlow({
+          kind: 'set_password',
+          username: info.username,
+          oldPassword: info.oldPassword,
+          tempAccessToken: info.tempAccessToken,
+          isForcedFirstLogin: true,
+        })
+      }
+      onAuthenticated={(res) => {
+        triggerPostLoginSync(res.staff.id)
+        if (res.hasPin && res.staff.id === unlockedStaff?.staff_id) {
+          setAuthSubFlow({ kind: 'default' })
+        } else if (!res.hasPin) {
+          setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
+        } else {
+          const person: LocalStaffAuthRecord = {
+            staff_id: res.staff.id,
+            user_id: res.staff.user_id,
+            username: res.staff.username,
+            full_name: res.staff.full_name,
+            roles: res.staff.roles,
+            pin_salt: '',
+            pin_hash: '',
+            failed_pin_attempts: 0,
+            pin_lockout_until: null,
+            last_unlocked_at: new Date().toISOString(),
+            last_password_auth_at: new Date().toISOString(),
+            session_expired: false,
+            session_storage_key: '',
+          }
+          enterAsPerson(person)
+        }
+      }}
+    />
+  )
 
   if (!unlockedStaff) {
     if (authOverview === undefined) {
@@ -1242,50 +1289,7 @@ export function AppShell({
     }
 
     if (authSubFlow.kind === 'login' || knownPeople.length === 0) {
-      return renderTopStripWrapper(
-        <LoginPage
-          hospitalCode={normalizedCode}
-          brand={brand}
-          initialUsername={
-            authSubFlow.kind === 'login' ? authSubFlow.prefillUsername : ''
-          }
-          hasKnownPeople={knownPeople.length > 0}
-          onBackToNames={() => setAuthSubFlow({ kind: 'default' })}
-          onMustChangePassword={(info) =>
-            setAuthSubFlow({
-              kind: 'set_password',
-              username: info.username,
-              oldPassword: info.oldPassword,
-              tempAccessToken: info.tempAccessToken,
-              isForcedFirstLogin: true,
-            })
-          }
-          onAuthenticated={(res) => {
-            triggerPostLoginSync(res.staff.id)
-            if (!res.hasPin) {
-              setAuthSubFlow({ kind: 'choose_pin', staffId: res.staff.id })
-            } else {
-              const person: LocalStaffAuthRecord = {
-                staff_id: res.staff.id,
-                user_id: res.staff.user_id,
-                username: res.staff.username,
-                full_name: res.staff.full_name,
-                roles: res.staff.roles,
-                pin_salt: '',
-                pin_hash: '',
-                failed_pin_attempts: 0,
-                pin_lockout_until: null,
-                last_unlocked_at: new Date().toISOString(),
-                last_password_auth_at: new Date().toISOString(),
-                session_expired: false,
-                session_storage_key: '',
-              }
-              enterAsPerson(person)
-            }
-          }}
-        />,
-        'login',
-      )
+      return renderTopStripWrapper(renderLoginPage(), 'login')
     }
 
     return renderTopStripWrapper(
@@ -1408,6 +1412,11 @@ export function AppShell({
     }
   }
 
+  // Logging in again lies over the open page, so nothing typed there is lost.
+  const loginAgainOpen = authSubFlow.kind === 'login'
+  const openLoginAgain = () =>
+    setAuthSubFlow({ kind: 'login', prefillUsername: unlockedStaff.username })
+
   const isStorePhone = activeComputer?.device_kind === 'store_phone'
   const rawEnabledModules = getEnabledMenuItems(
     effectiveModules,
@@ -1425,14 +1434,7 @@ export function AppShell({
   const attentionCount =
     syncSnap.problemCount + (isUnlockedAdmin ? syncSnap.deactivatedOpsCount : 0)
 
-  const syncStatusState =
-    attentionCount > 0 || syncSnap.needsLogin
-      ? 'problem'
-      : syncSnap.phase === 'sending'
-        ? 'sending'
-        : syncSnap.online
-          ? 'online'
-          : 'offline'
+  const isSending = syncSnap.phase === 'sending' && syncSnap.waitingCount > 0
 
   const formattedLastSync = syncSnap.lastSyncAt
     ? formatTime(syncSnap.lastSyncAt, currentLang, clinicRecord?.time_zone)
@@ -1452,20 +1454,19 @@ export function AppShell({
       ? t('shell.statusProblem', { count: attentionCount })
       : syncSnap.needsLogin
         ? t('shell.statusLoginNeeded')
-        : syncStatusState === 'sending'
-          ? t('shell.statusSending', {
-              count: Math.max(1, syncSnap.waitingCount),
-            })
-          : effectiveOnline
+        : isSending
+          ? t('shell.statusSending', { count: syncSnap.waitingCount })
+          : syncSnap.online
             ? t('shell.menuOnline')
-            : t('shell.menuOffline')
+            : effectiveOnline
+              ? t('shell.menuConnecting')
+              : t('shell.menuOffline')
   const menuConnectionSubLabel =
-    attentionCount === 0 &&
-    !syncSnap.needsLogin &&
-    syncStatusState !== 'sending' &&
-    effectiveOnline
-      ? t('shell.menuOnlineLastSync', { time: formattedLastSync })
-      : undefined
+    syncSnap.waitingCount > 0
+      ? t('shell.statusOfflineWaiting', { count: syncSnap.waitingCount })
+      : syncSnap.online && attentionCount === 0
+        ? t('shell.menuOnlineLastSync', { time: formattedLastSync })
+        : undefined
 
   const personRoleSummary = activeStaffRoles
     .map((r) => t(`auth:roles.${r}`, { defaultValue: r }))
@@ -1599,7 +1600,15 @@ export function AppShell({
 
   return (
     <AppHeaderContext.Provider value={headerContextValue}>
-      <div className="flex h-screen overflow-hidden bg-page text-ink">
+      {loginAgainOpen ? (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          {renderTopStripWrapper(renderLoginPage(), 'login_again')}
+        </div>
+      ) : null}
+      <div
+        className="flex h-screen overflow-hidden bg-page text-ink"
+        inert={loginAgainOpen}
+      >
         {/* Desktop & tablet landscape dark side menu */}
         <div
           data-slot="side-menu-desktop"
@@ -1655,12 +1664,7 @@ export function AppShell({
                     type="button"
                     variant="main"
                     size="sm"
-                    onClick={() => {
-                      setAuthSubFlow({
-                        kind: 'login',
-                        prefillUsername: unlockedStaff.username,
-                      })
-                    }}
+                    onClick={openLoginAgain}
                   >
                     {t('shell.logInAgain')}
                   </Button>
@@ -1713,12 +1717,7 @@ export function AppShell({
                         type="button"
                         variant="main"
                         size="sm"
-                        onClick={() => {
-                          setAuthSubFlow({
-                            kind: 'login',
-                            prefillUsername: unlockedStaff.username,
-                          })
-                        }}
+                        onClick={openLoginAgain}
                       >
                         {t('shell.logInAgain')}
                       </Button>
@@ -1880,7 +1879,11 @@ export function AppShell({
                   fullName: unlockedStaff.full_name,
                   roles: unlockedStaff.roles,
                 }}
-                onReauthRequested={(_staffId, username) => {
+                onReauthRequested={(staffId, username) => {
+                  if (staffId === unlockedStaff.staff_id) {
+                    openLoginAgain()
+                    return
+                  }
                   setUnlockedStaff(null)
                   setAuthSubFlow({ kind: 'login', prefillUsername: username })
                 }}

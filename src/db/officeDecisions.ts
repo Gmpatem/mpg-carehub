@@ -2,6 +2,34 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 
+const NO_WAITING_PRICES: ReadonlyMap<string, number> = new Map()
+
+/** Service or unit id -> the newest price that waits for a second yes. */
+export function useWaitingPrices(
+  hospitalCode: string,
+  clinicId: string,
+): ReadonlyMap<string, number> {
+  const code = normalizeHospitalCode(hospitalCode)
+  return (
+    useLiveQuery(async () => {
+      if (!code || !clinicId) return NO_WAITING_PRICES
+      const lists = await getHospitalDb(code)
+        .price_lists.where('status')
+        .equals('waiting')
+        .filter((pl) => pl.clinic_id === clinicId && pl.kind === 'prices')
+        .toArray()
+      lists.sort((a, b) => a.entered_at.localeCompare(b.entered_at))
+      const prices = new Map<string, number>()
+      for (const item of lists.flatMap((pl) => pl.items)) {
+        if (item.target_id && item.new_price != null) {
+          prices.set(item.target_id, item.new_price)
+        }
+      }
+      return prices
+    }, [code, clinicId]) ?? NO_WAITING_PRICES
+  )
+}
+
 export function usePriceListsPanelData(
   hospitalCode: string,
   clinicId: string,

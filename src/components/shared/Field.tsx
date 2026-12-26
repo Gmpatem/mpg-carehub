@@ -95,7 +95,6 @@ export function Field({
   const [focused, setFocused] = useState(false)
   const internalInputRef = useRef<HTMLInputElement | null>(null)
   const selectAllPendingRef = useRef(false)
-  const suppressNextMouseUpRef = useRef(false)
 
   const setInputRefs = useCallback(
     (node: HTMLInputElement | null) => {
@@ -183,20 +182,6 @@ export function Field({
                     : 'text-right tabular-nums'),
                 type === 'password' && showPasswordLabel && 'pr-24',
               )}
-              onMouseDown={(event) => {
-                if (
-                  type === 'number-formatted' &&
-                  document.activeElement !== event.currentTarget
-                ) {
-                  suppressNextMouseUpRef.current = true
-                }
-              }}
-              onMouseUp={(event) => {
-                if (suppressNextMouseUpRef.current) {
-                  suppressNextMouseUpRef.current = false
-                  event.preventDefault()
-                }
-              }}
               onFocus={() => {
                 setFocused(true)
                 if (type === 'number-formatted') {
@@ -217,7 +202,6 @@ export function Field({
               }}
               onBlur={() => {
                 selectAllPendingRef.current = false
-                suppressNextMouseUpRef.current = false
                 setFocused(false)
                 onBlur?.()
               }}

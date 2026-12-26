@@ -1,7 +1,6 @@
 import { getHospitalDb } from '@/db/database'
 import type { PatientRecord } from '@/db/types'
 import { enqueueAndApplyOp } from '@/sync/localApply'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 async function resolvePatientMaker(
   hospitalCode: string,
@@ -60,8 +59,6 @@ export async function saveNewPatientOp(params: {
     },
     clearDraftScreen: params.clearDraftScreen,
   })
-  const engine = getHospitalSyncEngine(params.hospitalCode)
-  engine.requestSaveSync()
   const patientNumber = String(op.payload.patient_number ?? '')
   const patient: PatientRecord = {
     id: String(op.payload.id),
@@ -111,5 +108,4 @@ export async function updatePatientOp(params: {
     payload: params.payload,
     clearDraftScreen: params.clearDraftScreen,
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }

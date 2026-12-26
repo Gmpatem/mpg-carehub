@@ -215,8 +215,9 @@ begin
   );
   select price into v_price from public.services where id = v_svc;
   if v_price <> 2000 then raise exception 'existing price must stay 2000 until confirmed, got %', v_price; end if;
-  select id, status into v_pl, v_status from public.price_lists where clinic_id = v_clinic limit 1;
-  if v_status <> 'waiting' then raise exception 'expected waiting price list, got %', v_status; end if;
+  select id, status into v_pl, v_status from public.price_lists
+  where clinic_id = v_clinic and note is distinct from 'First price' limit 1;
+  if v_status is distinct from 'waiting' then raise exception 'expected waiting price list, got %', v_status; end if;
 
   -- Same person cannot confirm own list
   begin

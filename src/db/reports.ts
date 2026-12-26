@@ -1,3 +1,4 @@
+import Dexie from 'dexie'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
@@ -934,9 +935,8 @@ export function useReportsOverviewData(
       db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
       db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
       db.bill_items
-        .where('clinic_id')
-        .equals(clinicId)
-        .filter((it) => it.cancelled_at === null && it.unit_price === null)
+        .where('[clinic_id+missing_price+created_at]')
+        .between([clinicId, 1, Dexie.minKey], [clinicId, 1, Dexie.maxKey])
         .toArray(),
       db.products
         .where('clinic_id')
@@ -1261,9 +1261,8 @@ export function useMissingPricesData(hospitalCode: string, clinicId: string) {
     if (!code || !clinicId) return []
     const db = getHospitalDb(code)
     const items = await db.bill_items
-      .where('clinic_id')
-      .equals(clinicId)
-      .filter((it) => it.cancelled_at === null && it.unit_price === null)
+      .where('[clinic_id+missing_price+created_at]')
+      .between([clinicId, 1, Dexie.minKey], [clinicId, 1, Dexie.maxKey])
       .toArray()
     if (items.length === 0) return []
     const visitIds = Array.from(new Set(items.map((it) => it.visit_id)))

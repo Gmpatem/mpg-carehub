@@ -18,6 +18,7 @@ import { useHospitalServices } from '@/db/catalog'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
+import { useWaitingPrices } from '@/db/officeDecisions'
 import type { ServiceRecord } from '@/db/types'
 import { saveServiceOp } from '@/features/settings/catalogHelpers'
 import { formatInteger } from '@/lib/format'
@@ -51,6 +52,7 @@ interface ServiceEntryRow {
   isPending: boolean
   isRejected: boolean
   hasNullSavedPrice: boolean
+  isWaitingSecondYes: boolean
 }
 
 const MAX_PRICE = 99_999_999
@@ -77,6 +79,7 @@ export default function ServicesSection() {
   const clinic = useHospitalRecord(normalizedCode)
   const snapshot = useHospitalServices(normalizedCode)
   const syncSnap = useSyncSnapshot(normalizedCode)
+  const waitingPrices = useWaitingPrices(normalizedCode, clinic?.id ?? '')
 
   const [fallbackStaffId, setFallbackStaffId] = useState('')
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
@@ -192,6 +195,7 @@ export default function ServicesSection() {
   const latestRef = useRef({
     drafts,
     servicesById,
+    waitingPrices,
     clinic,
     staffId,
     normalizedCode,
@@ -203,6 +207,7 @@ export default function ServicesSection() {
     latestRef.current = {
       drafts: latestRef.current.drafts,
       servicesById,
+      waitingPrices,
       clinic,
       staffId,
       normalizedCode,
@@ -247,8 +252,9 @@ export default function ServicesSection() {
         id: rowId,
         name: curSaved?.name ?? '',
         category: toCategory(curSaved?.category ?? 'other'),
-        priceRaw:
-          curSaved && curSaved.price !== null ? String(curSaved.price) : '',
+        priceRaw: String(
+          latestRef.current.waitingPrices.get(rowId) ?? curSaved?.price ?? '',
+        ),
         isNew: !curSaved,
       }
       const nextRow: ServiceRowDraft = {
@@ -336,6 +342,15 @@ export default function ServicesSection() {
           })
           return 'error'
         }
+      }
+
+      // The price that already waits for a second yes is not asked for again.
+      if (
+        saved &&
+        parsedPrice !== null &&
+        parsedPrice === latestRef.current.waitingPrices.get(rowId)
+      ) {
+        parsedPrice = saved.price
       }
 
       if (
@@ -561,6 +576,12 @@ export default function ServicesSection() {
           statusLabel: t('common:shell.needsAttentionTitle'),
         }
       }
+      if (row.isWaitingSecondYes) {
+        return {
+          status: 'pending',
+          statusLabel: t('settings:priceLists.waitingSecondYes'),
+        }
+      }
       if (row.hasNullSavedPrice) {
         return {
           status: 'warn',
@@ -631,11 +652,12 @@ export default function ServicesSection() {
       .map((s): ServiceEntryRow => {
         const d = drafts[s.id]
         const pending = pendingIds.has(s.id)
+        const waitingPrice = waitingPrices.get(s.id)
         return {
           id: s.id,
           name: d?.name ?? s.name,
           category: d?.category ?? toCategory(s.category),
-          priceRaw: d?.priceRaw ?? (s.price !== null ? String(s.price) : ''),
+          priceRaw: d?.priceRaw ?? String(waitingPrice ?? s.price ?? ''),
           nameError: d?.nameError,
           priceError: d?.priceError,
           active: s.active,
@@ -645,6 +667,7 @@ export default function ServicesSection() {
           isPending: pending,
           isRejected: rejectedIds.has(s.id),
           hasNullSavedPrice: s.price === null,
+          isWaitingSecondYes: waitingPrice !== undefined,
         }
       })
 
@@ -666,6 +689,7 @@ export default function ServicesSection() {
           isPending: true,
           isRejected: rejectedIds.has(dId),
           hasNullSavedPrice: false,
+          isWaitingSecondYes: false,
         })
       }
 
@@ -684,6 +708,7 @@ export default function ServicesSection() {
         isPending: false,
         isRejected: false,
         hasNullSavedPrice: false,
+        isWaitingSecondYes: false,
       })
     }
 
@@ -697,6 +722,7 @@ export default function ServicesSection() {
     pendingIds,
     rejectedIds,
     blankRowId,
+    waitingPrices,
   ])
 
   if (!clinic || !snapshot) {

@@ -62,6 +62,18 @@ type StaffDialogState =
       subView: 'form' | 'reset_confirm' | 'deactivate_confirm' | 'last_admin'
     }
 
+type SimpleRole = 'cashier' | 'pharmacist' | 'storekeeper' | 'viewer'
+
+const SIMPLE_ROLES: readonly string[] = [
+  'cashier',
+  'pharmacist',
+  'storekeeper',
+  'viewer',
+] satisfies SimpleRole[]
+
+/** The Director decides at once. Others ask first, or say that the Director is away. */
+type ChangeMode = 'direct' | 'ask' | 'away'
+
 export interface StaffSectionProps {
   onlineOverride?: boolean
   callStaffAdmin?: StaffAdminCaller
@@ -156,15 +168,12 @@ export default function StaffSection({
     }
   }, [online, openAddDialog, setHeaderAction, t])
 
-  const SIMPLE_ROLE_CODES: readonly RoleCode[] = [
-    'cashier',
-    'pharmacist',
-    'storekeeper',
-    'viewer',
-  ]
   const roleOptions: MultiChoiceOption<RoleCode>[] = useMemo(
     () =>
-      (isDirectorActor ? ROLES : SIMPLE_ROLE_CODES).map((role) => ({
+      (isDirectorActor
+        ? ROLES
+        : ROLES.filter((r) => SIMPLE_ROLES.includes(r))
+      ).map((role) => ({
         value: role,
         label: t(`settings:staff.roleNames.${role}`),
       })),
@@ -212,7 +221,7 @@ export default function StaffSection({
     }
   }
 
-  const handleCreateSubmit = (mode: 'direct' | 'ask' | 'away' = 'direct') => {
+  const handleCreateSubmit = (mode: ChangeMode = 'direct') => {
     const trimmedName = addFullName.trim()
     const cleanUsername = addUsername.trim().toLowerCase()
 
@@ -255,13 +264,7 @@ export default function StaffSection({
           clinicId,
           fullName: trimmedName,
           username: cleanUsername,
-          roles: addRoles.filter(
-            (r): r is 'cashier' | 'pharmacist' | 'storekeeper' | 'viewer' =>
-              r === 'cashier' ||
-              r === 'pharmacist' ||
-              r === 'storekeeper' ||
-              r === 'viewer',
-          ),
+          roles: addRoles.filter(isSimpleRole),
           staffId: actorStaffId,
         })
         setDialog({ kind: 'closed' })
@@ -309,7 +312,64 @@ export default function StaffSection({
     })
   }
 
-  const handleSaveEdit = () => {
+  /** Errors that are the same for every change of an existing person. */
+  const showEditError = (
+    res: Exclude<Awaited<ReturnType<typeof runStaffAdminAction>>, { ok: true }>,
+    staffIdOfRow: string,
+  ) => {
+    if (res.kind === 'last_admin') {
+      setDialog({
+        kind: 'edit',
+        staffId: staffIdOfRow,
+        subView: 'last_admin',
+      })
+      return
+    }
+    setEditErrors({ server: staffErrorText(res.kind) })
+  }
+
+  const staffErrorText = (kind: string) =>
+    kind === 'simple_roles_only'
+      ? t('settings:staffRequests.simpleRolesOnly')
+      : kind === 'director_only_reactivate'
+        ? t('settings:staffRequests.directorOnlyReactivate')
+        : kind === 'staff_already_active'
+          ? t('settings:staffRequests.alreadyActive')
+          : t('settings:staff.requestFailed')
+
+  const askDirector = async (
+    person: StaffRecord,
+    action: 'set_roles' | 'deactivate' | 'activate',
+    roles: readonly string[],
+  ): Promise<boolean> => {
+    // Only the four simple roles can be asked for this way, before and after the change.
+    if (![...person.roles, ...roles].every(isSimpleRole)) {
+      setEditErrors({ server: t('settings:staffRequests.simpleRolesOnly') })
+      return false
+    }
+    await askStaffRequestOp({
+      hospitalCode: normalizedCode,
+      clinicId: person.clinic_id,
+      action,
+      targetStaffId: person.id,
+      fullName: person.full_name,
+      username: person.username,
+      roles: roles.filter(isSimpleRole),
+      staffId: actorStaffId,
+    })
+    appFeedback.showToast({
+      tone: 'ok',
+      message: t('settings:staffRequests.sentToDirector'),
+    })
+    return true
+  }
+
+  const editRolesChanged =
+    editTarget !== null &&
+    (editRoles.length !== editTarget.roles.length ||
+      editRoles.some((r) => !editTarget.roles.includes(r)))
+
+  const handleSaveEdit = (mode: ChangeMode = 'direct') => {
     if (!editTarget || dialog.kind !== 'edit') return
     const trimmedName = editFullName.trim()
     if (!trimmedName) {
@@ -339,9 +399,7 @@ export default function StaffSection({
     }
 
     const nameChanged = trimmedName !== editTarget.full_name
-    const rolesChanged =
-      editRoles.length !== editTarget.roles.length ||
-      editRoles.some((r) => !editTarget.roles.includes(r))
+    const rolesChanged = editRolesChanged
 
     if (!nameChanged && !rolesChanged) {
       setDialog({ kind: 'closed' })
@@ -366,6 +424,12 @@ export default function StaffSection({
           return
         }
       }
+      if (rolesChanged && mode === 'ask') {
+        if (await askDirector(editTarget, 'set_roles', editRoles)) {
+          setDialog({ kind: 'closed' })
+        }
+        return
+      }
       if (rolesChanged) {
         const resRoles = await runStaffAdminAction(
           normalizedCode,
@@ -374,24 +438,12 @@ export default function StaffSection({
             action: 'set_roles',
             staff_id: editTarget.id,
             roles: [...editRoles],
-            ...(!isDirectorActor ? { approve_away: true } : {}),
+            ...(mode === 'away' ? { approve_away: true } : {}),
           },
           callStaffAdmin,
         )
         if (!resRoles.ok) {
-          if (resRoles.kind === 'last_admin') {
-            setDialog({
-              kind: 'edit',
-              staffId: editTarget.id,
-              subView: 'last_admin',
-            })
-          } else if (resRoles.kind === 'simple_roles_only') {
-            setEditErrors({
-              server: t('settings:staffRequests.simpleRolesOnly'),
-            })
-          } else {
-            setEditErrors({ server: t('settings:staff.requestFailed') })
-          }
+          showEditError(resRoles, editTarget.id)
           return
         }
       }
@@ -429,29 +481,27 @@ export default function StaffSection({
     })
   }
 
-  const handleConfirmDeactivate = () => {
+  const handleConfirmDeactivate = (mode: ChangeMode) => {
     if (!editTarget) return
     void runLocked(async () => {
+      if (mode === 'ask') {
+        if (await askDirector(editTarget, 'deactivate', editTarget.roles)) {
+          setDialog({ kind: 'closed' })
+        }
+        return
+      }
       const res = await runStaffAdminAction(
         normalizedCode,
         actorStaffId,
         {
           action: 'deactivate',
           staff_id: editTarget.id,
-          ...(!isDirectorActor ? { approve_away: true } : {}),
+          ...(mode === 'away' ? { approve_away: true } : {}),
         },
         callStaffAdmin,
       )
       if (!res.ok) {
-        if (res.kind === 'last_admin') {
-          setDialog({
-            kind: 'edit',
-            staffId: editTarget.id,
-            subView: 'last_admin',
-          })
-        } else {
-          setEditErrors({ server: t('settings:staff.requestFailed') })
-        }
+        showEditError(res, editTarget.id)
         return
       }
       appFeedback.showToast({ message: t('settings:staff.savedToast') })
@@ -459,9 +509,15 @@ export default function StaffSection({
     })
   }
 
-  const handleActivateAgain = () => {
+  const handleActivateAgain = (mode: ChangeMode) => {
     if (!editTarget) return
     void runLocked(async () => {
+      if (mode === 'ask') {
+        if (await askDirector(editTarget, 'activate', editTarget.roles)) {
+          setDialog({ kind: 'closed' })
+        }
+        return
+      }
       const otp = generateOneTimePassword()
       const res = await runStaffAdminAction(
         normalizedCode,
@@ -470,17 +526,12 @@ export default function StaffSection({
           action: 'activate',
           staff_id: editTarget.id,
           password: otp,
-          ...(!isDirectorActor ? { approve_away: true } : {}),
+          ...(mode === 'away' ? { approve_away: true } : {}),
         },
         callStaffAdmin,
       )
       if (!res.ok) {
-        setEditErrors({
-          server:
-            res.kind === 'director_only_reactivate'
-              ? t('settings:staffRequests.directorOnlyReactivate')
-              : t('settings:staff.requestFailed'),
-        })
+        showEditError(res, editTarget.id)
         return
       }
       setDialog({
@@ -598,15 +649,22 @@ export default function StaffSection({
             const res = await runStaffAdminAction(
               normalizedCode,
               actorStaffId,
-              {
-                action: 'create',
-                full_name: req.full_name,
-                username: req.username,
-                password: otp,
-                roles: [...req.roles],
-                must_change_password: true,
-                request_id: req.id,
-              },
+              req.action === 'activate' && req.target_staff_id
+                ? {
+                    action: 'activate',
+                    staff_id: req.target_staff_id,
+                    password: otp,
+                    request_id: req.id,
+                  }
+                : {
+                    action: 'create',
+                    full_name: req.full_name,
+                    username: req.username,
+                    password: otp,
+                    roles: [...req.roles],
+                    must_change_password: true,
+                    request_id: req.id,
+                  },
               callStaffAdmin,
             )
             if (res.ok) {
@@ -618,7 +676,7 @@ export default function StaffSection({
               // One-time password is shown ONLY in this dialog (never toast/bell)
               setDialog({
                 kind: 'otp',
-                mode: 'added',
+                mode: req.action === 'activate' ? 'reset' : 'added',
                 fullName: req.full_name,
                 username: req.username,
                 password: otp,
@@ -626,7 +684,7 @@ export default function StaffSection({
             } else {
               appFeedback.showToast({
                 tone: 'bad',
-                message: t('settings:staff.requestFailed'),
+                message: staffErrorText(res.kind),
               })
             }
           })
@@ -652,7 +710,8 @@ export default function StaffSection({
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault()
-              handleCreateSubmit()
+              // Enter never chooses between asking and approving.
+              if (isDirectorActor) handleCreateSubmit()
             }}
           >
             <Field
@@ -733,24 +792,12 @@ export default function StaffSection({
                   {t('settings:staff.addStaff')}
                 </Button>
               ) : (
-                <>
-                  <Button
-                    type="button"
-                    variant="other"
-                    disabled={submitting}
-                    onClick={() => handleCreateSubmit('away')}
-                  >
-                    {t('settings:staffRequests.approveAway')}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="main"
-                    loading={submitting}
-                    onClick={() => handleCreateSubmit('ask')}
-                  >
-                    {t('settings:staffRequests.askDirector')}
-                  </Button>
-                </>
+                <ChangeButtons
+                  isDirector={false}
+                  label={t('settings:staff.addStaff')}
+                  submitting={submitting}
+                  onChoose={handleCreateSubmit}
+                />
               )}
             </DialogFooter>
           </form>
@@ -881,16 +928,12 @@ export default function StaffSection({
                     {t('common:actions.cancel')}
                   </Button>
                   {isDirectorActor || !editTarget.undone_by_director ? (
-                    <Button
-                      type="button"
-                      variant="main"
-                      loading={submitting}
-                      onClick={handleActivateAgain}
-                    >
-                      {isDirectorActor
-                        ? t('settings:staff.activateAgain')
-                        : t('settings:staffRequests.approveAway')}
-                    </Button>
+                    <ChangeButtons
+                      isDirector={isDirectorActor}
+                      label={t('settings:staff.activateAgain')}
+                      submitting={submitting}
+                      onChoose={handleActivateAgain}
+                    />
                   ) : null}
                 </DialogFooter>
               </>
@@ -962,14 +1005,13 @@ export default function StaffSection({
                   >
                     {t('settings:staff.keepActive')}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="danger"
-                    loading={submitting}
-                    onClick={handleConfirmDeactivate}
-                  >
-                    {t('settings:staff.deactivate')}
-                  </Button>
+                  <ChangeButtons
+                    isDirector={isDirectorActor}
+                    label={t('settings:staff.deactivate')}
+                    danger
+                    submitting={submitting}
+                    onChoose={handleConfirmDeactivate}
+                  />
                 </DialogFooter>
               </>
             ) : (
@@ -981,7 +1023,8 @@ export default function StaffSection({
                   className="flex flex-col gap-4"
                   onSubmit={(e) => {
                     e.preventDefault()
-                    handleSaveEdit()
+                    // Enter never chooses between asking and approving.
+                    if (isDirectorActor || !editRolesChanged) handleSaveEdit()
                   }}
                 >
                   <Field
@@ -1094,9 +1137,18 @@ export default function StaffSection({
                     >
                       {t('common:actions.cancel')}
                     </Button>
-                    <Button type="submit" variant="main" loading={submitting}>
-                      {t('common:actions.save')}
-                    </Button>
+                    {isDirectorActor || !editRolesChanged ? (
+                      <Button type="submit" variant="main" loading={submitting}>
+                        {t('common:actions.save')}
+                      </Button>
+                    ) : (
+                      <ChangeButtons
+                        isDirector={false}
+                        label={t('common:actions.save')}
+                        submitting={submitting}
+                        onChoose={handleSaveEdit}
+                      />
+                    )}
                   </DialogFooter>
                 </form>
               </>
@@ -1105,5 +1157,58 @@ export default function StaffSection({
         </DialogContent>
       </Dialog>
     </div>
+  )
+}
+
+function isSimpleRole(role: string): role is SimpleRole {
+  return SIMPLE_ROLES.includes(role)
+}
+
+/** One button for the Director. The others choose: ask first, or approve while the Director is away. */
+function ChangeButtons({
+  isDirector,
+  label,
+  danger = false,
+  submitting,
+  onChoose,
+}: {
+  isDirector: boolean
+  label: string
+  danger?: boolean
+  submitting: boolean
+  onChoose: (mode: ChangeMode) => void
+}) {
+  const { t } = useTranslation(['settings'])
+  if (isDirector) {
+    return (
+      <Button
+        type="button"
+        variant={danger ? 'danger' : 'main'}
+        loading={submitting}
+        onClick={() => onChoose('direct')}
+      >
+        {label}
+      </Button>
+    )
+  }
+  return (
+    <>
+      <Button
+        type="button"
+        variant="other"
+        disabled={submitting}
+        onClick={() => onChoose('away')}
+      >
+        {t('settings:staffRequests.approveAway')}
+      </Button>
+      <Button
+        type="button"
+        variant="main"
+        loading={submitting}
+        onClick={() => onChoose('ask')}
+      >
+        {t('settings:staffRequests.askDirector')}
+      </Button>
+    </>
   )
 }

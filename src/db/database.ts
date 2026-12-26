@@ -305,6 +305,39 @@ export class CareHubDatabase extends Dexie {
       staff_requests: '&id, clinic_id, status, asked_at, seq',
     })
 
+    // v16 finds bill lines without a price through an index (null has no place in an index)
+    this.version(16)
+      .stores({
+        bill_items:
+          '&id, clinic_id, visit_id, takes_back_item_id, given_at, created_at, seq, [clinic_id+created_at], [clinic_id+missing_price+created_at]',
+      })
+      .upgrade((tx) =>
+        tx
+          .table<BillItemRecord, string>('bill_items')
+          .filter(needsPrice)
+          .modify({ missing_price: 1 }),
+      )
+    this.use({
+      stack: 'dbcore',
+      name: 'missing-price',
+      create: (core) => ({
+        ...core,
+        table: (name) => {
+          const table = core.table(name)
+          if (name !== 'bill_items') return table
+          return {
+            ...table,
+            mutate: (req) =>
+              table.mutate(
+                req.type === 'add' || req.type === 'put'
+                  ? { ...req, values: req.values.map(withMissingPrice) }
+                  : req,
+              ),
+          }
+        },
+      }),
+    })
+
     const notifiedTxs = new WeakSet<Transaction>()
     const schedulePatientsNotify = () => {
       const tx = Dexie.currentTransaction
@@ -341,7 +374,34 @@ export class CareHubDatabase extends Dexie {
     this.drafts.hook('creating', scheduleDraftsNotify)
     this.drafts.hook('updating', scheduleDraftsNotify)
     this.drafts.hook('deleting', scheduleDraftsNotify)
+
+    // The one place that asks for sending: every saved action writes a local op.
+    const notifiedOpTxs = new WeakSet<Transaction>()
+    this.local_ops.hook('creating', () => {
+      const tx = Dexie.currentTransaction
+      if (notifiedOpTxs.has(tx)) return
+      notifiedOpTxs.add(tx)
+      tx.on('complete', () => {
+        for (const listener of opSavedListeners.get(normalized) ?? []) {
+          listener()
+        }
+      })
+    })
   }
+}
+
+function needsPrice(item: BillItemRecord): boolean {
+  return item.unit_price === null && item.cancelled_at === null
+}
+
+function withMissingPrice(item: BillItemRecord): BillItemRecord {
+  if (needsPrice(item)) {
+    return item.missing_price === 1 ? item : { ...item, missing_price: 1 }
+  }
+  if (item.missing_price === undefined) return item
+  const priced = { ...item }
+  delete priced.missing_price
+  return priced
 }
 
 const dbInstances = new Map<string, CareHubDatabase>()
@@ -350,6 +410,7 @@ const remoteChangeListeners = new Map<string, Set<() => void>>()
 const deviceMetaListeners = new Map<string, Set<() => void>>()
 const patientsChangeListeners = new Map<string, Set<() => void>>()
 const draftsChangeListeners = new Map<string, Set<() => void>>()
+const opSavedListeners = new Map<string, Set<() => void>>()
 
 function notifyDraftsChanged(code: string, fromBroadcast = false) {
   const normalized = normalizeHospitalCode(code)
@@ -385,6 +446,20 @@ export function subscribeDraftsChanges(
     if (set && set.size === 0) {
       draftsChangeListeners.delete(normalized)
     }
+  }
+}
+
+/** Called after each saved action, whichever screen it came from. */
+export function subscribeOpSaved(
+  code: string,
+  listener: () => void,
+): () => void {
+  const normalized = normalizeHospitalCode(code)
+  const set = opSavedListeners.get(normalized) ?? new Set<() => void>()
+  opSavedListeners.set(normalized, set)
+  set.add(listener)
+  return () => {
+    set.delete(listener)
   }
 }
 

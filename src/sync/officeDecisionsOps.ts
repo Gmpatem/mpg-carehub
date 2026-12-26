@@ -7,9 +7,9 @@ import type {
   PriceListRecord,
   StaffRequestRecord,
 } from '@/db/types'
+import { staffStateAfterUndo } from '@/rules/staffRequests'
 import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 async function resolveContext(
   hospitalCode: string,
@@ -106,7 +106,6 @@ async function enqueueOfficeOp(params: {
       },
     )
     notifyHospitalDbChanged(code)
-    getHospitalSyncEngine(code).requestSaveSync()
     return createdOp
   } finally {
     endLocalSave()
@@ -185,6 +184,7 @@ async function applyPriceItemsLocally(
     } else if (item.target_type === 'product_unit' && item.target_id) {
       await db.product_units.update(item.target_id, {
         selling_price: item.new_price ?? null,
+        ...(item.new_size ? { size: item.new_size } : {}),
       })
     } else if (item.target_type === 'cash_receiver' && item.new_value) {
       const val = item.new_value as {
@@ -352,6 +352,9 @@ export async function askStaffRequestOp(params: {
       roles: params.roles,
     },
     onApply: async (db, nowIso, maker) => {
+      const target = params.targetStaffId
+        ? await db.staff.get(params.targetStaffId)
+        : undefined
       const rec: StaffRequestRecord = {
         id,
         clinic_id: params.clinicId,
@@ -360,6 +363,8 @@ export async function askStaffRequestOp(params: {
         full_name: params.fullName.trim(),
         username: params.username.trim().toLowerCase(),
         roles: [...params.roles],
+        previous_roles: target?.roles ?? null,
+        previous_active: target?.active ?? null,
         status: 'waiting',
         asked_by: maker.staffId,
         asked_at: nowIso,
@@ -394,8 +399,16 @@ export async function approveStaffRequestOp(params: {
     maker: params.maker,
     payload: { id: params.requestId },
     onApply: async (db, nowIso, maker) => {
+      const row = await db.staff_requests.get(params.requestId)
+      const doneAtOnce =
+        row?.action === 'set_roles' || row?.action === 'deactivate'
+      if (row?.target_staff_id && row.action === 'set_roles') {
+        await db.staff.update(row.target_staff_id, { roles: row.roles })
+      } else if (row?.target_staff_id && row.action === 'deactivate') {
+        await db.staff.update(row.target_staff_id, { active: false })
+      }
       await db.staff_requests.update(params.requestId, {
-        status: 'approved',
+        status: doneAtOnce ? 'used' : 'approved',
         decided_by: maker.staffId,
         decided_at: nowIso,
       })
@@ -479,8 +492,16 @@ export async function undoStaffRequestOp(params: {
     payload: { id: params.requestId, reason: params.reason?.trim() || null },
     onApply: async (db, nowIso, maker) => {
       const row = await db.staff_requests.get(params.requestId)
-      if (row?.target_staff_id) {
-        await db.staff.update(row.target_staff_id, { active: false })
+      const target = row?.target_staff_id
+        ? await db.staff.get(row.target_staff_id)
+        : undefined
+      if (row && target) {
+        const all = await db.staff_requests
+          .where('clinic_id')
+          .equals(row.clinic_id)
+          .toArray()
+        const restored = staffStateAfterUndo(row, target, all)
+        if (restored) await db.staff.update(target.id, { ...restored })
       }
       await db.staff_requests.update(params.requestId, {
         status: 'undone',

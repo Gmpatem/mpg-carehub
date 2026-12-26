@@ -39,7 +39,6 @@ import { useSubmitLock } from '@/lib/useSubmitLock'
 import { readCachedHospitalBrand, writeCachedHospitalBrand } from '@/sync/brand'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import type { ClinicSavePayload } from '@/sync/ops/clinic.save'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 interface HospitalFormValues {
   name: string
@@ -555,7 +554,6 @@ export default function HospitalSection() {
 
       setDirtyValues({})
       setRemoteUpdatedLabels([])
-      getHospitalSyncEngine(normalizedCode).requestSaveSync()
       appFeedback.showToast({
         message: t('settings:hospital.savedToast'),
       })

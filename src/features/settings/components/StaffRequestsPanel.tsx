@@ -7,6 +7,7 @@ import { BodyText, HelpText } from '@/components/shared/Text'
 import { useStaffRequestsPanelData } from '@/db/officeDecisions'
 import type { StaffRequestRecord } from '@/db/types'
 import { formatDateTime } from '@/lib/format'
+import { staffRequestText, staffRolesText } from '@/lib/staffRequestText'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   approveStaffRequestOp,
@@ -53,7 +54,7 @@ export function StaffRequestsPanel({
             {data.waiting.map((req) => (
               <YesCard
                 key={req.id}
-                title={`${req.full_name} (${req.roles.map((r) => t(`auth:roles.${r}`, { defaultValue: r })).join(', ')})`}
+                title={staffRequestText(t, req, 'askTitle')}
                 meta={t('settings:staffRequests.askedBy', {
                   name: data.staffById.get(req.asked_by) ?? '—',
                   when: formatDateTime(req.asked_at, lang, timeZone),
@@ -71,9 +72,13 @@ export function StaffRequestsPanel({
                     })
                     appFeedback.showToast({
                       tone: 'ok',
-                      message: t('settings:staffRequests.approvedToast', {
-                        name: req.full_name,
-                      }),
+                      message:
+                        req.action === 'set_roles' ||
+                        req.action === 'deactivate'
+                          ? t('settings:staffRequests.approvedDoneToast')
+                          : t('settings:staffRequests.approvedToast', {
+                              name: req.full_name,
+                            }),
                     })
                   })
                 }}
@@ -103,7 +108,7 @@ export function StaffRequestsPanel({
             {data.away.map((req) => (
               <YesCard
                 key={req.id}
-                title={`${req.full_name} (${req.roles.map((r) => t(`auth:roles.${r}`, { defaultValue: r })).join(', ')})`}
+                title={staffRequestText(t, req, 'awayTitle')}
                 meta={t('settings:staffRequests.addedAwayBy', {
                   name: data.staffById.get(req.asked_by) ?? '—',
                   when: formatDateTime(req.asked_at, lang, timeZone),
@@ -135,7 +140,10 @@ export function StaffRequestsPanel({
                     })
                     appFeedback.showToast({
                       tone: 'info',
-                      message: t('settings:staffRequests.undoneToast'),
+                      message: t(
+                        `settings:staffRequests.undoneToastFor.${req.action}`,
+                        { name: req.full_name },
+                      ),
                     })
                   })
                 }}
@@ -155,11 +163,7 @@ export function StaffRequestsPanel({
               >
                 <div className="flex flex-col gap-0.5">
                   <BodyText weight="semibold">{req.full_name}</BodyText>
-                  <HelpText>
-                    {req.roles
-                      .map((r) => t(`auth:roles.${r}`, { defaultValue: r }))
-                      .join(', ')}
-                  </HelpText>
+                  <HelpText>{staffRolesText(t, req)}</HelpText>
                 </div>
                 <Button
                   type="button"

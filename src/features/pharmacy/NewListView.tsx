@@ -66,7 +66,7 @@ import {
 } from '@/rules/stock'
 import { addBillItemsOp, openVisitOp } from '@/sync/cashierOps'
 import { enqueueAndApplyOp } from '@/sync/localApply'
-import { getHospitalSyncEngine, useSyncSnapshot } from '@/sync/receiver'
+import { useSyncSnapshot } from '@/sync/receiver'
 
 interface NewListOutletContext {
   activeStaffId?: string
@@ -828,7 +828,6 @@ export function NewListView() {
         is_unknown_patient: false,
       },
     })
-    getHospitalSyncEngine(normalizedCode).requestSaveSync()
     const created: PatientRecord = {
       id: newId,
       clinic_id: clinicId,
@@ -1295,7 +1294,6 @@ export function NewListView() {
               active: true,
             },
           })
-          getHospitalSyncEngine(normalizedCode).requestSaveSync()
           setUnknownBarcode(null)
           setUnknownSearch('')
           const found = await findProductOptionForPharmacyByBarcode(

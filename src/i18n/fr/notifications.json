@@ -21,7 +21,9 @@
     "payment_for_drugs_one": "Payé : {{count}} patient avec médicaments à donner",
     "payment_for_drugs_other": "Payé : {{count}} patients avec médicaments à donner",
     "price_missing_one": "{{count}} article sans prix",
-    "price_missing_other": "{{count}} articles sans prix"
+    "price_missing_other": "{{count}} articles sans prix",
+    "price_first_one": "{{count}} premier prix saisi",
+    "price_first_other": "{{count}} premiers prix saisis"
   },
   "kinds": {
     "stock_sent_one": "{{count}} produit du magasin",
@@ -48,13 +50,29 @@
     "price_list_decided_confirmed": "Les nouveaux prix sont appliqués",
     "price_list_decided_refused": "Les nouveaux prix ont été refusés",
     "price_list_decided_unconfirmed": "Les nouveaux prix sont appliqués (Non confirmé)",
-    "staff_request_waiting": "Ajouter {{name}}",
-    "staff_approved_away": "{{name}} a été ajouté(e) en votre absence",
-    "staff_request_answered_yes": "{{name}} peut commencer",
     "staff_request_answered_no": "Demande pour {{name}} refusée",
     "password_reset_self": "Votre mot de passe a été changé par {{name}}",
     "password_reset_director": "Le mot de passe de {{target}} a été changé par {{name}}",
-    "own_op_refused": "Une modification n'a pas été enregistrée"
+    "own_op_refused": "Une modification n'a pas été enregistrée",
+    "staff_ask": {
+      "add": "Ajouter {{name}}",
+      "set_roles": "Changer le rôle de {{name}}",
+      "deactivate": "Désactiver {{name}}",
+      "activate": "Réactiver {{name}}"
+    },
+    "staff_away": {
+      "add": "Ajout de {{name}} en votre absence",
+      "set_roles": "Rôle de {{name}} changé en votre absence",
+      "deactivate": "Compte de {{name}} désactivé en votre absence",
+      "activate": "Compte de {{name}} réactivé en votre absence"
+    },
+    "staff_yes": {
+      "add": "{{name}} peut commencer",
+      "activate": "{{name}} peut recommencer",
+      "set_roles": "{{name}} a maintenant son nouveau rôle",
+      "deactivate": "Le compte de {{name}} est désactivé"
+    },
+    "price_first": "Premier prix : {{name}}, {{amount}}"
   },
   "issues": {
     "overpaid": "Facture trop payée",
@@ -73,6 +91,16 @@
     "stillWaiting": "En attente des espèces",
     "dayIncomplete": "Pas encore complet : {{device}} connecté à {{time}}",
     "askedBy": "Demandé par {{name}}, {{time}}",
-    "addedBy": "Ajouté par {{name}}, {{time}}"
+    "by": "{{name}}, {{time}}",
+    "rolesChange": "{{before}} → {{after}}"
+  },
+  "roles": {
+    "cashier": "Caisse",
+    "pharmacist": "Pharmacie",
+    "storekeeper": "Magasin",
+    "accountant": "Comptable",
+    "treasurer": "Trésorier",
+    "viewer": "Lecteur",
+    "admin": "Directeur"
   }
 }

@@ -4,7 +4,6 @@ import type { ComputerConfig, LocalOpRecord } from '@/db/types'
 import { callStaffRpc } from '@/sync/client'
 import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 export interface ActivityLogSummary {
   patient_name?: string
@@ -185,7 +184,6 @@ export async function resolveIssueOp(input: {
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }

@@ -2,7 +2,11 @@ import { useEffect } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
-import type { ClinicRecord } from '@/db/types'
+import type {
+  ClinicRecord,
+  StaffRequestRecord,
+  SyncStateMeta,
+} from '@/db/types'
 import {
   datePartsInTimeZone,
   formatDate,
@@ -11,6 +15,7 @@ import {
 } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import {
+  FIRST_PRICE_NOTE,
   groupAndLimitNotifications,
   isNotificationVisibleToPerson,
   type NotificationKind,
@@ -20,6 +25,8 @@ import { canReceiveCashForClinic } from '@/rules/permissions'
 
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000
 const TWO_HOURS_MS = 2 * 60 * 60 * 1000
+/** The bell shows this many lines, so it never reads more bill lines or payments. */
+const MAX_LINES = 50
 
 export interface NotificationItemView extends RawNotificationEvent {
   unread: boolean
@@ -29,6 +36,8 @@ export interface NotificationItemView extends RawNotificationEvent {
 export interface NotificationsResult {
   items: NotificationItemView[]
   unreadCount: number
+  /** The last sync whose changes these lines already contain. */
+  countedSyncAt: string | null
   loading: boolean
 }
 
@@ -111,7 +120,11 @@ export function useNotifications(
 
   const live = useLiveQuery(async () => {
     if (!valid || !clinic) {
-      return { items: [] as NotificationItemView[], unreadCount: 0 }
+      return {
+        items: [] as NotificationItemView[],
+        unreadCount: 0,
+        countedSyncAt: null,
+      }
     }
     const db = getHospitalDb(code)
     const nowMs = Date.now()
@@ -122,6 +135,8 @@ export function useNotifications(
     const baselineRow = await db.device_settings.get(
       `notifications_baseline:${staffId}`,
     )
+    const syncMeta = (await db.device_settings.get('sync'))?.value as
+      SyncStateMeta | undefined
     const baselineIso =
       typeof baselineRow?.value === 'string'
         ? baselineRow.value
@@ -185,14 +200,19 @@ export function useNotifications(
       )
         ? Promise.resolve([])
         : db.bill_items
-            .where('[clinic_id+created_at]')
-            .between([clinicId, sinceIso], [clinicId, maxIso], true, true)
+            .where('[clinic_id+missing_price+created_at]')
+            .between([clinicId, 1, sinceIso], [clinicId, 1, maxIso], true, true)
+            .reverse()
+            .limit(MAX_LINES)
             .toArray(),
       isStorePhone || !roles.includes('pharmacist')
         ? Promise.resolve([])
         : db.payments
             .where('[clinic_id+taken_at]')
             .between([clinicId, sinceIso], [clinicId, maxIso], true, true)
+            .reverse()
+            .filter((p) => p.amount > 0)
+            .limit(MAX_LINES)
             .toArray(),
       isStorePhone
         ? Promise.resolve([])
@@ -432,7 +452,6 @@ export function useNotifications(
     // 6. Payments for bills that have drugs (grouped within 10 minutes!)
     if (!isStorePhone && roles.includes('pharmacist')) {
       for (const p of payments) {
-        if (p.amount <= 0) continue
         events.push({
           id: `pay:${p.id}`,
           kind: 'payment_for_drugs',
@@ -454,7 +473,6 @@ export function useNotifications(
         roles.includes('treasurer'))
     ) {
       for (const bi of billItems) {
-        if (bi.cancelled_at || bi.unit_price !== null) continue
         events.push({
           id: `noprice:${bi.id}`,
           kind: 'price_missing',
@@ -527,6 +545,31 @@ export function useNotifications(
           })
         }
       } else if (
+        pl.note === FIRST_PRICE_NOTE &&
+        pl.decided_by === pl.entered_by
+      ) {
+        pl.items.forEach((item, index) => {
+          events.push({
+            id: `pl_first:${pl.id}:${index}`,
+            kind: 'price_first',
+            at: pl.entered_at,
+            actorId: pl.entered_by,
+            title: t('kinds.price_first', {
+              name: item.name ?? '—',
+              amount: formatMoney(item.new_price ?? 0, currency, lang, true),
+            }),
+            detail: t('details.by', {
+              name: getName(pl.entered_by),
+              time: formatTime(pl.entered_at, lang, timeZone),
+            }),
+            route:
+              item.target_type === 'service'
+                ? 'settings/services'
+                : 'settings/prices',
+            done: false,
+          })
+        })
+      } else if (
         pl.status === 'confirmed' ||
         pl.status === 'refused' ||
         pl.status === 'unconfirmed'
@@ -556,6 +599,15 @@ export function useNotifications(
     }
 
     // 11. Staff requests (#13)
+    const roleNames = (list: readonly string[]) =>
+      list.map((r) => t(`roles.${r}`)).join(', ')
+    const rolesOf = (sr: StaffRequestRecord) =>
+      sr.action === 'set_roles' && sr.previous_roles
+        ? t('details.rolesChange', {
+            before: roleNames(sr.previous_roles),
+            after: roleNames(sr.roles),
+          })
+        : roleNames(sr.roles)
     for (const sr of staffRequests) {
       if (sr.status === 'waiting') {
         events.push({
@@ -563,11 +615,11 @@ export function useNotifications(
           kind: 'staff_request_waiting',
           at: sr.asked_at,
           actorId: sr.asked_by,
-          title: t('kinds.staff_request_waiting', { name: sr.full_name }),
-          detail: t('details.askedBy', {
+          title: t(`kinds.staff_ask.${sr.action}`, { name: sr.full_name }),
+          detail: `${rolesOf(sr)} · ${t('details.askedBy', {
             name: getName(sr.asked_by),
             time: formatTime(sr.asked_at, lang, timeZone),
-          }),
+          })}`,
           route: 'settings/staff',
           done: false,
         })
@@ -577,11 +629,11 @@ export function useNotifications(
           kind: 'staff_approved_away',
           at: sr.asked_at,
           actorId: sr.asked_by,
-          title: t('kinds.staff_approved_away', { name: sr.full_name }),
-          detail: t('details.addedBy', {
+          title: t(`kinds.staff_away.${sr.action}`, { name: sr.full_name }),
+          detail: `${rolesOf(sr)} · ${t('details.by', {
             name: getName(sr.asked_by),
             time: formatTime(sr.asked_at, lang, timeZone),
-          }),
+          })}`,
           route: 'settings/staff',
           done: false,
         })
@@ -619,9 +671,14 @@ export function useNotifications(
         }
       } else if (
         sr.status === 'approved' ||
+        // A role change or switch-off counts as soon as the Director says yes.
+        (sr.status === 'used' &&
+          sr.decided_by &&
+          (sr.action === 'set_roles' || sr.action === 'deactivate')) ||
         sr.status === 'refused' ||
         sr.status === 'undone'
       ) {
+        const yes = sr.status === 'approved' || sr.status === 'used'
         events.push({
           id: `sr_ans:${sr.id}:${sr.status}`,
           kind: 'staff_request_answered',
@@ -629,15 +686,17 @@ export function useNotifications(
           actorId: sr.decided_by,
           targetStaffId: sr.asked_by,
           title: t(
-            sr.status === 'approved'
-              ? 'kinds.staff_request_answered_yes'
+            yes
+              ? `kinds.staff_yes.${sr.action}`
               : 'kinds.staff_request_answered_no',
             { name: sr.full_name },
           ),
           detail: sr.decision_reason ?? getName(sr.decided_by),
           route: `settings/staff?request=${sr.id}`,
           done: sr.status !== 'approved',
-          tone: sr.status === 'approved' ? 'ok' : 'warn',
+          actionLabelKey:
+            sr.status === 'approved' ? 'actions.makePassword' : 'actions.open',
+          tone: yes ? 'ok' : 'warn',
         })
       }
     }
@@ -687,7 +746,7 @@ export function useNotifications(
     const grouped = groupAndLimitNotifications(
       visible,
       (kind: NotificationKind, count: number) => t(`groups.${kind}`, { count }),
-      50,
+      MAX_LINES,
     )
 
     const readSet = new Set(readRows.map((r) => r.notification_id))
@@ -707,6 +766,7 @@ export function useNotifications(
     return {
       items,
       unreadCount: items.filter((i) => i.unread).length,
+      countedSyncAt: syncMeta?.last_sync_at ?? null,
     }
   }, [
     code,
@@ -724,6 +784,7 @@ export function useNotifications(
   return {
     items: live?.items ?? [],
     unreadCount: live?.unreadCount ?? 0,
+    countedSyncAt: live?.countedSyncAt ?? null,
     loading: live === undefined,
   }
 }

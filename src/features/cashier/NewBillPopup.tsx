@@ -34,7 +34,6 @@ import { useSubmitLock } from '@/lib/useSubmitLock'
 import { ageFromBirthDate, birthDateFromAge } from '@/rules/patients'
 import { openVisitOp } from '@/sync/cashierOps'
 import { enqueueAndApplyOp } from '@/sync/localApply'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 interface DraftLine {
   id: string
@@ -209,7 +208,6 @@ export function NewBillPopup({
           is_unknown_patient: false,
         },
       })
-      getHospitalSyncEngine(hospitalCode).requestSaveSync()
       setSelectedPatient({
         id: newId,
         clinic_id: clinicId,

@@ -38,6 +38,7 @@
     "testDataLabel": "DONNÉES DE TEST",
     "lock": "Se déconnecter",
     "menuOnline": "En ligne",
+    "menuConnecting": "Connexion…",
     "menuOnlineLastSync": "Dernière synchro {{time}}",
     "menuOffline": "Hors ligne. Le travail est gardé ici",
     "offlineSince": "Pas d'internet depuis {{time}}",

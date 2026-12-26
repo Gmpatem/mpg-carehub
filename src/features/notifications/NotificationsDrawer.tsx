@@ -42,6 +42,7 @@ function iconNameForKind(kind: NotificationKind): NotificationIconName {
     case 'cash_received_by_admin':
       return 'wallet'
     case 'price_missing':
+    case 'price_first':
     case 'price_list_waiting':
     case 'price_list_decided':
       return 'tag'

@@ -25,6 +25,8 @@ export interface LoginPageProps {
   initialUsername?: string
   hasKnownPeople?: boolean
   onBackToNames?: () => void
+  /** Text of the way back, when it does not lead to the names. */
+  backLabel?: string
   onAuthenticated: (result: {
     staff: StaffRecord
     clinic: ClinicRecord
@@ -44,6 +46,7 @@ export function LoginPage({
   initialUsername = '',
   hasKnownPeople = false,
   onBackToNames,
+  backLabel,
   onAuthenticated,
   onMustChangePassword,
 }: LoginPageProps) {
@@ -304,7 +307,7 @@ export function LoginPage({
 
       {hasKnownPeople && onBackToNames ? (
         <Button type="button" variant="other" onClick={onBackToNames}>
-          {t('auth:backToNames')}
+          {backLabel ?? t('auth:backToNames')}
         </Button>
       ) : null}
 

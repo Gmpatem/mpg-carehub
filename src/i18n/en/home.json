@@ -44,10 +44,8 @@
   "undo": "Undo",
   "pricesConfirmed": "New prices confirmed",
   "pricesRefused": "New prices refused",
-  "staffApproved": "Person approved",
   "staffRefused": "Request refused",
   "staffKept": "Person kept",
-  "staffUndone": "Approval undone",
   "noteFromProductEdit": "Price changed from Prices table",
   "noteFromServiceEdit": "Price changed from Services table",
   "noteCashReceiverChange": "Cash handover setting change"

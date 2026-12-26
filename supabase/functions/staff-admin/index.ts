@@ -549,16 +549,9 @@ Deno.serve(async (req) => {
       if (pwError) {
         return jsonResponse(400, { error: 'weak_password', message: pwError })
       }
-      const { error: pwErr } = await adminClient.auth.admin.updateUserById(
-        target.user_id,
-        { password: body.password },
-      )
-      if (pwErr) {
-        return jsonResponse(400, {
-          error: 'activate_failed',
-          message: pwErr.message,
-        })
-      }
+      // The database checks the request, the role and that this person is switched off,
+      // all in one step. The password is only touched after that: a refused request
+      // must never change the password of somebody who is working.
       const { data: updated, error: rpcErr } = await adminClient.rpc(
         'admin_activate_staff_with_request',
         {
@@ -572,16 +565,28 @@ Deno.serve(async (req) => {
         },
       )
       if (rpcErr) {
-        // Keep person deactivated cleanly if DB activation failed after auth password update
-        await adminClient.auth.admin.updateUserById(target.user_id, {
-          password: crypto.randomUUID() + crypto.randomUUID(),
-        })
-        const status = rpcErr.message.includes('director_only_reactivate') ? 403 : 400
-        return jsonResponse(status, {
-          error: rpcErr.message.includes('director_only_reactivate')
-            ? 'director_only_reactivate'
-            : 'activate_failed',
+        const code = [
+          'director_only_reactivate',
+          'staff_already_active',
+          'request_mismatch',
+          'request_wrong_owner',
+          'request_already_answered',
+          'request_not_found',
+        ].find((c) => rpcErr.message.includes(c))
+        return jsonResponse(code === 'director_only_reactivate' ? 403 : 400, {
+          error: code ?? 'activate_failed',
           message: rpcErr.message,
+        })
+      }
+      const { error: pwErr } = await adminClient.auth.admin.updateUserById(
+        target.user_id,
+        { password: body.password },
+      )
+      if (pwErr) {
+        // Switched on, but still with the old password. "New password" in Staff repairs it.
+        return jsonResponse(400, {
+          error: 'activate_password_failed',
+          message: pwErr.message,
         })
       }
       return jsonResponse(200, { staff: updated })

@@ -18,6 +18,7 @@ export type NotificationKind =
   | 'day_report_ready'
   | 'issue_to_check'
   | 'price_missing'
+  | 'price_first'
   | 'price_list_waiting'
   | 'price_list_decided'
   | 'staff_request_waiting'
@@ -225,6 +226,17 @@ export const NOTIFICATION_KINDS: Record<
     groupTitleKey: 'groups.price_missing',
     actionLabelKey: 'actions.open',
   },
+  price_first: {
+    kind: 'price_first',
+    roles: ['admin', 'accountant', 'treasurer'],
+    storePhoneVisible: false,
+    tone: 'info',
+    groupWithin10m: true,
+    includeOwn: false,
+    titleKey: 'kinds.price_first',
+    groupTitleKey: 'groups.price_first',
+    actionLabelKey: 'actions.open',
+  },
   price_list_waiting: {
     kind: 'price_list_waiting',
     roles: ['admin', 'accountant', 'treasurer'],
@@ -344,6 +356,9 @@ export function groupAndLimitNotifications(
 
   return out.slice(0, maxItems)
 }
+
+/** Note on a price list that only tells the others about a first price. */
+export const FIRST_PRICE_NOTE = 'First price'
 
 export function isNotificationVisibleToPerson(
   ev: RawNotificationEvent,

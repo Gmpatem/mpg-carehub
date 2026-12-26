@@ -38,6 +38,7 @@
     "testDataLabel": "TEST DATA",
     "lock": "Sign out",
     "menuOnline": "Online",
+    "menuConnecting": "Connecting…",
     "menuOnlineLastSync": "Last sync {{time}}",
     "menuOffline": "Offline. Work is saved here",
     "offlineSince": "No internet since {{time}}",

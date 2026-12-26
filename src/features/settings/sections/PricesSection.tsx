@@ -22,7 +22,7 @@ import { useHospitalCatalog } from '@/db/catalog'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
-import { usePriceListsPanelData } from '@/db/officeDecisions'
+import { useWaitingPrices } from '@/db/officeDecisions'
 import type { ProductRecord, ProductUnitRecord } from '@/db/types'
 import {
   findPrimaryUnits,
@@ -83,31 +83,12 @@ export default function PricesSection() {
   const { setHeaderAction } = useSettingsSectionContext()
   const clinic = useHospitalRecord(normalizedCode)
   const catalog = useHospitalCatalog(normalizedCode)
-  const priceListsData = usePriceListsPanelData(
-    normalizedCode,
-    clinic?.id ?? '',
-    outletCtx?.activeStaffId ?? '',
-  )
   const syncSnap = useSyncSnapshot(normalizedCode)
 
-  // Map product_unit id -> newest waiting new_price so rows show the queued change
-  const waitingPriceByUnitId = useMemo(() => {
-    const map = new Map<string, number>()
-    for (const pl of priceListsData?.lists ?? []) {
-      if (pl.status !== 'waiting' || pl.kind !== 'prices') continue
-      for (const item of pl.items) {
-        if (
-          item.target_type === 'product_unit' &&
-          item.target_id &&
-          item.new_price != null &&
-          !map.has(item.target_id)
-        ) {
-          map.set(item.target_id, item.new_price)
-        }
-      }
-    }
-    return map
-  }, [priceListsData?.lists])
+  const waitingPriceByUnitId = useWaitingPrices(
+    normalizedCode,
+    clinic?.id ?? '',
+  )
 
   const [fallbackStaffId, setFallbackStaffId] = useState('')
   const staffId = outletCtx?.activeStaffId || fallbackStaffId

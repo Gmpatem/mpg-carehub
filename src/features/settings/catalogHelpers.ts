@@ -7,7 +7,6 @@ import type {
 } from '@/db/types'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import type { ProductSavePayload } from '@/sync/ops/product.save'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 export async function resolveOpActorAndDevice(
   hospitalCode: string,
@@ -53,7 +52,6 @@ export async function saveProductOp(params: {
     clearDraftRow: params.clearDraftRow,
     payload: params.payload as unknown as Record<string, unknown>,
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
 
 export async function saveServiceOp(params: {
@@ -81,7 +79,6 @@ export async function saveServiceOp(params: {
     clearDraftRow: params.clearDraftRow,
     payload: params.payload,
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
 
 export async function saveBarcodeLinkOp(params: {
@@ -107,7 +104,6 @@ export async function saveBarcodeLinkOp(params: {
     maker,
     payload: params.payload,
   })
-  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
 }
 
 export function findPrimaryUnits(units: readonly ProductUnitRecord[]): {

@@ -21,7 +21,9 @@
     "payment_for_drugs_one": "Paid: {{count}} patient with drugs to give",
     "payment_for_drugs_other": "Paid: {{count}} patients with drugs to give",
     "price_missing_one": "{{count}} item needs a price",
-    "price_missing_other": "{{count}} items need a price"
+    "price_missing_other": "{{count}} items need a price",
+    "price_first_one": "{{count}} first price entered",
+    "price_first_other": "{{count}} first prices entered"
   },
   "kinds": {
     "stock_sent_one": "{{count}} product from the store",
@@ -48,13 +50,29 @@
     "price_list_decided_confirmed": "New prices count now",
     "price_list_decided_refused": "New prices were refused",
     "price_list_decided_unconfirmed": "New prices count (Not confirmed)",
-    "staff_request_waiting": "Add {{name}}",
-    "staff_approved_away": "{{name}} was added while you were away",
-    "staff_request_answered_yes": "{{name}} can start",
     "staff_request_answered_no": "Request for {{name}} refused",
     "password_reset_self": "Your password was changed by {{name}}",
     "password_reset_director": "Password of {{target}} was changed by {{name}}",
-    "own_op_refused": "A change was not saved"
+    "own_op_refused": "A change was not saved",
+    "staff_ask": {
+      "add": "Add {{name}}",
+      "set_roles": "Change the role of {{name}}",
+      "deactivate": "Switch off {{name}}",
+      "activate": "Switch on {{name}} again"
+    },
+    "staff_away": {
+      "add": "{{name}} was added while you were away",
+      "set_roles": "The role of {{name}} was changed while you were away",
+      "deactivate": "{{name}} was switched off while you were away",
+      "activate": "{{name}} was switched on again while you were away"
+    },
+    "staff_yes": {
+      "add": "{{name}} can start",
+      "activate": "{{name}} can start again",
+      "set_roles": "{{name}} has the new role now",
+      "deactivate": "{{name}} is switched off now"
+    },
+    "price_first": "First price: {{name}}, {{amount}}"
   },
   "issues": {
     "overpaid": "Bill paid too much",
@@ -73,6 +91,16 @@
     "stillWaiting": "Waiting for cash",
     "dayIncomplete": "Not complete yet: {{device}} last connected at {{time}}",
     "askedBy": "Asked by {{name}}, {{time}}",
-    "addedBy": "Added by {{name}}, {{time}}"
+    "by": "{{name}}, {{time}}",
+    "rolesChange": "{{before}} → {{after}}"
+  },
+  "roles": {
+    "cashier": "Cashier",
+    "pharmacist": "Pharmacist",
+    "storekeeper": "Storekeeper",
+    "accountant": "Accountant",
+    "treasurer": "Treasurer",
+    "viewer": "Viewer",
+    "admin": "Director"
   }
 }

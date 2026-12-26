@@ -207,12 +207,6 @@ function EntryRowInner<T extends { id: string }>({
                     event.currentTarget.select()
                   }
                 }}
-                onMouseUp={(event) => {
-                  // Prevent the mouseup after initial focus from collapsing selection
-                  if (pendingSelectColRef.current === col.key) {
-                    event.preventDefault()
-                  }
-                }}
                 onBlur={() =>
                   setFocusedColKey((cur) => (cur === col.key ? null : cur))
                 }

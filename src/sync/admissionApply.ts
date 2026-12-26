@@ -15,7 +15,6 @@ import {
 } from '@/rules/admission'
 import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
-import { getHospitalSyncEngine } from '@/sync/receiver'
 
 interface ActorInput {
   hospitalCode: string
@@ -234,7 +233,6 @@ export async function admitVisitOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -334,7 +332,6 @@ export async function changeBedOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -475,7 +472,6 @@ export async function dischargeVisitOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }
@@ -586,7 +582,6 @@ export async function undoDischargeOp(
   } finally {
     endLocalSave()
   }
-  getHospitalSyncEngine(code).requestSaveSync()
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
 }

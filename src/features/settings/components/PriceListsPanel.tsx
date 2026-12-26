@@ -24,6 +24,7 @@ import { usePriceListsPanelData } from '@/db/officeDecisions'
 import type { PriceListItem, PriceListRecord } from '@/db/types'
 import { formatDateTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
+import { FIRST_PRICE_NOTE } from '@/rules/notifications'
 import { formatCountdownMmSs } from '@/rules/pinLockout'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { attemptPinUnlock } from '@/sync/auth'
@@ -183,6 +184,8 @@ export function PriceListsPanel({
       return t('settings:priceLists.noteFromProductEdit')
     if (rawNote === 'Queued from service edit')
       return t('settings:priceLists.noteFromServiceEdit')
+    if (rawNote === FIRST_PRICE_NOTE)
+      return t('settings:priceLists.noteFirstPrice')
     if (rawNote === 'Cash handover setting change')
       return t('settings:priceLists.noteCashReceiverChange')
     return rawNote
@@ -315,6 +318,13 @@ export function PriceListsPanel({
                                       true,
                                     )
                                   : '—'
+                              }${
+                                item.old_size && item.new_size
+                                  ? `, ${t('settings:priceLists.sizeChange', {
+                                      before: item.old_size,
+                                      after: item.new_size,
+                                    })}`
+                                  : ''
                               }`
                             : ''}
                         </HelpText>

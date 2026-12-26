@@ -20,6 +20,7 @@ import { useI18nNamespaces } from '@/i18n'
 import { useAppHeader } from '@/lib/appHeaderContext'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
+import { staffRequestText } from '@/lib/staffRequestText'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   approveStaffRequestOp,
@@ -50,7 +51,7 @@ function shortDayLabel(dateKey: string, lang: 'en' | 'fr'): string {
 }
 
 export function OfficeHomeView(props: OfficeHomeViewProps) {
-  const ready = useI18nNamespaces(['home'])
+  const ready = useI18nNamespaces(['home', 'settings'])
   if (!ready) return <LoadingRows rows={5} />
   return <OfficeHomeContent {...props} />
 }
@@ -62,7 +63,7 @@ function OfficeHomeContent({
   roles,
   waitingYesNode,
 }: OfficeHomeViewProps) {
-  const { t, i18n } = useTranslation(['home', 'auth'])
+  const { t, i18n } = useTranslation(['home', 'auth', 'settings'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
   const { setHeader } = useAppHeader()
@@ -420,7 +421,7 @@ function OfficeHomeContent({
         yesCards.push(
           <YesCard
             key={`sr:${sr.id}`}
-            title={`${sr.full_name} (${sr.roles.map((r) => t(`auth:roles.${r}`, { defaultValue: r })).join(', ')})`}
+            title={staffRequestText(t, sr, isAway ? 'awayTitle' : 'askTitle')}
             meta={`${pendingDecisions.staffById.get(sr.asked_by) ?? '—'}, ${formatDateTime(sr.asked_at, lang, clinic.time_zone)}`}
             yesLabel={isAway ? t('home:keep') : t('home:yes')}
             noLabel={isAway ? t('home:undo') : t('home:no')}
@@ -447,7 +448,11 @@ function OfficeHomeContent({
                   tone: 'ok',
                   message: isAway
                     ? t('home:staffKept')
-                    : t('home:staffApproved'),
+                    : sr.action === 'set_roles' || sr.action === 'deactivate'
+                      ? t('settings:staffRequests.approvedDoneToast')
+                      : t('settings:staffRequests.approvedToast', {
+                          name: sr.full_name,
+                        }),
                 })
               })
             }}
@@ -471,7 +476,9 @@ function OfficeHomeContent({
                 appFeedback.showToast({
                   tone: 'info',
                   message: isAway
-                    ? t('home:staffUndone')
+                    ? t(`settings:staffRequests.undoneToastFor.${sr.action}`, {
+                        name: sr.full_name,
+                      })
                     : t('home:staffRefused'),
                 })
               })
