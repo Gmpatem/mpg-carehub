@@ -24,7 +24,7 @@ import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel, type SidePanelFact } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
-import { HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import {
@@ -65,7 +65,9 @@ import {
   dateTimeInputPartsInTimeZone,
   formatDate,
   formatDateTime,
+  formatTime,
   localHospitalDateTimeToIso,
+  todayIsoDateInTimeZone,
 } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { registerScannerClaim } from '@/lib/scanner'
@@ -76,6 +78,7 @@ import {
   type RoomChargeRule,
 } from '@/rules/admission'
 import { computePaymentRefundEligibility } from '@/rules/cashier'
+import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
 import { computeLeftToDispense } from '@/rules/stock'
 import { changeBedOp, undoDischargeOp } from '@/sync/admissionApply'
@@ -116,6 +119,7 @@ interface BillTableRow {
   unitPrice: number | null
   amount: number | null
   givenAt: string | null
+  createdAt: string | null
   cancelledAt: string | null
   cancelReason: string | null
   takesBackItemId: string | null
@@ -813,6 +817,7 @@ export function BillView() {
         unitPrice: it.unit_price,
         amount: it.amount,
         givenAt: it.given_at,
+        createdAt: it.created_at,
         cancelledAt: it.cancelled_at,
         cancelReason: it.cancel_reason,
         takesBackItemId: it.takes_back_item_id ?? null,
@@ -834,6 +839,7 @@ export function BillView() {
       unitPrice: it.unit_price,
       amount: it.unit_price === null ? null : it.unit_price * it.quantity,
       givenAt: it.given_at,
+      createdAt: null,
       cancelledAt: null,
       cancelReason: null,
       takesBackItemId: null,
@@ -850,26 +856,42 @@ export function BillView() {
           : savedRows
         : savedRows
     const roomRows: BillTableRow[] = (liveRoomCharges?.lines ?? []).map(
-      (line) => ({
-        id: `room-live-${line.bed_stay_id}`,
-        isDraft: false,
-        kind: 'room',
-        name: [line.room_name, line.bed_label].filter(Boolean).join(', '),
-        unitName: line.unit_name,
-        unitSize: 1,
-        quantity: line.quantity,
-        unitPrice: line.unit_price,
-        amount: line.amount,
-        givenAt: null,
-        cancelledAt: null,
-        cancelReason: null,
-        takesBackItemId: null,
-        hasReturnLine: false,
-        netDispensedSmallest: 0,
-        returnedNotTakenOffUnits: 0,
-        isPending: false,
-        isRejected: false,
-      }),
+      (line) => {
+        const unitLabel =
+          line.unit_name === 'night'
+            ? t('cashier:bill.nights', { count: line.quantity })
+            : t('cashier:bill.days', { count: line.quantity })
+        const startStr = formatDate(line.started_at, lang, timeZone)
+        const endStr = formatDate(
+          line.ended_at ?? new Date().toISOString(),
+          lang,
+          timeZone,
+        )
+        const roomLabel = [line.room_name, line.bed_label]
+          .filter(Boolean)
+          .join(', ')
+        return {
+          id: `room-live-${line.bed_stay_id}`,
+          isDraft: false,
+          kind: 'room',
+          name: `${roomLabel} — ${unitLabel} (${startStr} – ${endStr})`,
+          unitName: line.unit_name,
+          unitSize: 1,
+          quantity: line.quantity,
+          unitPrice: line.unit_price,
+          amount: line.amount,
+          givenAt: null,
+          createdAt: line.started_at,
+          cancelledAt: null,
+          cancelReason: null,
+          takesBackItemId: null,
+          hasReturnLine: false,
+          netDispensedSmallest: 0,
+          returnedNotTakenOffUnits: 0,
+          isPending: false,
+          isRejected: false,
+        }
+      },
     )
     return [...visibleSavedRows, ...unsavedRows, ...roomRows]
   }, [
@@ -899,7 +921,11 @@ export function BillView() {
             <div className="flex flex-wrap items-center gap-2">
               <span>
                 {row.name}
-                {row.unitSize > 1 ? ` (${row.unitName} ${row.unitSize})` : ''}
+                {row.unitSize > 1 && !/\d/.test(row.unitName)
+                  ? ` (${row.unitName} ${row.unitSize})`
+                  : row.unitSize > 1
+                    ? ` (${row.unitName})`
+                    : ''}
               </span>
               {row.isDraft ? (
                 <Status tone="info" label={t('cashier:bill.unsavedBadge')} />
@@ -907,9 +933,27 @@ export function BillView() {
               {row.cancelledAt ? (
                 <Status tone="info" label={t('cashier:status.cancelled')} />
               ) : null}
-              {row.givenAt && !row.takesBackItemId ? (
-                <Status tone="info" label={t('cashier:status.late')} />
-              ) : null}
+              {(() => {
+                if (
+                  row.kind === 'room' ||
+                  row.takesBackItemId ||
+                  !row.givenAt ||
+                  !row.createdAt
+                ) {
+                  return null
+                }
+                const givenDay = todayIsoDateInTimeZone(
+                  new Date(row.givenAt),
+                  timeZone,
+                )
+                const createdDay = todayIsoDateInTimeZone(
+                  new Date(row.createdAt),
+                  timeZone,
+                )
+                return givenDay < createdDay ? (
+                  <Status tone="info" label={t('cashier:status.late')} />
+                ) : null
+              })()}
               {row.returnedNotTakenOffUnits > 0 ? (
                 <Status
                   tone="info"
@@ -1362,6 +1406,28 @@ export function BillView() {
             {activePatient?.patient_number ? (
               <span>{activePatient.patient_number}</span>
             ) : null}
+            {activePatient && !activePatient.is_unknown_patient ? (
+              (() => {
+                const age = ageFromBirthDate(
+                  activePatient.birth_date,
+                  new Date(),
+                  timeZone,
+                )
+                const sexLabel =
+                  activePatient.sex === 'female'
+                    ? t('cashier:bill.sexFemale')
+                    : activePatient.sex === 'male'
+                      ? t('cashier:bill.sexMale')
+                      : null
+                const ageLabel = age
+                  ? age.unit === 'years'
+                    ? `${age.value} ${t('cashier:bill.yearsShort')}`
+                    : `${age.value} ${t('cashier:bill.monthsShort')}`
+                  : null
+                const txt = [sexLabel, ageLabel].filter(Boolean).join(', ')
+                return txt ? <span>{txt}</span> : null
+              })()
+            ) : null}
             {isEmergency ? (
               <Status tone="bad" label={t('cashier:status.emergency')} />
             ) : null}
@@ -1477,7 +1543,9 @@ export function BillView() {
                 const opt = catalogOptions.find((o) => o.key === selected.id)
                 if (opt) addOptionToDraft(opt)
               }}
-              emptyText={t('cashier:noSearchMatches', { query: searchQuery })}
+              emptyText={t('cashier:bill.noItemsMatch', {
+                query: searchQuery,
+              })}
               autoFocus
             />
           </div>
@@ -1660,11 +1728,56 @@ export function BillView() {
                 ) : null}
               </div>
             ) : null}
-            <DataTable
-              columns={itemColumns}
-              rows={tableRows}
-              empty={<HelpText>{t('cashier:bill.noItems')}</HelpText>}
-            />
+            {(isAdmitted || isDischarged) && admittedViewMode === 'day' && tableRows.length > 0 ? (
+              <div className="flex flex-col gap-4">
+                {(() => {
+                  const groups = new Map<string, BillTableRow[]>()
+                  for (const row of tableRows) {
+                    const iso =
+                      row.givenAt ??
+                      row.createdAt ??
+                      visit?.opened_at ??
+                      new Date().toISOString()
+                    const dayKey = todayIsoDateInTimeZone(new Date(iso), timeZone)
+                    const list = groups.get(dayKey) ?? []
+                    list.push(row)
+                    groups.set(dayKey, list)
+                  }
+                  const ordered = Array.from(groups.entries()).sort((a, b) =>
+                    b[0].localeCompare(a[0]),
+                  )
+                  const dayColumns: readonly DataTableColumn<BillTableRow>[] = [
+                    {
+                      key: 'time',
+                      header: t('cashier:columns.date'),
+                      render: (r) => {
+                        const iso = r.givenAt ?? r.createdAt
+                        return (
+                          <HelpText>
+                            {iso ? formatTime(iso, lang, timeZone) : '—'}
+                          </HelpText>
+                        )
+                      },
+                    },
+                    ...itemColumns,
+                  ]
+                  return ordered.map(([dayKey, dayRows]) => (
+                    <div key={dayKey} className="flex flex-col gap-2">
+                      <BodyText weight="bold">
+                        {formatDate(`${dayKey}T12:00:00Z`, lang, timeZone)}
+                      </BodyText>
+                      <DataTable columns={dayColumns} rows={dayRows} />
+                    </div>
+                  ))
+                })()}
+              </div>
+            ) : (
+              <DataTable
+                columns={itemColumns}
+                rows={tableRows}
+                empty={<HelpText>{t('cashier:bill.noItems')}</HelpText>}
+              />
+            )}
           </SectionCard>
 
           <SectionCard title={t('cashier:bill.paymentsHeading')}>
@@ -2057,17 +2170,28 @@ export function BillView() {
                 ? snap.payments.find((p) => p.id === pay.corrects_payment_id)
                 : null
               const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
-                (line) => ({
-                  id: `room-so-far:${line.bed_stay_id}`,
-                  name: [line.room_name, line.bed_label]
-                    .filter(Boolean)
-                    .join(', '),
-                  unitLabel: line.unit_name,
-                  quantity: line.quantity,
-                  unitPrice: line.unit_price,
-                  amount: line.amount,
-                  cancelled: false,
-                }),
+                (line) => {
+                  const unitLabel =
+                    line.unit_name === 'night'
+                      ? t('cashier:bill.nights', { count: line.quantity })
+                      : t('cashier:bill.days', { count: line.quantity })
+                  const startStr = formatDate(line.started_at, lang, timeZone)
+                  const endStr = formatDate(
+                    line.ended_at ?? new Date().toISOString(),
+                    lang,
+                    timeZone,
+                  )
+                  return {
+                    id: `room-so-far:${line.bed_stay_id}`,
+                    name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${startStr} – ${endStr})`,
+                    unitLabel: line.unit_name,
+                    quantity: line.quantity,
+                    unitPrice: line.unit_price,
+                    amount: line.amount,
+                    cancelled: false,
+                    isRoom: true,
+                  }
+                },
               )
               const snapItems: PaperBillLine[] = [
                 ...snap.billItems
@@ -2148,17 +2272,28 @@ export function BillView() {
                     ? t('cashier:newPatient.unknownPatient')
                     : (snap.patient?.full_name ?? snap.visit.visit_number)
                 const snapRoomItems: PaperBillLine[] = snap.roomLines.map(
-                  (line) => ({
-                    id: `room-so-far:${line.bed_stay_id}`,
-                    name: [line.room_name, line.bed_label]
-                      .filter(Boolean)
-                      .join(', '),
-                    unitLabel: line.unit_name,
-                    quantity: line.quantity,
-                    unitPrice: line.unit_price,
-                    amount: line.amount,
-                    cancelled: false,
-                  }),
+                  (line) => {
+                    const unitLabel =
+                      line.unit_name === 'night'
+                        ? t('cashier:bill.nights', { count: line.quantity })
+                        : t('cashier:bill.days', { count: line.quantity })
+                    const startStr = formatDate(line.started_at, lang, timeZone)
+                    const endStr = formatDate(
+                      line.ended_at ?? new Date().toISOString(),
+                      lang,
+                      timeZone,
+                    )
+                    return {
+                      id: `room-so-far:${line.bed_stay_id}`,
+                      name: `${[line.room_name, line.bed_label].filter(Boolean).join(', ')} — ${unitLabel} (${startStr} – ${endStr})`,
+                      unitLabel: line.unit_name,
+                      quantity: line.quantity,
+                      unitPrice: line.unit_price,
+                      amount: line.amount,
+                      cancelled: false,
+                      isRoom: true,
+                    }
+                  },
                 )
                 const snapItems: PaperBillLine[] = [
                   ...snap.billItems.map((it) => ({

@@ -273,13 +273,15 @@ export function useProductStockDetail(
   return useLiveQuery(async () => {
     if (!valid) return null
     const db = getHospitalDb(normalized)
-    const [batches, liveByBatch, movements, staffRows, docs] =
+    const [batches, liveByBatch, movements, staffRows, docs, units, barcodes] =
       await Promise.all([
         db.batches.where('product_id').equals(productId).toArray(),
         computeLiveStockByBatch(db, [productId]),
         db.stock_movements.where('product_id').equals(productId).toArray(),
         db.staff.toArray(),
         db.stock_documents.toArray(),
+        db.product_units.where('product_id').equals(productId).toArray(),
+        db.product_barcodes.where('product_id').equals(productId).toArray(),
       ])
 
     batches.sort((a, b) => {
@@ -309,6 +311,8 @@ export function useProductStockDetail(
       staffNames,
       docById,
       batchById,
+      units: units.filter((u) => u.active).sort((a, b) => a.size - b.size),
+      barcodes: barcodes.filter((b) => b.active),
     }
   }, [normalized, valid, productId, movementLimit])
 }

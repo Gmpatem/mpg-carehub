@@ -18,6 +18,7 @@ export interface PaperBillLine {
   unitPrice: number | null
   amount: number | null
   cancelled?: boolean
+  isRoom?: boolean
 }
 
 export interface ReceiptPaperProps {
@@ -220,7 +221,9 @@ export function ReceiptPaper({
                 <tr key={line.id}>
                   <td>
                     {line.name}
-                    {line.quantity > 1 ? ` × ${line.quantity}` : ''}
+                    {!line.isRoom && line.quantity > 1
+                      ? ` × ${line.quantity}`
+                      : ''}
                     {line.cancelled ? ` (${t('status.cancelled')})` : ''}
                   </td>
                   <td className="paper-num">{line.quantity}</td>

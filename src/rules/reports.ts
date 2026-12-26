@@ -481,7 +481,9 @@ export function computeDebtsReport(input: {
 }): DebtsReportSummary {
   const byDebtor = new Map<string, DebtorRow>()
 
+  let admittedAllCount = 0
   for (const v of input.visits) {
+    if (v.is_admitted) admittedAllCount += 1
     const totalWithRoom = v.total + (v.is_admitted ? v.room_so_far : 0)
     const owed = totalWithRoom - v.paid
     // Credits on one visit never reduce another visit's debt
@@ -555,7 +557,7 @@ export function computeDebtsReport(input: {
     patientCount: debtors.length,
     olderThan30DaysAmount,
     olderThan30DaysCount,
-    admittedCount,
+    admittedCount: admittedAllCount,
     admittedOwed,
     debtors,
   }

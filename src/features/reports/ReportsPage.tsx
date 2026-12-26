@@ -199,14 +199,10 @@ export function ReportsPage() {
     <ReportsLayoutProvider value={contextValue}>
       <ReportPage
         title={heading}
-        subtitle={
-          lastSyncTime
-            ? t('reports:updatedAt', {
-                time: lastSyncTime,
-                currency: clinic.currency,
-              })
-            : clinic.currency
-        }
+        subtitle={t('reports:updatedAt', {
+          time: lastSyncTime || formatTime(new Date().toISOString(), lang, clinic.time_zone),
+          currency: clinic.currency,
+        })}
         action={
           exportSpec ? (
             <Button

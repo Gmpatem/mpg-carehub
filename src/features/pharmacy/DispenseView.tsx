@@ -69,6 +69,7 @@ import {
   selectBatchesForOutflow,
 } from '@/rules/stock'
 import { isUnpaidWalkIn } from '@/rules/cashier'
+import { ageFromBirthDate } from '@/rules/patients'
 import { roleAllowsAction } from '@/rules/permissions'
 import { cancelBillItemOp } from '@/sync/cashierOps'
 import { enqueueAndApplyOp } from '@/sync/localApply'
@@ -1167,18 +1168,20 @@ export function DispenseView() {
       ? t('pharmacy:unknownPatient')
       : detail.patient?.full_name || detail.visit.visit_number
 
+  const liveBalance = balanceAmount + addedDraftTotal
+  const hasAnyDrugsOnBill = rows.length > 0 || givenOutRows.length > 0
   const payTone =
-    balanceAmount < 0
+    liveBalance < 0
       ? 'info'
-      : balanceAmount === 0
+      : liveBalance === 0
         ? 'ok'
         : paidAmount > 0
           ? 'warn'
           : 'bad'
   const payKey =
-    balanceAmount < 0
+    liveBalance < 0
       ? 'credit'
-      : balanceAmount === 0
+      : liveBalance === 0
         ? 'paid'
         : paidAmount > 0
           ? 'part_paid'
@@ -1220,6 +1223,28 @@ export function DispenseView() {
           <div className="flex flex-wrap items-center gap-2">
             {detail.patient?.patient_number ? (
               <span>{detail.patient.patient_number}</span>
+            ) : null}
+            {detail.patient && !detail.patient.is_unknown_patient ? (
+              (() => {
+                const age = ageFromBirthDate(
+                  detail.patient.birth_date,
+                  new Date(),
+                  timeZone,
+                )
+                const sexLabel =
+                  detail.patient.sex === 'female'
+                    ? t('pharmacy:emergencyDialog.sexFemale')
+                    : detail.patient.sex === 'male'
+                      ? t('pharmacy:emergencyDialog.sexMale')
+                      : null
+                const ageLabel = age
+                  ? age.unit === 'years'
+                    ? `${age.value} ${t('pharmacy:dispense.yearsShort')}`
+                    : `${age.value} ${t('pharmacy:dispense.monthsShort')}`
+                  : null
+                const txt = [sexLabel, ageLabel].filter(Boolean).join(', ')
+                return txt ? <span>{txt}</span> : null
+              })()
             ) : null}
             {detail.patient?.phone ? <span>{detail.patient.phone}</span> : null}
             <span>
@@ -1297,10 +1322,14 @@ export function DispenseView() {
         panel={
           <SidePanel
             title={t('pharmacy:dispense.paymentHeading')}
-            status={{
-              tone: payTone,
-              label: t(`pharmacy:status.${payKey}`),
-            }}
+            status={
+              hasAnyDrugsOnBill
+                ? {
+                    tone: payTone,
+                    label: t(`pharmacy:status.${payKey}`),
+                  }
+                : undefined
+            }
             facts={facts}
             amountLabel={t('pharmacy:dispense.balanceToPay')}
             amountValue={
@@ -1363,8 +1392,16 @@ export function DispenseView() {
           ) : (
             <SectionCard>
               <EmptyState
-                title={t('pharmacy:dispense.everythingGiven')}
-                body={t('pharmacy:emptyBody')}
+                title={
+                  hasAnyDrugsOnBill
+                    ? t('pharmacy:dispense.everythingGiven')
+                    : t('pharmacy:dispense.noDrugsYet')
+                }
+                body={
+                  hasAnyDrugsOnBill
+                    ? t('pharmacy:emptyBody')
+                    : t('pharmacy:dispense.noDrugsYetBody')
+                }
               />
             </SectionCard>
           )}

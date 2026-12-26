@@ -49,6 +49,10 @@
     "unpaidBlock": "This hospital blocks dispensing unpaid outpatient bills. Ask the cashier to take payment first.",
     "careFirst": "Care does not wait for payment. New drugs go on the patient's bill.",
     "everythingGiven": "Everything is given out.",
+    "noDrugsYet": "No drugs yet.",
+    "noDrugsYetBody": "Add the first one above.",
+    "yearsShort": "y",
+    "monthsShort": "m",
     "allChecked": "All drugs are checked.",
     "columns": {
       "drug": "Drug",

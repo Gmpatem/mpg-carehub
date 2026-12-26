@@ -28,11 +28,9 @@ import type { ProductRecord } from '@/db/types'
 import { formatDate, formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import {
-  formatExpiryMonthYear,
-  type StockLocation,
-  type StockRemovalReason,
-} from '@/rules/stock'
+import { formatExpiryMonthYear, type StockLocation, type StockRemovalReason } from '@/rules/stock'
+import { roleAllowsAction } from '@/rules/permissions'
+import { enqueueAndApplyOp } from '@/sync/localApply'
 import { recordStockRemoveOp } from '@/sync/stockApply'
 
 export function ProductStockView() {
@@ -43,6 +41,9 @@ export function ProductStockView() {
   const navigate = useNavigate()
   const outletCtx = useOutletContext<{
     activeStaffId?: string
+    activeStaffName?: string
+    activeStaffUsername?: string
+    activeStaffRoles?: string[]
     activeDeviceId?: string
   }>()
   const clinic = useHospitalRecord(normalizedCode)
@@ -51,6 +52,7 @@ export function ProductStockView() {
   const timeZone = clinic?.time_zone ?? null
 
   const [fallbackStaffId, setFallbackStaffId] = useState('')
+  const [fallbackRoles, setFallbackRoles] = useState<string[]>([])
   const [product, setProduct] = useState<ProductRecord | null>(null)
   const [movLimit, setMovLimit] = useState(50)
   const [removeTarget, setRemoveTarget] = useState<ProductBatchRow | null>(null)
@@ -60,6 +62,10 @@ export function ProductStockView() {
   const [removeNote, setRemoveNote] = useState('')
   const [removeError, setRemoveError] = useState('')
   const [countLowerOpen, setCountLowerOpen] = useState(false)
+  const [addBarcodeOpen, setAddBarcodeOpen] = useState(false)
+  const [newBarcodeCode, setNewBarcodeCode] = useState('')
+  const [newBarcodeUnitId, setNewBarcodeUnitId] = useState('')
+  const [barcodeError, setBarcodeError] = useState('')
   const { submitting, runLocked } = useSubmitLock()
 
   useEffect(() => {
@@ -74,7 +80,10 @@ export function ProductStockView() {
     ]).then(([p, s]) => {
       if (cancelled) return
       setProduct(p ?? null)
-      if (s) setFallbackStaffId(s.staff_id)
+      if (s) {
+        setFallbackStaffId(s.staff_id)
+        setFallbackRoles(s.roles)
+      }
     })
     return () => {
       cancelled = true
@@ -82,6 +91,8 @@ export function ProductStockView() {
   }, [normalizedCode, productId, outletCtx?.activeStaffId])
 
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
+  const activeRoles = outletCtx?.activeStaffRoles ?? fallbackRoles
+  const canEditProduct = roleAllowsAction(activeRoles, 'product.save')
   const detail = useProductStockDetail(normalizedCode, productId, movLimit)
 
   const totalStore = (detail?.batches ?? []).reduce((s, b) => s + b.storeQty, 0)
@@ -185,65 +196,91 @@ export function ProductStockView() {
     [t, currency, lang, navigate, normalizedCode],
   )
 
-  const movementRows = useMemo(
-    () =>
-      (detail?.movements ?? []).map((m) => {
-        const doc = m.document_id ? detail?.docById.get(m.document_id) : null
-        let what = m.kind as string
-        if (m.kind === 'delivery') {
-          what = doc?.supplier_invoice
-            ? `${t('inventory:product.moveKinds.delivery')}, ${doc.supplier_invoice}`
-            : t('inventory:product.moveKinds.delivery')
-        } else if (m.kind === 'given') {
-          const dept = doc?.department ?? m.department ?? 'other'
-          what = t('inventory:product.moveKinds.given', {
-            department: t(`inventory:departments.${dept}`),
-          })
-        } else if (m.kind === 'removed') {
-          const r = doc?.reason ?? m.reason ?? 'other'
-          what = t('inventory:product.moveKinds.removed', {
-            reason: t(`inventory:remove.reasons.${r}`),
-          })
-        } else if (
-          m.kind === 'transfer' ||
-          m.kind === 'dispense' ||
-          m.kind === 'return' ||
-          m.kind === 'count' ||
-          m.kind === 'opening' ||
-          m.kind === 'fix_delivery'
-        ) {
-          what = t(`inventory:product.moveKinds.${m.kind}`)
+  const movementRows = useMemo(() => {
+    const raw = detail?.movements ?? []
+    const out: Array<{
+      id: string
+      createdAt: string
+      what: string
+      note: string
+      storeDelta: number | null
+      pharmacyDelta: number | null
+      who: string
+    }> = []
+    const seenTransferKeys = new Map<string, number>()
+
+    for (const m of raw) {
+      if (m.kind === 'transfer' && m.document_id) {
+        const key = `${m.document_id}:${m.product_id}:${m.batch_id}`
+        const existingIdx = seenTransferKeys.get(key)
+        if (existingIdx !== undefined) {
+          const cur = out[existingIdx]
+          if (m.location === 'store') {
+            cur.storeDelta = (cur.storeDelta ?? 0) + m.quantity
+          } else {
+            cur.pharmacyDelta = (cur.pharmacyDelta ?? 0) + m.quantity
+          }
+          continue
         }
-        const costInfo =
-          m.kind === 'delivery' &&
-          m.unit_cost !== null &&
-          m.unit_cost !== undefined &&
-          m.cost_unit_name
-            ? t('inventory:product.costPerUnit', {
-                amount: formatMoney(m.unit_cost, currency, lang, true),
-                unit: m.cost_unit_name,
-              })
-            : null
-        const batchRec = detail?.batchById.get(m.batch_id)
-        const batchLabel = batchRec
-          ? batchRec.is_not_known
-            ? t('inventory:product.notKnown')
-            : batchRec.batch_number
+        seenTransferKeys.set(key, out.length)
+      }
+
+      const doc = m.document_id ? detail?.docById.get(m.document_id) : null
+      let what = m.kind as string
+      if (m.kind === 'delivery') {
+        what = doc?.supplier_invoice
+          ? `${t('inventory:product.moveKinds.delivery')}, ${doc.supplier_invoice}`
+          : t('inventory:product.moveKinds.delivery')
+      } else if (m.kind === 'given') {
+        const dept = doc?.department ?? m.department ?? 'other'
+        what = t('inventory:product.moveKinds.given', {
+          department: t(`inventory:departments.${dept}`),
+        })
+      } else if (m.kind === 'removed') {
+        const r = doc?.reason ?? m.reason ?? 'other'
+        what = t('inventory:product.moveKinds.removed', {
+          reason: t(`inventory:remove.reasons.${r}`),
+        })
+      } else if (
+        m.kind === 'transfer' ||
+        m.kind === 'dispense' ||
+        m.kind === 'return' ||
+        m.kind === 'count' ||
+        m.kind === 'opening' ||
+        m.kind === 'fix_delivery'
+      ) {
+        what = t(`inventory:product.moveKinds.${m.kind}`)
+      }
+      const costInfo =
+        m.kind === 'delivery' &&
+        m.unit_cost !== null &&
+        m.unit_cost !== undefined &&
+        m.cost_unit_name
+          ? t('inventory:product.costPerUnit', {
+              amount: formatMoney(m.unit_cost, currency, lang, true),
+              unit: m.cost_unit_name,
+            })
           : null
-        return {
-          id: m.id,
-          createdAt: m.created_at,
-          what,
-          note: [batchLabel, doc?.supplier, m.note ?? doc?.note, costInfo]
-            .filter(Boolean)
-            .join(' · '),
-          storeDelta: m.location === 'store' ? m.quantity : null,
-          pharmacyDelta: m.location === 'pharmacy' ? m.quantity : null,
-          who: detail?.staffNames[m.created_by] ?? '—',
-        }
-      }),
-    [detail, t, currency, lang],
-  )
+      const batchRec = detail?.batchById.get(m.batch_id)
+      const batchLabel = batchRec
+        ? batchRec.is_not_known
+          ? t('inventory:product.notKnown')
+          : batchRec.batch_number
+        : null
+      out.push({
+        id: m.id,
+        createdAt: m.created_at,
+        what,
+        note: [batchLabel, doc?.supplier, m.note ?? doc?.note, costInfo]
+          .filter(Boolean)
+          .join(' · '),
+        storeDelta: m.location === 'store' ? m.quantity : null,
+        pharmacyDelta: m.location === 'pharmacy' ? m.quantity : null,
+        who: detail?.staffNames[m.created_by] ?? '—',
+      })
+    }
+    return out
+  }, [detail, t, currency, lang])
 
   const movColumns = useMemo<
     readonly DataTableColumn<(typeof movementRows)[number]>[]
@@ -400,6 +437,10 @@ export function ProductStockView() {
                 label: t('inventory:product.pharmacy'),
                 value: formatInteger(totalPharmacy, lang),
               },
+              {
+                label: t('inventory:product.lowBelow'),
+                value: formatInteger(product.low_stock_level, lang),
+              },
             ]}
             actions={
               <div className="flex flex-col gap-2">
@@ -412,6 +453,22 @@ export function ProductStockView() {
                 >
                   {t('inventory:sendOutStock')}
                 </Button>
+                {canEditProduct ? (
+                  <Button
+                    type="button"
+                    variant="other"
+                    onClick={() =>
+                      navigate(
+                        hospitalPath(
+                          normalizedCode,
+                          `settings/prices/${product.id}`,
+                        ),
+                      )
+                    }
+                  >
+                    {t('inventory:product.editProduct')}
+                  </Button>
+                ) : null}
                 <Button
                   type="button"
                   variant="other"
@@ -437,6 +494,48 @@ export function ProductStockView() {
             ) : (
               <DataTable columns={batchColumns} rows={batchTableRows} />
             )}
+          </SectionCard>
+
+          <SectionCard title={t('inventory:product.packsHeading')}>
+            <div className="flex flex-col gap-2">
+              {detail.units.map((u) => {
+                const label =
+                  u.size > 1 && !/\d/.test(u.name)
+                    ? `${u.name} (${u.size})`
+                    : u.name
+                const unitBarcodes = detail.barcodes
+                  .filter((b) => b.unit_id === u.id)
+                  .map((b) => b.code)
+                return (
+                  <div
+                    key={u.id}
+                    className="flex flex-wrap items-center justify-between gap-2"
+                  >
+                    <BodyText>{label}</BodyText>
+                    <HelpText>
+                      {unitBarcodes.length > 0
+                        ? unitBarcodes.join(', ')
+                        : t('inventory:product.noBarcode')}
+                    </HelpText>
+                  </div>
+                )
+              })}
+              <div>
+                <Button
+                  type="button"
+                  variant="other"
+                  size="sm"
+                  onClick={() => {
+                    setNewBarcodeCode('')
+                    setNewBarcodeUnitId(detail.units[0]?.id ?? '')
+                    setBarcodeError('')
+                    setAddBarcodeOpen(true)
+                  }}
+                >
+                  {t('inventory:product.addBarcode')}
+                </Button>
+              </div>
+            </div>
           </SectionCard>
 
           <SectionCard title={t('inventory:product.movementsHeading')}>
@@ -588,6 +687,89 @@ export function ProductStockView() {
         danger
         onContinue={() => executeRemove()}
       />
+
+      <Dialog open={addBarcodeOpen} onOpenChange={setAddBarcodeOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{t('inventory:product.addBarcode')}</DialogTitle>
+          </DialogHeader>
+          <div className="flex flex-col gap-3">
+            <Field
+              label={t('inventory:unknownBarcode.barcodeLabel')}
+              value={newBarcodeCode}
+              onChange={(v) => {
+                setNewBarcodeCode(v)
+                setBarcodeError('')
+              }}
+              autoFocus
+            />
+            <div className="flex flex-col gap-1.5">
+              <HelpText>{t('inventory:unknownBarcode.packLabel')}</HelpText>
+              <Choice
+                ariaLabel={t('inventory:unknownBarcode.packLabel')}
+                value={newBarcodeUnitId}
+                onChange={setNewBarcodeUnitId}
+                options={detail.units.map((u) => ({
+                  value: u.id,
+                  label:
+                    u.size > 1 && !/\d/.test(u.name)
+                      ? `${u.name} (${u.size})`
+                      : u.name,
+                }))}
+              />
+            </div>
+            {barcodeError ? (
+              <ToneText tone="bad" size="base">
+                {barcodeError}
+              </ToneText>
+            ) : null}
+          </div>
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="other"
+              onClick={() => setAddBarcodeOpen(false)}
+            >
+              {t('common:actions.cancel')}
+            </Button>
+            <Button
+              type="button"
+              variant="main"
+              disabled={submitting}
+              onClick={() => {
+                const clean = newBarcodeCode.trim()
+                if (!clean || !newBarcodeUnitId || !clinicId) {
+                  setBarcodeError(t('inventory:receive.needed'))
+                  return
+                }
+                void runLocked(async () => {
+                  await enqueueAndApplyOp(normalizedCode, {
+                    type: 'barcode.link',
+                    clinicId,
+                    deviceId: outletCtx?.activeDeviceId,
+                    maker: {
+                      staffId,
+                      fullName: outletCtx?.activeStaffName ?? 'Staff',
+                      username: outletCtx?.activeStaffUsername ?? 'staff',
+                    },
+                    expectNewRecord: true,
+                    payload: {
+                      id: crypto.randomUUID(),
+                      product_id: product.id,
+                      unit_id: newBarcodeUnitId,
+                      code: clean,
+                      active: true,
+                    },
+                  })
+                  setAddBarcodeOpen(false)
+                })
+              }}
+            >
+              {t('inventory:unknownBarcode.confirm')}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

@@ -49,6 +49,10 @@
     "unpaidBlock": "Cet hôpital bloque la délivrance des factures ambulatoires impayées. Demandez d'abord au caissier d'encaisser.",
     "careFirst": "Les soins n'attendent pas le paiement. Les nouveaux médicaments vont sur la facture du patient.",
     "everythingGiven": "Tout est délivré.",
+    "noDrugsYet": "Aucun médicament pour l'instant.",
+    "noDrugsYetBody": "Ajoutez le premier ci-dessus.",
+    "yearsShort": "ans",
+    "monthsShort": "mois",
     "allChecked": "Tous les médicaments sont vérifiés.",
     "columns": {
       "drug": "Médicament",
