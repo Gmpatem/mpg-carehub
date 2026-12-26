@@ -770,14 +770,14 @@ select is(
   'visit.open checks amount = quantity * unit_price and rejects unpriced item on ordinary visit'
 );
 
--- 41. Pharmacist emergency visit.open + Admin bill.set_price + double-price refusal
+-- 41. Pharmacist emergency visit.open (products only per Item 10) + Admin bill.set_price + double-price refusal
 set local "request.jwt.claims" to '{"sub":"11111111-0000-4000-8000-000000000002","role":"authenticated"}';
 do $$
 declare
-  v_non_emerg jsonb;
+  v_svc_refused jsonb;
   v_emerg jsonb;
 begin
-  v_non_emerg := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
+  v_svc_refused := public.push_ops('clinic-a', jsonb_build_array(jsonb_build_object(
     'op_id', '4a000000-0000-4000-8000-000000000003',
     'type', 'visit.open',
     'device_id', '10000000-dddd-4000-8000-000000000001',
@@ -790,7 +790,19 @@ begin
       'is_walk_in', false,
       'buyer_name', null,
       'is_emergency', false,
-      'items', '[]'::jsonb
+      'items', jsonb_build_array(jsonb_build_object(
+        'id', 'ffffffff-0000-4000-8000-000000000003',
+        'kind', 'service',
+        'service_id', 'bbbbbbbb-0000-4000-8000-000000000002',
+        'product_id', null,
+        'name', 'Consultation',
+        'unit_name', 'service',
+        'unit_size', 1,
+        'quantity', 1,
+        'unit_price', 1000,
+        'amount', 1000,
+        'given_at', null
+      ))
     )
   )), now());
 
@@ -809,11 +821,11 @@ begin
       'is_emergency', true,
       'items', jsonb_build_array(jsonb_build_object(
         'id', 'ffffffff-0000-4000-8000-000000000004',
-        'kind', 'service',
-        'service_id', 'bbbbbbbb-0000-4000-8000-000000000002',
-        'product_id', null,
-        'name', 'Unpriced Care',
-        'unit_name', 'service',
+        'kind', 'product',
+        'service_id', null,
+        'product_id', 'cccccccc-0000-4000-8000-000000000001',
+        'name', 'Unpriced Drug',
+        'unit_name', 'tablet',
         'unit_size', 1,
         'quantity', 2,
         'unit_price', null,
@@ -824,7 +836,7 @@ begin
   )), now());
 
   perform set_config('app.test_pharm_open', (
-    (v_non_emerg->0->>'reason') = 'forbidden_role'
+    (v_svc_refused->0->>'reason') = 'products_only_for_pharmacist'
     and (v_emerg->0->>'status') = 'ok'
   )::text, true);
 end $$;

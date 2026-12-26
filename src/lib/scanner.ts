@@ -169,9 +169,7 @@ export function extractScannedBarcode(
       batchAmbiguous?: boolean
     }
   | { ok: false; reason: ScanRejectReason; rawCode: string } {
-  const withoutPrefix = raw
-    .replace(/^\]d2|^\]Q3|^\]C1|^\]e0|^\]E0/i, '')
-    .trim()
+  const withoutPrefix = raw.replace(/^\]d2|^\]Q3|^\]C1|^\]e0|^\]E0/i, '').trim()
   const stripped = withoutPrefix.split(GS1_SEPARATOR).join('').trim()
 
   if (wrongCharDetected) {
@@ -479,7 +477,7 @@ export function createBarcodeScannerListener(
     const e = ev as MouseEvent
     const ts =
       Number.isFinite(e.timeStamp) && e.timeStamp > 0 ? e.timeStamp : Date.now()
-    if (ts <= suppressClickUntil) {
+    if (ts <= suppressClickUntil && e.detail === 0) {
       e.preventDefault()
       e.stopPropagation()
       if (typeof e.stopImmediatePropagation === 'function') {

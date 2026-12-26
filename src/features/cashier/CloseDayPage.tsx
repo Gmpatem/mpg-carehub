@@ -383,15 +383,13 @@ export function CloseDayPage() {
             ) : null}
 
             {recentClosings.some(
-              (r) =>
-                cashHandoverEnabled || r.effectiveHandover !== null,
+              (r) => cashHandoverEnabled || r.effectiveHandover !== null,
             ) ? (
               <SectionCard title={t('cashier:closeDay.lastClosingsHeading')}>
                 <div className="flex flex-col gap-2">
                   {recentClosings.map((row) => {
                     const eff = row.effectiveHandover
-                    const showRow =
-                      cashHandoverEnabled || eff !== null
+                    const showRow = cashHandoverEnabled || eff !== null
                     if (!showRow) return null
                     return (
                       <div

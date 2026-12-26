@@ -274,7 +274,9 @@ export function ReceiveStockView() {
                 : t('inventory:receive.columns.batch')
               const targetLabel = `${displayName} ${targetField}`.toLowerCase()
               const inputs = Array.from(
-                document.querySelectorAll<HTMLInputElement>('input[aria-label]'),
+                document.querySelectorAll<HTMLInputElement>(
+                  'input[aria-label]',
+                ),
               )
               const el = inputs.find(
                 (inp) =>
@@ -627,166 +629,170 @@ export function ReceiveStockView() {
             <HelpText>{t('inventory:receive.addProductPlaceholder')}</HelpText>
           ) : (
             <div className="overflow-x-auto">
-            <DataTable
-              rows={lines.map((l) => ({ ...l, id: l.lineId }))}
-              columns={
-                [
-                  {
-                    key: 'product',
-                    header: t('inventory:receive.columns.product'),
-                    render: (line) => (
-                      <BodyText weight="semibold">{line.name}</BodyText>
-                    ),
-                  },
-                  {
-                    key: 'unit',
-                    header: t('inventory:receive.columns.unit'),
-                    render: (line) => (
-                      <InlineSelect
-                        ariaLabel={`${line.name} ${t('inventory:receive.columns.unit')}`}
-                        value={line.unitId}
-                        options={line.units.map((u) => ({
-                          value: u.id,
-                          label: u.size > 1 ? `${u.name} (${u.size})` : u.name,
-                        }))}
-                        onChange={(val) =>
-                          updateLine(line.lineId, { unitId: val })
-                        }
-                      />
-                    ),
-                  },
-                  {
-                    key: 'qty',
-                    header: t('inventory:receive.columns.quantity'),
-                    render: (line) => {
-                      const v = lineValidation(line)
-                      return (
+              <DataTable
+                compact
+                rows={lines.map((l) => ({ ...l, id: l.lineId }))}
+                columns={
+                  [
+                    {
+                      key: 'product',
+                      header: t('inventory:receive.columns.product'),
+                      render: (line) => (
                         <div className="flex flex-col gap-0.5">
-                          <InlineTextInput
-                            inputMode="numeric"
-                            align="right"
-                            ariaLabel={`${line.name} ${t('inventory:receive.columns.quantity')}`}
-                            value={line.qtyStr}
-                            onChange={(val) =>
-                              updateLine(line.lineId, {
-                                qtyStr: val.replace(/\D+/g, ''),
-                              })
-                            }
-                          />
-                          {showErrors && v.qtyError ? (
-                            <ToneText tone="bad">{v.qtyError}</ToneText>
-                          ) : null}
-                        </div>
-                      )
-                    },
-                  },
-                  {
-                    key: 'batch',
-                    header: t('inventory:receive.columns.batch'),
-                    render: (line) => {
-                      const v = lineValidation(line)
-                      return (
-                        <div className="flex flex-col gap-0.5">
-                          <InlineTextInput
-                            width="sm"
-                            ariaLabel={`${line.name} ${t('inventory:receive.columns.batch')}`}
-                            value={line.batchNumber}
-                            onChange={(val) =>
-                              updateLine(line.lineId, {
-                                batchNumber: val,
-                                batchFromScan: false,
-                              })
-                            }
-                          />
-                          {line.batchFromScan ? (
+                          <BodyText weight="semibold">{line.name}</BodyText>
+                          {line.batchFromScan || line.expiryFromScan ? (
                             <HelpText>
                               {t('inventory:receive.fromScanHint')}
                             </HelpText>
                           ) : null}
-                          {showErrors && v.batchError ? (
-                            <ToneText tone="bad">{v.batchError}</ToneText>
-                          ) : null}
                         </div>
-                      )
+                      ),
                     },
-                  },
-                  {
-                    key: 'expiry',
-                    header: t('inventory:receive.columns.expiry'),
-                    render: (line) => {
-                      const v = lineValidation(line)
-                      return (
-                        <div className="flex flex-col gap-0.5">
-                          <InlineTextInput
-                            width="sm"
-                            placeholder={t('inventory:expiryPlaceholder')}
-                            ariaLabel={`${line.name} ${t('inventory:receive.columns.expiry')}`}
-                            value={line.expiryStr}
-                            onChange={(val) =>
-                              updateLine(line.lineId, {
-                                expiryStr: val,
-                                expiryFromScan: false,
-                              })
-                            }
-                          />
-                          {line.expiryFromScan ? (
+                    {
+                      key: 'unit',
+                      header: t('inventory:receive.columns.unit'),
+                      render: (line) => (
+                        <InlineSelect
+                          className="max-w-32"
+                          ariaLabel={`${line.name} ${t('inventory:receive.columns.unit')}`}
+                          value={line.unitId}
+                          options={line.units.map((u) => ({
+                            value: u.id,
+                            label:
+                              u.size > 1 &&
+                              !new RegExp(`\\b${u.size}\\b`).test(u.name)
+                                ? `${u.name} (${u.size})`
+                                : u.name,
+                          }))}
+                          onChange={(val) =>
+                            updateLine(line.lineId, { unitId: val })
+                          }
+                        />
+                      ),
+                    },
+                    {
+                      key: 'qty',
+                      header: t('inventory:receive.columns.quantity'),
+                      render: (line) => {
+                        const v = lineValidation(line)
+                        return (
+                          <div className="flex flex-col gap-0.5">
+                            <InlineTextInput
+                              width="xs"
+                              inputMode="numeric"
+                              align="right"
+                              ariaLabel={`${line.name} ${t('inventory:receive.columns.quantity')}`}
+                              value={line.qtyStr}
+                              onChange={(val) =>
+                                updateLine(line.lineId, {
+                                  qtyStr: val.replace(/\D+/g, ''),
+                                })
+                              }
+                            />
+                            {showErrors && v.qtyError ? (
+                              <ToneText tone="bad">{v.qtyError}</ToneText>
+                            ) : null}
+                          </div>
+                        )
+                      },
+                    },
+                    {
+                      key: 'batch',
+                      header: t('inventory:receive.columns.batch'),
+                      render: (line) => {
+                        const v = lineValidation(line)
+                        return (
+                          <div className="flex flex-col gap-0.5">
+                            <InlineTextInput
+                              width="sm"
+                              ariaLabel={`${line.name} ${t('inventory:receive.columns.batch')}`}
+                              value={line.batchNumber}
+                              onChange={(val) =>
+                                updateLine(line.lineId, {
+                                  batchNumber: val,
+                                  batchFromScan: false,
+                                })
+                              }
+                            />
+                            {showErrors && v.batchError ? (
+                              <ToneText tone="bad">{v.batchError}</ToneText>
+                            ) : null}
+                          </div>
+                        )
+                      },
+                    },
+                    {
+                      key: 'expiry',
+                      header: t('inventory:receive.columns.expiry'),
+                      render: (line) => {
+                        const v = lineValidation(line)
+                        return (
+                          <div className="flex flex-col gap-0.5">
+                            <InlineTextInput
+                              width="md"
+                              placeholder={t('inventory:expiryPlaceholder')}
+                              ariaLabel={`${line.name} ${t('inventory:receive.columns.expiry')}`}
+                              value={line.expiryStr}
+                              onChange={(val) =>
+                                updateLine(line.lineId, {
+                                  expiryStr: val,
+                                  expiryFromScan: false,
+                                })
+                              }
+                            />
+                            {showErrors && v.expError ? (
+                              <ToneText tone="bad">{v.expError}</ToneText>
+                            ) : null}
+                          </div>
+                        )
+                      },
+                    },
+                    {
+                      key: 'cost',
+                      header: t('inventory:receive.columns.cost'),
+                      render: (line) => {
+                        const unit =
+                          line.units.find((u) => u.id === line.unitId) ??
+                          line.units[0]
+                        return (
+                          <div className="flex flex-col gap-0.5">
+                            <InlineTextInput
+                              width="sm"
+                              inputMode="numeric"
+                              align="right"
+                              ariaLabel={`${line.name} ${t('inventory:receive.columns.cost')}`}
+                              value={line.costStr}
+                              onChange={(val) =>
+                                updateLine(line.lineId, {
+                                  costStr: val.replace(/\D+/g, ''),
+                                })
+                              }
+                            />
                             <HelpText>
-                              {t('inventory:receive.fromScanHint')}
+                              {t('inventory:receive.forOneUnit', {
+                                unit: unit?.name ?? '',
+                              })}
                             </HelpText>
-                          ) : null}
-                          {showErrors && v.expError ? (
-                            <ToneText tone="bad">{v.expError}</ToneText>
-                          ) : null}
-                        </div>
-                      )
+                          </div>
+                        )
+                      },
                     },
-                  },
-                  {
-                    key: 'cost',
-                    header: t('inventory:receive.columns.cost'),
-                    render: (line) => {
-                      const unit =
-                        line.units.find((u) => u.id === line.unitId) ??
-                        line.units[0]
-                      return (
-                        <div className="flex flex-col gap-0.5">
-                          <InlineTextInput
-                            width="sm"
-                            inputMode="numeric"
-                            align="right"
-                            ariaLabel={`${line.name} ${t('inventory:receive.columns.cost')}`}
-                            value={line.costStr}
-                            onChange={(val) =>
-                              updateLine(line.lineId, {
-                                costStr: val.replace(/\D+/g, ''),
-                              })
-                            }
-                          />
-                          <HelpText>
-                            {t('inventory:receive.forOneUnit', {
-                              unit: unit?.name ?? '',
-                            })}
-                          </HelpText>
-                        </div>
-                      )
+                    {
+                      key: 'remove',
+                      header: '',
+                      align: 'right',
+                      render: (line) => (
+                        <RemoveRowButton
+                          ariaLabel={t('common:actions.cancel')}
+                          onClick={() => removeLine(line.lineId)}
+                        />
+                      ),
                     },
-                  },
-                  {
-                    key: 'remove',
-                    header: '',
-                    align: 'right',
-                    render: (line) => (
-                      <RemoveRowButton
-                        ariaLabel={t('common:actions.cancel')}
-                        onClick={() => removeLine(line.lineId)}
-                      />
-                    ),
-                  },
-                ] satisfies readonly DataTableColumn<
-                  ReceiveLineDraft & { id: string }
-                >[]
-              }
-            />
+                  ] satisfies readonly DataTableColumn<
+                    ReceiveLineDraft & { id: string }
+                  >[]
+                }
+              />
             </div>
           )}
         </SectionCard>

@@ -316,12 +316,7 @@ export interface StockDocumentRecord {
   location: string | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
   reason?:
-    | 'expired'
-    | 'damaged'
-    | 'lost'
-    | 'sent_back_to_supplier'
-    | 'other'
-    | null
+    'expired' | 'damaged' | 'lost' | 'sent_back_to_supplier' | 'other' | null
   fixes_document_id?: string | null
   note: string | null
   created_by: string
@@ -367,12 +362,7 @@ export interface StockMovementRecord {
   cost_unit_size?: number | null
   department?: 'ward' | 'laboratory' | 'theatre' | 'emergency' | 'other' | null
   reason?:
-    | 'expired'
-    | 'damaged'
-    | 'lost'
-    | 'sent_back_to_supplier'
-    | 'other'
-    | null
+    'expired' | 'damaged' | 'lost' | 'sent_back_to_supplier' | 'other' | null
   note?: string | null
   created_by: string
   created_at: string

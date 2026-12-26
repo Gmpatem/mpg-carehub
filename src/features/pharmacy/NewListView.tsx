@@ -47,11 +47,7 @@ import {
   useProductCatalogSearch,
   type StockCatalogProductOption,
 } from '@/db/stock'
-import type {
-  PatientRecord,
-  ProductUnitRecord,
-  VisitRecord,
-} from '@/db/types'
+import type { PatientRecord, ProductUnitRecord, VisitRecord } from '@/db/types'
 import { todayIsoDateInTimeZone } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { registerScannerClaim } from '@/lib/scanner'
@@ -193,7 +189,12 @@ export function NewListView() {
       nextRows: NewListRowDraft[],
     ) => {
       if (!staffId) return
-      if (!nextWho && !nextPatient && !nextBuyer.trim() && nextRows.length === 0) {
+      if (
+        !nextWho &&
+        !nextPatient &&
+        !nextBuyer.trim() &&
+        nextRows.length === 0
+      ) {
         void clearPersonDraft(normalizedCode, staffId, DRAFT_SCREEN)
         return
       }
@@ -220,11 +221,11 @@ export function NewListView() {
       (saved) => {
         if (!saved?.data) return
         const d = saved.data as unknown as Partial<SavedNewListDraft>
-        setWho(d.who ?? '')
-        setSelectedPatient(d.patient ?? null)
-        setBuyerName(d.buyerName ?? '')
+        if (d.who) setWho((cur) => cur || d.who!)
+        if (d.patient) setSelectedPatient((cur) => cur ?? d.patient!)
+        if (d.buyerName) setBuyerName((cur) => cur || d.buyerName!)
         if (Array.isArray(d.rows) && d.rows.length > 0) {
-          setRows(d.rows)
+          setRows((cur) => (cur.length > 0 ? cur : d.rows!))
         }
       },
     )
@@ -325,9 +326,8 @@ export function NewListView() {
   // Handle scan that opened New list from the Pharmacy waiting list
   useEffect(() => {
     if (!clinicId || initialScanHandledRef.current) return
-    const stateBarcode = (
-      location.state as { scannedBarcode?: string } | null
-    )?.scannedBarcode
+    const stateBarcode = (location.state as { scannedBarcode?: string } | null)
+      ?.scannedBarcode
     if (!stateBarcode) return
     initialScanHandledRef.current = true
     void findProductOptionForPharmacyByBarcode(
@@ -385,8 +385,8 @@ export function NewListView() {
 
   const isAdmittedOrEmergencyOpen = Boolean(
     openVisit &&
-      ((openVisit.admitted_at && !openVisit.discharged_at) ||
-        openVisit.is_emergency),
+    ((openVisit.admitted_at && !openVisit.discharged_at) ||
+      openVisit.is_emergency),
   )
 
   const totalAmount = useMemo(
@@ -625,7 +625,10 @@ export function NewListView() {
               })
             }}
           >
-            <SelectTrigger size="sm" aria-label={t('pharmacy:newList.columns.unit')}>
+            <SelectTrigger
+              size="sm"
+              aria-label={t('pharmacy:newList.columns.unit')}
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -777,7 +780,8 @@ export function NewListView() {
     }
     setNpError('')
     const ageNum = Number(npAge.trim())
-    const hasValidAge = npAge.trim().length > 0 && Number.isFinite(ageNum) && ageNum >= 0
+    const hasValidAge =
+      npAge.trim().length > 0 && Number.isFinite(ageNum) && ageNum >= 0
     const birthDate = hasValidAge
       ? birthDateFromAge(ageNum, npAgeUnit, new Date(), timeZone)
       : null

@@ -17,7 +17,7 @@ export function InlineTextInput({
   placeholder?: string
   inputMode?: 'text' | 'numeric'
   align?: 'left' | 'right'
-  width?: 'sm' | 'md'
+  width?: 'xs' | 'sm' | 'md'
 }) {
   return (
     <input
@@ -29,7 +29,7 @@ export function InlineTextInput({
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         'h-control-sm rounded-md border border-control bg-surface px-2 text-ink outline-none focus-visible:border-2 focus-visible:border-main focus-visible:ring-3 focus-visible:ring-field-ring',
-        width === 'sm' ? 'w-20' : 'w-24',
+        width === 'xs' ? 'w-14' : width === 'sm' ? 'w-20' : 'w-24',
         align === 'right' && 'text-right tabular-nums',
       )}
     />
@@ -41,18 +41,23 @@ export function InlineSelect({
   onChange,
   ariaLabel,
   options,
+  className,
 }: {
   value: string
   onChange: (value: string) => void
   ariaLabel: string
   options: readonly { value: string; label: string }[]
+  className?: string
 }) {
   return (
     <select
       aria-label={ariaLabel}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className="h-control-sm rounded-md border border-control bg-surface px-2 text-ink outline-none focus-visible:border-2 focus-visible:border-main focus-visible:ring-3 focus-visible:ring-field-ring"
+      className={cn(
+        'h-control-sm rounded-md border border-control bg-surface px-2 text-ink outline-none focus-visible:border-2 focus-visible:border-main focus-visible:ring-3 focus-visible:ring-field-ring',
+        className,
+      )}
     >
       {options.map((opt) => (
         <option key={opt.value} value={opt.value}>

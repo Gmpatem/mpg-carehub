@@ -201,7 +201,9 @@ export function AddNewProductDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{t('inventory:newProduct.title')}</DialogTitle>
-          <DialogDescription>{t('inventory:newProduct.body')}</DialogDescription>
+          <DialogDescription>
+            {t('inventory:newProduct.body')}
+          </DialogDescription>
         </DialogHeader>
 
         <div className="flex flex-col gap-3">

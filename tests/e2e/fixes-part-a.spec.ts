@@ -261,10 +261,15 @@ test.describe('Part A fixes', () => {
     })
 
     try {
-      const cashierPw = hosp.staff.find((s) => s.username === 'cashier1')!.password
+      const cashierPw = hosp.staff.find(
+        (s) => s.username === 'cashier1',
+      )!.password
       await loginAndSetup(page, code, 'cashier1', cashierPw, /Cashier/i)
 
-      await page.getByRole('button', { name: /New bill/i }).first().click()
+      await page
+        .getByRole('button', { name: /New bill/i })
+        .first()
+        .click()
       await page.getByLabel('Full name').fill('Mary Tabi')
       await page.getByRole('radio', { name: 'Female', exact: true }).click()
       await page.getByRole('textbox', { name: 'Age' }).fill('40')
@@ -273,7 +278,10 @@ test.describe('Part A fixes', () => {
       const billSearch = page.getByRole('combobox').first()
       await expect(billSearch).toBeVisible({ timeout: 15_000 })
       await billSearch.fill('General consult')
-      await page.getByRole('option', { name: /General consult/i }).first().click()
+      await page
+        .getByRole('option', { name: /General consult/i })
+        .first()
+        .click()
 
       await page.getByRole('button', { name: 'Admit', exact: true }).click()
       await expect(
@@ -505,20 +513,23 @@ test.describe('Part A fixes', () => {
         .slice(0, 10)
       await p1.getByLabel(/Admitted at, date/i).fill(threeDaysAgo)
       await p1.getByLabel('Time', { exact: true }).fill('12:00')
-      await p1.getByRole('button', { name: /^Admit\b/i }).first().click()
-      await expect(
-        p1.getByRole('heading', { name: 'Paul Ewane' }),
-      ).toBeVisible({ timeout: 15_000 })
+      await p1
+        .getByRole('button', { name: /^Admit\b/i })
+        .first()
+        .click()
+      await expect(p1.getByRole('heading', { name: 'Paul Ewane' })).toBeVisible(
+        { timeout: 15_000 },
+      )
 
       // Wait for Computer 2 to receive the admitted patient
       await p2.getByRole('link', { name: 'Admitted' }).click()
-      await expect(
-        p2.getByRole('button', { name: 'Paul Ewane' }),
-      ).toBeVisible({ timeout: 25_000 })
+      await expect(p2.getByRole('button', { name: 'Paul Ewane' })).toBeVisible({
+        timeout: 25_000,
+      })
       await p2.getByRole('button', { name: 'Paul Ewane' }).click()
-      await expect(
-        p2.getByRole('heading', { name: 'Paul Ewane' }),
-      ).toBeVisible({ timeout: 15_000 })
+      await expect(p2.getByRole('heading', { name: 'Paul Ewane' })).toBeVisible(
+        { timeout: 15_000 },
+      )
 
       // Both go offline and discharge the same patient
       await ctx1.setOffline(true)
@@ -529,7 +540,9 @@ test.describe('Part A fixes', () => {
         await expect(
           p.getByRole('heading', { name: /Discharge Paul Ewane/i }),
         ).toBeVisible({ timeout: 15_000 })
-        await p.getByRole('button', { name: /Discharge and print bill/i }).click()
+        await p
+          .getByRole('button', { name: /Discharge and print bill/i })
+          .click()
         await p
           .getByRole('dialog')
           .getByRole('button', { name: /Discharge and print bill/i })
@@ -889,7 +902,10 @@ test.describe('Part A fixes', () => {
       const search = page.getByRole('combobox').first()
       await expect(search).toBeVisible({ timeout: 15_000 })
       await search.fill('Paracetamol')
-      await page.getByRole('option', { name: /Paracetamol/i }).first().click()
+      await page
+        .getByRole('option', { name: /Paracetamol/i })
+        .first()
+        .click()
       const outDialog = page.getByRole('dialog')
       if ((await outDialog.count()) > 0) {
         await outDialog.getByRole('button', { name: /Add anyway/i }).click()
@@ -899,9 +915,9 @@ test.describe('Part A fixes', () => {
       ).toBeVisible({ timeout: 10_000 })
 
       // Must NOT show Print bill on an unpaid walk-in sale
-      await expect(page.getByRole('button', { name: /Print bill/i })).toHaveCount(
-        0,
-      )
+      await expect(
+        page.getByRole('button', { name: /Print bill/i }),
+      ).toHaveCount(0)
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)

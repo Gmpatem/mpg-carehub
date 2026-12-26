@@ -519,7 +519,10 @@ export function usePharmacyWaitingList(
     const visitIds = candidateTotals.map((t) => t.visit_id)
     if (visitIds.length === 0) return []
 
-    const payments = await db.payments.where('visit_id').anyOf(visitIds).toArray()
+    const payments = await db.payments
+      .where('visit_id')
+      .anyOf(visitIds)
+      .toArray()
 
     const patientIds = Array.from(
       new Set(
@@ -562,7 +565,10 @@ export function usePharmacyWaitingList(
           visit.admitted_at && !visit.discharged_at,
         )
         const withinSevenDays = tot.last_activity_at >= cutoff7dIso
-        if (!isRecentEmergency && !(drugsToGive > 0 && (withinSevenDays || isAdmittedActive))) {
+        if (
+          !isRecentEmergency &&
+          !(drugsToGive > 0 && (withinSevenDays || isAdmittedActive))
+        ) {
           continue
         }
       }
@@ -916,7 +922,9 @@ export async function findProductOptionForPharmacyByBarcode(
       computeLiveStockByBatch(db, [link.product_id]),
     ])
   if (!product || !product.active) return null
-  const pUnits = allUnits.filter((u) => u.active).sort((a, b) => a.size - b.size)
+  const pUnits = allUnits
+    .filter((u) => u.active)
+    .sort((a, b) => a.size - b.size)
   const live = liveByProd.get(product.id) ?? { store: 0, pharmacy: 0 }
   const largestPack = pUnits.reduce((m, u) => Math.max(m, u.size), 1)
   const pBatches: BatchStockCandidate[] = allBatches.map((b) => ({
@@ -1149,7 +1157,9 @@ export function useStockRequests(
       db.staff.toArray(),
       productIds.length > 0
         ? computeLiveStockByProduct(db, productIds)
-        : Promise.resolve(new Map<string, { store: number; pharmacy: number }>()),
+        : Promise.resolve(
+            new Map<string, { store: number; pharmacy: number }>(),
+          ),
       docIds.length > 0
         ? db.stock_movements.where('document_id').anyOf(docIds).toArray()
         : Promise.resolve([] as StockMovementRecord[]),
@@ -1387,7 +1397,9 @@ export function useDeliveryDetail(code: string, documentId: string) {
       db.staff.toArray(),
     ])
     const fixDocs = allDocs
-      .filter((d) => d.kind === 'fix_delivery' && d.fixes_document_id === doc.id)
+      .filter(
+        (d) => d.kind === 'fix_delivery' && d.fixes_document_id === doc.id,
+      )
       .sort((a, b) => a.created_at.localeCompare(b.created_at))
 
     const relevantDocIds = [doc.id, ...fixDocs.map((f) => f.id)]

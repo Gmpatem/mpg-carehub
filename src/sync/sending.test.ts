@@ -618,9 +618,8 @@ describe('Stage 2b Step 4: Sending engine', () => {
 
   it('Item 3: refused visit.admit, visit.change_bed, and visit.discharge revert local rows and totals immediately', async () => {
     const db = await seedTestDb('send-test')
-    const { admitVisitOp, changeBedOp, dischargeVisitOp } = await import(
-      '@/sync/admissionApply'
-    )
+    const { admitVisitOp, changeBedOp, dischargeVisitOp } =
+      await import('@/sync/admissionApply')
     const wardId = '99999999-0000-4000-8000-000000000001'
     const privId = '99999999-0000-4000-8000-000000000002'
     const visitId = '88888888-0000-4000-8000-000000000001'
@@ -704,7 +703,11 @@ describe('Stage 2b Step 4: Sending engine', () => {
     await flushPendingOps('send-test', async () => ({
       kind: 'ok',
       results: [
-        { op_id: admitOp.op_id, status: 'rejected', reason: 'already_admitted' },
+        {
+          op_id: admitOp.op_id,
+          status: 'rejected',
+          reason: 'already_admitted',
+        },
       ],
     }))
     expect((await db.visits.get(visitId))?.admitted_at).toBeNull()
@@ -751,7 +754,10 @@ describe('Stage 2b Step 4: Sending engine', () => {
         { op_id: bedOp.op_id, status: 'rejected', reason: 'not_admitted' },
       ],
     }))
-    const staysAfter = await db.bed_stays.where('visit_id').equals(visitId).toArray()
+    const staysAfter = await db.bed_stays
+      .where('visit_id')
+      .equals(visitId)
+      .toArray()
     expect(staysAfter).toHaveLength(1)
     expect(staysAfter[0].id).toBe(stayId)
     expect(staysAfter[0].ended_at).toBeNull()
@@ -765,16 +771,24 @@ describe('Stage 2b Step 4: Sending engine', () => {
       visitId,
       dischargedAt: '2026-12-23T12:00:00.000Z',
     })
-    expect(await db.bill_items.where('visit_id').equals(visitId).count()).toBe(1)
+    expect(await db.bill_items.where('visit_id').equals(visitId).count()).toBe(
+      1,
+    )
 
     await flushPendingOps('send-test', async () => ({
       kind: 'ok',
       results: [
-        { op_id: disOp.op_id, status: 'rejected', reason: 'already_discharged' },
+        {
+          op_id: disOp.op_id,
+          status: 'rejected',
+          reason: 'already_discharged',
+        },
       ],
     }))
     expect((await db.visits.get(visitId))?.discharged_at).toBeNull()
-    expect(await db.bill_items.where('visit_id').equals(visitId).count()).toBe(0)
+    expect(await db.bill_items.where('visit_id').equals(visitId).count()).toBe(
+      0,
+    )
     expect((await db.visit_totals.get(visitId))?.total).toBe(0)
   })
 })

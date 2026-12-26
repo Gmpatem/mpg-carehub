@@ -132,13 +132,11 @@ export function useCashierTodayBills(
       if (!visit) continue
       const isToday = totals.last_activity_at >= startIso
       if (!isToday) {
-        if (
-          !(
-            visit.is_walk_in &&
-            totals.paid <= 0 &&
-            isWalkInVisibleInLists(visit, totals.paid, now, timeZone)
-          )
-        ) {
+        if (!(
+          visit.is_walk_in &&
+          totals.paid <= 0 &&
+          isWalkInVisibleInLists(visit, totals.paid, now, timeZone)
+        )) {
           continue
         }
       } else if (!isWalkInVisibleInLists(visit, totals.paid, now, timeZone)) {
@@ -446,9 +444,7 @@ export async function readBillSnapshotForPrint(
       new Set(bedStays.map((s) => s.room_service_id)),
     )
     const roomServices =
-      roomServiceIds.length > 0
-        ? await db.services.bulkGet(roomServiceIds)
-        : []
+      roomServiceIds.length > 0 ? await db.services.bulkGet(roomServiceIds) : []
     const roomNameById = new Map<string, string>()
     for (const svc of roomServices) {
       if (svc) roomNameById.set(svc.id, svc.name)
@@ -1054,9 +1050,8 @@ export function useCashierRecentClosings(
       byClosing.set(h.closing_id, list)
     }
     const staffNames = new Map(staffList.map((s) => [s.id, s.full_name]))
-    const { resolveEffectiveHandover, isClosingWaitingHandover } = await import(
-      '@/rules/reports'
-    )
+    const { resolveEffectiveHandover, isClosingWaitingHandover } =
+      await import('@/rules/reports')
     return recent.map((c) => {
       const hs = byClosing.get(c.id) ?? []
       const eff = resolveEffectiveHandover(hs)
@@ -1067,9 +1062,7 @@ export function useCashierRecentClosings(
         id: c.id,
         closing: c,
         effectiveHandover: eff,
-        receivedByName: eff
-          ? (staffNames.get(eff.received_by) ?? '—')
-          : null,
+        receivedByName: eff ? (staffNames.get(eff.received_by) ?? '—') : null,
         waitingHandover: isClosingWaitingHandover(c, clinic, hs),
         beforeHandoverStart: beforeStart,
       }

@@ -82,7 +82,10 @@ export function parseGs1ElementString(raw: string): ParsedGs1Payload | null {
       pos += 8
       continue
     }
-    if ((ai2 === '11' || ai2 === '13' || ai2 === '15') && pos + 8 <= rest.length) {
+    if (
+      (ai2 === '11' || ai2 === '13' || ai2 === '15') &&
+      pos + 8 <= rest.length
+    ) {
       // Other fixed 6-digit date AIs — skip safely
       pos += 8
       continue

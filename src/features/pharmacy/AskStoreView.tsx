@@ -19,10 +19,7 @@ import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
 import { useHospitalRecord } from '@/db/hospital'
-import {
-  useAskStoreProducts,
-  type AskStoreProductOption,
-} from '@/db/stock'
+import { useAskStoreProducts, type AskStoreProductOption } from '@/db/stock'
 import { formatInteger } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { requestStockOp } from '@/sync/stockApply'
@@ -128,7 +125,9 @@ export function AskStoreView() {
             pharmacyQty: opt.pharmacyQty,
           }
           next =
-            idx >= 0 ? prev.map((x, i) => (i === idx ? entry : x)) : [...prev, entry]
+            idx >= 0
+              ? prev.map((x, i) => (i === idx ? entry : x))
+              : [...prev, entry]
         }
         persistDraft(next, note)
         return next

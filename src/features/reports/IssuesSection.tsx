@@ -61,10 +61,7 @@ export function IssuesSection({
           : issue.record_id
       return vid ? `pharmacy/dispense/${vid}` : null
     }
-    if (
-      issue.kind === 'overpaid' ||
-      issue.kind === 'payment_changed_twice'
-    ) {
+    if (issue.kind === 'overpaid' || issue.kind === 'payment_changed_twice') {
       const vid =
         typeof issue.details?.visit_id === 'string'
           ? issue.details.visit_id
@@ -97,15 +94,9 @@ export function IssuesSection({
           ? String(issue.details.given)
           : ''
       const had =
-        typeof issue.details?.had === 'number'
-          ? String(issue.details.had)
-          : ''
+        typeof issue.details?.had === 'number' ? String(issue.details.had) : ''
       const countPart =
-        given && had
-          ? `(${given} / ${had})`
-          : qty
-            ? `(${qty})`
-            : ''
+        given && had ? `(${given} / ${had})` : qty ? `(${qty})` : ''
       return [prod, loc, countPart].filter(Boolean).join(' ')
     }
     if (issue.kind === 'clock_wrong') {
@@ -149,9 +140,7 @@ export function IssuesSection({
             ? Math.abs(issue.details.balance)
             : null
     const amtPart =
-      amountRaw !== null
-        ? formatMoney(amountRaw, clinic.currency, lang)
-        : ''
+      amountRaw !== null ? formatMoney(amountRaw, clinic.currency, lang) : ''
     if (visit) {
       const pt = visit.patient_id
         ? data.patientById.get(visit.patient_id)

@@ -28,7 +28,11 @@ import type { ProductRecord } from '@/db/types'
 import { formatDate, formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import { formatExpiryMonthYear, type StockLocation, type StockRemovalReason } from '@/rules/stock'
+import {
+  formatExpiryMonthYear,
+  type StockLocation,
+  type StockRemovalReason,
+} from '@/rules/stock'
 import { roleAllowsAction } from '@/rules/permissions'
 import { enqueueAndApplyOp } from '@/sync/localApply'
 import { recordStockRemoveOp } from '@/sync/stockApply'
@@ -624,7 +628,9 @@ export function ProductStockView() {
                     },
                     {
                       value: 'sent_back_to_supplier',
-                      label: t('inventory:remove.reasons.sent_back_to_supplier'),
+                      label: t(
+                        'inventory:remove.reasons.sent_back_to_supplier',
+                      ),
                     },
                     {
                       value: 'other',

@@ -145,6 +145,8 @@ begin
 end;
 $$;
 
+revoke all on function public.enforce_cash_handover_immutability() from public, anon, authenticated;
+
 drop trigger if exists cash_handovers_immutable_trg on public.cash_handovers;
 create trigger cash_handovers_immutable_trg
 before update or delete on public.cash_handovers

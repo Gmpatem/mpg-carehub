@@ -902,7 +902,8 @@ export function computeStockReportSummary(input: {
   )
   const sentBackToSupplier: StockReportRemovedReasonRow = {
     reason: 'sent_back_to_supplier',
-    productCount: removedProductsByReason.get('sent_back_to_supplier')?.size ?? 0,
+    productCount:
+      removedProductsByReason.get('sent_back_to_supplier')?.size ?? 0,
     value: Math.round(removedValueByReason.get('sent_back_to_supplier') ?? 0),
   }
 
@@ -966,7 +967,10 @@ export function isClosingWaitingHandover(
   handovers: readonly HandoverLike[],
 ): boolean {
   if (clinic.cash_handover_enabled === false) return false
-  if (clinic.cash_handover_from && closing.closed_at < clinic.cash_handover_from) {
+  if (
+    clinic.cash_handover_from &&
+    closing.closed_at < clinic.cash_handover_from
+  ) {
     return false
   }
   return handovers.length === 0

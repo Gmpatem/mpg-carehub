@@ -1367,11 +1367,11 @@ export async function seedFilledSampleHospital({
 
   // 5 sample barcodes (including Gloves box of 10 w/o box price & Amoxicillin capsule box of 100 w/ box price)
   const barcodeSpecs = [
-    { idx: 16, code: '03700012345672', unitKind: 'pack' }, // Gloves, box of 10 (no box price)
-    { idx: 1, code: '03700012345689', unitKind: 'pack' }, // Amoxicillin 500 mg capsule, box of 100 (has box price)
-    { idx: 0, code: '03700012345696', unitKind: 'pack' }, // Paracetamol 500 mg
-    { idx: 2, code: '03700012345702', unitKind: 'pack' }, // Artemether-lumefantrine
-    { idx: 7, code: '03700012345719', unitKind: 'pack' }, // Oral rehydration salts
+    { idx: 16, code: '03700012345676', unitKind: 'pack' }, // Gloves, box of 10 (no box price)
+    { idx: 1, code: '03700012345683', unitKind: 'pack' }, // Amoxicillin 500 mg capsule, box of 100 (has box price)
+    { idx: 0, code: '03700012345690', unitKind: 'pack' }, // Paracetamol 500 mg
+    { idx: 2, code: '03700012345706', unitKind: 'pack' }, // Artemether-lumefantrine
+    { idx: 7, code: '03700012345713', unitKind: 'pack' }, // Oral rehydration salts
   ]
   const barcodes = []
   const barcodeOps = barcodeSpecs.map((spec) => {

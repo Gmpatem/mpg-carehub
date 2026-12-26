@@ -157,7 +157,7 @@ export function ClosingsSection({
     : 0
   const needsReason = Boolean(
     receiveState &&
-      (receiveState.correctsHandoverId !== null || (hasAmount && liveDiff !== 0)),
+    (receiveState.correctsHandoverId !== null || (hasAmount && liveDiff !== 0)),
   )
 
   const handleConfirmReceive = () => {
@@ -231,7 +231,7 @@ export function ClosingsSection({
             const eff = data.effectiveHandoverByClosing.get(c.id)
             const beforeStart = Boolean(
               clinic.cash_handover_from &&
-                c.closed_at < clinic.cash_handover_from,
+              c.closed_at < clinic.cash_handover_from,
             )
             const receivedLabel = eff
               ? t('reports:closings.receivedByShort', {
@@ -298,7 +298,11 @@ export function ClosingsSection({
         align: 'right',
         render: (row) => (
           <BodyText weight="bold" numeric>
-            <Money amount={row.counted_cash} currency={currency} locale={lang} />
+            <Money
+              amount={row.counted_cash}
+              currency={currency}
+              locale={lang}
+            />
           </BodyText>
         ),
       },
@@ -433,7 +437,8 @@ export function ClosingsSection({
               <div className="flex flex-col gap-0.5">
                 <HelpText>
                   {t('reports:closings.receivedByShort', {
-                    name: data?.staffById.get(eff.received_by)?.full_name ?? '—',
+                    name:
+                      data?.staffById.get(eff.received_by)?.full_name ?? '—',
                     when: formatDateTime(eff.received_at, lang, timeZone),
                     amount: formatMoney(eff.amount_received, currency, lang),
                   })}
@@ -446,7 +451,7 @@ export function ClosingsSection({
           }
           const beforeStart = Boolean(
             clinic.cash_handover_from &&
-              row.closed_at < clinic.cash_handover_from,
+            row.closed_at < clinic.cash_handover_from,
           )
           if (!beforeStart && cashHandoverEnabled) {
             return (
@@ -507,10 +512,10 @@ export function ClosingsSection({
     selected?.corrections_by_method ?? {},
   )
   const selectedEffHandover = selected
-    ? data.effectiveHandoverByClosing.get(selected.id) ?? null
+    ? (data.effectiveHandoverByClosing.get(selected.id) ?? null)
     : null
   const selectedHandovers = selected
-    ? data.handoversByClosing.get(selected.id) ?? []
+    ? (data.handoversByClosing.get(selected.id) ?? [])
     : []
 
   return (
@@ -786,9 +791,7 @@ export function ClosingsSection({
 
                 {methods.filter((m) => m !== 'cash').length > 0 ? (
                   <div className="flex flex-col gap-0.5">
-                    <HelpText>
-                      {t('reports:closings.mobileMoneyInfo')}
-                    </HelpText>
+                    <HelpText>{t('reports:closings.mobileMoneyInfo')}</HelpText>
                     {methods
                       .filter((m) => m !== 'cash')
                       .map((m) => (
@@ -823,10 +826,7 @@ export function ClosingsSection({
                 {hasAmount ? (
                   <div className="flex items-center justify-between">
                     <BodyText>{t('reports:closings.difference')}</BodyText>
-                    <ToneText
-                      tone={liveDiff === 0 ? 'ok' : 'bad'}
-                      numeric
-                    >
+                    <ToneText tone={liveDiff === 0 ? 'ok' : 'bad'} numeric>
                       {liveDiff > 0 ? '+' : ''}
                       {formatMoney(liveDiff, currency, lang, true)}
                     </ToneText>
@@ -968,7 +968,11 @@ export function ClosingsSection({
             }
             receivedAtLabel={
               selectedEffHandover
-                ? formatDateTime(selectedEffHandover.received_at, lang, timeZone)
+                ? formatDateTime(
+                    selectedEffHandover.received_at,
+                    lang,
+                    timeZone,
+                  )
                 : null
             }
             receivedAmount={selectedEffHandover?.amount_received ?? null}

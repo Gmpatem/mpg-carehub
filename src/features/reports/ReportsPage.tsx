@@ -200,7 +200,9 @@ export function ReportsPage() {
       <ReportPage
         title={heading}
         subtitle={t('reports:updatedAt', {
-          time: lastSyncTime || formatTime(new Date().toISOString(), lang, clinic.time_zone),
+          time:
+            lastSyncTime ||
+            formatTime(new Date().toISOString(), lang, clinic.time_zone),
           currency: clinic.currency,
         })}
         action={

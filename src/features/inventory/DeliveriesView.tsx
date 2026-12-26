@@ -32,9 +32,7 @@ import { recordStockFixDeliveryOp } from '@/sync/stockApply'
 export function DeliveriesView() {
   const { code = '', documentId } = useParams()
   if (documentId) {
-    return (
-      <DeliveryDetailInner code={code} documentId={documentId} />
-    )
+    return <DeliveryDetailInner code={code} documentId={documentId} />
   }
   return <DeliveryListInner code={code} />
 }
@@ -87,9 +85,7 @@ function DeliveryListInner({ code }: { code: string }) {
         key: 'who',
         header: t('inventory:deliveries.columns.enteredBy'),
         hideOnCompact: true,
-        render: (row) => (
-          <BodyText tone="quiet">{row.enteredByName}</BodyText>
-        ),
+        render: (row) => <BodyText tone="quiet">{row.enteredByName}</BodyText>,
       },
       {
         key: 'status',
@@ -97,10 +93,7 @@ function DeliveryListInner({ code }: { code: string }) {
         align: 'right',
         render: (row) =>
           row.fixCount > 0 ? (
-            <Status
-              tone="info"
-              label={t('inventory:deliveries.corrected')}
-            />
+            <Status tone="info" label={t('inventory:deliveries.corrected')} />
           ) : null,
       },
     ],
@@ -349,7 +342,8 @@ function DeliveryDetailInner({
             header: t('inventory:deliveries.difference'),
             align: 'right',
             render: (row) => {
-              const delta = (rightQtys[row.key] ?? row.currentQty) - row.currentQty
+              const delta =
+                (rightQtys[row.key] ?? row.currentQty) - row.currentQty
               return (
                 <ToneText
                   tone={delta === 0 ? 'quiet' : delta > 0 ? 'ok' : 'bad'}
@@ -371,11 +365,7 @@ function DeliveryDetailInner({
   return (
     <WorkPage
       title={title}
-      subtitle={formatDate(
-        `${detail.doc.doc_date}T12:00:00Z`,
-        lang,
-        timeZone,
-      )}
+      subtitle={formatDate(`${detail.doc.doc_date}T12:00:00Z`, lang, timeZone)}
       panel={
         <SidePanel
           title={t('inventory:receive.summaryTitle')}

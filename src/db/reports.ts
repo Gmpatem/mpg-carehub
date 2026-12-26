@@ -510,23 +510,18 @@ export function useClosingsReportData(
       timeZone,
     )
 
-    const [
-      openPayments,
-      allClosings,
-      allHandovers,
-      staffList,
-      devicesList,
-    ] = await Promise.all([
-      db.payments
-        .where('clinic_id')
-        .equals(clinicId)
-        .filter((p) => p.closing_id === null)
-        .toArray(),
-      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
-      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
-      db.staff.where('clinic_id').equals(clinicId).toArray(),
-      db.devices.where('clinic_id').equals(clinicId).toArray(),
-    ])
+    const [openPayments, allClosings, allHandovers, staffList, devicesList] =
+      await Promise.all([
+        db.payments
+          .where('clinic_id')
+          .equals(clinicId)
+          .filter((p) => p.closing_id === null)
+          .toArray(),
+        db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+        db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+        db.staff.where('clinic_id').equals(clinicId).toArray(),
+        db.devices.where('clinic_id').equals(clinicId).toArray(),
+      ])
     const closingsInRange = allClosings.filter(
       (c) => c.closed_at >= startIso && c.closed_at <= endIso,
     )
@@ -866,11 +861,7 @@ export function useReportsOverviewData(
       handoverByClosing.set(h.closing_id, list)
     }
     const waitingHandovers = allClosings.filter((c) =>
-      isClosingWaitingHandover(
-        c,
-        clinic,
-        handoverByClosing.get(c.id) ?? [],
-      ),
+      isClosingWaitingHandover(c, clinic, handoverByClosing.get(c.id) ?? []),
     )
     const cashToReceiveCount = waitingHandovers.length
     const cashToReceiveAmount = waitingHandovers.reduce(

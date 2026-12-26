@@ -314,7 +314,7 @@ export function DispenseView() {
   const isUnpaid = balanceAmount > 0
   const isWalkInUnpaid = Boolean(
     visit &&
-      (isUnpaidWalkIn(visit, paidAmount) || (visit.is_walk_in && isUnpaid)),
+    (isUnpaidWalkIn(visit, paidAmount) || (visit.is_walk_in && isUnpaid)),
   )
   const isWalkInBlockedOnline = isWalkInUnpaid && syncSnap.online
   const isWalkInWarnOffline = isWalkInUnpaid && !syncSnap.online
@@ -372,7 +372,9 @@ export function DispenseView() {
             })
           }
           if (remainder > 0) {
-            const others = candidates.filter((b) => b.batch_id !== pickedBatchId)
+            const others = candidates.filter(
+              (b) => b.batch_id !== pickedBatchId,
+            )
             const restSel = selectBatchesForOutflow(
               others,
               remainder,
@@ -387,15 +389,16 @@ export function DispenseView() {
         }
       }
       const firstAlloc = effectiveAllocations[0]
-      const batchText = sel.noneInDate && !pickedBatchId
-        ? t('pharmacy:dispense.noneInDate')
-        : effectiveAllocations
-            .map((a) =>
-              a.is_not_known
-                ? t('pharmacy:dispense.notKnown')
-                : a.batch_number || '—',
-            )
-            .join(', ')
+      const batchText =
+        sel.noneInDate && !pickedBatchId
+          ? t('pharmacy:dispense.noneInDate')
+          : effectiveAllocations
+              .map((a) =>
+                a.is_not_known
+                  ? t('pharmacy:dispense.notKnown')
+                  : a.batch_number || '—',
+              )
+              .join(', ')
       const expiryText =
         firstAlloc && !firstAlloc.is_not_known
           ? formatExpiryMonthYear(firstAlloc.expiry_date)
@@ -827,10 +830,11 @@ export function DispenseView() {
         key: 'batch',
         header: t('pharmacy:dispense.columns.batch'),
         render: (row) => {
-          const candidates =
-            detail?.batchesByProduct.get(row.productId) ?? []
+          const candidates = detail?.batchesByProduct.get(row.productId) ?? []
           const selectableBatches = candidates.filter(
-            (b) => !b.is_not_known && (b.quantity > 0 || b.batch_id === batchOverrides[row.id]),
+            (b) =>
+              !b.is_not_known &&
+              (b.quantity > 0 || b.batch_id === batchOverrides[row.id]),
           )
           if (selectableBatches.length === 0) {
             return row.noneInDate ? (
@@ -966,7 +970,17 @@ export function DispenseView() {
         ),
       },
     ],
-    [t, anyScanUsed, persistAddedDraft],
+    [
+      t,
+      anyScanUsed,
+      persistAddedDraft,
+      detail?.batchesByProduct,
+      detail?.items,
+      batchOverrides,
+      todayIso,
+      canCancelOnDispense,
+      billHasNoPayments,
+    ],
   )
 
   const givenOutRows = useMemo(() => {
@@ -1224,28 +1238,28 @@ export function DispenseView() {
             {detail.patient?.patient_number ? (
               <span>{detail.patient.patient_number}</span>
             ) : null}
-            {detail.patient && !detail.patient.is_unknown_patient ? (
-              (() => {
-                const age = ageFromBirthDate(
-                  detail.patient.birth_date,
-                  new Date(),
-                  timeZone,
-                )
-                const sexLabel =
-                  detail.patient.sex === 'female'
-                    ? t('pharmacy:emergencyDialog.sexFemale')
-                    : detail.patient.sex === 'male'
-                      ? t('pharmacy:emergencyDialog.sexMale')
-                      : null
-                const ageLabel = age
-                  ? age.unit === 'years'
-                    ? `${age.value} ${t('pharmacy:dispense.yearsShort')}`
-                    : `${age.value} ${t('pharmacy:dispense.monthsShort')}`
-                  : null
-                const txt = [sexLabel, ageLabel].filter(Boolean).join(', ')
-                return txt ? <span>{txt}</span> : null
-              })()
-            ) : null}
+            {detail.patient && !detail.patient.is_unknown_patient
+              ? (() => {
+                  const age = ageFromBirthDate(
+                    detail.patient.birth_date,
+                    new Date(),
+                    timeZone,
+                  )
+                  const sexLabel =
+                    detail.patient.sex === 'female'
+                      ? t('pharmacy:emergencyDialog.sexFemale')
+                      : detail.patient.sex === 'male'
+                        ? t('pharmacy:emergencyDialog.sexMale')
+                        : null
+                  const ageLabel = age
+                    ? age.unit === 'years'
+                      ? `${age.value} ${t('pharmacy:dispense.yearsShort')}`
+                      : `${age.value} ${t('pharmacy:dispense.monthsShort')}`
+                    : null
+                  const txt = [sexLabel, ageLabel].filter(Boolean).join(', ')
+                  return txt ? <span>{txt}</span> : null
+                })()
+              : null}
             {detail.patient?.phone ? <span>{detail.patient.phone}</span> : null}
             <span>
               {t('pharmacy:dispense.billLabel', {
@@ -1271,10 +1285,7 @@ export function DispenseView() {
         }
         notice={
           isWalkInBlockedOnline ? (
-            <Notice
-              tone="bad"
-              title={t('pharmacy:newList.walkInBlocked')}
-            />
+            <Notice tone="bad" title={t('pharmacy:newList.walkInBlocked')} />
           ) : isWalkInWarnOffline ? (
             <Notice
               tone="warn"

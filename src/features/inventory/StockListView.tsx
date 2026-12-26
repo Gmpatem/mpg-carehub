@@ -290,7 +290,9 @@ export function StockListView() {
         </div>
       }
       notice={
-        openRequests.length > 0 || needsFirstCountCount > 0 || drafts.length > 0 ? (
+        openRequests.length > 0 ||
+        needsFirstCountCount > 0 ||
+        drafts.length > 0 ? (
           <div className="flex flex-col gap-2">
             {openRequests.map((req) => (
               <Notice

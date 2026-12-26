@@ -477,10 +477,7 @@ export function BillView() {
       const userEditedGivenAt =
         givenDateOverride !== null || givenTimeOverride !== null
       const givenAtIso =
-        isOlderOrDischargedVisit &&
-        userEditedGivenAt &&
-        givenDate &&
-        givenTime
+        isOlderOrDischargedVisit && userEditedGivenAt && givenDate && givenTime
           ? localHospitalDateTimeToIso(givenDate, givenTime, timeZone)
           : null
 
@@ -975,8 +972,7 @@ export function BillView() {
                 })}
               </HelpText>
             ) : null}
-            {!row.isDraft &&
-            detail?.dispensedBatchesByItemId?.[row.id] ? (
+            {!row.isDraft && detail?.dispensedBatchesByItemId?.[row.id] ? (
               <HelpText>{detail.dispensedBatchesByItemId[row.id]}</HelpText>
             ) : null}
           </div>
@@ -1406,28 +1402,28 @@ export function BillView() {
             {activePatient?.patient_number ? (
               <span>{activePatient.patient_number}</span>
             ) : null}
-            {activePatient && !activePatient.is_unknown_patient ? (
-              (() => {
-                const age = ageFromBirthDate(
-                  activePatient.birth_date,
-                  new Date(),
-                  timeZone,
-                )
-                const sexLabel =
-                  activePatient.sex === 'female'
-                    ? t('cashier:bill.sexFemale')
-                    : activePatient.sex === 'male'
-                      ? t('cashier:bill.sexMale')
-                      : null
-                const ageLabel = age
-                  ? age.unit === 'years'
-                    ? `${age.value} ${t('cashier:bill.yearsShort')}`
-                    : `${age.value} ${t('cashier:bill.monthsShort')}`
-                  : null
-                const txt = [sexLabel, ageLabel].filter(Boolean).join(', ')
-                return txt ? <span>{txt}</span> : null
-              })()
-            ) : null}
+            {activePatient && !activePatient.is_unknown_patient
+              ? (() => {
+                  const age = ageFromBirthDate(
+                    activePatient.birth_date,
+                    new Date(),
+                    timeZone,
+                  )
+                  const sexLabel =
+                    activePatient.sex === 'female'
+                      ? t('cashier:bill.sexFemale')
+                      : activePatient.sex === 'male'
+                        ? t('cashier:bill.sexMale')
+                        : null
+                  const ageLabel = age
+                    ? age.unit === 'years'
+                      ? `${age.value} ${t('cashier:bill.yearsShort')}`
+                      : `${age.value} ${t('cashier:bill.monthsShort')}`
+                    : null
+                  const txt = [sexLabel, ageLabel].filter(Boolean).join(', ')
+                  return txt ? <span>{txt}</span> : null
+                })()
+              : null}
             {isEmergency ? (
               <Status tone="bad" label={t('cashier:status.emergency')} />
             ) : null}
@@ -1728,7 +1724,9 @@ export function BillView() {
                 ) : null}
               </div>
             ) : null}
-            {(isAdmitted || isDischarged) && admittedViewMode === 'day' && tableRows.length > 0 ? (
+            {(isAdmitted || isDischarged) &&
+            admittedViewMode === 'day' &&
+            tableRows.length > 0 ? (
               <div className="flex flex-col gap-4">
                 {(() => {
                   const groups = new Map<string, BillTableRow[]>()
@@ -1738,7 +1736,10 @@ export function BillView() {
                       row.createdAt ??
                       visit?.opened_at ??
                       new Date().toISOString()
-                    const dayKey = todayIsoDateInTimeZone(new Date(iso), timeZone)
+                    const dayKey = todayIsoDateInTimeZone(
+                      new Date(iso),
+                      timeZone,
+                    )
                     const list = groups.get(dayKey) ?? []
                     list.push(row)
                     groups.set(dayKey, list)
