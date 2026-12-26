@@ -96,6 +96,16 @@
     "olderDebtNotice_plural": "Dette précédente : {{count}} factures impayées",
     "openThatBill": "Ouvrir cette facture",
     "takePayment": "Encaisser",
+    "testPhone": {
+      "banner": "TEST. Aucun argent réel ne circule. Ce n'est pas une page MTN ni Orange.",
+      "prompt": "{{hospital}} demande un paiement. Facture {{visit}}.",
+      "pinNote": "Sur un vrai téléphone, le patient saisit son code PIN ici.",
+      "confirm": "Confirmer",
+      "refuse": "Refuser",
+      "notEnough": "Solde insuffisant",
+      "empty": "Aucune demande de paiement en attente.",
+      "unavailable": "Le téléphone de test est disponible uniquement pour l'hôpital d'exemple quand le mode test est activé."
+    },
     "mobileMoney": {
       "phoneLabel": "Téléphone qui paie",
       "sendRequest": "Envoyer la demande",

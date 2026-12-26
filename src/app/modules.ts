@@ -7,6 +7,7 @@ import {
   Pill,
   ReceiptText,
   Settings,
+  Smartphone,
   Users,
   type LucideIcon,
 } from 'lucide-react'
@@ -58,6 +59,11 @@ const ROUTE_HANDLES = {
   settings: retryableLazy(() =>
     import('@/features/settings/SettingsPage').then((m) => ({
       default: m.SettingsPage,
+    })),
+  ),
+  'test-phone': retryableLazy(() =>
+    import('@/features/cashier/TestPhonePage').then((m) => ({
+      default: m.TestPhonePage,
     })),
   ),
 } as const
@@ -151,6 +157,7 @@ const PatientsPage = ROUTE_HANDLES.patients.Component
 const PharmacyPage = ROUTE_HANDLES.pharmacy.Component
 const ReportsPage = ROUTE_HANDLES.reports.Component
 const SettingsPage = ROUTE_HANDLES.settings.Component
+const TestPhonePage = ROUTE_HANDLES['test-phone'].Component
 
 export { normalizeModuleSettings, type ModuleCode, type ModuleSettings }
 
@@ -244,6 +251,16 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     labelKey: 'common:menu.settings',
     Icon: Settings,
     Component: SettingsPage,
+  },
+  {
+    id: 'test-phone',
+    module: 'cashier',
+    allowedRoles: ['cashier', 'admin'],
+    sampleOnly: true,
+    path: 'test-phone',
+    labelKey: 'common:menu.testPhone',
+    Icon: Smartphone,
+    Component: TestPhonePage,
   },
 ] as const
 

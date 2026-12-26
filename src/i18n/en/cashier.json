@@ -96,6 +96,16 @@
     "olderDebtNotice_plural": "Older debt: {{count}} unpaid bills",
     "openThatBill": "Open that bill",
     "takePayment": "Take payment",
+    "testPhone": {
+      "banner": "TEST. No real money moves. Not a page of MTN or Orange.",
+      "prompt": "{{hospital}} asks to pay. Bill {{visit}}.",
+      "pinNote": "On a real phone, the patient types their PIN here.",
+      "confirm": "Confirm",
+      "refuse": "Refuse",
+      "notEnough": "Not enough money",
+      "empty": "No payment requests waiting.",
+      "unavailable": "The test phone is only available for the sample hospital when test payments are enabled."
+    },
     "mobileMoney": {
       "phoneLabel": "Phone that pays",
       "sendRequest": "Send request",
