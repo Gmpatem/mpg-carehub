@@ -287,7 +287,8 @@ async function finishDeviceRegistration(
   const prevKind = (prevComputerEntry?.value as ComputerConfig | undefined)
     ?.device_kind
   const shouldWipeClinicalData =
-    resolvedKind === 'store_phone' || Boolean(prevKind && prevKind !== resolvedKind)
+    resolvedKind === 'store_phone' ||
+    Boolean(prevKind && prevKind !== resolvedKind)
 
   if (shouldWipeClinicalData) {
     // Item 7: Setting/changing to store_phone (or changing device_kind) always wipes local clinical data before re-downloading.
