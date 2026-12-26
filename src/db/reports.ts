@@ -3,6 +3,7 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import type {
   CashClosingRecord,
+  CashHandoverRecord,
   ClinicRecord,
   DeviceRecord,
   IssueRecord,
@@ -22,7 +23,9 @@ import {
   computeNotClosedYetRows,
   computeStockReportSummary,
   daysInMonthKey,
+  isClosingWaitingHandover,
   monthKeyFromDateKey,
+  resolveEffectiveHandover,
   shiftDateKey,
   shiftMonthKey,
   type DayMoneyReport,
@@ -473,7 +476,10 @@ export function useDebtsReportData(
 
 export interface ClosingsReportData {
   notClosedYet: NotClosedYetRow[]
+  cashToReceive: CashClosingRecord[]
   closings: CashClosingRecord[]
+  handoversByClosing: Map<string, CashHandoverRecord[]>
+  effectiveHandoverByClosing: Map<string, CashHandoverRecord>
   diffCount: number
   staffById: Map<string, StaffRecord>
   deviceById: Map<string, DeviceRecord>
@@ -504,20 +510,50 @@ export function useClosingsReportData(
       timeZone,
     )
 
-    const [openPayments, closingsInRange, staffList, devicesList] =
-      await Promise.all([
-        db.payments
-          .where('clinic_id')
-          .equals(clinicId)
-          .filter((p) => p.closing_id === null)
-          .toArray(),
-        db.cash_closings
-          .where('closed_at')
-          .between(startIso, endIso, true, true)
-          .toArray(),
-        db.staff.where('clinic_id').equals(clinicId).toArray(),
-        db.devices.where('clinic_id').equals(clinicId).toArray(),
-      ])
+    const [
+      openPayments,
+      allClosings,
+      allHandovers,
+      staffList,
+      devicesList,
+    ] = await Promise.all([
+      db.payments
+        .where('clinic_id')
+        .equals(clinicId)
+        .filter((p) => p.closing_id === null)
+        .toArray(),
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+      db.devices.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    const closingsInRange = allClosings.filter(
+      (c) => c.closed_at >= startIso && c.closed_at <= endIso,
+    )
+
+    const handoversByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of allHandovers) {
+      const list = handoversByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoversByClosing.set(h.closing_id, list)
+    }
+    const effectiveHandoverByClosing = new Map<string, CashHandoverRecord>()
+    for (const [cid, list] of handoversByClosing.entries()) {
+      const eff = resolveEffectiveHandover(list)
+      if (eff) effectiveHandoverByClosing.set(cid, eff)
+    }
+
+    const cashToReceive = clinic
+      ? allClosings
+          .filter((c) =>
+            isClosingWaitingHandover(
+              c,
+              clinic,
+              handoversByClosing.get(c.id) ?? [],
+            ),
+          )
+          .sort((a, b) => a.closed_at.localeCompare(b.closed_at))
+      : []
 
     // Include closed parents for any unclosed corrections so ownership resolves accurately
     const parentIds = Array.from(
@@ -550,12 +586,24 @@ export function useClosingsReportData(
 
     return {
       notClosedYet,
+      cashToReceive,
       closings,
+      handoversByClosing,
+      effectiveHandoverByClosing,
       diffCount,
       staffById: new Map(staffList.map((s) => [s.id, s])),
       deviceById: new Map(devicesList.map((d) => [d.id, d])),
     } satisfies ClosingsReportData
-  }, [code, clinicId, fromDateKey, toDateKey, diffOnly, timeZone])
+  }, [
+    code,
+    clinicId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+    fromDateKey,
+    toDateKey,
+    diffOnly,
+    timeZone,
+  ])
 
   return { data: data ?? null, loading: data === undefined }
 }
@@ -766,7 +814,8 @@ export function useReportsOverviewData(
       debtsData,
       stockData,
       openIssuesCount,
-      closingsThisMonth,
+      allClosings,
+      allHandovers,
     ] = await Promise.all([
       loadMoneyInputsForRange(code, clinicId, prevMonthStart, thisMonthEnd, tz),
       loadDebtsSummary(code, clinic, todayDateKey),
@@ -776,11 +825,32 @@ export function useReportsOverviewData(
         .equals(clinicId)
         .filter((i) => i.resolved_at === null)
         .count(),
-      db.cash_closings
-        .where('closed_at')
-        .between(thisMonthRange.startIso, thisMonthRange.endIso, true, true)
-        .toArray(),
+      db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
     ])
+    const closingsThisMonth = allClosings.filter(
+      (c) =>
+        c.closed_at >= thisMonthRange.startIso &&
+        c.closed_at <= thisMonthRange.endIso,
+    )
+    const handoverByClosing = new Map<string, CashHandoverRecord[]>()
+    for (const h of allHandovers) {
+      const list = handoverByClosing.get(h.closing_id) ?? []
+      list.push(h)
+      handoverByClosing.set(h.closing_id, list)
+    }
+    const waitingHandovers = allClosings.filter((c) =>
+      isClosingWaitingHandover(
+        c,
+        clinic,
+        handoverByClosing.get(c.id) ?? [],
+      ),
+    )
+    const cashToReceiveCount = waitingHandovers.length
+    const cashToReceiveAmount = waitingHandovers.reduce(
+      (sum, c) => sum + c.counted_cash,
+      0,
+    )
 
     const todayReport = computeDayMoneyReport({
       dayKey: todayDateKey,
@@ -839,6 +909,8 @@ export function useReportsOverviewData(
       stock: stockData.summary,
       openIssuesCount,
       closingsWithDiffCount,
+      cashToReceiveCount,
+      cashToReceiveAmount,
     }
   }, [
     code,
@@ -846,6 +918,8 @@ export function useReportsOverviewData(
     clinic?.room_charge_rule,
     clinic?.expiry_warning_days,
     clinic?.time_zone,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
     todayDateKey,
   ])
 

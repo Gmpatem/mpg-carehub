@@ -997,3 +997,80 @@ export function useCashClosingData(
 
   return { data: result ?? null, loading: valid && result === undefined }
 }
+
+export interface CashierRecentClosingRow {
+  id: string
+  closing: CashClosingRecord
+  effectiveHandover: import('@/db/types').CashHandoverRecord | null
+  receivedByName: string | null
+  waitingHandover: boolean
+  beforeHandoverStart: boolean
+}
+
+export function useCashierRecentClosings(
+  code: string,
+  clinic: import('@/db/types').ClinicRecord | undefined,
+  staffId: string | null | undefined,
+  limit = 10,
+): CashierRecentClosingRow[] {
+  const normalized = normalizeHospitalCode(code)
+  const clinicId = clinic?.id ?? ''
+  const valid =
+    isValidHospitalCode(normalized) && Boolean(clinicId) && Boolean(staffId)
+
+  const rows = useLiveQuery(async () => {
+    if (!valid || !staffId || !clinic) return []
+    const db = getHospitalDb(normalized)
+    const [closings, handovers, staffList] = await Promise.all([
+      db.cash_closings
+        .where('clinic_id')
+        .equals(clinicId)
+        .and((c) => c.cashier_id === staffId)
+        .toArray(),
+      db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+      db.staff.where('clinic_id').equals(clinicId).toArray(),
+    ])
+    closings.sort((a, b) => b.closed_at.localeCompare(a.closed_at))
+    const recent = closings.slice(0, limit)
+    const byClosing = new Map<
+      string,
+      import('@/db/types').CashHandoverRecord[]
+    >()
+    for (const h of handovers) {
+      const list = byClosing.get(h.closing_id) ?? []
+      list.push(h)
+      byClosing.set(h.closing_id, list)
+    }
+    const staffNames = new Map(staffList.map((s) => [s.id, s.full_name]))
+    const { resolveEffectiveHandover, isClosingWaitingHandover } = await import(
+      '@/rules/reports'
+    )
+    return recent.map((c) => {
+      const hs = byClosing.get(c.id) ?? []
+      const eff = resolveEffectiveHandover(hs)
+      const beforeStart = Boolean(
+        clinic.cash_handover_from && c.closed_at < clinic.cash_handover_from,
+      )
+      return {
+        id: c.id,
+        closing: c,
+        effectiveHandover: eff,
+        receivedByName: eff
+          ? (staffNames.get(eff.received_by) ?? '—')
+          : null,
+        waitingHandover: isClosingWaitingHandover(c, clinic, hs),
+        beforeHandoverStart: beforeStart,
+      }
+    })
+  }, [
+    normalized,
+    valid,
+    clinicId,
+    staffId,
+    clinic?.cash_handover_enabled,
+    clinic?.cash_handover_from,
+    limit,
+  ])
+
+  return rows ?? []
+}

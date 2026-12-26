@@ -23,12 +23,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
-import { useCashClosingData, useUnfinishedBillDrafts } from '@/db/cashier'
+import {
+  useCashClosingData,
+  useCashierRecentClosings,
+  useUnfinishedBillDrafts,
+} from '@/db/cashier'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
 import type { CashClosingRecord, ComputerConfig } from '@/db/types'
 import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
 import { formatDateTime } from '@/lib/format'
+import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import type { MethodTotalsRow } from '@/rules/cashier'
 import { closeCashDayOp } from '@/sync/cashierOps'
@@ -108,6 +113,12 @@ export function CloseDayPage() {
     deviceId,
     clinicMethods,
   )
+  const recentClosings = useCashierRecentClosings(
+    normalizedCode,
+    clinic ?? undefined,
+    staffId,
+  )
+  const cashHandoverEnabled = clinic?.cash_handover_enabled !== false
   const unfinishedDrafts = useUnfinishedBillDrafts(normalizedCode, staffId)
 
   const [countedStr, setCountedStr] = useState('')
@@ -370,6 +381,79 @@ export function CloseDayPage() {
                 </div>
               </SectionCard>
             ) : null}
+
+            {recentClosings.some(
+              (r) =>
+                cashHandoverEnabled || r.effectiveHandover !== null,
+            ) ? (
+              <SectionCard title={t('cashier:closeDay.lastClosingsHeading')}>
+                <div className="flex flex-col gap-2">
+                  {recentClosings.map((row) => {
+                    const eff = row.effectiveHandover
+                    const showRow =
+                      cashHandoverEnabled || eff !== null
+                    if (!showRow) return null
+                    return (
+                      <div
+                        key={row.id}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <HelpText>
+                          {formatDateTime(
+                            row.closing.closed_at,
+                            lang,
+                            timeZone,
+                          )}{' '}
+                          ·{' '}
+                          {formatMoney(
+                            row.closing.counted_cash,
+                            currency,
+                            lang,
+                            true,
+                          )}
+                        </HelpText>
+                        <div className="flex flex-col items-end">
+                          {eff ? (
+                            <>
+                              <HelpText>
+                                {t('cashier:closeDay.receivedByLine', {
+                                  name: row.receivedByName ?? '—',
+                                  when: formatDateTime(
+                                    eff.received_at,
+                                    lang,
+                                    timeZone,
+                                  ),
+                                  amount: formatMoney(
+                                    eff.amount_received,
+                                    currency,
+                                    lang,
+                                    true,
+                                  ),
+                                })}
+                              </HelpText>
+                              {eff.difference !== 0 ? (
+                                <HelpText>
+                                  {t('cashier:closeDay.receivedDiffLine', {
+                                    diff: `${eff.difference > 0 ? '+' : ''}${formatMoney(eff.difference, currency, lang, true)}`,
+                                    reason: eff.reason ?? '—',
+                                  })}
+                                </HelpText>
+                              ) : null}
+                            </>
+                          ) : row.waitingHandover ? (
+                            <HelpText>
+                              {t('cashier:closeDay.waitingHandover')}
+                            </HelpText>
+                          ) : (
+                            <HelpText>—</HelpText>
+                          )}
+                        </div>
+                      </div>
+                    )
+                  })}
+                </div>
+              </SectionCard>
+            ) : null}
           </div>
         )}
       </WorkPage>
@@ -384,7 +468,9 @@ export function CloseDayPage() {
           <DialogHeader>
             <DialogTitle>{t('cashier:closeDay.doneTitle')}</DialogTitle>
             <DialogDescription>
-              {t('cashier:closeDay.doneBody')}
+              {cashHandoverEnabled
+                ? t('cashier:closeDay.doneBodyHandover')
+                : t('cashier:closeDay.doneBody')}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -445,6 +531,7 @@ export function CloseDayPage() {
             countedCash={savedClosing.record.counted_cash}
             difference={savedClosing.record.difference}
             note={savedClosing.record.note}
+            showHandoverLines={cashHandoverEnabled}
           />
         ) : null}
       </PrintPortal>

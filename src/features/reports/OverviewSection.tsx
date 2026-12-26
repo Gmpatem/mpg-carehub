@@ -105,6 +105,19 @@ export function OverviewSection({
   const lookRows = useMemo<LookRow[]>(() => {
     if (!data) return []
     const items: LookRow[] = [
+      ...(data.cashToReceiveCount > 0
+        ? [
+            {
+              id: 'cash_to_receive',
+              label: t('overview.cashToReceive', {
+                count: data.cashToReceiveCount,
+                amount: formatMoney(data.cashToReceiveAmount, currency, lang),
+              }),
+              count: data.cashToReceiveCount,
+              targetPath: 'reports/closings',
+            },
+          ]
+        : []),
       {
         id: 'issues',
         label: t('overview.issuesToCheck'),

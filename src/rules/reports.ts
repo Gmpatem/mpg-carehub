@@ -920,3 +920,52 @@ export function computeStockReportSummary(input: {
     sentBackToSupplier,
   }
 }
+
+export interface HandoverLike {
+  id: string
+  closing_id: string
+  amount_received: number
+  difference: number
+  reason: string | null
+  received_by: string
+  received_at: string
+  corrects_handover_id: string | null
+  created_at: string
+  seq: number
+}
+
+/**
+ * Picks the active confirmation for a closing: latest correction if any, else
+ * the first non-correction by server seq (then created_at).
+ */
+export function resolveEffectiveHandover<T extends HandoverLike>(
+  handovers: readonly T[],
+): T | null {
+  if (handovers.length === 0) return null
+  const byOrderAsc = [...handovers].sort((a, b) => {
+    if (a.seq > 0 && b.seq > 0 && a.seq !== b.seq) return a.seq - b.seq
+    if (a.seq > 0 && b.seq === 0) return -1
+    if (a.seq === 0 && b.seq > 0) return 1
+    return a.created_at.localeCompare(b.created_at)
+  })
+  const corrections = byOrderAsc.filter((h) => h.corrects_handover_id !== null)
+  if (corrections.length > 0) {
+    return corrections[corrections.length - 1]
+  }
+  return byOrderAsc[0] ?? null
+}
+
+export function isClosingWaitingHandover(
+  closing: { closed_at: string },
+  clinic: {
+    cash_handover_enabled?: boolean
+    cash_handover_from?: string | null
+  },
+  handovers: readonly HandoverLike[],
+): boolean {
+  if (clinic.cash_handover_enabled === false) return false
+  if (clinic.cash_handover_from && closing.closed_at < clinic.cash_handover_from) {
+    return false
+  }
+  return handovers.length === 0
+}

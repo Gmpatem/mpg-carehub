@@ -43,6 +43,10 @@
     "expiryWarnLabel": "Avertir avant la péremption d'un médicament",
     "daysCount": "{{count}} jours",
     "defaultLanguageLabel": "Langue sur les nouveaux ordinateurs",
+    "cashHandoverLabel": "Remise d'espèces",
+    "cashHandoverHelp": "Le comptable ou trésorier confirme les espèces après chaque clôture.",
+    "cashHandoverOn": "Activée",
+    "cashHandoverOff": "Désactivée",
     "setByMpgHeading": "Réglé par MPG",
     "setByMpgHelp": "Demandez à MPG pour modifier ces réglages.",
     "currencyLabel": "Devise",
@@ -99,6 +103,7 @@
       "cashier": "Caissier",
       "pharmacist": "Pharmacien",
       "storekeeper": "Magasinier",
+      "accountant": "Comptable",
       "viewer": "Observateur",
       "admin": "Administrateur"
     },
@@ -106,6 +111,7 @@
       "cashier": "Caissier : patients, factures et paiements.",
       "pharmacist": "Pharmacien : délivre les médicaments.",
       "storekeeper": "Magasinier : reçoit, envoie et compte le stock.",
+      "accountant": "Comptable : voit les rapports et confirme les espèces reçues.",
       "viewer": "Observateur : voit les rapports.",
       "admin": "Administrateur : rapports et paramètres."
     },

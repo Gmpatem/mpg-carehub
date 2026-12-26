@@ -1063,6 +1063,15 @@ export async function enqueueAndApplyOp(
               payload.expiry_warning_days !== undefined
                 ? Number(payload.expiry_warning_days)
                 : existing.expiry_warning_days,
+            cash_handover_enabled:
+              payload.cash_handover_enabled !== undefined
+                ? Boolean(payload.cash_handover_enabled)
+                : existing.cash_handover_enabled,
+            cash_handover_from:
+              payload.cash_handover_enabled === true &&
+              existing.cash_handover_enabled === false
+                ? createdAt
+                : existing.cash_handover_from,
           }
           await db.clinics.put(updated)
           affected.push({ table: 'clinics', id: options.clinicId })

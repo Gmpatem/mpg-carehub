@@ -59,6 +59,10 @@ export interface ReceiptPaperProps {
   difference?: number
   note?: string | null
   computerLabel?: string
+  showHandoverLines?: boolean
+  receivedByName?: string | null
+  receivedAtLabel?: string | null
+  receivedAmount?: number | null
 }
 
 export function ReceiptPaper({
@@ -92,6 +96,10 @@ export function ReceiptPaper({
   difference,
   note,
   computerLabel,
+  showHandoverLines,
+  receivedByName,
+  receivedAtLabel,
+  receivedAmount,
 }: ReceiptPaperProps) {
   const { t, i18n } = useTranslation('cashier')
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
@@ -394,6 +402,38 @@ export function ReceiptPaper({
         <>
           <hr className="paper-receipt-rule" />
           <div>{note}</div>
+        </>
+      ) : null}
+
+      {isClosingSummary && (showHandoverLines || receivedByName) ? (
+        <>
+          <hr className="paper-receipt-rule" />
+          <div className="space-y-2">
+            {typeof receivedAmount === 'number' ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.amountReceived')}</span>
+                <span>{fmt(receivedAmount)}</span>
+              </div>
+            ) : null}
+            {receivedAtLabel ? (
+              <div className="paper-receipt-row">
+                <span>{t('paper.receivedAt')}</span>
+                <span>{receivedAtLabel}</span>
+              </div>
+            ) : null}
+            <div>
+              <div>{t('paper.handedOverBy')}</div>
+              <div className="mt-3 border-b border-ink">
+                {cashierName || ' '}
+              </div>
+            </div>
+            <div>
+              <div>{t('paper.receivedBy')}</div>
+              <div className="mt-3 border-b border-ink">
+                {receivedByName || ' '}
+              </div>
+            </div>
+          </div>
         </>
       ) : null}
 

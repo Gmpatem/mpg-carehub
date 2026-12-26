@@ -53,6 +53,7 @@ interface HospitalFormValues {
   roomChargeRule: 'per_night' | 'per_day'
   expiryWarningDays: '30' | '60' | '90'
   defaultLanguage: 'en' | 'fr'
+  cashHandoverEnabled: 'on' | 'off'
 }
 
 interface HospitalOutletContext {
@@ -87,6 +88,7 @@ function toFormValues(clinic: ClinicRecord): HospitalFormValues {
       clinic.room_charge_rule === 'per_day' ? 'per_day' : 'per_night',
     expiryWarningDays: days,
     defaultLanguage: clinic.default_language === 'fr' ? 'fr' : 'en',
+    cashHandoverEnabled: clinic.cash_handover_enabled === false ? 'off' : 'on',
   }
 }
 
@@ -102,7 +104,8 @@ function formsEqual(a: HospitalFormValues, b: HospitalFormValues): boolean {
     a.unpaidDispensing === b.unpaidDispensing &&
     a.roomChargeRule === b.roomChargeRule &&
     a.expiryWarningDays === b.expiryWarningDays &&
-    a.defaultLanguage === b.defaultLanguage
+    a.defaultLanguage === b.defaultLanguage &&
+    a.cashHandoverEnabled === b.cashHandoverEnabled
   )
 }
 
@@ -191,6 +194,7 @@ export default function HospitalSection() {
       ['roomChargeRule', t('settings:hospital.roomChargeLabel')],
       ['expiryWarningDays', t('settings:hospital.expiryWarnLabel')],
       ['defaultLanguage', t('settings:hospital.defaultLanguageLabel')],
+      ['cashHandoverEnabled', t('settings:hospital.cashHandoverLabel')],
     ]
     const changed: string[] = []
     for (const [key, label] of fieldLabels) {
@@ -309,6 +313,13 @@ export default function HospitalSection() {
       ) {
         restoredDirty.defaultLanguage = d.defaultLanguage
       }
+      if (
+        shouldRestore('cashHandoverEnabled') &&
+        (d.cashHandoverEnabled === 'on' || d.cashHandoverEnabled === 'off') &&
+        d.cashHandoverEnabled !== savedValues.cashHandoverEnabled
+      ) {
+        restoredDirty.cashHandoverEnabled = d.cashHandoverEnabled
+      }
       setDirtyValues(restoredDirty)
     })
     return () => {
@@ -416,6 +427,7 @@ export default function HospitalSection() {
       unpaid_dispensing: effectiveValues.unpaidDispensing,
       room_charge_rule: effectiveValues.roomChargeRule,
       expiry_warning_days: Number(effectiveValues.expiryWarningDays) || 90,
+      cash_handover_enabled: effectiveValues.cashHandoverEnabled === 'on',
     }
 
     const { clinicSavePayloadSchema } = await import('@/sync/ops/clinic.save')
@@ -454,6 +466,7 @@ export default function HospitalSection() {
         unpaid_dispensing: merged.unpaidDispensing,
         room_charge_rule: merged.roomChargeRule,
         expiry_warning_days: Number(merged.expiryWarningDays) || 90,
+        cash_handover_enabled: merged.cashHandoverEnabled === 'on',
       }
       const reparsed = clinicSavePayloadSchema.safeParse(mergedPayload)
       const finalData = reparsed.success ? reparsed.data : parsed.data
@@ -842,6 +855,24 @@ export default function HospitalSection() {
                 options={[
                   { value: 'en', label: t('common:shell.english') },
                   { value: 'fr', label: t('common:shell.french') },
+                ]}
+              />
+            </FieldGroup>
+
+            <FieldGroup
+              label={t('settings:hospital.cashHandoverLabel')}
+              help={t('settings:hospital.cashHandoverHelp')}
+            >
+              <Choice<'on' | 'off'>
+                ariaLabel={t('settings:hospital.cashHandoverLabel')}
+                value={effectiveValues.cashHandoverEnabled}
+                onChange={(val) => updateField('cashHandoverEnabled', val)}
+                options={[
+                  { value: 'on', label: t('settings:hospital.cashHandoverOn') },
+                  {
+                    value: 'off',
+                    label: t('settings:hospital.cashHandoverOff'),
+                  },
                 ]}
               />
             </FieldGroup>

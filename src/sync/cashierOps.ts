@@ -1,10 +1,18 @@
-import { getHospitalDb } from '@/db/database'
-import type { CashClosingRecord, PaymentRecord } from '@/db/types'
+import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
+import type {
+  CashClosingRecord,
+  CashHandoverRecord,
+  ComputerConfig,
+  LocalOpRecord,
+  PaymentRecord,
+} from '@/db/types'
 import {
+  allocateNextLocalOpSeq,
   enqueueAndApplyOp,
   enqueueBillItemsAndPaymentAtomic,
   type OpMakerInfo,
 } from '@/sync/localApply'
+import { beginLocalSave, endLocalSave } from '@/sync/pwa'
 import { getHospitalSyncEngine } from '@/sync/receiver'
 
 async function resolveMaker(
@@ -356,4 +364,111 @@ export async function closeCashDayOp(params: {
   const saved = await getHospitalDb(params.hospitalCode).cash_closings.get(id)
   if (!saved) throw new Error('closing_not_created')
   return { closing: saved }
+}
+
+export async function receiveCashOp(params: {
+  hospitalCode: string
+  clinicId: string
+  staffId?: string
+  deviceId?: string
+  closingId: string
+  countedCash: number
+  amountReceived: number
+  reason?: string | null
+  correctsHandoverId?: string | null
+}): Promise<{ handover: CashHandoverRecord }> {
+  const db = getHospitalDb(params.hospitalCode)
+  const maker = await resolveMaker(params.hospitalCode, params.staffId)
+  const compEntry = await db.device_settings.get('computer')
+  const deviceId =
+    params.deviceId ||
+    (compEntry?.value as ComputerConfig | undefined)?.device_id ||
+    'offline-device'
+  const id = crypto.randomUUID()
+  const nowIso = new Date().toISOString()
+  const diff = params.amountReceived - params.countedCash
+  const handover: CashHandoverRecord = {
+    id,
+    clinic_id: params.clinicId,
+    closing_id: params.closingId,
+    amount_received: params.amountReceived,
+    difference: diff,
+    reason: params.reason?.trim() || null,
+    received_by: maker.staffId,
+    received_at: nowIso,
+    corrects_handover_id: params.correctsHandoverId ?? null,
+    created_by: maker.staffId,
+    created_at: nowIso,
+    seq: 0,
+  }
+
+  beginLocalSave()
+  try {
+    await db.transaction(
+      'rw',
+      [
+        db.cash_handovers,
+        db.local_ops,
+        db.pending_marks,
+        db.server_shadows,
+        db.device_settings,
+      ],
+      async () => {
+        const key = `cash_handovers:${id}`
+        const shadow = await db.server_shadows.get(key)
+        if (!shadow) {
+          await db.server_shadows.put({
+            key,
+            table: 'cash_handovers',
+            record_id: id,
+            seq: 0,
+            row: null,
+          })
+        }
+        await db.cash_handovers.put(handover)
+        const opId = crypto.randomUUID()
+        const localSeq = await allocateNextLocalOpSeq(db)
+        const op: LocalOpRecord = {
+          op_id: opId,
+          type: 'cash.receive',
+          device_id: deviceId,
+          created_at: nowIso,
+          local_seq: localSeq,
+          payload: {
+            id,
+            closing_id: params.closingId,
+            amount_received: params.amountReceived,
+            reason: params.reason?.trim() || null,
+            received_at: nowIso,
+            corrects_handover_id: params.correctsHandoverId ?? null,
+          },
+          maker_staff_id: maker.staffId,
+          maker_name: maker.fullName,
+          maker_username: maker.username,
+          status: 'pending',
+          seq: null,
+          reason: null,
+          detail: null,
+          depends_on_op_id: null,
+          affected_records: [{ table: 'cash_handovers', id }],
+          retry_after_pull: false,
+          attempts: 0,
+          sent_at: null,
+        }
+        await db.local_ops.put(op)
+        await db.pending_marks.put({
+          key,
+          table: 'cash_handovers',
+          record_id: id,
+          op_id: opId,
+          status: 'waiting',
+        })
+      },
+    )
+  } finally {
+    endLocalSave()
+  }
+  getHospitalSyncEngine(params.hospitalCode).requestSaveSync()
+  globalThis.setTimeout(() => notifyHospitalDbChanged(params.hospitalCode), 0)
+  return { handover }
 }
