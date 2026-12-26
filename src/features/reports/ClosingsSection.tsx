@@ -37,6 +37,7 @@ import type { ExcelSheetSpec } from '@/lib/exportExcel'
 import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { canReceiveCashForClinic } from '@/rules/permissions'
 import { comparePaymentsOrder } from '@/rules/cashier'
 import {
   isNoCashClosing,
@@ -138,8 +139,10 @@ export function ClosingsSection({
 
   const activeStaffId = outletCtx?.activeStaffId || fallbackStaff?.id || ''
   const activeRoles = outletCtx?.activeStaffRoles ?? fallbackStaff?.roles ?? []
-  const canReceiveCash =
-    activeRoles.includes('accountant') || activeRoles.includes('admin')
+  const canReceiveCash = canReceiveCashForClinic(
+    activeRoles,
+    clinic.cash_handover_receiver ?? 'both',
+  )
   const cashHandoverEnabled = clinic.cash_handover_enabled !== false
 
   const currency = clinic.currency
@@ -474,10 +477,7 @@ export function ClosingsSection({
           if (eff) {
             return (
               <div className="flex flex-col gap-0.5">
-                <Status
-                  tone="ok"
-                  label={t('reports:closings.receivedState')}
-                />
+                <Status tone="ok" label={t('reports:closings.receivedState')} />
                 <HelpText>
                   {t('reports:closings.receivedByShort', {
                     name:
@@ -495,10 +495,7 @@ export function ClosingsSection({
           }
           if (isNoCashClosing(row)) {
             return (
-              <Status
-                tone="info"
-                label={t('reports:closings.noCashToBring')}
-              />
+              <Status tone="info" label={t('reports:closings.noCashToBring')} />
             )
           }
           const beforeStart = Boolean(

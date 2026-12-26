@@ -86,3 +86,24 @@ export function useHospitalRecord(
     return await getHospitalRecord(normalized)
   }, [normalized, valid, remoteTick])
 }
+
+export function useActiveReceiverRoles(
+  code: string,
+  clinicId: string,
+): { hasAccountant: boolean; hasTreasurer: boolean } | undefined {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+  return useLiveQuery(async () => {
+    if (!valid) return undefined
+    const db = getHospitalDb(normalized)
+    const staff = await db.staff.where('clinic_id').equals(clinicId).toArray()
+    let hasAccountant = false
+    let hasTreasurer = false
+    for (const s of staff) {
+      if (!s.active) continue
+      if (s.roles.includes('accountant')) hasAccountant = true
+      if (s.roles.includes('treasurer')) hasTreasurer = true
+    }
+    return { hasAccountant, hasTreasurer }
+  }, [normalized, valid, clinicId])
+}

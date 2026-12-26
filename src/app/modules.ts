@@ -228,7 +228,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
   {
     id: 'reports',
     module: 'reports',
-    allowedRoles: ['viewer', 'accountant', 'admin'],
+    allowedRoles: ['viewer', 'accountant', 'treasurer', 'admin'],
     hasNestedRoutes: true,
     path: 'reports',
     labelKey: 'common:menu.reports',

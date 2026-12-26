@@ -1067,6 +1067,12 @@ export async function enqueueAndApplyOp(
               payload.cash_handover_enabled !== undefined
                 ? Boolean(payload.cash_handover_enabled)
                 : existing.cash_handover_enabled,
+            cash_handover_receiver:
+              payload.cash_handover_receiver === 'accountant' ||
+              payload.cash_handover_receiver === 'treasurer' ||
+              payload.cash_handover_receiver === 'both'
+                ? payload.cash_handover_receiver
+                : existing.cash_handover_receiver,
             cash_handover_from:
               payload.cash_handover_enabled === true &&
               existing.cash_handover_enabled === false

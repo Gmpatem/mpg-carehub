@@ -3,11 +3,13 @@ export const ROLES = [
   'pharmacist',
   'storekeeper',
   'accountant',
+  'treasurer',
   'viewer',
   'admin',
 ] as const
 
 export type RoleCode = (typeof ROLES)[number]
+export type CashHandoverReceiver = 'accountant' | 'treasurer' | 'both'
 
 export const OP_TYPES = [
   'patient.create',
@@ -76,6 +78,14 @@ export const ALL_ACTIONS: readonly ActionCode[] = [
   ...NON_OP_ACTIONS,
 ]
 
+const RECEIVER_PERMISSIONS: readonly ActionCode[] = [
+  'ops.read',
+  'reports.view',
+  'cash.receive',
+  'device.register',
+  'numbers.reserve',
+]
+
 export const ROLE_PERMISSIONS: Readonly<
   Record<RoleCode, readonly ActionCode[]>
 > = {
@@ -125,13 +135,8 @@ export const ROLE_PERMISSIONS: Readonly<
     'device.register',
     'numbers.reserve',
   ],
-  accountant: [
-    'ops.read',
-    'reports.view',
-    'cash.receive',
-    'device.register',
-    'numbers.reserve',
-  ],
+  accountant: RECEIVER_PERMISSIONS,
+  treasurer: RECEIVER_PERMISSIONS,
   viewer: ['ops.read', 'reports.view', 'device.register', 'numbers.reserve'],
   admin: [
     'bill.set_price',
@@ -187,6 +192,20 @@ export function getAllowedActionsForRoles(
     }
   }
   return result
+}
+
+export function canReceiveCashForClinic(
+  roles: readonly string[],
+  receiver: CashHandoverReceiver = 'both',
+): boolean {
+  if (roles.includes('admin')) return true
+  if (receiver === 'accountant' || receiver === 'both') {
+    if (roles.includes('accountant')) return true
+  }
+  if (receiver === 'treasurer' || receiver === 'both') {
+    if (roles.includes('treasurer')) return true
+  }
+  return false
 }
 
 export function isPharmacyModuleOp(opType: string): boolean {

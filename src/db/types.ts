@@ -48,6 +48,7 @@ export interface ClinicRecord {
   modules: string[]
   cash_handover_enabled?: boolean
   cash_handover_from?: string
+  cash_handover_receiver?: 'accountant' | 'treasurer' | 'both'
   payment_status: string
   data_version: number
   last_seq: number

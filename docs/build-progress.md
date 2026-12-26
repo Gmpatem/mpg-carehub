@@ -102,3 +102,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 2. done (computed shift period from first payment/refund/correction created_at; shown on Close shift, printed summary, Reports Closings From column and Excel, and Not closed yet Since)
 - 3. done (shared ShiftReportCard, payment/refund counts on Close shift & printed summary, online/offline post-close handover messages)
 - 4. done (Waiting for the cash / Received / No cash to bring states derived from cash_handovers; optional 300-char remark in migration 20261226000700, CloseDayPage, ClosingsSection, and Excel)
+- 5. done (treasurer role sharing accountant rights in migration 20261226000800 & permissions.ts; cash_handover_receiver setting in HospitalSection with missing-role warning; canReceiveCashForClinic guard in UI while server accepts all three roles)

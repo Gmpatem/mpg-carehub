@@ -514,7 +514,14 @@ function CloseDayPageContent() {
               {!syncSnap.online
                 ? t('cashier:closeDay.doneBodyOffline')
                 : cashHandoverEnabled
-                  ? t('cashier:closeDay.doneBodyHandover')
+                  ? t('cashier:closeDay.doneBodyHandover', {
+                      receiver:
+                        clinic.cash_handover_receiver === 'accountant'
+                          ? t('cashier:closeDay.receiverAccountant')
+                          : clinic.cash_handover_receiver === 'treasurer'
+                            ? t('cashier:closeDay.receiverTreasurer')
+                            : t('cashier:closeDay.receiverBoth'),
+                    })
                   : t('cashier:closeDay.doneBody')}
             </DialogDescription>
           </DialogHeader>
