@@ -3089,8 +3089,10 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
       'payment.correct',
       'cash.close',
     ]
+    const pharmAllowedBillOps = new Set(['bill.add_items', 'bill.cancel_item'])
     for (const actor of [pharm, store, viewer]) {
       for (const opType of restrictedOps) {
+        if (actor === pharm && pharmAllowedBillOps.has(opType)) continue
         const res = await actor.client.rpc('push_ops', {
           p_hospital_code: clinicACode,
           p_sent_at: new Date().toISOString(),
@@ -3107,8 +3109,8 @@ describe('Live Supabase server, Edge Functions, Realtime, scripts, and scale ben
         expect(res.data[0].reason).toBe('forbidden_role')
       }
     }
-    // Pharmacist/Storekeeper/Viewer also refused non-emergency visit.open
-    for (const actor of [pharm, store, viewer]) {
+    // Storekeeper/Viewer refused non-emergency visit.open (Pharmacist may open one under Item 10)
+    for (const actor of [store, viewer]) {
       const nonEmOpen = await actor.client.rpc('push_ops', {
         p_hospital_code: clinicACode,
         p_sent_at: new Date().toISOString(),

@@ -28,7 +28,10 @@ describe('permissions rules', () => {
 
     expect(roleAllowsAction(['pharmacist'], 'dispense.record')).toBe(true)
     expect(roleAllowsAction(['pharmacist'], 'visit.open')).toBe(true)
-    expect(roleAllowsAction(['pharmacist'], 'patient.create')).toBe(false)
+    expect(roleAllowsAction(['pharmacist'], 'patient.create')).toBe(true)
+    expect(roleAllowsAction(['pharmacist'], 'bill.add_items')).toBe(true)
+    expect(roleAllowsAction(['pharmacist'], 'bill.cancel_item')).toBe(true)
+    expect(roleAllowsAction(['pharmacist'], 'patient.update')).toBe(false)
 
     expect(roleAllowsAction(['storekeeper'], 'stock.receive')).toBe(true)
     expect(roleAllowsAction(['storekeeper'], 'barcode.link')).toBe(true)

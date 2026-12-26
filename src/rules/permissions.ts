@@ -93,7 +93,10 @@ export const ROLE_PERMISSIONS: Readonly<
     'numbers.reserve',
   ],
   pharmacist: [
+    'patient.create',
     'visit.open',
+    'bill.add_items',
+    'bill.cancel_item',
     'dispense.record',
     'dispense.return',
     'barcode.link',

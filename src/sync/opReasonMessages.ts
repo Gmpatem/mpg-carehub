@@ -170,6 +170,18 @@ const MESSAGES: Record<
     fr: () =>
       'Cette ligne ne peut pas être annulée car une partie a déjà été retirée de la facture.',
   },
+  bill_has_payments: {
+    en: () =>
+      'A pharmacist can only remove an item when nothing has been paid on the bill yet. Ask the cashier.',
+    fr: () =>
+      'Un pharmacien ne peut retirer un article que si rien n’a encore été payé sur la facture. Demandez à la caisse.',
+  },
+  products_only_for_pharmacist: {
+    en: () =>
+      'A pharmacist can only add or remove drugs and stock items. Ask the cashier for services.',
+    fr: () =>
+      'Un pharmacien ne peut ajouter ou retirer que des médicaments et articles en stock. Demandez à la caisse pour les actes.',
+  },
   return_exceeds_left: {
     en: () => 'You cannot take off more than what is left on this bill line.',
     fr: () =>

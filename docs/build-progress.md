@@ -73,3 +73,4 @@ Running notebook for the combined Stage 5 (Pharmacy & Stock), Stage 6 (Admission
 - 7. done (admitted bill with deposit shows Left from the deposit instead of To give back, hides refund notice, and keeps Take payment and F4 shortcut)
 - 8. done (DispenseView, BillView, ChangeBedDialog, and TakePaymentDialog derive date/time defaults from hospital time zone via override state so Asia/Manila browsers save Africa/Douala time)
 - 9. done (removed Cancel button from room lines in BillView)
+- 10. done (pharmacist granted patient.create, bill.add_items, bill.cancel_item in role_permissions and permissions.ts; migration 20261226000500 enforces product-only and unpaid/undispensed cancel for non-cashier; EN/FR reasons added; PatientListView checks patient.update so Patients/Cashier UI unchanged)

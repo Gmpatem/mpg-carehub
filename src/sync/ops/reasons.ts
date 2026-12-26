@@ -25,6 +25,8 @@ export const OP_REASONS = [
   'item_cancelled',
   'item_already_dispensed',
   'item_has_return_line',
+  'bill_has_payments',
+  'products_only_for_pharmacist',
   'return_exceeds_left',
   'invalid_payment_method',
   'refund_exceeds_payment',

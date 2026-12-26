@@ -33,7 +33,7 @@ export function PatientListView() {
   const currency = clinic?.currency ?? 'XAF'
   const timeZone = clinic?.time_zone ?? null
   const canCreate = outletCtx?.activeStaffRoles
-    ? roleAllowsAction(outletCtx.activeStaffRoles, 'patient.create')
+    ? roleAllowsAction(outletCtx.activeStaffRoles, 'patient.update')
     : true
 
   const [query, setQuery] = useState('')
