@@ -74,8 +74,14 @@ begin
   insert into public.cash_handovers (id, clinic_id, closing_id, amount_received, difference, received_by, created_by, seq) values
     ('bbbbbbbb-0303-4303-8303-000000000001', v_cb, v_close_b, 4000, 0, v_sb_admin, v_sb_admin, 2);
 
+  insert into public.pharmacy_shifts (id, clinic_id, pharmacist_id, device_id, closed_at, note, created_by, seq) values
+    ('bbbbbbbb-0505-4505-8505-000000000001', v_cb, v_sb_admin, v_dev_b, now(), 'pgtap', v_sb_admin, 2);
+
   insert into public.stock_requests (id, clinic_id, asked_by, lines, status, created_by, seq) values
     ('bbbbbbbb-0404-4404-8404-000000000001', v_cb, v_sb_admin, jsonb_build_array(jsonb_build_object('product_id', v_prod_b, 'quantity', 5)), 'open', v_sb_admin, 2);
+
+  insert into public.payment_requests (id, clinic_id, visit_id, method, amount, phone, state, asked_by, device_id, provider, created_by, seq) values
+    ('bbbbbbbb-0606-4606-8606-000000000001', v_cb, v_visit_b, 'mtn_momo', 4000, '677000111', 'waiting', v_sb_admin, v_dev_b, 'mtn', v_sb_admin, 2);
 
   insert into public.payments (id, clinic_id, visit_id, receipt_number, kind, method, amount, taken_at, device_id, closing_id, created_by, seq) values
     (v_pay_b, v_cb, v_visit_b, 'C1-B001', 'payment', 'cash', 4000, now(), v_dev_b, v_close_b, v_sb_admin, 2);
@@ -85,6 +91,12 @@ begin
 
   insert into public.stock_documents (id, clinic_id, kind, doc_date, location, created_by, seq) values
     (v_doc_b, v_cb, 'opening', current_date, 'store', v_sb_admin, 2);
+
+  insert into public.stock_count_lines (id, clinic_id, document_id, product_id, batch_id, location, expected_quantity, first_counted_quantity, counted_quantity, created_by, seq) values
+    ('bbbbbbbb-0707-4707-8707-000000000001', v_cb, v_doc_b, v_prod_b, v_batch_b, 'store', 20, 20, 20, v_sb_admin, 2);
+
+  insert into public.stock_checks (id, clinic_id, target_kind, target_id, verdict, checked_by, created_by, seq) values
+    ('bbbbbbbb-0808-4808-8808-000000000001', v_cb, 'delivery', v_doc_b, 'ok', v_sb_admin, v_sb_admin, 2);
 
   insert into public.dispenses (id, clinic_id, visit_id, bill_item_id, quantity, kind, given_at, created_by, seq) values
     (v_disp_b, v_cb, v_visit_b, v_item_b, 1, 'dispense', now(), v_sb_admin, 2);
@@ -210,7 +222,7 @@ begin
   for v_tbl in
     select tablename from pg_tables
     where schemaname = 'public'
-      and tablename not in ('roles', 'role_permissions', 'app_errors')
+      and tablename not in ('roles', 'role_permissions', 'app_errors', 'payment_requests')
     order by tablename
   loop
     execute format('select count(*) from public.%I where clinic_id = $1', v_tbl)
@@ -222,10 +234,17 @@ begin
     end if;
   end loop;
 
-  -- Also verify app_errors cannot be selected by authenticated
+  -- Also verify app_errors and payment_requests (which holds full phone) cannot be selected directly by authenticated
   begin
     execute 'select count(*) from public.app_errors';
     raise exception 'authenticated user could select from app_errors';
+  exception when insufficient_privilege then
+    null;
+  end;
+
+  begin
+    execute 'select count(*) from public.payment_requests';
+    raise exception 'authenticated user could select from payment_requests';
   exception when insufficient_privilege then
     null;
   end;
