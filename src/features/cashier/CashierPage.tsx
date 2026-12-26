@@ -22,6 +22,8 @@ function CashierPageContent() {
   return (
     <Routes>
       <Route index element={<CashierHomeView />} />
+      <Route path="new" element={<CashierHomeView />} />
+      <Route path="emergency" element={<CashierHomeView />} />
       <Route path="bill/:visitId" element={<BillView />} />
       <Route path="bill/:visitId/admit" element={<AdmitView />} />
       <Route path="bill/:visitId/discharge" element={<DischargeView />} />

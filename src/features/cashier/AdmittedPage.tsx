@@ -24,7 +24,7 @@ import { formatDate } from '@/lib/format'
 import type { RoomChargeRule } from '@/rules/admission'
 
 export function AdmittedPage() {
-  const i18nReady = useI18nNamespaces(['patients'])
+  const i18nReady = useI18nNamespaces(['patients', 'cashier'])
   if (!i18nReady) {
     return <LoadingRows rows={4} />
   }

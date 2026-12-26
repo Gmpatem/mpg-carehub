@@ -37,7 +37,7 @@ const ROUTE_HANDLES = {
     })),
   ),
   admitted: retryableLazy(() =>
-    import('@/features/patients/AdmittedPage').then((m) => ({
+    import('@/features/cashier/AdmittedPage').then((m) => ({
       default: m.AdmittedPage,
     })),
   ),
@@ -200,6 +200,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     id: 'admitted',
     module: 'patients',
     allowedRoles: ['cashier', 'pharmacist'],
+    hasNestedRoutes: true,
     path: 'admitted',
     labelKey: 'common:menu.admitted',
     Icon: BedDouble,
