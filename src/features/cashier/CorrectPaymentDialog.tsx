@@ -1,18 +1,16 @@
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Choice, type ChoiceOption } from '@/components/shared/Choice'
-import { Field } from '@/components/shared/Field'
-import { FieldGroup } from '@/components/shared/FieldGroup'
-import { Notice } from '@/components/shared/Notice'
-import { HelpText } from '@/components/shared/Text'
-import { Button } from '@/components/ui/button'
+import { MethodTiles } from '@/components/shared/MethodTiles'
+import { Popup } from '@/components/shared/Popup'
+import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+  SharedIcon,
+  WsFieldLabel,
+  WsMoneyInput,
+  WsText,
+  WsTextInput,
+} from '@/components/shared/WorkspaceParts'
+import { Button } from '@/components/ui/button'
 import type { PaymentRecord } from '@/db/types'
 import { paymentMethodLabel } from '@/features/cashier/cashierFormat'
 import { formatMoney } from '@/lib/money'
@@ -49,14 +47,15 @@ export function CorrectPaymentDialog({
   const [newMethod, setNewMethod] = useState(payment.method)
   const [newReference, setNewReference] = useState(payment.reference ?? '')
   const [reason, setReason] = useState('')
-  const [error, setError] = useState<string | undefined>(undefined)
+  const [error, setError] = useState<string | null>(null)
   const { submitting, runLocked } = useSubmitLock()
 
-  const methodOptions = useMemo<ChoiceOption<string>[]>(
+  const methodOptions = useMemo(
     () =>
       clinicMethods.map((m) => ({
         value: m,
         label: paymentMethodLabel(t, m),
+        icon: <SharedIcon name={m === 'cash' ? 'banknote' : 'smartphone'} />,
       })),
     [clinicMethods, t],
   )
@@ -65,8 +64,7 @@ export function CorrectPaymentDialog({
   const parsedAmount = cleanAmount === '' ? NaN : Number(cleanAmount)
   const maxAllowed = maxCorrectableAmount(payment.amount, visitBalance)
 
-  const handleSubmit = (event: React.FormEvent) => {
-    event.preventDefault()
+  const handleSubmit = () => {
     if (!Number.isFinite(parsedAmount) || parsedAmount < 0) {
       setError(t('cashier:correct.errorAmount'))
       return
@@ -79,7 +77,7 @@ export function CorrectPaymentDialog({
       setError(t('cashier:correct.errorReason'))
       return
     }
-    setError(undefined)
+    setError(null)
     void runLocked(async () => {
       await onConfirmCorrect({
         newAmount: parsedAmount,
@@ -94,83 +92,108 @@ export function CorrectPaymentDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>
-            {t('cashier:correct.title', { receipt: payment.receipt_number })}
-          </DialogTitle>
-        </DialogHeader>
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          {payment.closing_id !== null ? (
-            <Notice tone="info" title={t('cashier:correct.closedDayNotice')} />
-          ) : null}
-          {error ? <Notice tone="bad" title={error} /> : null}
+    <Popup
+      open={open}
+      size="md"
+      title={t('cashier:correct.title', { receipt: payment.receipt_number })}
+      subtitle={t('cashier:correct.writtenLabel', {
+        amount: fmt(payment.amount),
+        method: paymentMethodLabel(t, payment.method),
+      })}
+      closeLabel={t('common:actions.close')}
+      onClose={() => onOpenChange(false)}
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="other"
+            onClick={() => onOpenChange(false)}
+          >
+            {t('common:actions.cancel')}
+          </Button>
+          <Button
+            type="button"
+            variant="main"
+            loading={submitting}
+            onClick={handleSubmit}
+          >
+            {t('cashier:ws.saveCorrection')}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        {payment.closing_id !== null ? (
+          <ToneArea tone="info" compact>
+            <WsText size="label">{t('cashier:correct.closedDayNotice')}</WsText>
+          </ToneArea>
+        ) : null}
 
-          <HelpText>
-            {t('cashier:correct.writtenLabel', {
-              amount: fmt(payment.amount),
-              method: paymentMethodLabel(t, payment.method),
-            })}
-          </HelpText>
+        {error ? (
+          <ToneArea tone="bad" compact>
+            <WsText size="label" tone="bad">
+              {error}
+            </WsText>
+          </ToneArea>
+        ) : null}
 
-          <Field
-            label={t('cashier:correct.newAmountLabel')}
-            type="number-formatted"
-            autoFocus
+        <div className="flex flex-col gap-1">
+          <WsFieldLabel>{t('cashier:correct.newAmountLabel')}</WsFieldLabel>
+          <WsMoneyInput
+            ariaLabel={t('cashier:correct.newAmountLabel')}
             value={newAmountStr}
+            suffix={currency}
+            size="item"
+            selectOnFocus
+            autoFocus
             onChange={(val) => {
               setNewAmountStr(val)
-              if (error) setError(undefined)
+              if (error) setError(null)
             }}
           />
+        </div>
 
-          {parsedAmount > 0 ? (
-            <>
-              <FieldGroup label={t('cashier:correct.newMethodLabel')}>
-                <Choice
-                  ariaLabel={t('cashier:correct.newMethodLabel')}
-                  options={methodOptions}
-                  value={newMethod}
-                  onChange={setNewMethod}
-                />
-              </FieldGroup>
-              {newMethod !== 'cash' ? (
-                <Field
-                  label={t('cashier:correct.newReferenceLabel')}
+        {parsedAmount > 0 ? (
+          <>
+            <div className="flex flex-col gap-1.5">
+              <WsFieldLabel>{t('cashier:correct.newMethodLabel')}</WsFieldLabel>
+              <MethodTiles
+                ariaLabel={t('cashier:correct.newMethodLabel')}
+                options={methodOptions}
+                value={newMethod}
+                onChange={setNewMethod}
+              />
+            </div>
+            {newMethod !== 'cash' ? (
+              <div className="flex flex-col gap-1">
+                <WsFieldLabel>
+                  {t('cashier:correct.newReferenceLabel')}
+                </WsFieldLabel>
+                <WsTextInput
+                  ariaLabel={t('cashier:correct.newReferenceLabel')}
                   maxLength={120}
                   value={newReference}
                   onChange={setNewReference}
                 />
-              ) : null}
-            </>
-          ) : null}
+              </div>
+            ) : null}
+          </>
+        ) : null}
 
-          <Field
-            label={t('cashier:correct.reasonLabel')}
+        <div className="flex flex-col gap-1">
+          <WsFieldLabel>{t('cashier:correct.reasonLabel')}</WsFieldLabel>
+          <WsTextInput
+            ariaLabel={t('cashier:correct.reasonLabel')}
             placeholder={t('cashier:correct.reasonPlaceholder')}
             maxLength={240}
             value={reason}
             onChange={(val) => {
               setReason(val)
-              if (error) setError(undefined)
+              if (error) setError(null)
             }}
           />
-
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => onOpenChange(false)}
-            >
-              {t('common:actions.cancel')}
-            </Button>
-            <Button type="submit" variant="main" loading={submitting}>
-              {t('cashier:correct.confirm')}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        </div>
+      </div>
+    </Popup>
   )
 }

@@ -1,19 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Choice, type ChoiceOption } from '@/components/shared/Choice'
-import { Field } from '@/components/shared/Field'
-import { FieldGroup } from '@/components/shared/FieldGroup'
-import { BodyText, HelpText } from '@/components/shared/Text'
-import { Button } from '@/components/ui/button'
+import { Popup } from '@/components/shared/Popup'
+import { RowList, RowListItem } from '@/components/shared/RowList'
+import { Segment } from '@/components/shared/Segment'
 import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Separator } from '@/components/ui/separator'
+  WsFieldLabel,
+  WsSearchInput,
+  WsText,
+  WsTextInput,
+} from '@/components/shared/WorkspaceParts'
+import { Button } from '@/components/ui/button'
 import { searchPatients } from '@/db/patients'
 import type { PatientRecord } from '@/db/types'
 import { useSubmitLock } from '@/lib/useSubmitLock'
@@ -38,11 +34,13 @@ export function WhoIsPatientDialog({
   }) => Promise<void>
 }) {
   const { t } = useTranslation(['cashier', 'common'])
+  const [tab, setTab] = useState<'existing' | 'new'>('existing')
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<PatientRecord[]>([])
+  const [selectedId, setSelectedId] = useState('')
   const [newName, setNewName] = useState('')
   const [newPhone, setNewPhone] = useState('')
-  const [newSex, setNewSex] = useState<'female' | 'male' | 'unknown'>('female')
+  const [newSex, setNewSex] = useState<'female' | 'male' | 'unknown' | ''>('')
   const { submitting, runLocked } = useSubmitLock()
 
   useEffect(() => {
@@ -68,124 +66,146 @@ export function WhoIsPatientDialog({
     }
   }, [open, hospitalCode, query, excludePatientId])
 
-  const sexOptions = useMemo<ChoiceOption<'female' | 'male' | 'unknown'>[]>(
-    () => [
-      { value: 'female', label: t('cashier:bill.sexFemale') },
-      { value: 'male', label: t('cashier:bill.sexMale') },
-      { value: 'unknown', label: t('cashier:bill.sexUnknown') },
-    ],
-    [t],
-  )
-
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{t('cashier:bill.whoIsPatientTitle')}</DialogTitle>
-          <DialogDescription>
-            {t('cashier:bill.whoIsPatientBody')}
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex flex-col gap-4">
-          <Field
-            label={t('cashier:columns.patient')}
-            placeholder={t('cashier:bill.searchPatientPlaceholder')}
-            autoFocus
-            value={query}
-            onChange={setQuery}
-          />
-
-          {hits.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              {hits.map((pt) => (
-                <div
-                  key={pt.id}
-                  className="flex items-center justify-between gap-2"
-                >
-                  <div>
-                    <BodyText weight="bold">{pt.full_name}</BodyText>
-                    <HelpText>
-                      {[pt.patient_number, pt.phone]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </HelpText>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="other"
-                    size="sm"
-                    disabled={submitting}
-                    onClick={() => {
-                      void runLocked(async () => {
-                        await onPickExisting(pt.id)
-                      })
-                    }}
-                  >
-                    {t('cashier:bill.moveToPatient')}
-                  </Button>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          <Separator />
-
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(e) => {
-              e.preventDefault()
-              if (!newName.trim()) return
-              void runLocked(async () => {
-                await onRegisterNew({
-                  fullName: newName.trim(),
-                  phone: newPhone.trim() || null,
-                  sex: newSex,
-                })
-              })
-            }}
+    <Popup
+      open={open}
+      size="md"
+      title={t('cashier:bill.whoIsPatientTitle')}
+      subtitle={t('cashier:bill.whoIsPatientBody')}
+      closeLabel={t('common:actions.close')}
+      onClose={() => onOpenChange(false)}
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="other"
+            onClick={() => onOpenChange(false)}
           >
-            <Field
-              label={t('cashier:bill.registerNewNameLabel')}
-              maxLength={200}
-              value={newName}
-              onChange={setNewName}
+            {t('common:actions.cancel')}
+          </Button>
+          {tab === 'existing' ? (
+            <Button
+              type="button"
+              variant="main"
+              disabled={!selectedId}
+              loading={submitting}
+              onClick={() => {
+                if (!selectedId) return
+                void runLocked(() => onPickExisting(selectedId))
+              }}
+            >
+              {t('cashier:ws.linkPatient')}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              variant="main"
+              disabled={!newName.trim()}
+              loading={submitting}
+              onClick={() => {
+                if (!newName.trim()) return
+                void runLocked(() =>
+                  onRegisterNew({
+                    fullName: newName.trim(),
+                    phone: newPhone.trim() || null,
+                    sex: newSex || 'unknown',
+                  }),
+                )
+              }}
+            >
+              {t('cashier:bill.registerNewAndMove')}
+            </Button>
+          )}
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4">
+        <Segment<'existing' | 'new'>
+          ariaLabel={t('cashier:bill.whoIsPatientTitle')}
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'existing', label: t('cashier:ws.findExisting') },
+            { value: 'new', label: t('cashier:ws.registerNew') },
+          ]}
+        />
+
+        {tab === 'existing' ? (
+          <div className="flex flex-col gap-2">
+            <WsSearchInput
+              value={query}
+              ariaLabel={t('cashier:bill.searchPatientPlaceholder')}
+              placeholder={t('cashier:bill.searchPatientPlaceholder')}
+              onChange={setQuery}
+              onClear={() => setQuery('')}
+              active
             />
-            <Field
-              label={t('cashier:bill.registerNewPhoneLabel')}
-              type="tel"
-              maxLength={40}
-              value={newPhone}
-              onChange={setNewPhone}
-            />
-            <FieldGroup label={t('cashier:bill.registerNewSexLabel')}>
-              <Choice
-                ariaLabel={t('cashier:bill.registerNewSexLabel')}
-                options={sexOptions}
-                value={newSex}
-                onChange={setNewSex}
+            {hits.length > 0 ? (
+              <RowList ariaLabel={t('cashier:columns.patient')}>
+                {hits.map((pt) => (
+                  <RowListItem
+                    key={pt.id}
+                    selected={selectedId === pt.id}
+                    onClick={() => setSelectedId(pt.id)}
+                  >
+                    <div className="min-w-0 flex-1 flex flex-col">
+                      <WsText size="item" weight="semibold" truncate>
+                        {pt.full_name}
+                      </WsText>
+                      <WsText size="label" tone="quiet">
+                        {[pt.patient_number, pt.phone]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </WsText>
+                    </div>
+                  </RowListItem>
+                ))}
+              </RowList>
+            ) : null}
+          </div>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-1">
+              <WsFieldLabel>
+                {t('cashier:bill.registerNewNameLabel')}
+              </WsFieldLabel>
+              <WsTextInput
+                ariaLabel={t('cashier:bill.registerNewNameLabel')}
+                maxLength={200}
+                value={newName}
+                onChange={setNewName}
               />
-            </FieldGroup>
-            <DialogFooter>
-              <Button
-                type="button"
-                variant="other"
-                onClick={() => onOpenChange(false)}
-              >
-                {t('common:actions.cancel')}
-              </Button>
-              <Button
-                type="submit"
-                variant="main"
-                disabled={!newName.trim()}
-                loading={submitting}
-              >
-                {t('cashier:bill.registerNewAndMove')}
-              </Button>
-            </DialogFooter>
-          </form>
-        </div>
-      </DialogContent>
-    </Dialog>
+            </div>
+            <div className="flex flex-col gap-1">
+              <WsFieldLabel>
+                {t('cashier:bill.registerNewPhoneLabel')}
+              </WsFieldLabel>
+              <WsTextInput
+                type="tel"
+                ariaLabel={t('cashier:bill.registerNewPhoneLabel')}
+                maxLength={40}
+                value={newPhone}
+                onChange={setNewPhone}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <WsFieldLabel>
+                {t('cashier:bill.registerNewSexLabel')}
+              </WsFieldLabel>
+              <Segment<'female' | 'male' | 'unknown'>
+                ariaLabel={t('cashier:bill.registerNewSexLabel')}
+                value={(newSex || 'unknown') as 'female' | 'male' | 'unknown'}
+                onChange={setNewSex}
+                options={[
+                  { value: 'female', label: t('cashier:bill.sexFemale') },
+                  { value: 'male', label: t('cashier:bill.sexMale') },
+                  { value: 'unknown', label: t('cashier:bill.sexUnknown') },
+                ]}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+    </Popup>
   )
 }

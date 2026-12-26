@@ -432,6 +432,187 @@ export function useCashierSearch(
   }
 }
 
+export function useQuickAddItems(
+  code: string,
+  clinicId: string,
+  maxItems = 5,
+  onlyProducts = false,
+): CatalogBillItemOption[] {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
+  const cacheKey = `quick-add:${onlyProducts ? 'emergency' : 'bill'}`
+  const todayKey = new Date().toISOString().slice(0, 10)
+
+  const result = useLiveQuery(async (): Promise<CatalogBillItemOption[]> => {
+    if (!valid) return []
+    const db = getHospitalDb(normalized)
+    const cached = await db.device_settings.get(cacheKey)
+    if (
+      cached &&
+      typeof cached.value === 'object' &&
+      cached.value !== null &&
+      (cached.value as { day?: string }).day === todayKey &&
+      Array.isArray((cached.value as { items?: unknown }).items)
+    ) {
+      return (cached.value as { items: CatalogBillItemOption[] }).items.slice(
+        0,
+        maxItems,
+      )
+    }
+
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 86_400_000).toISOString()
+    const recentLines = await db.bill_items
+      .where('clinic_id')
+      .equals(clinicId)
+      .reverse()
+      .limit(500)
+      .toArray()
+
+    const counts = new Map<
+      string,
+      { kind: 'service' | 'product'; id: string; count: number }
+    >()
+    for (const line of recentLines) {
+      if (line.cancelled_at || line.created_at < thirtyDaysAgo) continue
+      if (line.kind === 'service' && !onlyProducts && line.service_id) {
+        const k = `s:${line.service_id}`
+        const cur = counts.get(k) ?? {
+          kind: 'service',
+          id: line.service_id,
+          count: 0,
+        }
+        cur.count += 1
+        counts.set(k, cur)
+      } else if (line.kind === 'product' && line.product_id) {
+        const k = `p:${line.product_id}`
+        const cur = counts.get(k) ?? {
+          kind: 'product',
+          id: line.product_id,
+          count: 0,
+        }
+        cur.count += 1
+        counts.set(k, cur)
+      }
+    }
+
+    const ranked = Array.from(counts.values())
+      .sort((a, b) => b.count - a.count)
+      .slice(0, maxItems)
+
+    const items: CatalogBillItemOption[] = []
+    for (const entry of ranked) {
+      if (entry.kind === 'service') {
+        const svc = await db.services.get(entry.id)
+        if (!svc || !svc.active || svc.price === null) continue
+        items.push({
+          key: `service:${svc.id}`,
+          kind: 'service',
+          serviceId: svc.id,
+          productId: null,
+          name: svc.name,
+          displayLabel: svc.name,
+          unitName: 'unit',
+          unitSize: 1,
+          price: svc.price,
+          pharmacyStockSmallest: null,
+          smallestUnitName: 'unit',
+          category: svc.category,
+        })
+      } else {
+        const prod = await db.products.get(entry.id)
+        if (!prod || !prod.active) continue
+        const units = await db.product_units
+          .where('product_id')
+          .equals(prod.id)
+          .toArray()
+        const smallest = units.find((u) => u.size === 1) ?? units[0]
+        if (!smallest || smallest.selling_price === null) continue
+        items.push({
+          key: `product:${prod.id}:${smallest.id}`,
+          kind: 'product',
+          serviceId: null,
+          productId: prod.id,
+          name: prod.name,
+          displayLabel: prod.name,
+          unitName: smallest.name,
+          unitSize: smallest.size,
+          price: smallest.selling_price,
+          pharmacyStockSmallest: null,
+          smallestUnitName: smallest.name,
+          category: prod.category,
+          unitId: smallest.id,
+          units,
+        })
+      }
+    }
+
+    if (items.length === 0) {
+      if (!onlyProducts) {
+        const services = await db.services
+          .where('clinic_id')
+          .equals(clinicId)
+          .filter((s) => s.active && s.price !== null && s.category !== 'room')
+          .limit(maxItems)
+          .toArray()
+        for (const svc of services) {
+          items.push({
+            key: `service:${svc.id}`,
+            kind: 'service',
+            serviceId: svc.id,
+            productId: null,
+            name: svc.name,
+            displayLabel: svc.name,
+            unitName: 'unit',
+            unitSize: 1,
+            price: svc.price,
+            pharmacyStockSmallest: null,
+            smallestUnitName: 'unit',
+            category: svc.category,
+          })
+        }
+      } else {
+        const prods = await db.products
+          .where('clinic_id')
+          .equals(clinicId)
+          .filter((p) => p.active)
+          .limit(maxItems)
+          .toArray()
+        for (const prod of prods) {
+          const units = await db.product_units
+            .where('product_id')
+            .equals(prod.id)
+            .toArray()
+          const smallest = units.find((u) => u.size === 1) ?? units[0]
+          if (!smallest) continue
+          items.push({
+            key: `product:${prod.id}:${smallest.id}`,
+            kind: 'product',
+            serviceId: null,
+            productId: prod.id,
+            name: prod.name,
+            displayLabel: prod.name,
+            unitName: smallest.name,
+            unitSize: smallest.size,
+            price: smallest.selling_price,
+            pharmacyStockSmallest: null,
+            smallestUnitName: smallest.name,
+            category: prod.category,
+            unitId: smallest.id,
+            units,
+          })
+        }
+      }
+    }
+
+    await db.device_settings
+      .put({ key: cacheKey, value: { day: todayKey, items } })
+      .catch(() => undefined)
+    return items.slice(0, maxItems)
+  }, [normalized, valid, clinicId, maxItems, onlyProducts, cacheKey, todayKey])
+
+  return result ?? []
+}
+
 export interface EarlierVisitRow {
   visit: VisitRecord
   total: number

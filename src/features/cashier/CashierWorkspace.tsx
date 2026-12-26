@@ -1,4 +1,5 @@
 import {
+  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -70,6 +71,22 @@ import { SetMissingPricePopup } from '@/features/cashier/SetMissingPricePopup'
 import { StartWalkInScanPopup } from '@/features/cashier/StartWalkInScanPopup'
 import { UndoDischargePopup } from '@/features/cashier/UndoDischargePopup'
 import { WhoIsPatientDialog } from '@/features/cashier/WhoIsPatientDialog'
+
+const LazyNewBillPopup = lazy(() =>
+  import('@/features/cashier/NewBillPopup').then((m) => ({
+    default: m.NewBillPopup,
+  })),
+)
+const LazyEmergencyBillPopup = lazy(() =>
+  import('@/features/cashier/EmergencyBillPopup').then((m) => ({
+    default: m.EmergencyBillPopup,
+  })),
+)
+const LazyUnfinishedBillPopup = lazy(() =>
+  import('@/features/cashier/UnfinishedBillPopup').then((m) => ({
+    default: m.UnfinishedBillPopup,
+  })),
+)
 import { useAppHeader } from '@/lib/appHeaderContext'
 import { formatDate, formatDateTime } from '@/lib/format'
 import { registerScannerClaim } from '@/lib/scanner'
@@ -288,6 +305,11 @@ export function CashierWorkspace({
   const [paymentEarlierOpen, setPaymentEarlierOpen] = useState(false)
   const [changeBedOpen, setChangeBedOpen] = useState(false)
   const [undoDischargeOpen, setUndoDischargeOpen] = useState(false)
+  const [newBillOpen, setNewBillOpen] = useState(initialPopup === 'new')
+  const [emergencyOpen, setEmergencyOpen] = useState(
+    initialPopup === 'emergency',
+  )
+  const [unfinishedPromptOpen, setUnfinishedPromptOpen] = useState(false)
 
   const cashInputRef = useRef<HTMLInputElement>(null)
   const addItemInputRef = useRef<HTMLInputElement>(null)
@@ -304,29 +326,21 @@ export function CashierWorkspace({
   }, [selectedVisitId])
 
   useEffect(() => {
-    if (initialPopup) {
-      // Placeholder route hook until #7 mounts NewBillPopup & EmergencyBillPopup.
-      void initialPopup
-    }
+    if (initialPopup === 'new') setNewBillOpen(true)
+    else if (initialPopup === 'emergency') setEmergencyOpen(true)
   }, [initialPopup])
 
   const goNewBill = useCallback(() => {
-    void navigate(`${hospitalPath(normalizedCode, 'patients/new')}?mode=bill`)
-  }, [navigate, normalizedCode])
+    if (unfinishedDrafts.length > 0) {
+      setUnfinishedPromptOpen(true)
+      return
+    }
+    setNewBillOpen(true)
+  }, [unfinishedDrafts.length])
 
   const goEmergency = useCallback(() => {
-    const newVisitId = crypto.randomUUID()
-    void navigate(hospitalPath(normalizedCode, `cashier/bill/${newVisitId}`), {
-      state: {
-        pendingVisit: {
-          patient_id: null,
-          is_walk_in: false,
-          buyer_name: null,
-          is_emergency: true,
-        },
-      },
-    })
-  }, [navigate, normalizedCode])
+    setEmergencyOpen(true)
+  }, [])
 
   useEffect(() => {
     setHeader({
@@ -1798,6 +1812,80 @@ export function CashierWorkspace({
                 })
                 setChangeBedOpen(false)
               })
+            }}
+          />
+        ) : null}
+
+        {newBillOpen ? (
+          <LazyNewBillPopup
+            open
+            hospitalCode={normalizedCode}
+            clinicId={clinicId}
+            currency={currency}
+            timeZone={timeZone}
+            staffId={staffId}
+            staffName={staffName || 'Cashier'}
+            staffUsername={staffUsername || 'cashier'}
+            deviceId={outletCtx?.activeDeviceId}
+            onClose={() => {
+              setNewBillOpen(false)
+              if (initialPopup === 'new') {
+                void navigate(hospitalPath(normalizedCode, 'cashier'), {
+                  replace: true,
+                })
+              }
+            }}
+            onOpenedBill={(visitId, goToPayment) => {
+              setNewBillOpen(false)
+              void navigate(
+                hospitalPath(normalizedCode, `cashier/bill/${visitId}`),
+                goToPayment ? { state: { openTakePayment: true } } : undefined,
+              )
+              if (goToPayment) {
+                window.setTimeout(() => {
+                  cashInputRef.current?.focus()
+                }, 80)
+              }
+            }}
+          />
+        ) : null}
+
+        {emergencyOpen ? (
+          <LazyEmergencyBillPopup
+            open
+            hospitalCode={normalizedCode}
+            clinicId={clinicId}
+            currency={currency}
+            timeZone={timeZone}
+            staffId={staffId}
+            deviceId={outletCtx?.activeDeviceId}
+            onClose={() => {
+              setEmergencyOpen(false)
+              if (initialPopup === 'emergency') {
+                void navigate(hospitalPath(normalizedCode, 'cashier'), {
+                  replace: true,
+                })
+              }
+            }}
+            onSaved={(visitId) => {
+              setEmergencyOpen(false)
+              handleSelectBill(visitId)
+            }}
+          />
+        ) : null}
+
+        {unfinishedPromptOpen && unfinishedDrafts[0] ? (
+          <LazyUnfinishedBillPopup
+            draft={unfinishedDrafts[0]}
+            onClose={() => setUnfinishedPromptOpen(false)}
+            onContinue={() => {
+              const target = unfinishedDrafts[0]!.visitId
+              setUnfinishedPromptOpen(false)
+              handleSelectBill(target)
+            }}
+            onStartAnother={() => {
+              setUnfinishedPromptOpen(false)
+              setNewBillOpen(true)
             }}
           />
         ) : null}

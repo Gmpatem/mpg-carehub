@@ -924,3 +924,43 @@ export function WsMiniToggle<T extends string>({
     </div>
   )
 }
+
+export function WsQuickChip({
+  label,
+  disabled = false,
+  onClick,
+}: {
+  label: string
+  disabled?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      disabled={disabled}
+      onClick={onClick}
+      className="inline-flex min-h-7 shrink-0 items-center rounded-full border border-line bg-surface px-3 py-1 text-label font-semibold text-main-dark transition-colors duration-[var(--time-press)] outline-none hover:border-main hover:bg-main-chosen-bg focus-visible:outline-3 focus-visible:outline-focus disabled:pointer-events-none disabled:opacity-50"
+    >
+      {label}
+    </button>
+  )
+}
+
+export function WsSplitPopupBody({
+  left,
+  right,
+}: {
+  left: React.ReactNode
+  right: React.ReactNode
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:flex-row">
+      <div className="flex w-full shrink-0 flex-col gap-3 overflow-y-auto border-b border-line p-5 md:w-80 md:border-r md:border-b-0">
+        {left}
+      </div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-5">
+        {right}
+      </div>
+    </div>
+  )
+}
