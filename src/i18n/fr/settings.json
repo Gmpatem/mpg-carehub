@@ -436,5 +436,9 @@
     "thisComputer": "Cet ordinateur",
     "copyHospitalAddress": "Copier l’adresse de l’hôpital",
     "copyFailed": "Copie impossible. Adresse de l’hôpital : {{address}}"
+  },
+  "accountant": {
+    "addService": "Ajouter une prestation",
+    "saveFailed": "Enregistrement impossible. Réessayez."
   }
 }

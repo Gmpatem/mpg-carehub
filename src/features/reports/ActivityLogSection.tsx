@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
@@ -7,7 +7,7 @@ import { InlineSelect } from '@/components/shared/InlineControls'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Notice } from '@/components/shared/Notice'
 import { SearchBox } from '@/components/shared/SearchBox'
-import { SectionCard } from '@/components/shared/SectionCard'
+import { OfficeSection } from '@/components/shared/OfficeSection'
 import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
@@ -19,7 +19,7 @@ import {
 import type { ClinicRecord } from '@/db/types'
 import { paymentMethodLabel } from '@/lib/paymentMethod'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
-import { formatTime } from '@/lib/format'
+import { formatTime, formatDateTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { fetchActivityLog, type ActivityLogRow } from '@/sync/reportsOps'
 
@@ -267,9 +267,12 @@ export function ActivityLogSection({
     null,
   )
 
+  const requestVersion = useRef(0)
+  const hasShownRows = useRef(false)
   const [rows, setRows] = useState<ActivityLogRow[]>([])
   const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
+  const [updating, setUpdating] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
   const [offlineError, setOfflineError] = useState(false)
 
@@ -301,10 +304,12 @@ export function ActivityLogSection({
   const loadPage = useCallback(
     async (cursor?: { time: string; id: string }) => {
       if (!activeStaffId) return
+      const version = ++requestVersion.current
+      if (!cursor) setUpdating(true)
       if (cursor) {
         setLoadingMore(true)
       } else {
-        setLoading(true)
+        setLoading(!hasShownRows.current)
         setOfflineError(false)
       }
       const res = await fetchActivityLog({
@@ -317,12 +322,15 @@ export function ActivityLogSection({
         beforeId: cursor?.id ?? null,
         limit: 50,
       })
+      if (version !== requestVersion.current) return
+      setUpdating(false)
       if (res.kind !== 'ok') {
         setOfflineError(true)
         setLoading(false)
         setLoadingMore(false)
         return
       }
+      hasShownRows.current = true
       setOfflineError(false)
       if (cursor) {
         setRows((prev) => [...prev, ...res.data.rows])
@@ -338,6 +346,9 @@ export function ActivityLogSection({
 
   useEffect(() => {
     void loadPage()
+    return () => {
+      requestVersion.current += 1
+    }
   }, [loadPage])
 
   const columns = useMemo<readonly DataTableColumn<ActivityLogRow>[]>(
@@ -347,7 +358,9 @@ export function ActivityLogSection({
         header: t('reports:activity.colTime'),
         render: (row) => (
           <BodyText weight="bold" numeric>
-            {formatTime(row.device_time, lang, clinic.time_zone)}
+            {selectedAbout || !dateFilter
+              ? formatDateTime(row.device_time, lang, clinic.time_zone)
+              : formatTime(row.device_time, lang, clinic.time_zone)}
           </BodyText>
         ),
       },
@@ -373,7 +386,7 @@ export function ActivityLogSection({
           ),
       },
     ],
-    [clinic.currency, clinic.time_zone, lang, t],
+    [clinic.currency, clinic.time_zone, lang, t, selectedAbout, dateFilter],
   )
 
   const staffOptions = useMemo(
@@ -390,7 +403,7 @@ export function ActivityLogSection({
   const lastRow = rows[rows.length - 1]
 
   return (
-    <div className="flex flex-col gap-4">
+    <OfficeSection card>
       <div className="flex flex-wrap items-end gap-3">
         <Field
           label={t('reports:activity.dateLabel')}
@@ -410,7 +423,6 @@ export function ActivityLogSection({
         </div>
         <div className="min-w-64 flex-1">
           <div className="flex flex-col gap-1">
-            <HelpText>{t('reports:activity.aboutLabel')}</HelpText>
             {selectedAbout ? (
               <div className="flex flex-wrap items-center gap-2">
                 <Status tone="info" label={selectedAbout.label} />
@@ -459,6 +471,24 @@ export function ActivityLogSection({
         </div>
       </div>
 
+      <div className="flex items-center gap-3">
+        <BodyText weight="bold">
+          {t(
+            updating
+              ? 'reports:accountant.updatingActivity'
+              : selectedAbout
+                ? 'reports:accountant.subjectHistory'
+                : 'reports:accountant.hospitalActivity',
+          )}
+        </BodyText>
+        {selectedAbout ? (
+          <Status tone="info" label={t('reports:accountant.allDates')} />
+        ) : (
+          <Button variant="link" onClick={() => setDateFilter(todayDateKey)}>
+            {t('reports:accountant.today')}
+          </Button>
+        )}
+      </div>
       {offlineError ? (
         <Notice
           tone="warn"
@@ -482,8 +512,8 @@ export function ActivityLogSection({
           body={t('reports:activity.emptyBody')}
         />
       ) : (
-        <SectionCard>
-          <DataTable columns={columns} rows={rows} />
+        <>
+          <DataTable office columns={columns} rows={rows} />
           {hasMore && lastRow ? (
             <div className="flex justify-center pt-2">
               <Button
@@ -498,8 +528,8 @@ export function ActivityLogSection({
               </Button>
             </div>
           ) : null}
-        </SectionCard>
+        </>
       )}
-    </div>
+    </OfficeSection>
   )
 }

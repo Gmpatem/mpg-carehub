@@ -8,6 +8,7 @@ export function useDashboardActivity(
   clinicId: string,
   dayKey: string,
   timeZone: string,
+  includeStock = false,
 ) {
   return useLiveQuery(async () => {
     const db = getHospitalDb(hospitalCode)
@@ -15,7 +16,7 @@ export function useDashboardActivity(
       new Date(`${dayKey}T12:00:00Z`),
       timeZone,
     )
-    const [payments, shifts] = await Promise.all([
+    const [payments, shifts, stock] = await Promise.all([
       db.payments
         .where('[clinic_id+taken_at]')
         .between([clinicId, startIso], [clinicId, endIso], true, true)
@@ -28,8 +29,25 @@ export function useDashboardActivity(
         .reverse()
         .limit(20)
         .toArray(),
+      includeStock
+        ? db.stock_documents
+            .where('[clinic_id+created_at]')
+            .between([clinicId, startIso], [clinicId, endIso], true, true)
+            .reverse()
+            .limit(20)
+            .toArray()
+        : [],
     ])
     const events = [
+      ...stock
+        .filter((document) => Boolean(document.device_id))
+        .map((document) => ({
+          id: document.id,
+          deviceId: document.device_id!,
+          staffId: document.created_by,
+          at: document.created_at,
+          kind: 'stock',
+        })),
       ...payments
         .filter((p) => p.clinic_id === clinicId)
         .map((p) => ({
@@ -74,5 +92,5 @@ export function useDashboardActivity(
         },
       ]
     })
-  }, [hospitalCode, clinicId, dayKey, timeZone])
+  }, [hospitalCode, clinicId, dayKey, timeZone, includeStock])
 }

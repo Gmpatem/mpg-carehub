@@ -436,5 +436,9 @@
     "thisComputer": "This computer",
     "copyHospitalAddress": "Copy hospital address",
     "copyFailed": "Could not copy. Hospital address: {{address}}"
+  },
+  "accountant": {
+    "addService": "Add service",
+    "saveFailed": "Could not save. Try again."
   }
 }

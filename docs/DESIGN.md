@@ -1506,3 +1506,13 @@ The user approved the supplied Treasurer desktop references in `docs/design/appr
 - Enabled modules determine which operational computers appear. Sync badges describe the last synchronization, not online presence. Explicit device IDs determine activity attribution; historical events without an origin remain separately reviewable. Pharmacy reports have no cash action, debt details have no patient-payment action, and Treasurer issue review has no Director resolution action.
 
 See `docs/review/treasurer-workspace/README.md` for screenshots, checks and scope limits.
+
+### Approved Accountant workspace, stage 11
+
+The references and implementation map are in `docs/design/approved-accountant/`. The Accountant retains the approved office navigation and shares Treasurer operational/report/administration screens.
+
+- `OfficeDashboard` supports four financial metrics and an optional second chart panel. `OfficeLinks` presents compact actionable alert totals; it receives translated labels, values and handlers only. Its example is in the gallery.
+- Stock uses underline tabs for Overview, Monthly changes and Department issues, with the existing report calculations and recorded quantities. Stock verification opens the existing `Popup` pattern; history is read-only. A problem requires a remark and never changes stock quantities.
+- Accountant product history opts into office sections/tables and a three-value summary. Store retains its existing default presentation. Product editing and barcodes remain in the existing shared Settings product route.
+- Catalogue modals opt into `DialogContent.office`; Services adds a focused `Popup` using the same save operation as inline editing. Hospital uses Name and look / Rules tabs with one save action. `Choice.appearance="radio"` supplies compact operating-rule choices while retaining existing radio semantics and keyboard behavior; the default button appearance is unchanged.
+- `OfficeFigures` supports two, three or four columns. `WorkPage` omits its side rail when `panel` is null. `Field` accepts native month input for report periods. These are opt-in or content-dependent arrangements, without new visual tokens or packages.

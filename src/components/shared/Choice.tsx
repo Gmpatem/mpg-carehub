@@ -26,6 +26,7 @@ export interface ChoiceProps<T extends string = string> {
   equalWidth?: boolean
   /** Arrange options in a uniform two-column grid. */
   columns?: 2
+  appearance?: 'button' | 'radio'
   className?: string
 }
 
@@ -36,6 +37,7 @@ export function Choice<T extends string = string>({
   ariaLabel,
   equalWidth = false,
   columns,
+  appearance = 'button',
   className,
 }: ChoiceProps<T>) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([])
@@ -105,12 +107,30 @@ export function Choice<T extends string = string>({
             }}
             className={cn(
               'inline-flex h-control items-center justify-center gap-2 rounded-md text-base whitespace-nowrap transition-colors duration-100 active:translate-y-px outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:bg-info-bg disabled:text-ink-quiet disabled:border-line',
-              equalWidth ? 'flex-1 px-2' : 'px-4',
-              selected
-                ? 'border-2 border-main bg-main-soft font-bold text-main-dark'
-                : 'border border-control bg-surface font-semibold text-ink hover:bg-page',
+              appearance === 'radio'
+                ? 'justify-start px-0 mr-8 font-normal border-0 bg-transparent'
+                : equalWidth
+                  ? 'flex-1 px-2'
+                  : 'px-4',
+              appearance !== 'radio' &&
+                (selected
+                  ? 'border-2 border-main bg-main-soft font-bold text-main-dark'
+                  : 'border border-control bg-surface font-semibold text-ink hover:bg-page'),
             )}
           >
+            {appearance === 'radio' ? (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'flex size-4 shrink-0 items-center justify-center rounded-full border-2',
+                  selected ? 'border-main' : 'border-ink-quiet',
+                )}
+              >
+                {selected ? (
+                  <span className="size-2 rounded-full bg-main" />
+                ) : null}
+              </span>
+            ) : null}
             {option.brandColour ? (
               <span
                 aria-hidden="true"

@@ -70,7 +70,14 @@ export function OfficeDashboard(props: OfficeDashboardProps) {
             </Button>
           ) : null}
         </section>
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-4',
+            props.metrics.length === 4
+              ? 'md:grid-cols-2 lg:grid-cols-4'
+              : 'md:grid-cols-3',
+          )}
+        >
           {props.metrics.map((metric) => (
             <button
               type="button"
@@ -95,9 +102,18 @@ export function OfficeDashboard(props: OfficeDashboardProps) {
             </button>
           ))}
         </div>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
-          <div className="min-w-0 lg:col-span-3">{props.collections}</div>
-          <div className="min-w-0 lg:col-span-2">{props.methods}</div>
+        <div
+          className={cn(
+            'grid grid-cols-1 gap-4',
+            props.methods && 'lg:grid-cols-5',
+          )}
+        >
+          <div className={cn('min-w-0', props.methods && 'lg:col-span-3')}>
+            {props.collections}
+          </div>
+          {props.methods ? (
+            <div className="min-w-0 lg:col-span-2">{props.methods}</div>
+          ) : null}
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
           <section className="min-w-0 rounded-md border border-line bg-surface px-5 py-3 lg:col-span-3">

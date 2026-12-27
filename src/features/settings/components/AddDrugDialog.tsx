@@ -1,7 +1,8 @@
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Choice, type ChoiceOption } from '@/components/shared/Choice'
+import { type ChoiceOption } from '@/components/shared/Choice'
 import { Field } from '@/components/shared/Field'
+import { InlineSelect } from '@/components/shared/InlineControls'
 import { FieldGroup } from '@/components/shared/FieldGroup'
 import { Button } from '@/components/ui/button'
 import {
@@ -109,7 +110,7 @@ export function AddDrugDialog({
         onOpenChange(nextOpen)
       }}
     >
-      <DialogContent>
+      <DialogContent office closeLabel={t('common:actions.closeDialog')}>
         <DialogHeader>
           <DialogTitle>{t('settings:drugs.dialogAddTitle')}</DialogTitle>
         </DialogHeader>
@@ -132,20 +133,22 @@ export function AddDrugDialog({
               setNameError(undefined)
             }}
           />
-          <Field
-            label={t('settings:drugs.strengthLabel')}
-            maxLength={80}
-            value={strength}
-            onChange={setStrength}
-          />
-          <FieldGroup label={t('settings:drugs.formLabel')}>
-            <Choice<AddDrugFormCode>
-              ariaLabel={t('settings:drugs.formLabel')}
-              options={formOptions}
-              value={form}
-              onChange={setForm}
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <Field
+              label={t('settings:drugs.strengthLabel')}
+              maxLength={80}
+              value={strength}
+              onChange={setStrength}
             />
-          </FieldGroup>
+            <FieldGroup label={t('settings:drugs.formLabel')}>
+              <InlineSelect
+                ariaLabel={t('settings:drugs.formLabel')}
+                options={formOptions}
+                value={form}
+                onChange={(value) => setForm(value as AddDrugFormCode)}
+              />
+            </FieldGroup>
+          </div>
 
           <DialogFooter>
             <Button

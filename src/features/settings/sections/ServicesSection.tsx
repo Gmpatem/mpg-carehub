@@ -12,6 +12,12 @@ import { appFeedback } from '@/components/shared/FeedbackHost'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Field } from '@/components/shared/Field'
 import { BodyText, HelpText } from '@/components/shared/Text'
+import { Popup } from '@/components/shared/Popup'
+import { FieldGroup } from '@/components/shared/FieldGroup'
+import { InlineSelect } from '@/components/shared/InlineControls'
+import { OfficeSection } from '@/components/shared/OfficeSection'
+import { useSubmitLock } from '@/lib/useSubmitLock'
+import { useSettingsSectionContext } from '@/features/settings/settingsContext'
 import { Button } from '@/components/ui/button'
 import { normalizeHospitalCode } from '@/config/hospital'
 import { useHospitalServices } from '@/db/catalog'
@@ -81,6 +87,30 @@ export default function ServicesSection() {
   const syncSnap = useSyncSnapshot(normalizedCode)
   const waitingPrices = useWaitingPrices(normalizedCode, clinic?.id ?? '')
 
+  const { setHeaderAction } = useSettingsSectionContext()
+  const [addOpen, setAddOpen] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newCategory, setNewCategory] = useState<ServiceCategory>('procedure')
+  const [newPrice, setNewPrice] = useState('')
+  const [addError, setAddError] = useState('')
+  const { submitting: adding, runLocked: runAddLocked } = useSubmitLock()
+  useEffect(() => {
+    setHeaderAction(
+      <Button
+        variant="main"
+        onClick={() => {
+          setNewName('')
+          setNewCategory('procedure')
+          setNewPrice('')
+          setAddError('')
+          setAddOpen(true)
+        }}
+      >
+        {t('settings:accountant.addService')}
+      </Button>,
+    )
+    return () => setHeaderAction(null)
+  }, [setHeaderAction, t])
   const [fallbackStaffId, setFallbackStaffId] = useState('')
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
   const [search, setSearch] = useState('')
@@ -729,6 +759,40 @@ export default function ServicesSection() {
     return <LoadingRows rows={6} />
   }
 
+  const addService = () => {
+    if (!newName.trim()) {
+      setAddError(t('settings:services.nameRequiredError'))
+      return
+    }
+    const raw = newPrice.replace(/[\s,]/g, '')
+    const price = raw === '' ? null : Number(raw)
+    if (
+      price !== null &&
+      (!/^\d+$/.test(raw) || !Number.isSafeInteger(price) || price > MAX_PRICE)
+    ) {
+      setAddError(t('settings:services.invalidPriceError'))
+      return
+    }
+    void runAddLocked(async () => {
+      try {
+        await saveServiceOp({
+          hospitalCode: normalizedCode,
+          clinicId: clinic.id,
+          staffId,
+          payload: {
+            id: crypto.randomUUID(),
+            name: newName.trim(),
+            category: newCategory,
+            price,
+            active: true,
+          },
+        })
+        setAddOpen(false)
+      } catch {
+        setAddError(t('settings:accountant.saveFailed'))
+      }
+    })
+  }
   const filterOptions: ChoiceOption<ServiceFilter>[] = [
     {
       value: 'all',
@@ -749,7 +813,7 @@ export default function ServicesSection() {
   ]
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3">
+    <OfficeSection card>
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
           <Field
@@ -799,6 +863,59 @@ export default function ServicesSection() {
           />
         )}
       </div>
-    </div>
+      {addOpen ? (
+        <Popup
+          open
+          size="edit"
+          title={t('settings:accountant.addService')}
+          closeLabel={t('common:actions.closeDialog')}
+          onClose={() => setAddOpen(false)}
+          footer={
+            <>
+              <Button variant="other" onClick={() => setAddOpen(false)}>
+                {t('common:actions.cancel')}
+              </Button>
+              <Button variant="main" loading={adding} onClick={addService}>
+                {t('settings:accountant.addService')}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-4">
+            <Field
+              label={t('settings:services.colName')}
+              autoFocus
+              value={newName}
+              onChange={(value) => {
+                setNewName(value)
+                setAddError('')
+              }}
+              maxLength={200}
+              error={addError || undefined}
+            />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <FieldGroup label={t('settings:services.colCategory')}>
+                <InlineSelect
+                  ariaLabel={t('settings:services.colCategory')}
+                  value={newCategory}
+                  onChange={(value) => setNewCategory(toCategory(value))}
+                  options={categoryOptions}
+                />
+              </FieldGroup>
+              <Field
+                label={t('settings:services.colPrice')}
+                type="number-formatted"
+                locale={i18n.language}
+                value={newPrice}
+                onChange={(value) => {
+                  setNewPrice(value)
+                  setAddError('')
+                }}
+              />
+            </div>
+          </div>
+        </Popup>
+      ) : null}
+    </OfficeSection>
   )
 }

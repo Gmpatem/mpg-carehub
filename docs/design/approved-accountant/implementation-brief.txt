@@ -1,0 +1,284 @@
+# Task: Implement the Approved Accountant Workspace Redesign
+
+You are working on MPG CareHub, a desktop-first hospital management PWA.
+
+Your task is to implement the approved Accountant workspace UI designs using the existing application architecture, components, theme system, business logic and permissions.
+
+## 1. Preparation
+
+Before implementing anything:
+
+- Study the existing Accountant workspace, routes, features, components and permissions.
+- Review all 22 approved `MPG-CareHub-Accountant-*.png` design references.
+- Review the approved Treasurer and Store implementations to identify reusable components.
+- Inspect the existing theme variables, typography, spacing and navigation.
+- Check the current Git working tree and preserve changes made by other development agents.
+
+## 2. Non-negotiable requirements
+
+This is primarily a UI/UX redesign, not an architectural rewrite.
+
+- Preserve existing business logic, database schemas, synchronization mechanisms, APIs, permissions and authentication.
+- Preserve the existing teal-green navigation system.
+- Do not introduce a separate design system or new UI framework.
+- Use existing reusable components wherever practical.
+- Do not hardcode the demonstration data shown in the PNGs.
+- Do not redesign unrelated workspaces.
+- Preserve existing English and French internationalization.
+- Maintain existing offline capabilities and online-only restrictions.
+- Optimize for an installed desktop PWA.
+- Avoid excessive cards, nested containers, shadows, redundant information and unnecessary text.
+- Ensure that frequently performed operations require as few clicks as possible.
+
+## 3. Accountant dashboard
+
+Implement the approved Accountant home dashboard with:
+
+### Financial overview
+- Gross collections.
+- Net collections.
+- Outstanding patient balances.
+- Inventory value.
+- Seven-day collections chart.
+
+### Actionable priorities
+- Pending stock checks.
+- Cash handovers awaiting receipt, when authorized.
+- Missing prices.
+- Pending price approvals.
+- Operational issues requiring attention.
+- Shift closing discrepancies.
+
+### Inventory alerts
+- Out-of-stock products.
+- Low-stock products.
+- Expired products.
+- Products approaching expiration.
+
+### Recent activity
+Display a compact list of recent operational activities across relevant workspaces.
+
+Every actionable dashboard component must link directly to its corresponding module or filtered view.
+
+Use existing data sources and calculations. Do not invent financial metrics or calculation rules to match the demonstration values.
+
+## 4. Stock workspace
+
+Organize the stock workspace into three tabs:
+
+### Overview
+- Total inventory value.
+- Product count.
+- Products without recorded cost.
+- Expired products.
+- Search across available products.
+- Filter by stock condition.
+- Product stock history.
+- Authorized stock counting action.
+
+### Monthly changes
+- Stock count discrepancies.
+- Expected versus actual quantities.
+- Stock removals.
+- Reasons, values, responsible staff and verification status.
+
+### Department issues
+- Products issued to hospital departments.
+- Current and previous month quantities.
+- Staff responsible for issuing stock.
+
+### Product stock history
+Include existing functionality for batch details, expiry dates, stock quantities by location, movement history, relevant filters and authorized exports.
+
+Reuse the approved Store stock-counting interface rather than building a competing implementation.
+
+## 5. Stock checks
+
+Implement a clean verification workspace with two tabs:
+
+- Pending verification.
+- Verification history.
+
+Support the existing stock movements and verification types, including deliveries, transfers, discrepancies, stock counts, corrections and removals.
+
+### Verification modal
+
+When the Accountant selects a pending operation, open a focused modal showing:
+
+- Product and operation details.
+- Responsible staff member.
+- Date and time.
+- Relevant quantities.
+- Difference and financial value, where available.
+
+Provide two verification outcomes:
+
+- **It is right:** quick confirmation with an optional remark, where supported.
+- **There is a problem:** require a remark according to existing validation rules.
+
+Preserve the existing restriction against verifying one's own stock operation.
+
+Verification must use the existing mutation, permission and synchronization mechanisms.
+
+Do not automatically alter stock quantities simply because an operation is flagged as problematic.
+
+## 6. Activity log
+
+Implement the approved audit interface with:
+
+- Date filter.
+- Staff filter.
+- Search by patient, bill or receipt.
+- Search suggestions.
+- Timestamp.
+- Staff member.
+- Computer or workstation.
+- Human-readable activity description.
+- Existing pagination or load-more behavior.
+
+When a specific patient, bill or receipt is selected, display its associated activity history according to the existing search behavior.
+
+Preserve the read-only nature of the activity log.
+
+## 7. Prices
+
+Implement the approved price management interface.
+
+- Search products.
+- Filter products requiring prices.
+- Inline selling-price editing.
+- Pack-size configuration.
+- Saving, saved and validation states.
+- Product details access.
+
+Preserve existing autosave, pricing validation and approval processes.
+
+### Product configuration
+
+Implement or restyle the existing interfaces for:
+
+- Product name.
+- Strength.
+- Unit price.
+- Low-stock threshold.
+- Pack size.
+- Pack price.
+- Barcode management.
+- Barcode scanning and manual entry.
+
+Use focused modals for product editing and barcode addition.
+
+Do not change historical bills when current prices are modified.
+
+## 8. Services and drugs
+
+Keep Services and Drugs under the existing combined navigation module, with two internal tabs.
+
+### Services
+- Search services.
+- Filter active, stopped and unpriced services.
+- Inline editing of service names, categories and prices.
+- Stop or reactivate services.
+- Add-service modal.
+- Existing automatic saving and validation.
+
+### Drugs
+- Search available drugs.
+- Filter selected drugs.
+- Select drugs used by the hospital.
+- Add-drug modal.
+- Preserve existing restrictions on disabling drugs that remain in stock.
+
+## 9. Hospital configuration
+
+Implement the approved Hospital settings interface using two tabs.
+
+### Name and look
+- Hospital name.
+- Short name.
+- Logo.
+- Existing theme color.
+- Address.
+- Contact details.
+- Receipt message.
+- Application preview.
+- MPG-managed settings displayed according to current access restrictions.
+
+### Operating rules
+- Unpaid outpatient dispensing rules.
+- Room charging configuration.
+- Expiration warning period.
+- Default language.
+- Cash handover settings.
+- Authorized cash handover recipients.
+
+Preserve all existing validation, permissions and operational consequences of changing these settings.
+
+## 10. Shared Treasurer components
+
+Do not create duplicate implementations of modules already approved for the Treasurer.
+
+Reuse the same components for:
+
+- Live computers and computer activity modals.
+- Cash handover receipt and reconciliation.
+- Shift reports and expanded report details.
+- Day reports.
+- Patient debts.
+- Operational issues.
+- Missing prices and price approvals.
+- Staff administration.
+- Shift configuration.
+- Computer administration and scanner testing.
+
+Role-specific permissions must determine which actions and modules are available.
+
+The Cashier remains the only workspace that receives patient payments. The Accountant may receive cashier cash handovers only under the existing receiver configuration.
+
+## 11. Visual and interaction standards
+
+All redesigned interfaces must follow the approved MPG CareHub visual patterns:
+
+- Teal-green navigation.
+- Light, neutral workspace backgrounds.
+- Flat, professional surfaces.
+- Consistent typography.
+- Clear visual hierarchy.
+- Compact and readable tables.
+- Restrained status colors.
+- Consistent button and input dimensions.
+- Focused modals instead of unnecessary independent pages.
+- Responsive desktop layouts without excessive empty space.
+- Clear loading, empty, offline, validation and error states.
+
+Prioritize practical operation over decorative design.
+
+## 12. Implementation and verification
+
+After implementation:
+
+1. Verify every Accountant route.
+2. Test all redesigned components and modal interactions.
+3. Confirm that existing permission restrictions remain enforced.
+4. Verify that financial and inventory values originate from existing data sources.
+5. Test synchronization, offline behavior and transaction submission protections.
+6. Verify English and French layouts.
+7. Check the installed desktop PWA experience.
+8. Run applicable type checking, linting, automated tests and production builds.
+9. Check for regressions in shared Treasurer, Store, Pharmacy and Cashier functionality.
+10. Capture updated screenshots and compare them against the approved PNG references.
+
+## 13. Completion report
+
+Provide a report containing:
+
+- Implemented modules.
+- Reused shared components.
+- Modified files.
+- Completed tests and build results.
+- Remaining discrepancies or blockers.
+- Screenshots of the implemented interfaces.
+
+Do not merge conflicting work, overwrite another agent's changes or deploy to production without authorization.
+
+**The approved PNGs are the visual reference. The existing repository is the source of truth for functionality, permissions and business logic. Implement the redesign faithfully without unnecessarily changing how MPG CareHub operates.**

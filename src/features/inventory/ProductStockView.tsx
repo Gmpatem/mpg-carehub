@@ -9,6 +9,8 @@ import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
 import { InlineSelect } from '@/components/shared/InlineControls'
 import { LoadingRows } from '@/components/shared/LoadingRows'
+import { OfficeSection } from '@/components/shared/OfficeSection'
+import { OfficeFigures } from '@/components/shared/OfficeFigures'
 import { SectionCard } from '@/components/shared/SectionCard'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
@@ -101,6 +103,8 @@ export function ProductStockView() {
 
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
   const activeRoles = outletCtx?.activeStaffRoles ?? fallbackRoles
+  const isOffice = activeRoles.includes('accountant')
+  const StockSection = isOffice ? OfficeSection : SectionCard
   const canEditProduct = roleAllowsAction(activeRoles, 'product.save')
   const detail = useProductStockDetail(normalizedCode, productId, movLimit)
 
@@ -535,69 +539,124 @@ export function ProductStockView() {
       <WorkPage
         title={[product.name, product.strength].filter(Boolean).join(' ')}
         subtitle={product.smallest_unit_name}
+        headerActions={
+          isOffice ? (
+            <>
+              <Button
+                variant="link"
+                onClick={() =>
+                  navigate(hospitalPath(normalizedCode, backTargetPath))
+                }
+              >
+                {t('inventory:product.backToStock')}
+              </Button>
+              {canEditProduct ? (
+                <Button
+                  variant="other"
+                  onClick={() =>
+                    navigate(
+                      hospitalPath(
+                        normalizedCode,
+                        `settings/products/${product.id}`,
+                      ),
+                    )
+                  }
+                >
+                  {t('inventory:product.editProduct')}
+                </Button>
+              ) : null}
+            </>
+          ) : undefined
+        }
         panel={
-          <SidePanel
-            title={t('inventory:title')}
-            facts={[
-              {
-                label: t('inventory:product.store'),
-                value: formatStockQty(totalStore),
-              },
-              {
-                label: t('inventory:product.pharmacy'),
-                value: formatStockQty(totalPharmacy),
-              },
-              {
-                label: t('inventory:product.lowBelow'),
-                value: formatInteger(product.low_stock_level, lang),
-              },
-            ]}
-            actions={
-              <div className="flex flex-col gap-2">
-                {canSendOutStock ? (
-                  <Button
-                    type="button"
-                    variant="main"
-                    onClick={() =>
-                      navigate(hospitalPath(normalizedCode, 'stock/send-out'))
-                    }
-                  >
-                    {t('inventory:sendOutStock')}
-                  </Button>
-                ) : null}
-                {canEditProduct ? (
+          isOffice ? null : (
+            <SidePanel
+              title={t('inventory:title')}
+              facts={[
+                {
+                  label: t('inventory:product.store'),
+                  value: formatStockQty(totalStore),
+                },
+                {
+                  label: t('inventory:product.pharmacy'),
+                  value: formatStockQty(totalPharmacy),
+                },
+                {
+                  label: t('inventory:product.lowBelow'),
+                  value: formatInteger(product.low_stock_level, lang),
+                },
+              ]}
+              actions={
+                <div className="flex flex-col gap-2">
+                  {canSendOutStock ? (
+                    <Button
+                      type="button"
+                      variant="main"
+                      onClick={() =>
+                        navigate(hospitalPath(normalizedCode, 'stock/send-out'))
+                      }
+                    >
+                      {t('inventory:sendOutStock')}
+                    </Button>
+                  ) : null}
+                  {canEditProduct ? (
+                    <Button
+                      type="button"
+                      variant="other"
+                      onClick={() =>
+                        navigate(
+                          hospitalPath(
+                            normalizedCode,
+                            `settings/products/${product.id}`,
+                          ),
+                        )
+                      }
+                    >
+                      {t('inventory:product.editProduct')}
+                    </Button>
+                  ) : null}
                   <Button
                     type="button"
                     variant="other"
+                    shortcut="Esc"
                     onClick={() =>
-                      navigate(
-                        hospitalPath(
-                          normalizedCode,
-                          `settings/prices/${product.id}`,
-                        ),
-                      )
+                      navigate(hospitalPath(normalizedCode, backTargetPath))
                     }
                   >
-                    {t('inventory:product.editProduct')}
+                    {t('inventory:product.backToStock')}
                   </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="other"
-                  shortcut="Esc"
-                  onClick={() =>
-                    navigate(hospitalPath(normalizedCode, backTargetPath))
-                  }
-                >
-                  {t('inventory:product.backToStock')}
-                </Button>
-              </div>
-            }
-          />
+                </div>
+              }
+            />
+          )
         }
       >
         <div className="flex flex-col gap-4">
-          <SectionCard title={t('inventory:product.batchesHeading')}>
+          {isOffice ? (
+            <OfficeFigures
+              items={[
+                {
+                  id: 'store',
+                  label: t('inventory:product.store'),
+                  value: formatStockQty(totalStore),
+                },
+                {
+                  id: 'pharmacy',
+                  label: t('inventory:product.pharmacy'),
+                  value: formatStockQty(totalPharmacy),
+                },
+                {
+                  id: 'low',
+                  label: t('inventory:product.lowBelow'),
+                  value: formatInteger(product.low_stock_level, lang),
+                },
+              ]}
+            />
+          ) : null}
+          <StockSection
+            {...(isOffice ? { card: true } : {})}
+            title={t('inventory:product.batchesHeading')}
+          >
             {batchTableRows.length === 0 ? (
               <EmptyState
                 title={t('inventory:product.noBatches')}
@@ -605,58 +664,68 @@ export function ProductStockView() {
               />
             ) : (
               <DataTable
+                office={isOffice}
                 mobileCards
                 columns={batchColumns}
                 rows={batchTableRows}
               />
             )}
-          </SectionCard>
+          </StockSection>
 
-          <SectionCard title={t('inventory:product.packsHeading')}>
-            <div className="flex flex-col gap-2">
-              {detail.units.map((u) => {
-                const label =
-                  u.size > 1 && !/\d/.test(u.name)
-                    ? `${u.name} (${u.size})`
-                    : u.name
-                const unitBarcodes = detail.barcodes
-                  .filter((b) => b.unit_id === u.id)
-                  .map((b) => b.code)
-                return (
-                  <div
-                    key={u.id}
-                    className="flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <BodyText>{label}</BodyText>
-                    <HelpText>
-                      {unitBarcodes.length > 0
-                        ? unitBarcodes.join(', ')
-                        : t('inventory:product.noBarcode')}
-                    </HelpText>
-                  </div>
-                )
-              })}
-              {canAddBarcode ? (
-                <div>
-                  <Button
-                    type="button"
-                    variant="other"
-                    size="sm"
-                    onClick={() => {
-                      setNewBarcodeCode('')
-                      setNewBarcodeUnitId(detail.units[0]?.id ?? '')
-                      setBarcodeError('')
-                      setAddBarcodeOpen(true)
-                    }}
-                  >
-                    {t('inventory:product.addBarcode')}
-                  </Button>
+          {!isOffice ? (
+            <>
+              <StockSection
+                {...(isOffice ? { card: true } : {})}
+                title={t('inventory:product.packsHeading')}
+              >
+                <div className="flex flex-col gap-2">
+                  {detail.units.map((u) => {
+                    const label =
+                      u.size > 1 && !/\d/.test(u.name)
+                        ? `${u.name} (${u.size})`
+                        : u.name
+                    const unitBarcodes = detail.barcodes
+                      .filter((b) => b.unit_id === u.id)
+                      .map((b) => b.code)
+                    return (
+                      <div
+                        key={u.id}
+                        className="flex flex-wrap items-center justify-between gap-2"
+                      >
+                        <BodyText>{label}</BodyText>
+                        <HelpText>
+                          {unitBarcodes.length > 0
+                            ? unitBarcodes.join(', ')
+                            : t('inventory:product.noBarcode')}
+                        </HelpText>
+                      </div>
+                    )
+                  })}
+                  {canAddBarcode ? (
+                    <div>
+                      <Button
+                        type="button"
+                        variant="other"
+                        size="sm"
+                        onClick={() => {
+                          setNewBarcodeCode('')
+                          setNewBarcodeUnitId(detail.units[0]?.id ?? '')
+                          setBarcodeError('')
+                          setAddBarcodeOpen(true)
+                        }}
+                      >
+                        {t('inventory:product.addBarcode')}
+                      </Button>
+                    </div>
+                  ) : null}
                 </div>
-              ) : null}
-            </div>
-          </SectionCard>
-
-          <SectionCard title={t('inventory:product.movementsHeading')}>
+              </StockSection>
+            </>
+          ) : null}
+          <StockSection
+            {...(isOffice ? { card: true } : {})}
+            title={t('inventory:product.movementsHeading')}
+          >
             {movementRows.length === 0 ? (
               <HelpText>{t('inventory:product.noMovements')}</HelpText>
             ) : (
@@ -759,6 +828,7 @@ export function ProductStockView() {
                   </Button>
                 </div>
                 <DataTable
+                  office={isOffice}
                   mobileCards
                   columns={movColumns}
                   rows={filteredMovementRows}
@@ -774,7 +844,7 @@ export function ProductStockView() {
                 ) : null}
               </div>
             )}
-          </SectionCard>
+          </StockSection>
         </div>
       </WorkPage>
 
