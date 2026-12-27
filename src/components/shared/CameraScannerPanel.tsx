@@ -1,4 +1,11 @@
-import { Camera, Flashlight, FlashlightOff, RefreshCw, X } from 'lucide-react'
+import {
+  Camera,
+  Flashlight,
+  FlashlightOff,
+  RefreshCw,
+  ScanLine,
+  X,
+} from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import {
@@ -44,16 +51,23 @@ export function isCameraInterfaceAvailable(): boolean {
 export function CameraScanButton({
   label,
   size,
+  scan = false,
   onClick,
 }: {
   label: string
+  /** Beside a search field, where the word only says Scan. */
+  scan?: boolean
   size?: 'sm' | 'default' | 'lg'
   onClick: () => void
 }) {
   if (!isCameraInterfaceAvailable()) return null
   return (
     <Button type="button" variant="other" size={size} onClick={onClick}>
-      <Camera className="h-4 w-4" aria-hidden="true" />
+      {scan ? (
+        <ScanLine className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        <Camera className="h-4 w-4" aria-hidden="true" />
+      )}
       {label}
     </Button>
   )
@@ -337,7 +351,7 @@ export function CameraScannerPanel({
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 text-sm font-semibold text-ink">
-          <Camera className="h-4 w-4 text-ink-soft" aria-hidden="true" />
+          <Camera className="h-4 w-4 text-ink-quiet" aria-hidden="true" />
           <span>{labels.title}</span>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -376,13 +390,13 @@ export function CameraScannerPanel({
 
       {errorMessage ? (
         <div
-          className="rounded-control border border-bad bg-bad-soft px-3 py-2 text-sm text-bad"
+          className="rounded-md border border-bad-line bg-bad-bg px-3 py-2 text-sm text-bad-ink"
           role="alert"
         >
           {errorMessage}
         </div>
       ) : (
-        <div className="relative overflow-hidden rounded-control bg-ink">
+        <div className="relative overflow-hidden rounded-md bg-ink">
           <video
             ref={videoRef}
             muted
@@ -399,11 +413,11 @@ export function CameraScannerPanel({
       )}
 
       {!errorMessage && !result ? (
-        <p className="text-xs text-ink-soft">{labels.hintPointAtBox}</p>
+        <p className="text-xs text-ink-quiet">{labels.hintPointAtBox}</p>
       ) : null}
 
       {result ? (
-        <div className="flex flex-col gap-3 rounded-control border border-line bg-surface-soft p-3">
+        <div className="flex flex-col gap-3 rounded-md border border-line bg-page p-3">
           {result}
           <div className="flex flex-wrap items-center justify-end gap-2">
             {onDone ? (

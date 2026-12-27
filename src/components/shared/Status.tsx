@@ -1,7 +1,15 @@
 import { cn } from '@/lib/cn'
 
 export type StatusTone =
-  'ok' | 'warn' | 'bad' | 'info' | 'debt' | 'unpaid' | 'disabled' | 'neutral'
+  | 'ok'
+  | 'warn'
+  | 'bad'
+  | 'info'
+  | 'debt'
+  | 'unpaid'
+  | 'disabled'
+  | 'neutral'
+  | 'main'
 
 export interface StatusProps {
   /** Semantic tone that picks background and ink tokens. */
@@ -22,6 +30,7 @@ const toneClasses: Record<StatusTone, string> = {
   unpaid: 'bg-unpaid-bg text-unpaid-ink',
   disabled: 'bg-disabled-bg text-disabled-ink',
   neutral: 'bg-disabled-bg text-ink-menu',
+  main: 'bg-main-soft text-main-dark',
 }
 
 export function Status({ tone, label, wide = false, className }: StatusProps) {

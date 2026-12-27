@@ -750,9 +750,14 @@ export interface OpeningCountRowData {
   packSize: number | null
   hasStoreMovements: boolean
   hasPharmacyMovements: boolean
+  /** Something other than the opening count moved there: use Count stock. */
+  storeClosed: boolean
+  pharmacyClosed: boolean
   storeQty: number
   pharmacyQty: number
   needsCount: boolean
+  /** Stock is there, but part of it lies in no known batch, without an expiry. */
+  needsExpiry: boolean
   openingDocId: string | null
   opened: {
     batchId: string
@@ -771,13 +776,26 @@ export function useOpeningCountsData(
   return useLiveQuery(async () => {
     if (!valid) return []
     const db = getHospitalDb(normalized)
-    const [products, units, batches, movs, liveByProd] = await Promise.all([
-      db.products.toArray(),
-      db.product_units.toArray(),
-      db.batches.toArray(),
-      db.stock_movements.toArray(),
-      computeLiveStockByProduct(db),
-    ])
+    const [products, units, batches, movs, liveByProd, liveByBatch] =
+      await Promise.all([
+        db.products.toArray(),
+        db.product_units.toArray(),
+        db.batches.toArray(),
+        db.stock_movements.toArray(),
+        computeLiveStockByProduct(db),
+        computeLiveStockByBatch(db),
+      ])
+    const needsExpiry = new Set(
+      batches
+        .filter((b) => {
+          const live = liveByBatch.get(b.id)
+          const known = b.expiry_date && !b.is_not_known
+          return !known && live && live.store + live.pharmacy > 0
+        })
+        .map((b) => b.product_id),
+    )
+    const closedStore = new Set<string>()
+    const closedPharmacy = new Set<string>()
     const batchById = new Map(batches.map((b) => [b.id, b]))
     const hasStoreMovByProd = new Set<string>()
     const hasPharmMovByProd = new Set<string>()
@@ -796,6 +814,10 @@ export function useOpeningCountsData(
     for (const m of movs) {
       if (m.location === 'store') hasStoreMovByProd.add(m.product_id)
       else hasPharmMovByProd.add(m.product_id)
+      if (m.kind !== 'opening') {
+        const closed = m.location === 'store' ? closedStore : closedPharmacy
+        closed.add(m.product_id)
+      }
 
       if (m.kind === 'opening') {
         if (m.document_id && !openingDocByProd.has(m.product_id)) {
@@ -856,6 +878,9 @@ export function useOpeningCountsData(
           packSize: packSizeByProd.get(product.id) ?? null,
           hasStoreMovements,
           hasPharmacyMovements,
+          storeClosed: closedStore.has(product.id),
+          pharmacyClosed: closedPharmacy.has(product.id),
+          needsExpiry: needsExpiry.has(product.id),
           storeQty: live.store,
           pharmacyQty: live.pharmacy,
           needsCount: !hasStoreMovements && !hasPharmacyMovements,
@@ -1102,8 +1127,22 @@ export function useStockDeliveries(
       }
     }
 
+    // The search also knows the products that a delivery brought.
+    const withProduct = new Set<string>()
+    if (query) {
+      const products = await db.products.toArray()
+      const productIds = products
+        .filter((p) => matchesAllWords(`${p.name} ${p.strength ?? ''}`, query))
+        .map((p) => p.id)
+      const found = await db.stock_movements
+        .where('product_id')
+        .anyOf(productIds)
+        .and((m) => m.kind === 'delivery')
+        .toArray()
+      for (const m of found) if (m.document_id) withProduct.add(m.document_id)
+    }
     const filtered = deliveries.filter((d) => {
-      if (!query) return true
+      if (!query || withProduct.has(d.id)) return true
       const hay =
         `${d.supplier ?? ''} ${d.supplier_invoice ?? ''} ${d.doc_date}`.toLowerCase()
       return hay.includes(query)

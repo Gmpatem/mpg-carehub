@@ -76,11 +76,14 @@ export function WsNoteBar({
   tone,
   icon,
   children,
+  action,
   live = false,
 }: {
   tone: keyof typeof NOTE_TONE
   icon: SharedIconName
   children: React.ReactNode
+  /** Links or buttons at the end of the line. */
+  action?: React.ReactNode
   /** Read out when it appears. */
   live?: boolean
 }) {
@@ -94,6 +97,11 @@ export function WsNoteBar({
     >
       <SharedIcon name={icon} className="h-5 w-5" />
       <span className="min-w-0">{children}</span>
+      {action ? (
+        <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-3">
+          {action}
+        </span>
+      ) : null}
     </div>
   )
 }

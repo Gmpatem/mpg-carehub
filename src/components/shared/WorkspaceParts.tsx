@@ -10,13 +10,17 @@ import type * as React from 'react'
 import {
   AlertCircle,
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
   Banknote,
   Barcode,
   BedDouble,
   CalendarClock,
   Check,
   ChevronRight,
+  ClipboardList,
   Clock,
+  Download,
   FileText,
   History,
   Minus,
@@ -25,8 +29,10 @@ import {
   Plus,
   Printer,
   ReceiptText,
+  ScanLine,
   Search,
   Smartphone,
+  Upload,
   Users,
   X,
 } from 'lucide-react'
@@ -70,6 +76,12 @@ export type SharedIconName =
   | 'package'
   | 'barcode'
   | 'file'
+  | 'count'
+  | 'scan'
+  | 'upload'
+  | 'download'
+  | 'arrow-left'
+  | 'arrow-right'
 
 export function SharedIcon({
   name,
@@ -120,6 +132,18 @@ export function SharedIcon({
       return <Barcode className={cls} aria-hidden />
     case 'file':
       return <FileText className={cls} aria-hidden />
+    case 'count':
+      return <ClipboardList className={cls} aria-hidden />
+    case 'scan':
+      return <ScanLine className={cls} aria-hidden />
+    case 'upload':
+      return <Upload className={cls} aria-hidden />
+    case 'download':
+      return <Download className={cls} aria-hidden />
+    case 'arrow-left':
+      return <ArrowLeft className={cls} aria-hidden />
+    case 'arrow-right':
+      return <ArrowRight className={cls} aria-hidden />
     case 'users':
       return <Users className={cls} aria-hidden />
     case 'x':
@@ -345,12 +369,15 @@ export function UnderlineTabs<T extends string = string>({
   value,
   options,
   onChange,
+  page = false,
   className,
 }: {
   ariaLabel: string
   value: T
   options: readonly UnderlineTabOption<T>[]
   onChange: (value: T) => void
+  /** The tabs of a whole page: a little larger, with room beside the words. */
+  page?: boolean
   className?: string
 }) {
   return (
@@ -359,6 +386,7 @@ export function UnderlineTabs<T extends string = string>({
       aria-label={ariaLabel}
       className={cn(
         'flex shrink-0 items-center gap-7 border-b border-line px-1 overflow-x-auto',
+        page && 'gap-5 px-0',
         className,
       )}
     >
@@ -376,6 +404,7 @@ export function UnderlineTabs<T extends string = string>({
               selected
                 ? 'border-main font-semibold text-main-dark'
                 : 'border-transparent font-medium text-ink-quiet hover:text-ink',
+              page && 'px-1.5 text-item font-semibold',
             )}
           >
             <span>{opt.label}</span>

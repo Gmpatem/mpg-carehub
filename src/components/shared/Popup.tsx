@@ -17,6 +17,12 @@ export type PopupSize =
   | 'drugs'
   | 'report'
   | 'handover'
+  | 'send'
+  | 'receive'
+  | 'stock'
+  | 'remove'
+  | 'link'
+  | 'batch'
   | 'lg'
 
 export interface PopupProps {
@@ -26,6 +32,8 @@ export interface PopupProps {
   /** Optional status or helper shown at the right side of the header before X. */
   headerAside?: React.ReactNode
   size?: PopupSize
+  /** Wider edges and flatter buttons, as in the pop-ups of the store. */
+  roomy?: boolean
   closeLabel: string
   /** Called by Escape or the X button. Keeps drafts; Cancel buttons handle discarding. */
   onClose: () => void
@@ -59,6 +67,12 @@ const SIZE_CLASSES: Record<PopupSize, string> = {
   drugs: 'md:w-popup-drugs-w md:h-popup-drugs-h md:max-h-full',
   report: 'md:w-popup-report md:max-h-full',
   handover: 'md:w-popup-handover md:max-h-full',
+  send: 'md:w-popup-send md:max-h-full',
+  receive: 'md:w-popup-receive md:max-h-full',
+  stock: 'md:w-popup-stock md:max-h-full',
+  remove: 'md:w-popup-remove md:max-h-full',
+  link: 'md:w-popup-link md:max-h-full',
+  batch: 'md:w-popup-batch md:max-h-full',
   lg: 'md:w-popup-lg-w md:h-popup-lg-h md:max-h-full',
 }
 
@@ -96,6 +110,7 @@ export function Popup({
   subtitle,
   headerAside,
   size = 'md',
+  roomy = false,
   closeLabel,
   onClose,
   onScan,
@@ -220,6 +235,8 @@ export function Popup({
           className={cn(
             'flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line py-3 pr-3 pl-5.5',
             size === 'drugs' && 'md:min-h-22',
+            roomy && 'px-popup-body pr-4 md:min-h-17',
+            roomy && subtitle && 'md:min-h-popup-head',
           )}
         >
           <div className="min-w-0 flex-1">
@@ -252,7 +269,12 @@ export function Popup({
           className={cn(
             'min-h-0 flex-1',
             bodyScroll
-              ? 'overflow-y-auto px-6 py-5'
+              ? cn(
+                  'overflow-y-auto',
+                  roomy
+                    ? 'px-4 py-5 md:px-popup-body md:py-popup-body'
+                    : 'px-6 py-5',
+                )
               : 'flex flex-col overflow-hidden',
             bodyClassName,
           )}
@@ -261,7 +283,14 @@ export function Popup({
         </div>
 
         {footer || footerStart ? (
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-5.5 py-4 [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:px-6">
+          <footer
+            className={cn(
+              'flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface',
+              roomy
+                ? 'px-4 py-3 md:min-h-popup-foot md:px-popup-body'
+                : 'px-5.5 py-4 [&_[data-slot=button]]:min-h-11 [&_[data-slot=button]]:px-6',
+            )}
+          >
             <div className="flex min-w-0 items-center gap-2">{footerStart}</div>
             {footerCenter}
             <div
