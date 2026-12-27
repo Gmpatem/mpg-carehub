@@ -2,6 +2,8 @@
 
 Version 1.16. Layout, navigation and notifications are new since 26 December 2026, approved by Malcom. The rest is locked since 24 December 2026.
 
+**Approved Treasurer V1, 27 December 2026:** the Treasurer PNGs supplied by the user supersede the older Treasurer layouts below. Their map and staged implementation status are in `docs/design/approved-treasurer/README.md`. The first review stage changes Treasurer Home and its proposed-price review popup: full-width priority cash panel, three financial figures, seven-day columns alongside payment methods, then attention and recent recorded computer activity. Accountant and Director retain their current layouts. `OfficeDashboard` is the shared arrangement; `DayColumns` and `MoneyBar` gain an opt-in `dashboard` variant. Existing tokens, translations, permissions and financial rules remain authoritative. The activity preview shows only records with reliable computer attribution and explicitly says unsynced work may be absent.
+
 This file is the only source for how CareHub looks and is worded. `docs/SPEC.md` decides what the app does. If a screen is not described here, build it from the page layouts and components below. Do not invent a new look.
 
 **Rules for the coding agent**

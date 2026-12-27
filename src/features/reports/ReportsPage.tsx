@@ -302,6 +302,7 @@ function ReportsPageContent() {
                   clinic={clinic}
                   todayDateKey={todayDateKey}
                   roles={activeRoles}
+                  isOnline={isOnline}
                 />
               ) : (
                 <Navigate
@@ -333,6 +334,7 @@ function ReportsPageContent() {
                   clinic={clinic}
                   todayDateKey={todayDateKey}
                   roles={activeRoles}
+                  isOnline={isOnline}
                 />
               ) : (
                 <OverviewSection

@@ -273,6 +273,7 @@ async function loadMoneyInputsForRange(
     serviceCategoryById,
     visitDischargedAtById,
     staffNameById,
+    staffList,
     visitMetaById,
   }
 }
@@ -1045,6 +1046,8 @@ export function useReportsOverviewData(
 
     return {
       receivedToday: todayReport.received,
+      refundedToday: todayReport.refunds,
+      netReceivedToday: todayReport.receivedLessRefunds,
       todayByMethod: todayReport.receivedByMethod,
       receivedYesterday: yesterdayReport.received,
       receivedThisMonth: thisMonthReport.received,
@@ -1059,6 +1062,8 @@ export function useReportsOverviewData(
       closingsWithDiffCount,
       cashToReceiveCount,
       cashToReceiveAmount,
+      waitingCashClosings: waitingHandovers,
+      activeStaff: moneyInputs.staffList,
       unpricedGivenItemsCount,
       unpricedProductsCount,
     }
@@ -1088,7 +1093,7 @@ export function useReportsStaffAndSyncMeta(
       const [staff, devices, syncEntry] = await Promise.all([
         db.staff.where('clinic_id').equals(clinicId).toArray(),
         db.devices.where('clinic_id').equals(clinicId).toArray(),
-        db.device_settings.get('sync_state'),
+        db.device_settings.get('sync'),
       ])
       const syncMeta = syncEntry?.value as SyncStateMeta | undefined
       return {

@@ -25,6 +25,7 @@ import { LoadingRows } from '@/components/shared/LoadingRows'
 import { MethodTiles } from '@/components/shared/MethodTiles'
 import { Money } from '@/components/shared/Money'
 import { MoneyBar } from '@/components/shared/MoneyBar'
+import { OfficeDashboard } from '@/components/shared/OfficeDashboard'
 import { Notice } from '@/components/shared/Notice'
 import { NotificationBell } from '@/components/shared/NotificationBell'
 import { NotificationPanel } from '@/components/shared/NotificationPanel'
@@ -1411,6 +1412,74 @@ export function GalleryPage() {
               </QueuePage>
             </div>
 
+            <OfficeDashboard
+              priority={{
+                id: 'cash',
+                label: t('gallery:v116.cashToReceive'),
+                value: '185,000',
+                detail: t('gallery:v116.cashToReceiveSub'),
+                action: t('gallery:v116.cashToReceive'),
+                canOpen: true,
+                onOpen: () => {},
+              }}
+              metrics={[
+                {
+                  id: 'received',
+                  label: t('gallery:v116.receivedToday'),
+                  value: '667,000',
+                  detail: t('gallery:v116.moreThanYesterday'),
+                  onOpen: () => {},
+                },
+              ]}
+              collections={
+                <DayColumns
+                  title={t('gallery:v116.last7Days')}
+                  variant="dashboard"
+                  days={[
+                    {
+                      key: 'today',
+                      dayLabel: t('gallery:v116.today'),
+                      amount: 667000,
+                      formattedAmount: '667k',
+                      isToday: true,
+                    },
+                  ]}
+                />
+              }
+              methods={
+                <MoneyBar
+                  title={t('gallery:v116.receivedToday')}
+                  variant="dashboard"
+                  totalText="667,000"
+                  currency="XAF"
+                  parts={[
+                    {
+                      kind: 'cash',
+                      label: t('gallery:v116.cash'),
+                      amount: 454000,
+                      formattedAmount: '454,000',
+                    },
+                  ]}
+                />
+              }
+              attentionTitle={t('gallery:v116.waitingForYou')}
+              attention={[
+                {
+                  id: 'prices',
+                  label: t('gallery:v116.yesPriceTitle'),
+                  detail: t('gallery:v116.yesPriceMeta'),
+                  badge: '1',
+                  onOpen: () => {},
+                },
+              ]}
+              activityTitle={t('gallery:v116.navLive')}
+              activity={[]}
+              activityAction={t('gallery:v116.navLive')}
+              activityNote={t('gallery:v116.cashToReceiveSub')}
+              onOpenActivity={() => {}}
+              emptyAttention={t('gallery:v116.waitingForYou')}
+              emptyActivity={t('gallery:v116.navLive')}
+            />
             <div className="overflow-hidden rounded-md border border-line">
               <HomePage
                 rail={

@@ -118,6 +118,10 @@
   --chart-cash: #00897b;
   --chart-mtn: #c2760c;
   --chart-orange: #5b57c7;
+  /* Approved office dashboard: teal, amber, orange, with >= 3:1 on white. */
+  --chart-office-cash: #0b6e6e;
+  --chart-office-mtn: #bb8b2e;
+  --chart-office-orange: #c77840;
 
   /* Keyboard position */
   --focus: #b45f00; /* buttons, links, choices */

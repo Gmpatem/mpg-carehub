@@ -48,5 +48,52 @@
   "staffKept": "Personne maintenue",
   "noteFromProductEdit": "Prix modifié depuis le tableau des prix",
   "noteFromServiceEdit": "Prix modifié depuis les services",
-  "noteCashReceiverChange": "Modification de la réception des espèces"
+  "noteCashReceiverChange": "Modification de la réception des espèces",
+  "dashboard": {
+    "cashWaiting": "Espèces en attente pour vous",
+    "shiftsWaiting_one": "{{count}} caisse en attente de remise",
+    "shiftsWaiting_other": "{{count}} caisses en attente de remise",
+    "otherReceiver": "Une autre personne autorisée reçoit les espèces en attente.",
+    "noCashWaiting": "Aucune espèce à recevoir.",
+    "reviewReceive": "Vérifier et recevoir",
+    "beforeRefunds": "Avant remboursements",
+    "netCollections": "Encaissements nets",
+    "afterRefunds": "Après {{amount}} de remboursements",
+    "debtDetail_one": "{{count}} patient · {{older}} depuis plus de 30 jours",
+    "debtDetail_other": "{{count}} patients · {{older}} depuis plus de 30 jours",
+    "collections": "Encaissements · 7 derniers jours",
+    "paymentMethods": "Modes de paiement",
+    "grossToday": "Encaissements bruts du jour",
+    "needsAttention": "À vérifier",
+    "pendingPrices": "Prix en attente d’approbation",
+    "catalogue": "Services et médicaments",
+    "missingDetail": "Articles facturés sans prix de vente",
+    "issuesDetail": "Problèmes à examiner par le directeur",
+    "activityNote": "Dernier travail enregistré. Le travail non synchronisé peut manquer.",
+    "noActivity": "Aucune activité attribuable à un ordinateur aujourd’hui.",
+    "activityDetail": "{{staff}} · {{action}} · {{time}}",
+    "activities": {
+      "payment": "paiement enregistré",
+      "deposit": "acompte enregistré",
+      "refund": "remboursement enregistré",
+      "correction": "paiement corrigé",
+      "pharmacy_shift": "service terminé"
+    },
+    "paymentDate": "Par date de paiement · {{currency}}"
+  },
+  "approval": {
+    "title": "Vérifier les prix proposés",
+    "enteredBy": "Saisi par {{name}} · {{when}}",
+    "reviewHint": "Vérifiez les montants avant d’approuver.",
+    "refuse": "Refuser",
+    "confirm": "Confirmer les prix",
+    "item": "Article",
+    "current": "Prix actuel",
+    "proposed": "Prix proposé",
+    "packChange": "Taille du conditionnement : {{from}} → {{to}}",
+    "explanation": "La confirmation applique les changements par le processus existant d’approbation des prix.",
+    "reason": "Motif du refus (obligatoire)",
+    "failed": "La décision n’a pas pu être enregistrée.",
+    "tryAgain": "Votre vérification est conservée. Réessayez."
+  }
 }
