@@ -322,3 +322,9 @@ Chosen where a picture and the app differ:
 - The number of a closed pharmacy shift is made from its id, so it is the same on every computer and offline.
 - The cashier page has no handover to the next cashier, although the role flow shows one. The approved cashier pictures do not have it.
 - Checked by running, not on a real scanner or phone camera.
+
+### Start with `pnpm try` (2026-12-27)
+
+- `pnpm try` gave up on the Edge Functions after 30 seconds and hid their messages. It now waits up to 90 seconds, tries three times, replaces a leftover container, and shows the last lines when it fails (`scripts/lib/edge-functions.mjs`).
+- If they still do not start and the sample hospital exists, the app opens without them. Data and passwords stay, also with `--new`.
+- Tested on Linux. The cause on the Windows PC is not proven, because the old script did not show it.

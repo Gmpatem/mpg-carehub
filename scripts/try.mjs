@@ -12,6 +12,7 @@ import {
   publishBrandFilesAsAdmin,
   requireScriptConfig,
 } from './lib/supabase-script.mjs'
+import { askFunction, startEdgeFunctions } from './lib/edge-functions.mjs'
 import {
   SAMPLE_STAFF_SPECS,
   seedFilledSampleHospital,
@@ -145,7 +146,7 @@ function isContainerRunning(name) {
 
 function findEdgeRuntimeContainer() {
   try {
-    const out = runCommand('docker', ['ps', '--format', '{{.Names}}'])
+    const out = runCommand('docker', ['ps', '-a', '--format', '{{.Names}}'])
     const names = out
       .split(/\r?\n/)
       .map((line) => line.trim())
@@ -154,6 +155,25 @@ function findEdgeRuntimeContainer() {
   } catch {
     return null
   }
+}
+
+// The container holds no data, only the running functions. Stopped ones count
+// too. Returns whether there was one.
+function removeEdgeRuntimeContainer() {
+  const name = findEdgeRuntimeContainer()
+  if (!name) return false
+  try {
+    runCommand('docker', ['rm', '-f', name])
+  } catch {
+    // Already being removed
+  }
+  return true
+}
+
+const FUNCTIONS_FAILURE = {
+  ended: 'Local Edge Functions stopped by themselves while starting.',
+  broken: 'Local Edge Functions started, but the functions cannot load.',
+  slow: 'Local Edge Functions did not answer in time.',
 }
 
 function writeTryEnvFile() {
@@ -429,6 +449,17 @@ async function ensureSampleHospital(config, recreateNew) {
   return { created: true, credentials, barcodes: seedInfo.barcodes ?? [] }
 }
 
+async function sampleHospitalExists(config) {
+  const { data, error } = await createScriptAdminClient(config)
+    .from('clinics')
+    .select('id')
+    .eq('code', HOSPITAL_CODE)
+    .eq('is_sample', true)
+    .maybeSingle()
+  if (error) throw error
+  return Boolean(data)
+}
+
 function killProcessTree(proc) {
   if (!proc || proc.killed || proc.exitCode !== null) return
   if (process.platform === 'win32' && proc.pid) {
@@ -517,68 +548,47 @@ async function main() {
   ensureLocalEnvFiles()
   const config = requireScriptConfig({ requireAppAndDomain: true })
 
-  let functionsProc = null
-  let startedFunctions = false
-  const functionsUrl = `${config.supabaseUrl}/functions/v1/brand-files`
-
   // Always write .env.try.local with MOBILE_MONEY_TEST=on (only for pnpm try),
-  // and restart any pre-existing Edge Functions container so new functions and
-  // env vars are guaranteed live.
+  // and replace any Edge Functions container that is already there, so new
+  // functions and env vars are guaranteed live.
   writeTryEnvFile()
-  const existingEdge = findEdgeRuntimeContainer()
-  if (existingEdge) {
-    console.log(
-      `Restarting Edge Functions (${existingEdge}) with test payments on...`,
-    )
-    try {
-      runCommand('docker', ['rm', '-f', existingEdge])
-    } catch {
-      // Ignore
-    }
-  }
-  const shouldStartFunctions = true
-  if (shouldStartFunctions) {
-    console.log('Starting local Edge Functions...')
-    functionsProc = spawn(
-      'pnpm',
-      [
-        'exec',
-        'supabase',
-        'functions',
-        'serve',
-        '--env-file',
-        '.env.try.local',
-      ],
-      {
-        stdio: 'pipe',
-        shell: process.platform === 'win32',
-      },
-    )
-    startedFunctions = true
-    let funcLogs = ''
-    functionsProc.stdout?.on('data', (chunk) => {
-      funcLogs += chunk.toString()
-    })
-    functionsProc.stderr?.on('data', (chunk) => {
-      funcLogs += chunk.toString()
-    })
-    const deadline = Date.now() + 30_000
-    let ready = false
-    while (Date.now() < deadline) {
-      if (
-        funcLogs.includes('Serving functions on') &&
-        (await isHttpReachable(functionsUrl, 'OPTIONS'))
-      ) {
-        ready = true
-        break
-      }
-      if (functionsProc.exitCode !== null) {
-        break
-      }
-      await new Promise((r) => setTimeout(r, 400))
-    }
-    if (!ready) {
-      killProcessTree(functionsProc)
+  console.log('Starting local Edge Functions with test payments on...')
+  const functionsUrl = `${config.supabaseUrl}/functions/v1/brand-files`
+  const functionsResult = await startEdgeFunctions({
+    spawnServe: () =>
+      spawn(
+        'pnpm',
+        [
+          'exec',
+          'supabase',
+          'functions',
+          'serve',
+          '--env-file',
+          '.env.try.local',
+        ],
+        { stdio: 'pipe', shell: process.platform === 'win32' },
+      ),
+    ask: () => askFunction(functionsUrl),
+    stop: killProcessTree,
+    removeContainer: removeEdgeRuntimeContainer,
+    onWaiting: (seconds) =>
+      console.log(`Still starting Edge Functions (${seconds} seconds)...`),
+    onRetry: (failure) =>
+      console.log(`${FUNCTIONS_FAILURE[failure]} Trying again...`),
+  })
+  const functionsProc = functionsResult.ok ? functionsResult.proc : null
+  const startedFunctions = functionsResult.ok
+
+  let keptHospital = false
+  if (!functionsResult.ok) {
+    console.error('')
+    console.error(FUNCTIONS_FAILURE[functionsResult.failure])
+    console.error('Last lines from the Edge Functions:')
+    for (const line of functionsResult.logLines) console.error(`  ${line}`)
+    console.error('')
+    // Only making a hospital needs the functions. One that is already there
+    // opens without them, so the app can still be tried.
+    if (!(await sampleHospitalExists(config))) {
       if (startedSupabase) {
         try {
           runCommandInherit('pnpm', ['exec', 'supabase', 'stop'])
@@ -587,14 +597,18 @@ async function main() {
         }
       }
       failOneSentence(
-        'Local Edge Functions did not start within 30 seconds; run "pnpm supabase:functions" separately to inspect logs.',
+        'The sample hospital cannot be made without the Edge Functions; send the lines above to get this corrected.',
       )
     }
+    keptHospital = recreateNew
   }
 
   let hospitalResult
   try {
-    hospitalResult = await ensureSampleHospital(config, recreateNew)
+    hospitalResult = await ensureSampleHospital(
+      config,
+      recreateNew && functionsResult.ok,
+    )
   } catch (err) {
     if (startedFunctions) killProcessTree(functionsProc)
     if (startedSupabase) {
@@ -709,6 +723,16 @@ async function main() {
       'Sample hospital Palm Valley Hospital is already there (use "pnpm try --new" to reset it).',
     )
   }
+  if (keptHospital) {
+    console.log(
+      'It was NOT made new this time: your data and passwords are the same as before.',
+    )
+  }
+  if (!startedFunctions) {
+    console.log(
+      'Without Edge Functions these do not work: a first login (choosing a new password), adding staff, changing the logo, and mobile money requests.',
+    )
+  }
   console.log('')
   console.log('Commands while running:')
   console.log(
@@ -748,6 +772,7 @@ async function main() {
     killProcessTree(previewProc)
     if (startedFunctions) {
       killProcessTree(functionsProc)
+      removeEdgeRuntimeContainer()
     }
     if (startedSupabase) {
       try {
