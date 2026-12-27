@@ -325,9 +325,13 @@ test.describe('Stage 5: Pharmacy and Stock main paths', () => {
       await expect(
         pharmPage.getByRole('heading', { name: /Pharmacy|Waiting for drugs/i }),
       ).toBeVisible({ timeout: 15_000 })
-      await expect(pharmPage.getByText('Florence Mokube')).toHaveCount(0, {
-        timeout: 10_000,
-      })
+      // The patient leaves the list; the open page says that nothing is left.
+      await expect(
+        pharmPage.getByRole('option', { name: /Florence Mokube/ }),
+      ).toHaveCount(0, { timeout: 10_000 })
+      await expect(
+        pharmPage.getByText('Everything is given out.').first(),
+      ).toBeVisible()
 
       // 5. Emergency opened by Pharmacy for an unknown patient
       await pharmPage.getByRole('button', { name: 'Emergency' }).click()
@@ -344,12 +348,16 @@ test.describe('Stage 5: Pharmacy and Stock main paths', () => {
         pharmPage.getByRole('heading', { name: /Unknown patient/i }),
       ).toBeVisible({ timeout: 15_000 })
 
-      const emDrugSearch = pharmPage.getByLabel('Add a drug')
-      await emDrugSearch.fill('Paracetamol')
-      await pharmPage
-        .getByRole('option', { name: /Paracetamol/i })
+      await pharmPage.getByRole('button', { name: 'Add drugs' }).click()
+      const addDrugs = pharmPage.getByRole('dialog')
+      await addDrugs
+        .getByLabel('Search name or scan barcode')
+        .fill('Paracetamol')
+      await addDrugs
+        .getByRole('button', { name: /^Add Paracetamol/i })
         .first()
         .click()
+      await addDrugs.getByRole('button', { name: 'Add to dispense' }).click()
       await pharmPage.getByRole('button', { name: 'Save and give out' }).click()
       await expect(
         pharmPage.getByRole('heading', { name: 'Given out' }),

@@ -428,22 +428,18 @@ test.describe('Five follow-up points (TDD/E2E)', () => {
         /Waiting for drugs/i,
       )
 
-      // Point 3: New list -> Patient -> New patient stays visible inside dropdown
+      // Point 3: New list -> New patient stays visible beside the search
       await page.getByRole('button', { name: /New list/i }).click()
-      await page.getByRole('radio', { name: 'Patient' }).click()
-      const patSearch = page.getByLabel(/Find a patient/i)
+      const newPatient = page.getByRole('tab', { name: 'New patient' })
+      const patSearch = page.getByLabel(/Search name, patient number or phone/i)
       await patSearch.fill('NobodyHereXYZ')
-      const listbox = page.getByRole('listbox')
-      await expect(listbox.getByText(/No patients match/i)).toBeVisible()
-      await expect(
-        listbox.getByRole('button', { name: /New patient/i }),
-      ).toBeVisible()
+      await expect(page.getByText(/No patients match|Nobody/i)).toBeVisible()
+      await expect(newPatient).toBeVisible()
       await patSearch.fill('Martha')
-      await expect(listbox.getByText('Martha Ndi')).toBeVisible()
-      const lastItem = listbox.locator('li').last()
       await expect(
-        lastItem.getByRole('button', { name: /New patient/i }),
+        page.getByRole('button', { name: /Martha Ndi/ }),
       ).toBeVisible()
+      await expect(newPatient).toBeVisible()
       await page.getByRole('button', { name: /Cancel/i }).click()
 
       // Points 1 & 2 (Emergency): scan glove box -> 1 piece, 50 XAF, counts as scanned
@@ -456,18 +452,14 @@ test.describe('Five follow-up points (TDD/E2E)', () => {
       // Scan unpriced drug -> shows Price needed, panel status never says Paid
       await simulateScan(page, unpricedBarcode)
       await expect(page.getByText(/Price needed/i).first()).toBeVisible()
-      await expect(
-        page.locator('[data-slot="side-panel"] [data-slot="status"]'),
-      ).toHaveText('Price needed')
-      await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      await expect(page.getByText('Paid', { exact: true })).toHaveCount(0)
+      await page.getByRole('button', { name: /^Remove/ }).click()
 
       // Scan glove box (no box price -> 1 piece at 50)
       await simulateScan(page, gloveBarcode)
       await expect(page.getByText(/Gloves medium/i).first()).toBeVisible()
       await expect(page.getByText('50 XAF')).toBeVisible()
-      await expect(
-        page.locator('[data-slot="side-panel"] [data-slot="status"]'),
-      ).toHaveText('Unpaid')
+      await expect(page.getByText('Paid', { exact: true })).toHaveCount(0)
       await page.getByRole('button', { name: /Save and give out/i }).click()
       // Must NOT show "Not scanned" dialog (Point 2)
       await expect(page.getByText(/Not scanned/i)).toHaveCount(0)
@@ -512,6 +504,8 @@ test.describe('Five follow-up points (TDD/E2E)', () => {
         page.getByRole('heading', { name: 'Martha Ndi' }),
       ).toBeVisible({ timeout: 15_000 })
 
+      await expect(page.getByRole('heading', { name: 'To give' })).toBeVisible()
+
       // Scan long drug name first to verify 1366x768 fit (Point 4)
       await simulateScan(page, longBarcode)
       await expect(
@@ -520,9 +514,9 @@ test.describe('Five follow-up points (TDD/E2E)', () => {
       await page.waitForTimeout(200)
       const fitCheck = await page.evaluate(() => {
         const container = document.querySelector(
-          '[data-slot="table-container"]',
+          '[data-slot="table-container"], div:has(> table)',
         )
-        const plusBtn = container?.querySelector('button[aria-label="+"]')
+        const plusBtn = container?.querySelector('button[aria-label$=", more"]')
         if (!container || !plusBtn) return null
         const cRect = container.getBoundingClientRect()
         const bRect = plusBtn.getBoundingClientRect()
@@ -542,7 +536,7 @@ test.describe('Five follow-up points (TDD/E2E)', () => {
       await page.waitForTimeout(550)
       await simulateScan(page, gloveBarcode)
       const gloveUnitTrigger = page.getByRole('combobox', {
-        name: /Gloves medium Unit/i,
+        name: /Gloves medium, unit/i,
       })
       await gloveUnitTrigger.click()
       await page.getByRole('option', { name: /Box of 10/i }).click()

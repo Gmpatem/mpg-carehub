@@ -74,7 +74,7 @@ export function QueueList({
         className,
       )}
     >
-      <div className="flex shrink-0 flex-col gap-4 px-4 pt-4 pb-3">
+      <div className="flex shrink-0 flex-col gap-4 px-5 pt-4 pb-3">
         {tabs}
         {search}
         {notice}
@@ -83,7 +83,7 @@ export function QueueList({
       <div
         role="listbox"
         aria-label={ariaLabel}
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-4"
       >
         {!hasAnyItems && emptyMessage ? (
           <div className="px-2 py-6 text-center text-table text-ink-quiet">
@@ -117,7 +117,7 @@ export function QueueList({
                         aria-selected={selected}
                         onClick={() => onSelect(item.id)}
                         className={cn(
-                          'relative -mx-1.5 flex min-h-row-waiting min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-md px-1.5 py-2 text-left outline-none focus-visible:outline-3 focus-visible:outline-focus',
+                          'relative -mx-1.5 flex min-h-row-waiting min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-md px-3 py-2 text-left outline-none focus-visible:outline-3 focus-visible:outline-focus',
                           selected
                             ? 'bg-main-chosen-bg shadow-row-bar'
                             : 'hover:bg-line-soft',
@@ -162,7 +162,7 @@ export function QueueList({
         )}
       </div>
       {foot ? (
-        <div className="shrink-0 border-t border-line p-4">{foot}</div>
+        <div className="shrink-0 border-t border-line px-5 py-3.5">{foot}</div>
       ) : null}
     </div>
   )

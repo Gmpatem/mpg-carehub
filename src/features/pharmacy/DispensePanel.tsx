@@ -213,7 +213,7 @@ export function DispensePanel({
               </WsText>
             </div>
             {staged ? null : (
-              <div className="flex flex-wrap gap-x-10 gap-y-2 [&>*]:min-w-26">
+              <div className="flex flex-wrap gap-x-7 gap-y-2 xl:[&>*]:min-w-32">
                 <WsFigure
                   align="right"
                   label={t('pharmacy:dispense.total')}

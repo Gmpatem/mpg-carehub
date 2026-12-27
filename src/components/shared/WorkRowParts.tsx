@@ -56,7 +56,7 @@ export function WsFigureStrip({
 }) {
   return (
     <div className="flex flex-wrap items-center gap-4 rounded-md border border-line bg-page px-5 py-3.5">
-      <div className="flex min-w-0 flex-1 flex-wrap gap-y-3 divide-x divide-line [&>*]:min-w-32 [&>*]:flex-1 [&>*]:px-6 [&>*:first-child]:pl-0">
+      <div className="grid w-full min-w-0 grid-cols-3 divide-x divide-line md:flex md:w-auto md:flex-1 md:flex-wrap md:gap-y-3 [&>*]:justify-between [&>*]:px-3 md:[&>*]:min-w-32 md:[&>*]:flex-1 md:[&>*]:px-6 [&>*:first-child]:pl-0">
         {children}
       </div>
       {action}
@@ -222,8 +222,8 @@ export function WsAddButton({
       className={cn(
         'inline-flex h-qty-wide w-14 shrink-0 items-center justify-center rounded-md border text-main-dark outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
         added
-          ? 'border-main-chosen-line bg-main-chosen-bg'
-          : 'border-main bg-surface hover:bg-main-chosen-bg',
+          ? 'border-main bg-main-chosen-bg'
+          : 'border-line bg-surface hover:bg-main-chosen-bg',
       )}
     >
       {added ? (

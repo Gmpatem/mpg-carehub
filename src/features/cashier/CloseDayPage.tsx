@@ -6,7 +6,7 @@ import { LoadingRows } from '@/components/shared/LoadingRows'
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { Status } from '@/components/shared/Status'
 import { Workspace, WorkspacePanel } from '@/components/shared/Workspace'
-import { PanelTitle, WsText } from '@/components/shared/WorkspaceParts'
+import { PanelTitle, WsRule, WsText } from '@/components/shared/WorkspaceParts'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { useUnfinishedBillDrafts } from '@/db/billDrafts'
 import {
@@ -313,7 +313,12 @@ function CloseDayPageContent({ pharmacyPart }: CloseDayPageProps) {
               onOpen={setOpenedRecordId}
             />
           </div>
-          {pharmacyPart}
+          {pharmacyPart ? (
+            <>
+              <WsRule />
+              {pharmacyPart}
+            </>
+          ) : null}
         </WorkspacePanel>
       </Workspace>
 

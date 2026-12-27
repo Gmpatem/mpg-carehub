@@ -331,9 +331,9 @@ test.describe('Part B flows', () => {
       ).toBeVisible()
       await simulateScan(pPage, gloveBarcode)
       await expect(pPage.getByText(/Gloves/i).first()).toBeVisible()
-      const walkInBtn = pPage.getByRole('radio', { name: 'Walk-in' })
+      const walkInBtn = pPage.getByRole('tab', { name: 'Walk-in' })
       await walkInBtn.click()
-      await expect(walkInBtn).toHaveAttribute('aria-checked', 'true')
+      await expect(walkInBtn).toHaveAttribute('aria-selected', 'true')
       await pPage.getByLabel(/Buyer's name/i).fill('Pauline Test')
       await expect(
         pPage.getByRole('button', { name: /Send to cashier/i }),
@@ -364,7 +364,7 @@ test.describe('Part B flows', () => {
         pPage.getByRole('heading', { name: /Dispense|Pauline Test/i }).first(),
       ).toBeVisible({ timeout: 15_000 })
       const batchPicker = pPage.getByRole('combobox', {
-        name: /Gloves medium Batch/i,
+        name: /Gloves medium:? Batch/i,
       })
       await expect(batchPicker).toBeVisible({ timeout: 10_000 })
       await pPage.waitForTimeout(300)
@@ -381,8 +381,8 @@ test.describe('Part B flows', () => {
       ).toBeVisible({ timeout: 15_000 })
       const amoxRow = pPage.locator('tr', { hasText: /Amoxicillin/i }).first()
       await expect(amoxRow).toBeVisible()
-      await amoxRow.getByRole('button', { name: '+' }).click()
-      await amoxRow.getByRole('button', { name: '+' }).click()
+      await amoxRow.getByRole('button', { name: /more$/ }).click()
+      await amoxRow.getByRole('button', { name: /more$/ }).click()
       await pPage.getByRole('button', { name: 'Send', exact: true }).click()
       await expect(
         pPage.getByRole('heading', { name: /Pharmacy|Waiting for drugs/i }),

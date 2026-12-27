@@ -141,6 +141,7 @@ export function GivenOutTable({
               key: 'at',
               label: t('pharmacy:dispense.givenAt'),
               share: 'quarter',
+              gap: true,
             },
             { key: 'by', label: t('pharmacy:byColumn'), share: 'fifth' },
             { key: 'back', label: '', share: 'eighth' },
@@ -154,7 +155,7 @@ export function GivenOutTable({
                   {row.given}
                 </WsText>
               </WsTableCell>
-              <WsTableCell className="pl-8">
+              <WsTableCell gap>
                 <WsText size="item" tone="quiet" numeric>
                   {givenAt(row)}
                 </WsText>

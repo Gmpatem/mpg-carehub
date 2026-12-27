@@ -114,7 +114,12 @@ export function PharmacyShiftReportPopup({
                 align: 'right',
                 share: 'sixth',
               },
-              { key: 'reason', label: labels.reason, share: 'fifth' },
+              {
+                key: 'reason',
+                label: labels.reason,
+                share: 'quarter',
+                gap: true,
+              },
             ]}
           >
             {rows.map((row) => (
@@ -127,7 +132,7 @@ export function PharmacyShiftReportPopup({
                 {cell(row.given)}
                 {cell(row.returned)}
                 {cell(row.removed)}
-                <WsTableCell last className="pl-8">
+                <WsTableCell last gap>
                   <WsText size="item" tone="quiet">
                     {row.reason}
                   </WsText>

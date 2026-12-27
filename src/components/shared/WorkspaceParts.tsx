@@ -983,7 +983,7 @@ export function WsTextarea({
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         'w-full rounded-md border border-field-edge bg-surface px-3 py-2 text-table text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
-        counter && 'px-4 pt-3 pb-8 text-item',
+        counter && 'resize-none px-4 pt-3 pb-8 text-item',
         className,
       )}
     />
@@ -1135,7 +1135,7 @@ export function WsInlineQty({
       className={cn(
         'inline-grid shrink-0 overflow-hidden rounded-md border bg-surface align-middle',
         wide
-          ? 'h-qty-wide w-qty-wide-w grid-cols-qty-wide border-control/60'
+          ? 'h-11 w-qty-w grid-cols-qty md:h-qty-wide border-control/60 sm:w-qty-wide-w sm:grid-cols-qty-wide'
           : 'h-qty w-qty-w grid-cols-qty border-line',
       )}
     >
@@ -1186,6 +1186,8 @@ export interface WsTableColumn {
   share?: 'cross' | 'eighth' | 'sixth' | 'fifth' | 'quarter'
   /** Room before a left column that follows a right one. */
   inset?: boolean
+  /** A little room, where the columns stand closer. */
+  gap?: boolean
 }
 
 const COLUMN_SHARE = {
@@ -1223,12 +1225,13 @@ export function WsTable({
               <th
                 key={col.key}
                 className={cn(
-                  'px-2 whitespace-nowrap',
+                  'px-1 md:px-2 md:whitespace-nowrap',
                   list ? 'py-3' : 'py-2',
                   col.share && COLUMN_SHARE[col.share],
-                  col.inset && 'pl-16',
-                  idx === 0 && 'rounded-l-sm pl-2.5',
-                  idx === columns.length - 1 && 'rounded-r-sm pr-2.5',
+                  col.inset && 'pl-16 md:pl-16',
+                  col.gap && 'pl-2 xl:pl-8',
+                  idx === 0 && 'rounded-l-sm pl-2.5 md:pl-2.5',
+                  idx === columns.length - 1 && 'rounded-r-sm pr-2.5 md:pr-2.5',
                   col.align === 'right'
                     ? 'text-right'
                     : col.align === 'center'
@@ -1345,6 +1348,7 @@ export function WsTableCell({
   first = false,
   last = false,
   inset = false,
+  gap = false,
   control = false,
   className,
 }: {
@@ -1353,6 +1357,7 @@ export function WsTableCell({
   first?: boolean
   last?: boolean
   inset?: boolean
+  gap?: boolean
   /** Holds a box: it stands level with the text in the cells beside it. */
   control?: boolean
   className?: string
@@ -1360,10 +1365,11 @@ export function WsTableCell({
   return (
     <td
       className={cn(
-        'px-2 py-2.5 text-table text-ink',
-        first && 'pl-2.5',
-        last && 'pr-2.5',
-        inset && 'pl-16',
+        'px-1 py-2.5 text-table text-ink md:px-2',
+        first && 'pl-2.5 md:pl-2.5',
+        last && 'pr-2.5 md:pr-2.5',
+        inset && 'pl-16 md:pl-16',
+        gap && 'pl-2 xl:pl-8',
         control && 'pt-2!',
         align === 'right'
           ? 'text-right'

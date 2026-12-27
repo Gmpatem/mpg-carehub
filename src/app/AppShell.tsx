@@ -58,7 +58,7 @@ import {
   useWaitingCashBadgeCount,
 } from '@/db/hospital'
 import { useNotifications } from '@/db/notifications'
-import { usePharmacyWaitingCount } from '@/db/pharmacy'
+import { usePharmacyWaitingCount } from '@/db/pharmacyQueue'
 import { canReceiveCashForClinic } from '@/rules/permissions'
 import { startWaitingRequestsPoller } from '@/sync/mobileMoney'
 import { requestPersistentStorage } from '@/db/persistence'

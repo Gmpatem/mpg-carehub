@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Status } from '@/components/shared/Status'
 import {
-  PanelTitle,
+  RecordTitle,
   SharedIcon,
   SubHeading,
   WsRule,
@@ -264,7 +264,7 @@ function ShiftHead({
       <div className="flex flex-wrap items-start justify-between gap-3 px-6 py-5">
         <div className="flex flex-col gap-2">
           <div className="flex items-center gap-5">
-            <PanelTitle>{title}</PanelTitle>
+            <RecordTitle>{title}</RecordTitle>
             {status}
           </div>
           <WsText size="item" tone="quiet" numeric>

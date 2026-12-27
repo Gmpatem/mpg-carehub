@@ -298,7 +298,9 @@ describe('Patients list, registration & profile (Stage 3 Step 9)', () => {
       (await screen.findAllByText('P-0143 · Female, 29 years'))[0],
     ).toBeInTheDocument()
     expect(screen.getByText(/Write P-0143 in/)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: /New bill/ })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: /New bill/ }),
+    ).toBeInTheDocument()
 
     const db = getHospitalDb(CODE)
     const created = await db.patients

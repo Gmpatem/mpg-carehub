@@ -109,27 +109,6 @@ export function pickScannedProductUnit<
   return sorted.find((u) => u.size === 1) ?? sorted[0] ?? null
 }
 
-/**
- * Shared draft row merging rule (Item 13):
- * Scanning or adding a product that is already on the draft increments its quantity
- * in the unit the row currently shows.
- */
-export function mergeProductDraftRow<
-  T extends { product_id: string; quantity: number },
->(
-  rows: readonly T[],
-  incoming: T,
-): { rows: T[]; merged: boolean; index: number } {
-  const idx = rows.findIndex((r) => r.product_id === incoming.product_id)
-  if (idx >= 0) {
-    const next = rows.map((r, i) =>
-      i === idx ? { ...r, quantity: r.quantity + incoming.quantity } : r,
-    )
-    return { rows: next, merged: true, index: idx }
-  }
-  return { rows: [...rows, incoming], merged: false, index: rows.length }
-}
-
 export function isExpiryPassed(
   expiryDate: string | null | undefined,
   todayIsoDate: string,
@@ -426,24 +405,6 @@ export function computeProductStockWarnings(input: {
   ]
   const worst = priority.find((p) => all.includes(p)) ?? null
   return { worst, all, nearestExpiry }
-}
-
-/**
- * Formats a dispense quantity: shows in bill item unit when it is an exact multiple of unit_size,
- * otherwise in the smallest unit.
- */
-export function formatDispenseQuantityLabel(
-  smallestQty: number,
-  unitName: string,
-  unitSize: number,
-  smallestUnitName: string,
-): string {
-  const size = Math.max(1, Math.trunc(unitSize))
-  if (size > 1 && smallestQty % size === 0) {
-    const units = smallestQty / size
-    return `${units} ${unitName}`
-  }
-  return `${smallestQty} ${smallestUnitName}`
 }
 
 /**

@@ -74,7 +74,7 @@ export function ShiftReportPopup({
           <PharmacyShiftPaper
             hospitalName={clinic.name}
             isTestData={clinic.is_sample}
-            testLabel={t('common:testData')}
+            testLabel={t('common:shell.testDataLabel')}
             title={t('pharmacy:shift.paperTitle')}
             pharmacistName={report.pharmacistName}
             computerLabel={report.deviceLabel || undefined}

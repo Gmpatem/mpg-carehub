@@ -39,7 +39,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
     for (const expectedLazyPrefix of [
       'CashierPage-',
       'PatientsPage-',
-      'PharmacyPage-',
+      'PharmacyRoute-',
       'StockPage-',
       'ReportsPage-',
       'SettingsPage-',
@@ -149,7 +149,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         for (const lazyPrefix of [
           'CashierPage-',
           'PatientsPage-',
-          'PharmacyPage-',
+          'PharmacyRoute-',
           'StockPage-',
           'ReportsPage-',
           'SettingsPage-',

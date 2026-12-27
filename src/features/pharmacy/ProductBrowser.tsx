@@ -116,8 +116,8 @@ export function ProductBrowser({
           ) : null}
         </>
       ) : null}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="w-64 max-w-full">
+      <div className="flex flex-wrap items-center gap-5">
+        <div className="w-70 max-w-full">
           <WsPlainSelect
             boxed
             ariaLabel={t('pharmacy:addDrugs.category')}

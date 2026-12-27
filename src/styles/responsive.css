@@ -219,7 +219,7 @@
     padding: 8px;
   }
 
-  [data-slot='workspace'] button,
+  [data-slot='workspace'] button:not([role='checkbox']),
   [data-slot='workspace'] [role='tab'] {
     min-height: 44px;
   }

@@ -9,10 +9,7 @@ import { Button } from '@/components/ui/button'
 import type { PharmacyWaitingRow } from '@/db/pharmacy'
 import type { PendingPharmacyTransfer, StockRequestViewRow } from '@/db/stock'
 import type { ClinicRecord } from '@/db/types'
-import {
-  isAdmittedNow,
-  waitingStatus,
-} from '@/features/pharmacy/waitingStatus'
+import { isAdmittedNow, waitingStatus } from '@/features/pharmacy/waitingStatus'
 import { usePatientLines } from '@/i18n/usePatientLines'
 import { formatTime } from '@/lib/format'
 

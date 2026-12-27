@@ -298,3 +298,27 @@ Started from `origin/new-layout` (`8d53547`) with `origin/docs/cashier-look` (`1
 - **23.** All approved pictures are taken from the running app at 1600 x 900: `docs/review/cashier-look`, made by `PICTURES=1` with `tests/e2e/cashier-look-pictures.spec.ts`. A picture that shows several states is several files (-1, -2 ...). Not photographed: Payment saved with the printer remark, Registration blocked, Registration not saved, Patient changed elsewhere. On purpose different from the pictures: 24-hour time, "Stop waiting", a used bed is a warning, sex and age start empty, Shift record has the list of payments and Excel.
 - **Focus.** A bill that finished opening moved the cursor to Cash received while the cashier typed in the search. Only F4 or a new bill does that now.
 - **Open.** `stage3-fixes` (search among 20,000 patients, slowed processor) is around its limit of 100 ms: the first letters took 64 to 185 ms over four runs, the search code itself is unchanged. The reference pictures of `screenshots.spec.ts`, compared only on GitHub, still show the old look.
+
+## Pharmacy look (approved pictures of 2026-12-27)
+
+Pictures: `docs/design/approved-pharmacy`. The running app: `docs/review/pharmacy-look`, made by `PICTURES=1` with `tests/e2e/pharmacy-look-pictures.spec.ts`. Behaviour, small windows and French: `tests/e2e/pharmacy-look.spec.ts`. Rules: `src/rules/dispense.ts` with its tests.
+
+| Old page | Where it is now |
+| --- | --- |
+| PharmacyWaitingView | `PharmacyWorkspace`, `WaitingQueue`, `StoreTransferPanel`, `StockRequestPanel`, `EmergencyPopup` |
+| DispenseView | `DispensePanel`, `DispenseTable`, `GivenOutTable`, `useDispense`; adding drugs in `AddDrugsPopup` |
+| TakeBackDialog | `TakeBackPopup` |
+| NewListView | `NewListPage`, `NewListPatient`, `useNewList` |
+| AskStoreView | `AskStorePage` |
+| PharmacyCloseShiftCard | `CloseShift`, `CloseShiftPage`, `ShiftReportPopup`, `HandoverCard`, `HandoverPopup` |
+
+Chosen where a picture and the app differ:
+
+- Times are in 24 hours and ages are written "36 years", as on the approved cashier pages.
+- New list finds and registers patients with the approved cashier form, so sex and age are needed there. An unknown patient goes through Emergency.
+- Emergency and admitted patients: added drugs wait as "Not saved yet" and go on the bill when they are given out. Each can be removed; there is no separate Cancel for all of them.
+- Not in the pictures, same look: New list, Emergency, Ask the store, From the store, Take back.
+- A person who is cashier and pharmacist closes both parts on one page.
+- The number of a closed pharmacy shift is made from its id, so it is the same on every computer and offline.
+- The cashier page has no handover to the next cashier, although the role flow shows one. The approved cashier pictures do not have it.
+- Checked by running, not on a real scanner or phone camera.

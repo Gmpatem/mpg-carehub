@@ -479,6 +479,12 @@ export function useDispenseDetail(
           dispenses: dList,
         }
       })
+      // In the order in which they were put on the bill.
+      .sort(
+        (a, b) =>
+          a.item.created_at.localeCompare(b.item.created_at) ||
+          a.item.id.localeCompare(b.item.id),
+      )
 
     const activeBed = bedStays.find((b) => b.ended_at === null) ?? null
     const serviceById = new Map(services.map((s) => [s.id, s]))

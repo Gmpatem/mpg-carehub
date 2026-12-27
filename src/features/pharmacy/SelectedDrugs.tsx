@@ -7,6 +7,7 @@ import {
   WsIconButton,
   WsInlineQty,
   WsPlainSelect,
+  WsRule,
   WsText,
 } from '@/components/shared/WorkspaceParts'
 import { packLabel, type DrugDraft } from '@/features/pharmacy/drugDrafts'
@@ -41,6 +42,7 @@ export function SelectedDrugs({
           {t('pharmacy:addDrugs.itemCount', { count: drugs.length })}
         </WsText>
       </div>
+      <WsRule />
       {drugs.length === 0 ? (
         <WsEmptyBox>
           <div className="flex flex-col items-center gap-2 py-6">
@@ -111,36 +113,31 @@ export function SelectedDrugs({
                     })}
                     onChange={(quantity) => replace({ ...drug, quantity })}
                   />
-                  <div className="ml-auto flex flex-col items-end gap-0.5">
+                  <div className="ml-auto">
                     {drug.unitPrice === null ? (
                       <WsText weight="bold" tone="warn">
                         {t('pharmacy:newList.priceNeeded')}
                       </WsText>
                     ) : (
-                      <>
-                        <WsText size="item" weight="bold" numeric>
-                          {formatMoney(
-                            drug.unitPrice * drug.quantity,
-                            currency,
-                            lang,
-                            true,
-                          )}
-                        </WsText>
-                        <WsText size="label" tone="quiet" numeric>
-                          {t('pharmacy:addDrugs.pricePer', {
-                            amount: formatMoney(
-                              drug.unitPrice,
-                              currency,
-                              lang,
-                              true,
-                            ),
-                            unit: drug.unitName,
-                          })}
-                        </WsText>
-                      </>
+                      <WsText size="item" weight="bold" numeric>
+                        {formatMoney(
+                          drug.unitPrice * drug.quantity,
+                          currency,
+                          lang,
+                          true,
+                        )}
+                      </WsText>
                     )}
                   </div>
                 </div>
+                {drug.unitPrice === null ? null : (
+                  <WsText size="label" tone="quiet" numeric>
+                    {t('pharmacy:addDrugs.pricePer', {
+                      amount: formatMoney(drug.unitPrice, currency, lang, true),
+                      unit: drug.unitName,
+                    })}
+                  </WsText>
+                )}
                 {note ? (
                   <WsText size="label" tone={note.tone}>
                     {note.text}

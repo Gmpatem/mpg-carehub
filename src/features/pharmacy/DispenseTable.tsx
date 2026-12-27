@@ -125,7 +125,7 @@ export function DispenseTable({
         {
           key: 'batch',
           label: t('pharmacy:dispense.columns.batch'),
-          inset: false,
+          gap: true,
           share: wide ? 'fifth' : undefined,
         },
         ...(wide
@@ -159,8 +159,8 @@ export function DispenseTable({
               {leftOf(row)}
             </WsText>
           </WsTableCell>
-          <WsTableCell control className="pl-5">
-            <div className="flex w-40 max-w-full min-w-28 flex-col gap-1">
+          <WsTableCell control gap>
+            <div className="flex w-28 max-w-full flex-col gap-1 xl:w-40">
               {batchOf(row)}
               {wide ? null : (
                 <WsText size="label" tone="quiet">
@@ -180,7 +180,7 @@ export function DispenseTable({
             {quantityOf(row, roomy)}
           </WsTableCell>
           <WsTableCell control last>
-            <div className="ml-auto w-26">{checkedOf(row)}</div>
+            <div className="ml-auto w-24 pt-1 xl:w-26">{checkedOf(row)}</div>
           </WsTableCell>
         </WsTableRow>
       ))}

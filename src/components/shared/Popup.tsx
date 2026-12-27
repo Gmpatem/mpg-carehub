@@ -216,7 +216,12 @@ export function Popup({
           className,
         )}
       >
-        <header className="flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line py-3 pr-3 pl-5.5">
+        <header
+          className={cn(
+            'flex min-h-header shrink-0 items-center justify-between gap-3 border-b border-line py-3 pr-3 pl-5.5',
+            size === 'drugs' && 'md:min-h-22',
+          )}
+        >
           <div className="min-w-0 flex-1">
             <h2
               id={titleId}

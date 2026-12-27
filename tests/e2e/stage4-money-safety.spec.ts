@@ -532,7 +532,7 @@ test.describe('Stage 4: Money, concurrency, permissions, and saved work', () => 
         {
           spec: hosp.staff[2],
           allowedUrl: '/reports',
-          heading: /Overview|Reports/i,
+          heading: /Home|Overview|Reports/i,
         },
       ]
       for (const item of checks) {

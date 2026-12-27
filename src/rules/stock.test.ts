@@ -7,7 +7,6 @@ import {
   formatBoxesAndPieces,
   formatSmallestAsPacks,
   listUndispensedItems,
-  mergeProductDraftRow,
   packsToSmallest,
   parseExpiryMonthYear,
   pickProductsToCountThisWeek,
@@ -214,23 +213,6 @@ describe('stock rules', () => {
       { id: 'box', size: 100, selling_price: 9000 },
     ]
     expect(pickScannedProductUnit(capUnits, 'box')?.id).toBe('box')
-
-    const first = mergeProductDraftRow([], {
-      product_id: 'p1',
-      unit_id: 'box',
-      quantity: 1,
-    })
-    expect(first.merged).toBe(false)
-    expect(first.rows).toHaveLength(1)
-
-    const second = mergeProductDraftRow(first.rows, {
-      product_id: 'p1',
-      unit_id: 'piece',
-      quantity: 1,
-    })
-    expect(second.merged).toBe(true)
-    expect(second.rows[0].unit_id).toBe('box')
-    expect(second.rows[0].quantity).toBe(2)
   })
 
   it('computes product stock warnings with worst priority order and unrounded stock value', () => {
