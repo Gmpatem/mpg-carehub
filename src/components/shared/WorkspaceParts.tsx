@@ -432,6 +432,10 @@ export function WsPlainSelect<T extends string = string>({
   boxed = false,
   compact = false,
   inRow = false,
+  flat = false,
+  row = false,
+  placeholder,
+  invalid = false,
   shown,
   onChange,
 }: {
@@ -446,6 +450,13 @@ export function WsPlainSelect<T extends string = string>({
   compact?: boolean
   /** Beside a name in a table, only as wide as its words. */
   inRow?: boolean
+  /** Height of the flat fields in the pop-ups of the store. */
+  flat?: boolean
+  /** A field in a row of a table with fields. */
+  row?: boolean
+  /** Shown while nothing is chosen; the value is empty then. */
+  placeholder?: string
+  invalid?: boolean
   onChange: (value: T) => void
 }) {
   return (
@@ -454,10 +465,17 @@ export function WsPlainSelect<T extends string = string>({
         aria-label={ariaLabel}
         size="sm"
         className={
-          boxed
+          boxed || flat || row
             ? cn(
-                'w-full min-w-0 border-field-edge bg-surface px-3 text-ink [&>span]:truncate',
-                compact ? 'min-h-10 text-table' : 'min-h-11 text-item',
+                'w-full min-w-0 border-field-edge bg-surface px-3 font-normal text-ink [&>span]:truncate',
+                row
+                  ? 'min-h-control-sm px-2.5 text-item'
+                  : flat
+                    ? 'min-h-control text-item'
+                    : compact
+                      ? 'min-h-10 text-table'
+                      : 'min-h-11 text-item',
+                invalid && 'border-danger',
               )
             : cn(
                 'border-transparent bg-transparent px-1 text-table text-ink-quiet',
@@ -465,7 +483,7 @@ export function WsPlainSelect<T extends string = string>({
               )
         }
       >
-        <SelectValue>{shown}</SelectValue>
+        <SelectValue placeholder={placeholder}>{shown}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {options.map((opt) => (
@@ -502,7 +520,7 @@ export const WsSearchInput = forwardRef<
     /** What the results were searched with: Enter waits until they fit. */
     resultsQuery?: string
     /** 'large' is the first thing to use in a pop-up. */
-    size?: 'compact' | 'normal' | 'large'
+    size?: 'compact' | 'normal' | 'large' | 'card' | 'field'
     disabled?: boolean
     active?: boolean
     autoFocus?: boolean
@@ -557,7 +575,7 @@ export const WsSearchInput = forwardRef<
             : size === 'large'
               ? 'right-3.5 h-4 w-4 text-main'
               : 'left-3.5 h-4 w-4 text-ink-quiet',
-          size === 'large' && value && 'hidden',
+          ((size === 'large' && value) || size === 'field') && 'hidden',
         )}
       />
       <input
@@ -600,7 +618,11 @@ export const WsSearchInput = forwardRef<
             ? 'h-control-sm pr-7 pl-8'
             : size === 'large'
               ? 'h-control-lg pr-10 pl-3'
-              : 'h-search pr-8 pl-10',
+              : size === 'card'
+                ? 'h-control pr-8 pl-9.5 text-item'
+                : size === 'field'
+                  ? 'h-control px-3 text-item'
+                  : 'h-search pr-8 pl-10',
           active || value.trim().length > 0
             ? 'border-main'
             : 'border-field-edge',
@@ -772,6 +794,12 @@ export interface WsTextInputProps {
   required?: boolean
   invalid?: boolean
   focusedBorder?: boolean
+  /** Height of the flat fields in the pop-ups of the store. */
+  flat?: boolean
+  /** A field in a row of a table with fields. */
+  row?: boolean
+  /** Digits with separators while nobody types in the field. */
+  grouped?: boolean
   autoFocus?: boolean
   inputRef?: React.Ref<HTMLInputElement>
   onChange: (value: string) => void
@@ -807,12 +835,16 @@ export function WsTextInput({
   required,
   invalid = false,
   focusedBorder = false,
+  flat = false,
+  row = false,
+  grouped = false,
   align,
   autoFocus = false,
   inputRef,
   onChange,
   className,
 }: WsTextInputProps) {
+  const [focused, setFocused] = useState(false)
   const time = useTimeText(value, onChange)
   const isTime = type === 'time'
   return (
@@ -821,7 +853,13 @@ export function WsTextInput({
       id={id}
       type={isTime ? 'text' : type}
       inputMode={digitsOnly || isTime ? 'numeric' : undefined}
-      value={isTime ? time.value : value}
+      value={
+        isTime
+          ? time.value
+          : grouped && !focused
+            ? formatThousands(value, document.documentElement.lang || 'en')
+            : value
+      }
       maxLength={isTime ? 5 : maxLength}
       aria-label={ariaLabel}
       aria-describedby={describedBy}
@@ -829,7 +867,14 @@ export function WsTextInput({
       aria-invalid={invalid || undefined}
       autoFocus={autoFocus}
       placeholder={isTime ? '00:00' : placeholder}
-      onBlur={isTime ? time.onBlur : undefined}
+      onFocus={(e) => {
+        if (grouped) setFocused(true)
+        if (row) e.currentTarget.select()
+      }}
+      onBlur={() => {
+        if (isTime) time.onBlur()
+        if (grouped) setFocused(false)
+      }}
       onChange={(e) => {
         const text = e.target.value
         if (isTime) time.onChange(text)
@@ -837,6 +882,8 @@ export function WsTextInput({
       }}
       className={cn(
         'h-11 w-full min-w-0 rounded-md border bg-surface px-3 text-item text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
+        flat && 'h-control',
+        row && 'h-control-sm px-2.5',
         focusedBorder ? 'border-main' : 'border-field-edge',
         align === 'right' && 'text-right tabular-nums',
         invalid &&
@@ -902,7 +949,12 @@ export function WsField({
   )
   return (
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-      <div className="flex gap-1 text-table font-semibold text-ink">
+      <div
+        className={cn(
+          'flex gap-1 text-table font-semibold',
+          input.flat ? 'text-ink-quiet' : 'text-ink',
+        )}
+      >
         <label htmlFor={id}>{label}</label>
         {input.required ? <span aria-hidden>*</span> : null}
       </div>
@@ -925,11 +977,13 @@ export function WsFieldBox({
   required = false,
   error,
   help,
+  flat = false,
   children,
   className,
 }: {
   label: string
   required?: boolean
+  flat?: boolean
   error?: string
   help?: string
   children: React.ReactNode
@@ -938,7 +992,12 @@ export function WsFieldBox({
   const id = useId()
   return (
     <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-      <span className="text-table font-semibold text-ink">
+      <span
+        className={cn(
+          'text-table font-semibold',
+          flat ? 'text-ink-quiet' : 'text-ink',
+        )}
+      >
         {label}
         {required ? <span aria-hidden> *</span> : null}
       </span>

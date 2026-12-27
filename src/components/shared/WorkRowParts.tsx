@@ -77,6 +77,7 @@ export function WsNoteBar({
   icon,
   children,
   action,
+  plain = false,
   live = false,
 }: {
   tone: keyof typeof NOTE_TONE
@@ -84,6 +85,8 @@ export function WsNoteBar({
   children: React.ReactNode
   /** Links or buttons at the end of the line. */
   action?: React.ReactNode
+  /** Ordinary letters, for a hint that is always there. */
+  plain?: boolean
   /** Read out when it appears. */
   live?: boolean
 }) {
@@ -91,7 +94,8 @@ export function WsNoteBar({
     <div
       role={live ? 'status' : undefined}
       className={cn(
-        'flex min-h-12 items-center gap-3 rounded-md border px-4 py-2 text-table font-semibold',
+        'flex min-h-12 shrink-0 items-center gap-3 rounded-md border px-4 py-2 text-table font-semibold',
+        plain && 'gap-2.5 text-item font-normal',
         NOTE_TONE[tone],
       )}
     >
@@ -112,6 +116,7 @@ export function WsDateButton({
   text,
   ariaLabel,
   max,
+  field = false,
   onChange,
 }: {
   /** yyyy-mm-dd */
@@ -119,12 +124,21 @@ export function WsDateButton({
   text: string
   ariaLabel: string
   max?: string
+  /** Looks like the fields beside it. */
+  field?: boolean
   onChange: (value: string) => void
 }) {
   return (
-    <span className="relative inline-flex h-control-sm shrink-0 items-center gap-3 rounded-md border border-field-edge bg-surface px-3 text-table font-semibold text-ink focus-within:border-main focus-within:ring-2 focus-within:ring-field-ring">
+    <span
+      className={cn(
+        'relative inline-flex h-control-sm shrink-0 items-center gap-3 rounded-md border border-field-edge bg-surface px-3 text-table font-semibold text-ink focus-within:border-main focus-within:ring-2 focus-within:ring-field-ring',
+        field && 'h-control w-full text-item font-normal',
+      )}
+    >
       <span className="tabular-nums">{text}</span>
-      <ChevronDown className="h-4 w-4 text-ink-quiet" aria-hidden />
+      {field ? null : (
+        <ChevronDown className="h-4 w-4 text-ink-quiet" aria-hidden />
+      )}
       <input
         type="date"
         aria-label={ariaLabel}

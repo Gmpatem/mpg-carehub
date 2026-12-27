@@ -285,6 +285,17 @@ export interface CardTableColumn<T> {
   render: (row: T) => React.ReactNode
 }
 
+/** Enter goes to the next field of the table, as on a paper form. */
+function toNextField(e: React.KeyboardEvent<HTMLElement>) {
+  const from = e.target
+  if (e.key !== 'Enter' || e.repeat || !(from instanceof HTMLInputElement)) {
+    return
+  }
+  e.preventDefault()
+  const all = [...e.currentTarget.querySelectorAll<HTMLInputElement>('input')]
+  all[all.indexOf(from) + 1]?.focus()
+}
+
 /**
  * The table of a card. The columns are fixed, so nothing moves while someone
  * types. On a phone each row stands on its own with the names of its fields.
@@ -352,7 +363,11 @@ export function CardTable<T>({
             ))}
           </tr>
         </thead>
-        <tbody ref={bodyRef} className="max-md:block">
+        <tbody
+          ref={bodyRef}
+          className="max-md:block"
+          onKeyDown={fields ? toNextField : undefined}
+        >
           {rows.map((row) => (
             <tr
               key={rowKey(row)}
@@ -485,7 +500,7 @@ export function CellName({
 /** Value that cannot be changed here, in the shape of a field. */
 export function WsReadBox({ children }: { children: React.ReactNode }) {
   return (
-    <div className="flex min-h-11 items-center rounded-md border border-line bg-page px-3 text-item text-ink">
+    <div className="flex min-h-control items-center rounded-md border border-field-edge bg-surface px-3 text-item text-ink">
       <span className="min-w-0 truncate">{children}</span>
     </div>
   )

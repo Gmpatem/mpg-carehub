@@ -2,7 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import { personDraftKey } from '@/db/drafts'
-import { computeLiveStockByBatch } from '@/db/stock'
+import { computeLiveStockByBatch, findDuplicateDelivery } from '@/db/stock'
 import type {
   ProductRecord,
   ProductUnitRecord,
@@ -225,5 +225,51 @@ export function useProduct(
         ? ((await getHospitalDb(normalized).products.get(productId)) ?? null)
         : null,
     [normalized, valid, productId],
+  )
+}
+
+/** Words already used for the products of this hospital, to choose from. */
+export function useProductWords(code: string): {
+  categories: string[]
+  packNames: string[]
+} {
+  const normalized = normalizeHospitalCode(code)
+  const valid = isValidHospitalCode(normalized)
+  return (
+    useLiveQuery(async () => {
+      if (!valid) return { categories: [], packNames: [] }
+      const db = getHospitalDb(normalized)
+      const [products, units] = await Promise.all([
+        db.products.toArray(),
+        db.product_units.toArray(),
+      ])
+      const distinct = (words: string[]) => [
+        ...new Set(words.map((w) => w.trim()).filter(Boolean)),
+      ]
+      return {
+        categories: distinct(products.map((p) => p.category)),
+        packNames: distinct(
+          units
+            .filter((u) => u.active && u.size > 1 && !/\d/.test(u.name))
+            .map((u) => u.name),
+        ),
+      }
+    }, [normalized, valid]) ?? { categories: [], packNames: [] }
+  )
+}
+
+/** Day of a delivery with the same supplier and invoice, if one is saved. */
+export function useDuplicateDelivery(
+  code: string,
+  supplier: string,
+  invoice: string,
+): string | null {
+  return (
+    useLiveQuery(
+      async () =>
+        (await findDuplicateDelivery(code, supplier, invoice))?.doc_date ??
+        null,
+      [code, supplier, invoice],
+    ) ?? null
   )
 }
