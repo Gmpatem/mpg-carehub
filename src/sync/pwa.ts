@@ -1,6 +1,8 @@
 import { Workbox } from 'workbox-window'
 
 export const UPDATE_CHECK_INTERVAL_MS = 30 * 60 * 1000
+/** Coming back to the window asks at most this often. */
+export const UPDATE_CHECK_RETURN_MS = 60 * 1000
 
 type UpdateListener = (ready: boolean) => void
 
@@ -10,6 +12,8 @@ let activatedByOtherWindow = false
 let wbInstance: Workbox | null = null
 let updateIntervalId: number | null = null
 let onlineHandler: (() => void) | null = null
+let visibleHandler: (() => void) | null = null
+let lastCheckAt = 0
 let inFlightSaves = 0
 
 const listeners = new Set<UpdateListener>()
@@ -70,6 +74,7 @@ export async function checkForAppUpdate(): Promise<void> {
   ) {
     return
   }
+  lastCheckAt = Date.now()
   try {
     if (wbInstance) {
       await wbInstance.update()
@@ -132,6 +137,15 @@ export function initPwaRegistration() {
   }
   window.addEventListener('online', onlineHandler)
 
+  // An app window that stays open for days still learns of a new version.
+  visibleHandler = () => {
+    if (document.visibilityState !== 'visible') return
+    if (Date.now() - lastCheckAt < UPDATE_CHECK_RETURN_MS) return
+    void checkForAppUpdate()
+  }
+  document.addEventListener('visibilitychange', visibleHandler)
+  window.addEventListener('focus', visibleHandler)
+
   updateIntervalId = window.setInterval(() => {
     void checkForAppUpdate()
   }, UPDATE_CHECK_INTERVAL_MS)
@@ -186,5 +200,11 @@ export function resetPwaStateForTest(): void {
     window.removeEventListener('online', onlineHandler)
     onlineHandler = null
   }
+  if (visibleHandler && typeof window !== 'undefined') {
+    document.removeEventListener('visibilitychange', visibleHandler)
+    window.removeEventListener('focus', visibleHandler)
+    visibleHandler = null
+  }
+  lastCheckAt = 0
   listeners.clear()
 }

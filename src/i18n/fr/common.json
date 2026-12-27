@@ -43,7 +43,6 @@
     "menuOffline": "Hors ligne. Le travail est gardé ici",
     "offlineSince": "Pas d'internet depuis {{time}}",
     "loginNeededHeader": "Connexion requise",
-    "loginNeededBannerBody": "Le travail sur cet ordinateur n'est pas envoyé tant que vous ne vous reconnectez pas.",
     "notifications": "Notifications",
     "markAllRead": "Tout marquer comme lu",
     "emptyNotifications": "Rien de nouveau. Les messages des autres services arrivent ici.",

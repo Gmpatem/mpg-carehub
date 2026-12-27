@@ -1414,6 +1414,8 @@ export function AppShell({
 
   // Logging in again lies over the open page, so nothing typed there is lost.
   const loginAgainOpen = authSubFlow.kind === 'login'
+  // On a workspace page the notice lines up with the card below it.
+  const noticeClass = headerOverride?.flush ? 'mx-5 mt-5 max-w-none' : undefined
   const openLoginAgain = () =>
     setAuthSubFlow({ kind: 'login', prefillUsername: unlockedStaff.username })
 
@@ -1707,26 +1709,10 @@ export function AppShell({
                     : 'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 md:p-6'
                 }
               >
-                {syncSnap.needsLogin ? (
-                  <Notice
-                    tone="warn"
-                    title={t('shell.loginNeededHeader')}
-                    body={t('shell.loginNeededBannerBody')}
-                    action={
-                      <Button
-                        type="button"
-                        variant="main"
-                        size="sm"
-                        onClick={openLoginAgain}
-                      >
-                        {t('shell.logInAgain')}
-                      </Button>
-                    }
-                  />
-                ) : null}
                 {syncSnap.staleOver4HoursCount > 0 ? (
                   <Notice
                     tone="warn"
+                    className={noticeClass}
                     title={t('shell.staleOpsWarnTitle', {
                       count: syncSnap.staleOver4HoursCount,
                     })}
@@ -1737,6 +1723,7 @@ export function AppShell({
                 {syncSnap.clockWrong ? (
                   <Notice
                     tone="warn"
+                    className={noticeClass}
                     title={t('shell.clockWrongWarnTitle')}
                     body={t('shell.clockWrongWarnBody')}
                   />

@@ -194,7 +194,7 @@ export function Popup({
   return (
     <div
       data-slot="popup-backdrop"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-veil p-0 md:p-3"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-veil p-0 md:px-10 md:py-3"
     >
       <div
         ref={dialogRef}

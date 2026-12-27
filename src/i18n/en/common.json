@@ -43,7 +43,6 @@
     "menuOffline": "Offline. Work is saved here",
     "offlineSince": "No internet since {{time}}",
     "loginNeededHeader": "Login needed",
-    "loginNeededBannerBody": "Work on this computer is not sent until you log in again.",
     "notifications": "Notifications",
     "markAllRead": "Mark all as read",
     "emptyNotifications": "Nothing new. Messages from the other rooms come here.",

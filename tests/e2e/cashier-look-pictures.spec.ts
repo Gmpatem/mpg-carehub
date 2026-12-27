@@ -239,6 +239,32 @@ const daysAgo = (days: number) => {
 test.describe('Every state of the approved cashier pictures', () => {
   test.setTimeout(240_000)
 
+  test('New bill keeps the shape of the picture in every window, also when empty', async ({
+    browser,
+  }) => {
+    const hosp = await hospital('sh')
+    try {
+      const page = await person(browser, hosp, 'cashier1', 'Cashier 1')
+      const popup = await openNewBill(page)
+      for (const [width, height, wide, high] of [
+        [1695, 1420, 1124, 672],
+        [1600, 900, 1124, 672],
+        [1366, 650, 1124, 626],
+        [1130, 947, 1050, 672],
+      ] as const) {
+        await page.setViewportSize({ width, height })
+        await expect
+          .poll(async () => {
+            const box = await popup.boundingBox()
+            return [Math.round(box!.width), Math.round(box!.height)]
+          })
+          .toEqual([wide, high])
+      }
+    } finally {
+      await deleteE2eHospital(hosp.code)
+    }
+  })
+
   test('Cashier', async ({ browser }) => {
     const hosp = await hospital('ca')
     try {

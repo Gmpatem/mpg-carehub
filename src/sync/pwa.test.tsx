@@ -8,7 +8,9 @@ import {
   endLocalSave,
   notifyTestUpdateReady,
   resetPwaStateForTest,
+  initPwaRegistration,
   UPDATE_CHECK_INTERVAL_MS,
+  UPDATE_CHECK_RETURN_MS,
   checkForAppUpdate,
 } from '@/sync/pwa'
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
@@ -84,6 +86,45 @@ describe('Stage 2b Step 9: PWA update checks, save waiting, and code page notice
       void mockListeners
     } finally {
       ;(import.meta.env as { PROD: boolean }).PROD = prevProd
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: origSw,
+      })
+    }
+  })
+
+  it('asks for a new version when somebody comes back to an open window, at most once a minute', async () => {
+    const env = import.meta.env as { PROD: boolean }
+    const prevProd = env.PROD
+    const origSw = navigator.serviceWorker
+    const update = vi.fn(async () => undefined)
+    const registration = { waiting: null, update, addEventListener: vi.fn() }
+    env.PROD = true
+    vi.useFakeTimers()
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: {
+        controller: null,
+        addEventListener: vi.fn(),
+        ready: new Promise(() => undefined),
+        register: vi.fn(async () => registration),
+        getRegistration: vi.fn(async () => registration),
+      },
+    })
+    try {
+      initPwaRegistration()
+      await vi.advanceTimersByTimeAsync(1000)
+      const atStart = update.mock.calls.length
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(10)
+      expect(update).toHaveBeenCalledTimes(atStart)
+      await vi.advanceTimersByTimeAsync(UPDATE_CHECK_RETURN_MS)
+      window.dispatchEvent(new Event('focus'))
+      window.dispatchEvent(new Event('focus'))
+      await vi.advanceTimersByTimeAsync(10)
+      expect(update).toHaveBeenCalledTimes(atStart + 1)
+    } finally {
+      env.PROD = prevProd
       Object.defineProperty(navigator, 'serviceWorker', {
         configurable: true,
         value: origSw,

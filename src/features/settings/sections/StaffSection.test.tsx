@@ -124,6 +124,10 @@ describe('StaffSection (Stage 3 Step 5)', () => {
 
   afterEach(async () => {
     cleanup()
+    // Reads of the closed screen end before the database goes away.
+    const db = getHospitalDb(CODE)
+    await db.transaction('rw', db.tables, async () => undefined)
+    await new Promise((resolve) => setTimeout(resolve, 20))
     await deleteHospitalDb(CODE)
   })
 
