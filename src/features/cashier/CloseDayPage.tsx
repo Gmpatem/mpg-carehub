@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
+import type * as React from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useOutletContext, useParams } from 'react-router'
 import { LoadingRows } from '@/components/shared/LoadingRows'
-import { PharmacyShiftPaper } from '@/components/shared/paper/PharmacyShiftPaper'
 import { PrintPortal } from '@/components/shared/paper/PrintHost'
 import { Status } from '@/components/shared/Status'
 import { Workspace, WorkspacePanel } from '@/components/shared/Workspace'
@@ -19,49 +19,50 @@ import {
 } from '@/db/cashier'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalRecord } from '@/db/hospital'
-import { usePharmacyShiftData, type PharmacyShiftProductRow } from '@/db/stock'
-import type { ComputerConfig, PharmacyShiftRecord } from '@/db/types'
+import type { ComputerConfig } from '@/db/types'
 import {
   receiverInSentence,
   type ShiftPrintJob,
 } from '@/features/cashier/closeShift'
 import { CloseShiftCount } from '@/features/cashier/CloseShiftCount'
 import { CloseShiftHandover } from '@/features/cashier/CloseShiftHandover'
-import { PharmacyCloseShiftCard } from '@/features/cashier/PharmacyCloseShiftCard'
 import { RecentClosingsTable } from '@/features/cashier/RecentClosingsTable'
 import { ShiftClosedPopup } from '@/features/cashier/ShiftClosedPopup'
 import { ShiftRecordPopup } from '@/features/cashier/ShiftRecordPopup'
 import { ShiftReportPaper } from '@/features/cashier/ShiftReportPaper'
 import { useI18nNamespaces } from '@/i18n'
 import { useAppHeader } from '@/lib/appHeaderContext'
-import { formatDateTime, formatDayMonthYear, formatTime } from '@/lib/format'
+import { formatDayMonthYear, formatTime } from '@/lib/format'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import { closedShiftRows } from '@/rules/cashier'
 import { dateKeyFromIso, isNoCashClosing } from '@/rules/reports'
 import { closeCashDayOp } from '@/sync/cashierOps'
 import { useSyncSnapshot } from '@/sync/receiver'
-import { closePharmacyShiftOp } from '@/sync/stockApply'
 
 interface CloseDayOutletContext {
   activeStaffId?: string
   activeStaffName?: string
   activeStaffUsername?: string
-  activeStaffRoles?: readonly string[]
   activeDeviceId?: string
 }
 
-export function CloseDayPage() {
-  const i18nReady = useI18nNamespaces(['cashier', 'pharmacy'])
+interface CloseDayPageProps {
+  /** Closing of the pharmacy shift, for a person who does both. */
+  pharmacyPart?: React.ReactNode
+}
+
+export function CloseDayPage({ pharmacyPart }: CloseDayPageProps) {
+  const i18nReady = useI18nNamespaces(['cashier'])
   if (!i18nReady) {
     return <LoadingRows rows={5} />
   }
-  return <CloseDayPageContent />
+  return <CloseDayPageContent pharmacyPart={pharmacyPart} />
 }
 
-function CloseDayPageContent() {
+function CloseDayPageContent({ pharmacyPart }: CloseDayPageProps) {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
-  const { t, i18n } = useTranslation(['cashier', 'pharmacy', 'common'])
+  const { t, i18n } = useTranslation(['cashier', 'common'])
   const lang: 'en' | 'fr' = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const navigate = useNavigate()
   const { setHeader } = useAppHeader()
@@ -114,34 +115,22 @@ function CloseDayPageContent() {
 
   const staffId = outletCtx?.activeStaffId || fallback?.staffId || ''
   const staffName = outletCtx?.activeStaffName || fallback?.staffName || ''
-  const staffRoles = outletCtx?.activeStaffRoles ?? []
-  const isCashier = staffRoles.includes('cashier') || staffRoles.length === 0
-  const isPharmacist = staffRoles.includes('pharmacist')
-  const isPharmacistOnly = isPharmacist && !isCashier
   const deviceId = outletCtx?.activeDeviceId || fallback?.deviceId || ''
   const deviceLabel = fallback?.deviceLabel || ''
 
   useEffect(() => {
     setHeader({
-      title: isPharmacistOnly
-        ? t('pharmacy:shift.title')
-        : t('cashier:closeDay.title'),
+      title: t('cashier:closeDay.title'),
       flush: true,
     })
-  }, [setHeader, t, isPharmacistOnly])
+  }, [setHeader, t])
 
   const { data: closingData, loading } = useCashClosingData(
     normalizedCode,
-    isCashier ? clinicId : '',
+    clinicId,
     staffId,
     deviceId,
     clinicMethods,
-  )
-  const { data: pharmShiftData, loading: pharmLoading } = usePharmacyShiftData(
-    normalizedCode,
-    isPharmacist ? clinicId : '',
-    staffId,
-    deviceId,
   )
   const recentClosings = useCashierRecentClosings(
     normalizedCode,
@@ -157,16 +146,10 @@ function CloseDayPageContent() {
     staffId,
   )
 
-  const [pharmNote, setPharmNote] = useState('')
   const [justClosed, setJustClosed] = useState<ShiftPrintJob | null>(null)
   const [openedRecordId, setOpenedRecordId] = useState<string | null>(null)
   const [printJob, setPrintJob] = useState<ShiftPrintJob | null>(null)
-  const [savedPharmShift, setSavedPharmShift] = useState<{
-    record: PharmacyShiftRecord
-    rows: PharmacyShiftProductRow[]
-  } | null>(null)
   const [printKey, setPrintKey] = useState<number | null>(null)
-  const [pharmPrintKey, setPharmPrintKey] = useState<number | null>(null)
   const { submitting, runLocked } = useSubmitLock()
 
   const newest = recentClosings[0]
@@ -176,7 +159,7 @@ function CloseDayPageContent() {
     newest?.id,
   )
 
-  if ((isCashier && loading) || (isPharmacist && pharmLoading) || !clinic) {
+  if (loading || !clinic) {
     return <LoadingRows rows={5} />
   }
 
@@ -235,23 +218,6 @@ function CloseDayPageContent() {
     })
   }
 
-  const handleClosePharmShift = () => {
-    if (!clinicId || !pharmShiftData?.hasActivity) return
-    const snapshotPharmRows = pharmShiftData.rows.map((r) => ({ ...r }))
-    void runLocked(async () => {
-      const pRes = await closePharmacyShiftOp({
-        hospitalCode: normalizedCode,
-        clinicId,
-        staffId,
-        deviceId,
-        periodFrom: pharmShiftData.periodFrom ?? null,
-        note: pharmNote.trim() || null,
-      })
-      setSavedPharmShift({ record: pRes.shift, rows: snapshotPharmRows })
-      setPharmNote('')
-    })
-  }
-
   const periodText = (from: string, to: string) =>
     `${formatDayMonthYear(from, lang, timeZone)} · ${formatTime(from, lang, timeZone)} – ${
       dateKeyFromIso(from, timeZone) === dateKeyFromIso(to, timeZone)
@@ -269,19 +235,6 @@ function CloseDayPageContent() {
       ? periodText(preview.periodStart, now)
       : ''
 
-  const pharmacyCard = (
-    <PharmacyCloseShiftCard
-      rows={pharmShiftData?.rows ?? []}
-      hasActivity={Boolean(pharmShiftData?.hasActivity)}
-      note={pharmNote}
-      onNoteChange={setPharmNote}
-      onCloseShift={handleClosePharmShift}
-      submitting={submitting}
-      onBackToPharmacy={() =>
-        void navigate(hospitalPath(normalizedCode, 'pharmacy'))
-      }
-    />
-  )
   const openedRecord = recentClosings.find((r) => r.id === openedRecordId)
 
   return (
@@ -316,61 +269,51 @@ function CloseDayPageContent() {
             </>
           }
           foot={
-            isPharmacistOnly ? undefined : (
-              <WsText size="label" tone="quiet">
-                {hasPayments
-                  ? t('cashier:closeWs.amountsIn', { currency })
-                  : t('cashier:closeWs.noNewPaymentsFoot')}
-              </WsText>
-            )
+            <WsText size="label" tone="quiet">
+              {hasPayments
+                ? t('cashier:closeWs.amountsIn', { currency })
+                : t('cashier:closeWs.noNewPaymentsFoot')}
+            </WsText>
           }
         >
-          {isPharmacistOnly ? (
-            <div className="p-5">{pharmacyCard}</div>
+          {closedRow ? (
+            <CloseShiftHandover
+              row={closedRow}
+              receiver={receiver}
+              handoverEnabled={cashHandoverEnabled}
+              currency={currency}
+              timeZone={timeZone}
+              canPrint={newestPayments !== undefined}
+              onPrint={() => print(jobOf(closedRow, newestPayments ?? []))}
+              onBackToCashier={openCashier}
+            />
           ) : (
-            <>
-              {closedRow ? (
-                <CloseShiftHandover
-                  row={closedRow}
-                  receiver={receiver}
-                  handoverEnabled={cashHandoverEnabled}
-                  currency={currency}
-                  timeZone={timeZone}
-                  canPrint={newestPayments !== undefined}
-                  onPrint={() => print(jobOf(closedRow, newestPayments ?? []))}
-                  onBackToCashier={openCashier}
-                />
-              ) : (
-                <CloseShiftCount
-                  rows={preview?.expectedRows ?? []}
-                  corrections={Object.entries(
-                    preview?.correctionsByMethod ?? {},
-                  )}
-                  expectedCash={preview?.expectedCash ?? 0}
-                  hasPayments={hasPayments}
-                  handover={
-                    cashHandoverEnabled ? receiverInSentence(t, receiver) : null
-                  }
-                  draftCount={unfinishedDrafts.length}
-                  waitingRequests={waitingRequestsCount}
-                  otherDevices={closingData?.otherDeviceLabels ?? []}
-                  currency={currency}
-                  submitting={submitting}
-                  onClose={closeCashShift}
-                  onBackToCashier={openCashier}
-                />
-              )}
-              <div className="flex flex-col gap-5 p-5">
-                <RecentClosingsTable
-                  rows={recentClosings}
-                  currency={currency}
-                  timeZone={timeZone}
-                  onOpen={setOpenedRecordId}
-                />
-                {isPharmacist && pharmShiftData ? pharmacyCard : null}
-              </div>
-            </>
+            <CloseShiftCount
+              rows={preview?.expectedRows ?? []}
+              corrections={Object.entries(preview?.correctionsByMethod ?? {})}
+              expectedCash={preview?.expectedCash ?? 0}
+              hasPayments={hasPayments}
+              handover={
+                cashHandoverEnabled ? receiverInSentence(t, receiver) : null
+              }
+              draftCount={unfinishedDrafts.length}
+              waitingRequests={waitingRequestsCount}
+              otherDevices={closingData?.otherDeviceLabels ?? []}
+              currency={currency}
+              submitting={submitting}
+              onClose={closeCashShift}
+              onBackToCashier={openCashier}
+            />
           )}
+          <div className="flex flex-col gap-5 p-5">
+            <RecentClosingsTable
+              rows={recentClosings}
+              currency={currency}
+              timeZone={timeZone}
+              onOpen={setOpenedRecordId}
+            />
+          </div>
+          {pharmacyPart}
         </WorkspacePanel>
       </Workspace>
 
@@ -411,52 +354,6 @@ function CloseDayPageContent() {
           onPrint={(payments) => print(jobOf(openedRecord, payments))}
         />
       ) : null}
-
-      <PrintPortal
-        triggerKey={pharmPrintKey}
-        onAfterPrint={() => setPharmPrintKey(null)}
-      >
-        {savedPharmShift ? (
-          <PharmacyShiftPaper
-            hospitalName={clinic.name}
-            isTestData={clinic.is_sample}
-            testLabel={t('cashier:paper.testData')}
-            title={t('pharmacy:shift.paperTitle')}
-            pharmacistName={staffName}
-            computerLabel={deviceLabel || undefined}
-            periodLabel={
-              savedPharmShift.record.period_from
-                ? t('cashier:closeDay.periodLabel', {
-                    from: formatDateTime(
-                      savedPharmShift.record.period_from,
-                      lang,
-                      timeZone,
-                    ),
-                    to: formatDateTime(
-                      savedPharmShift.record.closed_at,
-                      lang,
-                      timeZone,
-                    ),
-                  })
-                : formatDateTime(
-                    savedPharmShift.record.closed_at,
-                    lang,
-                    timeZone,
-                  )
-            }
-            labels={{
-              product: t('pharmacy:shift.colProduct'),
-              given: t('pharmacy:shift.colGiven'),
-              returned: t('pharmacy:shift.colReturned'),
-              removed: t('pharmacy:shift.colRemoved'),
-              reason: t('pharmacy:shift.colReason'),
-              note: t('pharmacy:shift.noteLabel'),
-            }}
-            rows={savedPharmShift.rows}
-            note={savedPharmShift.record.note}
-          />
-        ) : null}
-      </PrintPortal>
 
       <PrintPortal triggerKey={printKey} onAfterPrint={() => setPrintKey(null)}>
         {printJob ? (

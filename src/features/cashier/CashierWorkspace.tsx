@@ -41,8 +41,8 @@ import {
   CashierBill,
   type CashierBillHandle,
 } from '@/features/cashier/CashierBill'
-import { useActiveStaff } from '@/features/cashier/useActiveStaff'
-import { usePanelLayout } from '@/features/cashier/usePanelLayout'
+import { useActiveStaff } from '@/db/useActiveStaff'
+import { usePanelLayout } from '@/lib/usePanelLayout'
 import { useAppHeader } from '@/lib/appHeaderContext'
 import { registerScannerClaim } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'

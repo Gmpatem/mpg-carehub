@@ -1,22 +1,17 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, type CareHubDatabase } from '@/db/database'
-import { searchPatients } from '@/db/patients'
 import type {
   BatchRecord,
   BillItemRecord,
   DispenseRecord,
-  PatientRecord,
   ProductRecord,
   ProductUnitRecord,
   StaffRecord,
   StockDocumentRecord,
   StockMovementRecord,
   StockRequestRecord,
-  VisitRecord,
-  VisitTotalsRecord,
 } from '@/db/types'
-import { isWalkInVisibleInLists } from '@/rules/cashier'
 import { matchesAllWords } from '@/rules/patients'
 import {
   computeProductStockWarnings,
@@ -339,258 +334,6 @@ export async function findDuplicateDelivery(
   )
 }
 
-export interface PharmacyWaitingRow {
-  visit_id: string
-  visit: VisitRecord
-  patient: PatientRecord | null
-  receipt_number: string | null
-  totals: VisitTotalsRecord
-  drugs_to_give: number
-}
-
-export function usePharmacyWaitingList(
-  code: string,
-  clinicId: string,
-  rawQuery: string,
-): { rows: PharmacyWaitingRow[]; loading: boolean } {
-  const normalized = normalizeHospitalCode(code)
-  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
-  const query = rawQuery.trim().toLowerCase()
-
-  const data = useLiveQuery(async () => {
-    if (!valid) return []
-    const db = getHospitalDb(normalized)
-    const nowMs = Date.now()
-    const cutoff24hIso = new Date(nowMs - 24 * 60 * 60 * 1000).toISOString()
-    const cutoff7dIso = new Date(nowMs - 7 * 24 * 60 * 60 * 1000).toISOString()
-
-    let candidateTotals: VisitTotalsRecord[] = []
-    let visitById = new Map<string, VisitRecord>()
-
-    if (query) {
-      const upperQ = rawQuery.trim().toUpperCase()
-      const looksLikeCode = /^[RVP]-?\d/i.test(rawQuery.trim())
-      const [patientRows, matchingPayments, matchingVisits, walkInVisits] =
-        await Promise.all([
-          searchPatients(normalized, rawQuery.trim(), 30),
-          db.payments
-            .where('receipt_number')
-            .between(upperQ, `${upperQ}\uffff`, true, true)
-            .limit(30)
-            .toArray(),
-          db.visits
-            .where('visit_number')
-            .between(upperQ, `${upperQ}\uffff`, true, true)
-            .limit(30)
-            .toArray(),
-          looksLikeCode
-            ? Promise.resolve([] as VisitRecord[])
-            : db.visits
-                .where('clinic_id')
-                .equals(clinicId)
-                .filter(
-                  (v) =>
-                    v.is_walk_in &&
-                    (v.buyer_name ?? '').toLowerCase().includes(query),
-                )
-                .limit(30)
-                .toArray(),
-        ])
-
-      const ptIds = patientRows.map((p) => p.id)
-      const ptVisits =
-        ptIds.length > 0
-          ? await db.visits.where('patient_id').anyOf(ptIds).toArray()
-          : []
-
-      const visitIdSet = new Set<string>()
-      for (const v of ptVisits) {
-        if (v.clinic_id === clinicId) {
-          visitIdSet.add(v.id)
-          visitById.set(v.id, v)
-        }
-      }
-      for (const v of matchingVisits) {
-        if (v.clinic_id === clinicId) {
-          visitIdSet.add(v.id)
-          visitById.set(v.id, v)
-        }
-      }
-      for (const v of walkInVisits) {
-        if (v.clinic_id === clinicId) {
-          visitIdSet.add(v.id)
-          visitById.set(v.id, v)
-        }
-      }
-      const missingFromPayments: string[] = []
-      for (const p of matchingPayments) {
-        if (p.clinic_id !== clinicId) continue
-        if (!visitIdSet.has(p.visit_id)) {
-          visitIdSet.add(p.visit_id)
-          missingFromPayments.push(p.visit_id)
-        }
-      }
-      if (missingFromPayments.length > 0) {
-        const extra = await db.visits.bulkGet(missingFromPayments)
-        for (const v of extra) {
-          if (v && v.clinic_id === clinicId) visitById.set(v.id, v)
-        }
-      }
-
-      const allIds = Array.from(visitById.keys())
-      if (allIds.length === 0) return []
-      const totalsRaw = await db.visit_totals.bulkGet(allIds)
-      for (let i = 0; i < allIds.length; i++) {
-        const v = visitById.get(allIds[i])!
-        const tot = totalsRaw[i]
-        if (tot) {
-          candidateTotals.push(tot)
-        } else {
-          candidateTotals.push({
-            visit_id: v.id,
-            clinic_id: v.clinic_id,
-            patient_id: v.patient_id,
-            total: 0,
-            paid: 0,
-            balance: 0,
-            status: 'paid',
-            missing_prices: 0,
-            drugs_to_give: 0,
-            last_activity_at: v.opened_at,
-          })
-        }
-      }
-      candidateTotals.sort((a, b) =>
-        b.last_activity_at.localeCompare(a.last_activity_at),
-      )
-    } else {
-      // Read waiting bills strictly by drugs_to_give index + recent 24h emergencies
-      const [waitingTotals, recentEmergencies] = await Promise.all([
-        db.visit_totals
-          .where('drugs_to_give')
-          .above(0)
-          .and((t) => t.clinic_id === clinicId)
-          .toArray(),
-        db.visits
-          .where('opened_at')
-          .aboveOrEqual(cutoff24hIso)
-          .and((v) => v.clinic_id === clinicId && v.is_emergency)
-          .toArray(),
-      ])
-
-      const mergedByVisitId = new Map<string, VisitTotalsRecord>()
-      for (const t of waitingTotals) {
-        mergedByVisitId.set(t.visit_id, t)
-      }
-      const missingEmIds = recentEmergencies
-        .map((v) => v.id)
-        .filter((id) => !mergedByVisitId.has(id))
-      if (missingEmIds.length > 0) {
-        const emTotals = await db.visit_totals.bulkGet(missingEmIds)
-        for (let i = 0; i < missingEmIds.length; i++) {
-          const v = recentEmergencies.find((x) => x.id === missingEmIds[i])!
-          mergedByVisitId.set(
-            v.id,
-            emTotals[i] ?? {
-              visit_id: v.id,
-              clinic_id: v.clinic_id,
-              patient_id: v.patient_id,
-              total: 0,
-              paid: 0,
-              balance: 0,
-              status: 'paid',
-              missing_prices: 0,
-              drugs_to_give: 0,
-              last_activity_at: v.opened_at,
-            },
-          )
-        }
-      }
-
-      const ids = Array.from(mergedByVisitId.keys())
-      if (ids.length === 0) return []
-      const visitsRaw = await db.visits.bulkGet(ids)
-      for (const v of visitsRaw) {
-        if (v) visitById.set(v.id, v)
-      }
-      candidateTotals = Array.from(mergedByVisitId.values()).sort((a, b) =>
-        b.last_activity_at.localeCompare(a.last_activity_at),
-      )
-    }
-
-    const visitIds = candidateTotals.map((t) => t.visit_id)
-    if (visitIds.length === 0) return []
-
-    const payments = await db.payments
-      .where('visit_id')
-      .anyOf(visitIds)
-      .toArray()
-
-    const patientIds = Array.from(
-      new Set(
-        Array.from(visitById.values())
-          .map((v) => v.patient_id)
-          .filter((x): x is string => Boolean(x)),
-      ),
-    )
-    const patientsRaw =
-      patientIds.length > 0 ? await db.patients.bulkGet(patientIds) : []
-    const patientById = new Map<string, PatientRecord>()
-    for (const p of patientsRaw) {
-      if (p) patientById.set(p.id, p)
-    }
-
-    const firstReceiptByVisit = new Map<string, string>()
-    for (const p of payments) {
-      if (
-        (p.kind === 'payment' || p.kind === 'deposit') &&
-        !firstReceiptByVisit.has(p.visit_id)
-      ) {
-        firstReceiptByVisit.set(p.visit_id, p.receipt_number)
-      }
-    }
-
-    const rows: PharmacyWaitingRow[] = []
-    for (const tot of candidateTotals) {
-      const visit = visitById.get(tot.visit_id)
-      if (!visit) continue
-      const drugsToGive = tot.drugs_to_give ?? 0
-      const patient = visit.patient_id
-        ? (patientById.get(visit.patient_id) ?? null)
-        : null
-
-      if (!query) {
-        if (!isWalkInVisibleInLists(visit, tot.paid, new Date(nowMs))) continue
-        const isRecentEmergency =
-          visit.is_emergency && visit.opened_at >= cutoff24hIso
-        const isAdmittedActive = Boolean(
-          visit.admitted_at && !visit.discharged_at,
-        )
-        const withinSevenDays = tot.last_activity_at >= cutoff7dIso
-        if (
-          !isRecentEmergency &&
-          !(drugsToGive > 0 && (withinSevenDays || isAdmittedActive))
-        ) {
-          continue
-        }
-      }
-
-      rows.push({
-        visit_id: visit.id,
-        visit,
-        patient,
-        receipt_number: firstReceiptByVisit.get(visit.id) ?? null,
-        totals: tot,
-        drugs_to_give: drugsToGive,
-      })
-    }
-
-    return rows
-  }, [normalized, valid, clinicId, query, rawQuery])
-
-  return { rows: data ?? [], loading: data === undefined }
-}
-
 export interface DispenseBillItemDetail {
   item: BillItemRecord
   product: ProductRecord | null
@@ -623,7 +366,7 @@ export function useDispenseDetail(
       bedStays,
       services,
       staffRows,
-      paymentCount,
+      payments,
     ] = await Promise.all([
       visit.patient_id ? db.patients.get(visit.patient_id) : undefined,
       db.bill_items.where('visit_id').equals(visitId).toArray(),
@@ -632,7 +375,7 @@ export function useDispenseDetail(
       db.bed_stays.where('visit_id').equals(visitId).toArray(),
       db.services.toArray(),
       db.staff.toArray(),
-      db.payments.where('visit_id').equals(visitId).count(),
+      db.payments.where('visit_id').equals(visitId).toArray(),
     ])
 
     const productIds = Array.from(
@@ -765,7 +508,11 @@ export function useDispenseDetail(
       movsByDispense,
       batchById,
       staffNames,
-      paymentCount,
+      paymentCount: payments.length,
+      lastPaymentAt: payments.reduce<string | null>(
+        (last, p) => (!last || p.created_at > last ? p.created_at : last),
+        null,
+      ),
       activeBed: activeBed
         ? {
             bed_label: activeBed.bed_label,
@@ -1502,136 +1249,6 @@ export function useDeliveryDetail(code: string, documentId: string) {
       fixes,
     }
   }, [normalized, valid, documentId])
-}
-
-export interface PharmacyShiftProductRow {
-  id: string
-  productId: string
-  name: string
-  unitName: string
-  givenOut: number
-  takenBack: number
-  removed: number
-  reasons: string[]
-}
-
-export function usePharmacyShiftData(
-  code: string,
-  clinicId: string,
-  staffId: string | null | undefined,
-  deviceId: string | null | undefined,
-) {
-  const normalized = normalizeHospitalCode(code)
-  const valid =
-    isValidHospitalCode(normalized) &&
-    Boolean(clinicId) &&
-    Boolean(staffId) &&
-    Boolean(deviceId)
-  const data = useLiveQuery(async () => {
-    if (!valid || !staffId || !deviceId) return null
-    const db = getHospitalDb(normalized)
-    const [shifts, movements, products, docs] = await Promise.all([
-      db.pharmacy_shifts
-        .where('clinic_id')
-        .equals(clinicId)
-        .and((s) => s.pharmacist_id === staffId)
-        .toArray(),
-      db.stock_movements
-        .where('clinic_id')
-        .equals(clinicId)
-        .and((m) => m.location === 'pharmacy' && m.created_by === staffId)
-        .toArray(),
-      db.products.where('clinic_id').equals(clinicId).toArray(),
-      db.stock_documents.where('clinic_id').equals(clinicId).toArray(),
-    ])
-    // Item 11: Use the latest shift closed by this pharmacist (any computer so a second
-    // computer does not re-list work already closed), or fall back to 24 hours ago.
-    shifts.sort((a, b) => b.closed_at.localeCompare(a.closed_at))
-    const lastShift = shifts[0] ?? null
-    const twentyFourHoursAgoIso = new Date(
-      Date.now() - 24 * 60 * 60 * 1000,
-    ).toISOString()
-    const sinceIso = lastShift?.closed_at ?? twentyFourHoursAgoIso
-    const prodById = new Map(products.map((p) => [p.id, p]))
-    const docById = new Map(docs.map((d) => [d.id, d]))
-    const rowMap = new Map<string, PharmacyShiftProductRow>()
-    let periodFrom: string | null = null
-
-    for (const m of movements) {
-      if (sinceIso && m.created_at <= sinceIso) continue
-      if (
-        m.kind !== 'dispense' &&
-        m.kind !== 'return' &&
-        m.kind !== 'removed'
-      ) {
-        continue
-      }
-      if (m.kind === 'removed') {
-        const doc = m.document_id ? docById.get(m.document_id) : undefined
-        if (doc && doc.created_by !== staffId) continue
-      }
-      if (!periodFrom || m.created_at < periodFrom) {
-        periodFrom = m.created_at
-      }
-      const p = prodById.get(m.product_id)
-      const cur = rowMap.get(m.product_id) ?? {
-        id: m.product_id,
-        productId: m.product_id,
-        name: p ? [p.name, p.strength].filter(Boolean).join(' ') : m.product_id,
-        unitName: p?.smallest_unit_name ?? '',
-        givenOut: 0,
-        takenBack: 0,
-        removed: 0,
-        reasons: [],
-      }
-      if (m.kind === 'dispense') cur.givenOut += Math.abs(m.quantity)
-      else if (m.kind === 'return') cur.takenBack += Math.abs(m.quantity)
-      else if (m.kind === 'removed') {
-        cur.removed += Math.abs(m.quantity)
-        if (m.reason && !cur.reasons.includes(m.reason)) {
-          cur.reasons.push(m.reason)
-        }
-      }
-      rowMap.set(m.product_id, cur)
-    }
-
-    const rows = Array.from(rowMap.values()).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )
-    return {
-      rows,
-      periodFrom,
-      lastShift,
-      hasActivity: rows.length > 0,
-    }
-  }, [normalized, valid, clinicId, staffId, deviceId])
-  return { data: data ?? null, loading: valid && data === undefined }
-}
-
-export function useLastPharmacyShiftNote(code: string, clinicId: string) {
-  const normalized = normalizeHospitalCode(code)
-  const valid = isValidHospitalCode(normalized) && Boolean(clinicId)
-  return useLiveQuery(async () => {
-    if (!valid) return null
-    const db = getHospitalDb(normalized)
-    const [shifts, staff] = await Promise.all([
-      db.pharmacy_shifts.where('clinic_id').equals(clinicId).toArray(),
-      db.staff.where('clinic_id').equals(clinicId).toArray(),
-    ])
-    const cutoff = Date.now() - 24 * 60 * 60 * 1000
-    const withNote = shifts
-      .filter((s) => s.note && Date.parse(s.closed_at) >= cutoff)
-      .sort((a, b) => b.closed_at.localeCompare(a.closed_at))
-    const latest = withNote[0]
-    if (!latest) return null
-    const staffById = new Map(staff.map((s) => [s.id, s.full_name]))
-    return {
-      id: latest.id,
-      note: latest.note!,
-      closedAt: latest.closed_at,
-      pharmacistName: staffById.get(latest.pharmacist_id) ?? '—',
-    }
-  }, [normalized, valid, clinicId])
 }
 
 export function useCountThisWeek(

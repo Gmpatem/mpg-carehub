@@ -9,7 +9,7 @@ interface StaffOutletContext {
   activeDeviceId?: string
 }
 
-/** Who works at this computer now, for the pages and pop-ups of the cashier. */
+/** Who works at this computer now, for the pages and pop-ups of any area. */
 export function useActiveStaff(hospitalCode: string) {
   const ctx = useOutletContext<StaffOutletContext | undefined>()
   const [fallback, setFallback] = useState({ id: '', name: '' })

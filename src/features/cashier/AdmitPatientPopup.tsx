@@ -20,7 +20,7 @@ import {
   useRoomAndBed,
   type RoomAndBedValue,
 } from '@/features/cashier/RoomAndBedFields'
-import { useActiveStaff } from '@/features/cashier/useActiveStaff'
+import { useActiveStaff } from '@/db/useActiveStaff'
 import { useI18nNamespaces } from '@/i18n'
 import {
   dateTimeInputPartsInTimeZone,

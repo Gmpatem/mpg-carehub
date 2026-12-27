@@ -172,9 +172,14 @@
   --high-qty: 34px;
   --wide-qty: 84px;
   --cols-qty: 26px 1fr 26px;
+  --high-qty-wide: 36px;
+  --wide-qty-wide: 120px;
+  --cols-qty-wide: 31px 1fr 31px;
   --high-cash: 62px;
   --high-method: 67px;
   --high-row-queue: 86px;
+  --high-row-waiting: 76px;
+  --high-row-work: 74px;
   --high-row-bill: 46px;
   --high-row-patient: 51px;
   --wide-bell-panel: 380px;
@@ -203,7 +208,14 @@
   --wide-popup-admit-side: 384px;
   --wide-popup-discharge-side: 402px;
   --wide-popup-bill-side: 324px;
+  --wide-popup-drugs: 1100px;
+  --high-popup-drugs: 690px;
+  --wide-popup-drugs-side: 430px;
+  --wide-popup-report: 980px;
+  --wide-popup-handover: 616px;
   --gap-popup-edge: 24px;
+  --high-work-foot: 82px;
+  --wide-drug-list: 440px; /* list and buyer beside the drugs to choose */
   --high-head-compact: 52px;
   --high-area-compact: 64px;
   --size-bell-btn: 40px;
@@ -242,11 +254,20 @@
   --time-breathe: 1400ms;
 }
 
+/* Laptop */
+@media (max-width: 1599px) {
+  :root {
+    --wide-queue: 310px;
+    --wide-drug-list: 380px;
+  }
+}
+
 /* Tablet lying down */
 @media (max-width: 1199px) {
   :root {
     --wide-menu: 196px;
-    --wide-queue: 310px;
+    --wide-queue: 280px;
+    --wide-drug-list: 340px;
     --wide-panel: 272px;
   }
 }

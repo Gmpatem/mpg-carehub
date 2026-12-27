@@ -11,7 +11,7 @@ export interface QueueListItem {
   time?: string
   /** Number/subtitle shown on line 2. */
   subtitle: string
-  /** Status label with dot shown at right of line 2. */
+  /** Coloured word at the right of line 2. */
   statusLabel: string
   statusTone?: QueueStatusTone
   /** Optional glow key triggered when another computer updates the row. */
@@ -30,8 +30,10 @@ export interface QueueListProps {
   tabs?: React.ReactNode
   /** Optional SearchBox slot directly under the tabs. */
   search?: React.ReactNode
-  /** Optional subtle slot below search (e.g., notice or filter chips). */
-  afterSearch?: React.ReactNode
+  /** Card over the list, such as a message for the person who starts. */
+  notice?: React.ReactNode
+  /** Fixed at the bottom of the pane. */
+  foot?: React.ReactNode
   /** Grouped queue items. */
   groups: readonly QueueListGroup[]
   selectedId?: string | null
@@ -43,24 +45,18 @@ export interface QueueListProps {
   className?: string
 }
 
-const DOT_TONE: Record<QueueStatusTone, string> = {
-  ok: 'bg-ok-ink',
-  warn: 'bg-warn-ink',
-  bad: 'bg-danger',
-  info: 'bg-ink-quiet',
-}
-
 const TEXT_TONE: Record<QueueStatusTone, string> = {
-  ok: 'text-ok-ink',
+  ok: 'text-ok-area-ink',
   warn: 'text-warn-ink',
   bad: 'text-bad-ink',
-  info: 'text-ink-quiet',
+  info: 'text-ink-menu',
 }
 
 export function QueueList({
   tabs,
   search,
-  afterSearch,
+  notice,
+  foot,
   groups,
   selectedId,
   onSelect,
@@ -74,92 +70,100 @@ export function QueueList({
     <div
       data-slot="queue-list"
       className={cn(
-        'flex h-full min-h-0 w-full flex-col gap-3 bg-page p-3 md:w-queue md:shrink-0 md:border-r md:border-line',
+        'flex h-full min-h-0 w-full flex-col bg-page md:w-queue md:shrink-0 md:border-r md:border-line',
         className,
       )}
     >
-      {tabs ? <div className="shrink-0">{tabs}</div> : null}
-      {search ? <div className="shrink-0">{search}</div> : null}
-      {afterSearch ? <div className="shrink-0">{afterSearch}</div> : null}
+      <div className="flex shrink-0 flex-col gap-4 px-4 pt-4 pb-3">
+        {tabs}
+        {search}
+        {notice}
+      </div>
 
       <div
         role="listbox"
         aria-label={ariaLabel}
-        className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4"
       >
-        {!hasAnyItems ? (
-          emptyMessage ? (
-            <div className="px-2 py-6 text-center text-sm text-ink-quiet">
-              {emptyMessage}
-            </div>
-          ) : null
-        ) : (
-          groups.map((group) => {
-            if (group.items.length === 0) return null
-            return (
-              <div key={group.id} className="flex flex-col gap-1">
-                <div className="flex items-center justify-between px-1.5 text-xs font-semibold text-ink-quiet">
-                  <span>{group.label}</span>
-                  <span className="tabular-nums">{group.count}</span>
-                </div>
-                <div className="flex flex-col gap-1">
-                  {group.items.map((item) => {
-                    const selected = item.id === selectedId
-                    const tone = item.statusTone ?? 'info'
-                    return (
+        {!hasAnyItems && emptyMessage ? (
+          <div className="px-2 py-6 text-center text-table text-ink-quiet">
+            {emptyMessage}
+          </div>
+        ) : null}
+        {groups.map((group) =>
+          group.items.length === 0 ? null : (
+            <div
+              key={group.id}
+              role="group"
+              aria-label={group.label}
+              className="flex flex-col"
+            >
+              <div className="flex items-center justify-between gap-2 pb-2">
+                <span className="text-item font-bold text-ink-menu">
+                  {group.label}
+                </span>
+                <span className="inline-flex h-6 min-w-6 items-center justify-center rounded-label bg-line px-1.5 text-label font-bold text-ink-menu tabular-nums">
+                  {group.count}
+                </span>
+              </div>
+              <div className="divide-y divide-line border-t border-line">
+                {group.items.map((item) => {
+                  const selected = item.id === selectedId
+                  return (
+                    <div key={item.id} className="flex">
                       <button
-                        key={item.id}
                         type="button"
                         role="option"
                         aria-selected={selected}
                         onClick={() => onSelect(item.id)}
                         className={cn(
-                          'flex w-full flex-col gap-0.5 rounded-md border px-3 py-2 text-left transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
+                          'relative -mx-1.5 flex min-h-row-waiting min-w-0 flex-1 flex-col justify-center gap-1.5 rounded-md px-1.5 py-2 text-left outline-none focus-visible:outline-3 focus-visible:outline-focus',
                           selected
-                            ? 'border-line border-l-4 border-l-main bg-surface'
-                            : 'border-transparent bg-transparent hover:bg-surface/70',
+                            ? 'bg-main-chosen-bg shadow-row-bar'
+                            : 'hover:bg-line-soft',
                           item.glow && 'animate-glow',
                         )}
                       >
-                        <div className="flex w-full items-baseline justify-between gap-2">
-                          <span className="min-w-0 flex-1 truncate text-base font-bold text-ink">
+                        <span className="flex w-full items-baseline justify-between gap-2">
+                          <span
+                            className={cn(
+                              'min-w-0 flex-1 truncate text-item font-bold',
+                              selected ? 'text-main-dark' : 'text-ink',
+                            )}
+                          >
                             {item.name}
                           </span>
                           {item.time ? (
-                            <span className="shrink-0 text-xs text-ink-quiet tabular-nums">
+                            <span className="shrink-0 text-table text-ink-quiet tabular-nums">
                               {item.time}
                             </span>
                           ) : null}
-                        </div>
-                        <div className="flex w-full items-center justify-between gap-2">
-                          <span className="min-w-0 flex-1 truncate text-xs text-ink-quiet">
+                        </span>
+                        <span className="flex w-full items-baseline justify-between gap-2">
+                          <span className="min-w-0 flex-1 truncate text-table text-ink-quiet">
                             {item.subtitle}
                           </span>
                           <span
                             className={cn(
-                              'inline-flex shrink-0 items-center gap-1.5 text-xs font-semibold',
-                              TEXT_TONE[tone],
+                              'shrink-0 text-label font-bold',
+                              TEXT_TONE[item.statusTone ?? 'info'],
                             )}
                           >
-                            <span
-                              aria-hidden
-                              className={cn(
-                                'h-2 w-2 rounded-full',
-                                DOT_TONE[tone],
-                              )}
-                            />
-                            <span>{item.statusLabel}</span>
+                            {item.statusLabel}
                           </span>
-                        </div>
+                        </span>
                       </button>
-                    )
-                  })}
-                </div>
+                    </div>
+                  )
+                })}
               </div>
-            )
-          })
+            </div>
+          ),
         )}
       </div>
+      {foot ? (
+        <div className="shrink-0 border-t border-line p-4">{foot}</div>
+      ) : null}
     </div>
   )
 }

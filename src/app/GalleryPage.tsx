@@ -1390,25 +1390,23 @@ export function GalleryPage() {
                     ]}
                   />
                 }
-                actionBar={
-                  <ActionBar
-                    help={t('gallery:v116.queueHelp')}
-                    actions={
-                      <Button
-                        type="button"
-                        variant="main"
-                        size="lg"
-                        shortcut="Enter"
-                      >
-                        {t('gallery:v116.giveOut')}
-                      </Button>
-                    }
-                  />
-                }
               >
                 <EmptyState
                   title={t('gallery:states.emptyTitle')}
                   body={t('gallery:states.emptyBody')}
+                />
+                <ActionBar
+                  help={t('gallery:v116.queueHelp')}
+                  actions={
+                    <Button
+                      type="button"
+                      variant="main"
+                      size="lg"
+                      shortcut="Enter"
+                    >
+                      {t('gallery:v116.giveOut')}
+                    </Button>
+                  }
                 />
               </QueuePage>
             </div>

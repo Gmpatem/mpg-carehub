@@ -151,6 +151,16 @@ export function formatDayMonthRecent(
   return formatDateInWords(iso, locale, timeZone, !thisYear)
 }
 
+/** "Apr 2028" for the last month a batch may be used. */
+export function formatExpiryInWords(
+  expiryDate: string | null | undefined,
+  locale = 'en',
+): string {
+  if (!expiryDate) return ''
+  const day = formatDateInWords(`${expiryDate}T12:00:00Z`, locale, 'UTC', true)
+  return day.replace(/^\S+\s/, '')
+}
+
 /** "26 Dec 2026", the date of the approved cashier pages. */
 export function formatDayMonthYear(
   iso: string | null | undefined,

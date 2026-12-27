@@ -1,13 +1,15 @@
 import { cn } from '@/lib/cn'
 
 export type StatusTone =
-  'ok' | 'warn' | 'bad' | 'info' | 'debt' | 'unpaid' | 'disabled'
+  'ok' | 'warn' | 'bad' | 'info' | 'debt' | 'unpaid' | 'disabled' | 'neutral'
 
 export interface StatusProps {
   /** Semantic tone that picks background and ink tokens. */
   tone: StatusTone
   /** Visible status word (always shown). */
   label: string
+  /** Fills its column, so labels under each other are equally wide. */
+  wide?: boolean
   className?: string
 }
 
@@ -19,15 +21,17 @@ const toneClasses: Record<StatusTone, string> = {
   debt: 'bg-debt-bg text-debt-ink',
   unpaid: 'bg-unpaid-bg text-unpaid-ink',
   disabled: 'bg-disabled-bg text-disabled-ink',
+  neutral: 'bg-disabled-bg text-ink-menu',
 }
 
-export function Status({ tone, label, className }: StatusProps) {
+export function Status({ tone, label, wide = false, className }: StatusProps) {
   return (
     <span
       data-slot="status"
       data-tone={tone}
       className={cn(
         'inline-flex items-center rounded-label px-2 py-0.5 text-label font-semibold whitespace-nowrap',
+        wide && 'w-full justify-center py-1.5',
         toneClasses[tone],
         className,
       )}

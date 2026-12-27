@@ -27,8 +27,8 @@ const ROUTE_HANDLES = {
     })),
   ),
   'close-day': retryableLazy(() =>
-    import('@/features/cashier/CloseDayPage').then((m) => ({
-      default: m.CloseDayPage,
+    import('@/app/CloseShiftRoute').then((m) => ({
+      default: m.CloseShiftRoute,
     })),
   ),
   stock: retryableLazy(() =>
@@ -47,8 +47,8 @@ const ROUTE_HANDLES = {
     })),
   ),
   pharmacy: retryableLazy(() =>
-    import('@/features/pharmacy/PharmacyPage').then((m) => ({
-      default: m.PharmacyPage,
+    import('@/app/PharmacyRoute').then((m) => ({
+      default: m.PharmacyRoute,
     })),
   ),
   reports: retryableLazy(() =>
@@ -81,12 +81,22 @@ export function preloadMenuRoute(subPath: string): Promise<void> {
     pending.push(
       loadWithRetry(() => ensureI18nNamespaces(['settings', 'inventory'])),
     )
-  } else if (rootPath === 'cashier' || rootPath === 'close-day') {
+  } else if (rootPath === 'close-day') {
+    pending.push(
+      loadWithRetry(() =>
+        ensureI18nNamespaces(['cashier', 'patients', 'pharmacy']),
+      ),
+    )
+  } else if (rootPath === 'cashier') {
     pending.push(
       loadWithRetry(() => ensureI18nNamespaces(['cashier', 'patients'])),
     )
   } else if (rootPath === 'pharmacy') {
-    pending.push(loadWithRetry(() => ensureI18nNamespaces(['pharmacy'])))
+    pending.push(
+      loadWithRetry(() =>
+        ensureI18nNamespaces(['pharmacy', 'cashier', 'inventory', 'patients']),
+      ),
+    )
   } else if (rootPath === 'stock') {
     pending.push(loadWithRetry(() => ensureI18nNamespaces(['inventory'])))
   } else if (rootPath === 'reports') {
@@ -152,7 +162,7 @@ export async function preloadAllRouteModulesSequentially(
 }
 
 const CashierPage = ROUTE_HANDLES.cashier.Component
-const CloseDayPage = ROUTE_HANDLES['close-day'].Component
+const CloseShiftRoute = ROUTE_HANDLES['close-day'].Component
 const StockPage = ROUTE_HANDLES.stock.Component
 const AdmittedPage = ROUTE_HANDLES.admitted.Component
 const PatientsPage = ROUTE_HANDLES.patients.Component
@@ -213,7 +223,7 @@ export const APP_MENU_ITEMS: readonly MenuEntry[] = [
     path: 'close-day',
     labelKey: 'common:menu.closeDay',
     Icon: Wallet,
-    Component: CloseDayPage,
+    Component: CloseShiftRoute,
   },
   {
     id: 'pharmacy',

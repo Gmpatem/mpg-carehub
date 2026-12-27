@@ -24,7 +24,7 @@ import type { BillItemRecord } from '@/db/types'
 import { useHospitalRecord } from '@/db/hospital'
 import { AdmissionBillTable } from '@/features/cashier/AdmissionBillTable'
 import { BillPaper } from '@/features/cashier/BillPaper'
-import { useActiveStaff } from '@/features/cashier/useActiveStaff'
+import { useActiveStaff } from '@/db/useActiveStaff'
 import { useI18nNamespaces } from '@/i18n'
 import {
   dateTimeInputPartsInTimeZone,

@@ -37,7 +37,7 @@ import {
 import type { ProductUnitRecord } from '@/db/types'
 import { todayIsoDateInTimeZone } from '@/lib/format'
 import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
-import { useCameraLabels } from '@/features/inventory/useCameraLabels'
+import { useCameraLabels } from '@/i18n/useCameraLabels'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeBatchId,

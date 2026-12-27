@@ -1059,6 +1059,14 @@ export async function searchPatients(
   return res.patients
 }
 
+export async function getPatientById(
+  code: string,
+  patientId: string,
+): Promise<PatientRecord | null> {
+  const db = getHospitalDb(normalizeHospitalCode(code))
+  return (await db.patients.get(patientId)) ?? null
+}
+
 export function usePatientDetail(
   code: string,
   patientId: string,

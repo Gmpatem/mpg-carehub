@@ -5,6 +5,8 @@ export interface SegmentOption<T extends string = string> {
   value: T
   label: string
   badge?: number
+  /** The badge asks for something to be done. */
+  badgeWaits?: boolean
   disabled?: boolean
 }
 
@@ -96,9 +98,11 @@ export function Segment<T extends string = string>({
               <span
                 className={cn(
                   'inline-flex min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 py-0.5 text-label font-bold tabular-nums',
-                  selected
-                    ? 'bg-main-chosen-bg text-main-dark'
-                    : 'bg-line text-ink-quiet',
+                  opt.badgeWaits
+                    ? 'bg-warn-bg text-warn-ink'
+                    : selected
+                      ? 'bg-main-chosen-bg text-main-dark'
+                      : 'bg-line text-ink-quiet',
                 )}
               >
                 {opt.badge! > 99 ? '99+' : opt.badge}

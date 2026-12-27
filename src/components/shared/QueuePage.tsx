@@ -10,10 +10,8 @@ export interface QueuePageProps {
   /** Mobile back button label and handler. */
   backLabel: string
   onBack: () => void
-  /** Scrollable open item workspace. */
+  /** The open item: a WorkspacePanel, which scrolls between its head and foot. */
   children: React.ReactNode
-  /** Optional bottom ActionBar pinned to the open item area. */
-  actionBar?: React.ReactNode
   className?: string
 }
 
@@ -23,7 +21,6 @@ export function QueuePage({
   backLabel,
   onBack,
   children,
-  actionBar,
   className,
 }: QueuePageProps) {
   return (
@@ -62,11 +59,9 @@ export function QueuePage({
           </div>
         ) : null}
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 md:px-7 md:py-5">
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           {children}
         </div>
-
-        {actionBar ? <div className="shrink-0">{actionBar}</div> : null}
       </div>
     </section>
   )

@@ -37,7 +37,7 @@ import {
   useCountStockData,
   useCountThisWeek,
 } from '@/db/stock'
-import { useCameraLabels } from '@/features/inventory/useCameraLabels'
+import { useCameraLabels } from '@/i18n/useCameraLabels'
 import { formatInteger, todayIsoDateInTimeZone } from '@/lib/format'
 import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'

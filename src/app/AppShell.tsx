@@ -58,6 +58,7 @@ import {
   useWaitingCashBadgeCount,
 } from '@/db/hospital'
 import { useNotifications } from '@/db/notifications'
+import { usePharmacyWaitingCount } from '@/db/pharmacy'
 import { canReceiveCashForClinic } from '@/rules/permissions'
 import { startWaitingRequestsPoller } from '@/sync/mobileMoney'
 import { requestPersistentStorage } from '@/db/persistence'
@@ -216,6 +217,11 @@ export function AppShell({
     clinicRecord?.time_zone ?? null,
     Boolean(unlockedStaff) &&
       Boolean(unlockedStaff?.roles?.includes('cashier')),
+  )
+  const waitingDrugsBadge = usePharmacyWaitingCount(
+    normalizedCode,
+    clinicRecord?.id ?? '',
+    Boolean(unlockedStaff?.roles?.includes('pharmacist')),
   )
   const [collapsedGroups, setCollapsedGroups] = useState<
     Record<string, boolean>
@@ -1530,7 +1536,12 @@ export function AppShell({
           id: mod.id,
           label,
           icon: <Icon />,
-          badge: mod.id === 'cashier' ? waitingBillsBadge : undefined,
+          badge:
+            mod.id === 'cashier'
+              ? waitingBillsBadge
+              : mod.id === 'pharmacy'
+                ? waitingDrugsBadge
+                : undefined,
           active,
           href: to,
           onSelect: () => handleMenuNavigate(to),

@@ -11,14 +11,17 @@ import {
   AlertCircle,
   AlertTriangle,
   Banknote,
+  Barcode,
   BedDouble,
   CalendarClock,
   Check,
   ChevronRight,
   Clock,
+  FileText,
   History,
   Minus,
   MoreHorizontal,
+  Package,
   Plus,
   Printer,
   ReceiptText,
@@ -64,6 +67,9 @@ export type SharedIconName =
   | 'users'
   | 'receipt'
   | 'bed'
+  | 'package'
+  | 'barcode'
+  | 'file'
 
 export function SharedIcon({
   name,
@@ -108,6 +114,12 @@ export function SharedIcon({
       return <ReceiptText className={cls} aria-hidden />
     case 'bed':
       return <BedDouble className={cls} aria-hidden />
+    case 'package':
+      return <Package className={cls} aria-hidden />
+    case 'barcode':
+      return <Barcode className={cls} aria-hidden />
+    case 'file':
+      return <FileText className={cls} aria-hidden />
     case 'users':
       return <Users className={cls} aria-hidden />
     case 'x':
@@ -389,14 +401,20 @@ export function WsPlainSelect<T extends string = string>({
   value,
   options,
   boxed = false,
+  compact = false,
   inRow = false,
+  shown,
   onChange,
 }: {
   ariaLabel: string
   value: T
-  options: readonly { value: T; label: string }[]
+  /** Shorter words for the chosen line while the list is closed. */
+  shown?: string
+  options: readonly { value: T; label: string; disabled?: boolean }[]
   /** A field of a form instead of a quiet line. */
   boxed?: boolean
+  /** The box is lower, for a row of a table. */
+  compact?: boolean
   /** Beside a name in a table, only as wide as its words. */
   inRow?: boolean
   onChange: (value: T) => void
@@ -408,18 +426,21 @@ export function WsPlainSelect<T extends string = string>({
         size="sm"
         className={
           boxed
-            ? 'min-h-11 w-full border-field-edge bg-surface px-3 text-item text-ink'
+            ? cn(
+                'w-full min-w-0 border-field-edge bg-surface px-3 text-ink [&>span]:truncate',
+                compact ? 'min-h-10 text-table' : 'min-h-11 text-item',
+              )
             : cn(
                 'border-transparent bg-transparent px-1 text-table text-ink-quiet',
                 inRow && 'min-h-7 w-auto gap-1 border-line px-2',
               )
         }
       >
-        <SelectValue />
+        <SelectValue>{shown}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         {options.map((opt) => (
-          <SelectItem key={opt.value} value={opt.value}>
+          <SelectItem key={opt.value} value={opt.value} disabled={opt.disabled}>
             {opt.label}
           </SelectItem>
         ))}
@@ -707,6 +728,8 @@ export const WsMoneyInput = forwardRef<
 })
 
 export interface WsTextInputProps {
+  /** 'right' for a figure under a column of figures. */
+  align?: 'right'
   value: string
   type?: 'text' | 'tel' | 'date' | 'time'
   /** Digits only, with the number keys on a phone. */
@@ -755,6 +778,7 @@ export function WsTextInput({
   required,
   invalid = false,
   focusedBorder = false,
+  align,
   autoFocus = false,
   inputRef,
   onChange,
@@ -785,6 +809,7 @@ export function WsTextInput({
       className={cn(
         'h-11 w-full min-w-0 rounded-md border bg-surface px-3 text-item text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
         focusedBorder ? 'border-main' : 'border-field-edge',
+        align === 'right' && 'text-right tabular-nums',
         invalid &&
           'border-danger focus:border-danger focus:ring-field-ring-bad',
         className,
@@ -933,6 +958,7 @@ export function WsTextarea({
   placeholder,
   maxLength,
   rows = 3,
+  counter = false,
   ariaLabel,
   onChange,
   className,
@@ -941,11 +967,13 @@ export function WsTextarea({
   placeholder?: string
   maxLength?: number
   rows?: number
+  /** Shows how many letters are used, such as "111 / 500". */
+  counter?: boolean
   ariaLabel?: string
   onChange: (value: string) => void
   className?: string
 }) {
-  return (
+  const field = (
     <textarea
       value={value}
       maxLength={maxLength}
@@ -955,9 +983,19 @@ export function WsTextarea({
       onChange={(e) => onChange(e.target.value)}
       className={cn(
         'w-full rounded-md border border-field-edge bg-surface px-3 py-2 text-table text-ink placeholder:text-ink-quiet outline-none focus:border-main focus:ring-2 focus:ring-field-ring',
+        counter && 'px-4 pt-3 pb-8 text-item',
         className,
       )}
     />
+  )
+  if (!counter || !maxLength) return field
+  return (
+    <div className="relative flex">
+      {field}
+      <span className="pointer-events-none absolute right-4 bottom-2 text-label text-ink-quiet tabular-nums">
+        {value.length} / {maxLength}
+      </span>
+    </div>
   )
 }
 
@@ -1076,21 +1114,35 @@ export function WsInlineQty({
   label,
   decreaseLabel,
   increaseLabel,
+  min = 1,
+  max,
+  wide = false,
   onChange,
 }: {
   value: number
   label: string
   decreaseLabel: string
   increaseLabel: string
+  min?: number
+  max?: number
+  /** Larger box for the pharmacy, where the count is the work. */
+  wide?: boolean
   onChange: (next: number) => void
 }) {
   const [typed, setTyped] = useState<string | null>(null)
   return (
-    <span className="inline-grid h-qty w-qty-w grid-cols-qty overflow-hidden rounded-md border border-line bg-surface align-middle">
+    <span
+      className={cn(
+        'inline-grid shrink-0 overflow-hidden rounded-md border bg-surface align-middle',
+        wide
+          ? 'h-qty-wide w-qty-wide-w grid-cols-qty-wide border-control/60'
+          : 'h-qty w-qty-w grid-cols-qty border-line',
+      )}
+    >
       <button
         type="button"
         aria-label={decreaseLabel}
-        disabled={value <= 1}
+        disabled={value <= min}
         onClick={() => onChange(value - 1)}
         className={cn(QTY_BUTTON, 'disabled:text-disabled-ink')}
       >
@@ -1100,13 +1152,15 @@ export function WsInlineQty({
         type="text"
         inputMode="numeric"
         aria-label={label}
-        maxLength={4}
+        maxLength={wide ? 6 : 4}
         value={typed ?? String(value)}
         onFocus={(e) => e.currentTarget.select()}
         onChange={(e) => {
           const digits = e.target.value.replace(/\D+/g, '')
           setTyped(digits)
-          if (Number(digits) >= 1) onChange(Number(digits))
+          if (digits && Number(digits) >= min) {
+            onChange(Math.min(Number(digits), max ?? Infinity))
+          }
         }}
         onBlur={() => setTyped(null)}
         className="w-full min-w-0 border-x border-line bg-transparent text-center text-table font-bold text-ink tabular-nums outline-none focus:bg-main-chosen-bg"
@@ -1114,8 +1168,9 @@ export function WsInlineQty({
       <button
         type="button"
         aria-label={increaseLabel}
+        disabled={max !== undefined && value >= max}
         onClick={() => onChange(value + 1)}
-        className={QTY_BUTTON}
+        className={cn(QTY_BUTTON, 'disabled:text-disabled-ink')}
       >
         <Plus className="h-3 w-3" strokeWidth={3} aria-hidden />
       </button>
@@ -1128,7 +1183,7 @@ export interface WsTableColumn {
   label: string
   align?: 'left' | 'center' | 'right'
   /** Part of the width that is kept free; the others share the rest. */
-  share?: 'cross' | 'eighth' | 'sixth' | 'quarter'
+  share?: 'cross' | 'eighth' | 'sixth' | 'fifth' | 'quarter'
   /** Room before a left column that follows a right one. */
   inset?: boolean
 }
@@ -1137,6 +1192,7 @@ const COLUMN_SHARE = {
   cross: 'w-9',
   eighth: 'w-1/8',
   sixth: 'w-1/6',
+  fifth: 'w-1/5',
   quarter: 'w-1/4',
 }
 
@@ -1197,9 +1253,11 @@ export function WsTableRow({
   tall = false,
   roomy = false,
   controls = false,
+  work = false,
   quiet = false,
   striped = false,
   total = false,
+  fresh = false,
   selected = false,
   highlighted = false,
   onClick,
@@ -1212,11 +1270,15 @@ export function WsTableRow({
   striped?: boolean
   /** Last row that adds the others up. */
   total?: boolean
+  /** Just added, so it stands out until it is done. */
+  fresh?: boolean
   selected?: boolean
   /** Two lines with room around them, as in the record of a patient. */
   roomy?: boolean
   /** Holds a quantity box, so the cells give it their room. */
   controls?: boolean
+  /** Two lines per cell with a box to type in, as in the drugs to give. */
+  work?: boolean
   /** Already saved, shown before the rows that can still change. */
   quiet?: boolean
   /** Lights up for a moment after a change from another computer. */
@@ -1235,8 +1297,10 @@ export function WsTableRow({
         tall && 'h-row-patient',
         roomy && '[&>td]:py-4',
         controls && '[&>td]:py-1',
+        work && 'h-row-work [&>td]:pt-4 [&>td]:pb-2.5 [&>td]:align-top',
         quiet && 'bg-page text-ink-quiet',
         total && 'border-main-chosen-line bg-main-area-bg',
+        fresh && 'border-main-chosen-line bg-main-area-bg',
         onClick && 'cursor-pointer',
         selected
           ? 'bg-main-chosen-bg shadow-row-bar'
@@ -1281,6 +1345,7 @@ export function WsTableCell({
   first = false,
   last = false,
   inset = false,
+  control = false,
   className,
 }: {
   children: React.ReactNode
@@ -1288,6 +1353,8 @@ export function WsTableCell({
   first?: boolean
   last?: boolean
   inset?: boolean
+  /** Holds a box: it stands level with the text in the cells beside it. */
+  control?: boolean
   className?: string
 }) {
   return (
@@ -1297,6 +1364,7 @@ export function WsTableCell({
         first && 'pl-2.5',
         last && 'pr-2.5',
         inset && 'pl-16',
+        control && 'pt-2!',
         align === 'right'
           ? 'text-right'
           : align === 'center'
@@ -1546,10 +1614,11 @@ export function WsQuietBox({ children }: { children: React.ReactNode }) {
   )
 }
 
-const SPLIT_SIDE: Record<'bill' | 'admit' | 'discharge', string> = {
+const SPLIT_SIDE: Record<'bill' | 'admit' | 'discharge' | 'drugs', string> = {
   bill: 'md:w-popup-bill-side',
   admit: 'md:w-popup-admit-side',
   discharge: 'md:w-popup-discharge-side',
+  drugs: 'md:w-popup-drugs-side',
 }
 
 /**
@@ -1563,7 +1632,7 @@ export function WsSplitPopupBody({
 }: {
   left: React.ReactNode
   right: React.ReactNode
-  layout?: 'bill' | 'admit' | 'discharge'
+  layout?: 'bill' | 'admit' | 'discharge' | 'drugs'
 }) {
   const narrowLeft = layout === 'bill'
   return (

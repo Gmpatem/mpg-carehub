@@ -14,6 +14,9 @@ export type PopupSize =
   | 'record'
   | 'admit'
   | 'discharge'
+  | 'drugs'
+  | 'report'
+  | 'handover'
   | 'lg'
 
 export interface PopupProps {
@@ -53,6 +56,9 @@ const SIZE_CLASSES: Record<PopupSize, string> = {
   record: 'md:w-popup-record md:max-h-full',
   admit: 'md:w-popup-admit-w md:h-popup-admit-h md:max-h-full',
   discharge: 'md:w-popup-discharge-w md:h-popup-discharge-h md:max-h-full',
+  drugs: 'md:w-popup-drugs-w md:h-popup-drugs-h md:max-h-full',
+  report: 'md:w-popup-report md:max-h-full',
+  handover: 'md:w-popup-handover md:max-h-full',
   lg: 'md:w-popup-lg-w md:h-popup-lg-h md:max-h-full',
 }
 

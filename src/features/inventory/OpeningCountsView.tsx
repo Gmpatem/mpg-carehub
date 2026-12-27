@@ -26,7 +26,7 @@ import {
   useOpeningCountsData,
   type OpeningCountRowData,
 } from '@/db/stock'
-import { useCameraLabels } from '@/features/inventory/useCameraLabels'
+import { useCameraLabels } from '@/i18n/useCameraLabels'
 import { todayIsoDateInTimeZone } from '@/lib/format'
 import { registerScannerClaim, submitExternalScan } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'

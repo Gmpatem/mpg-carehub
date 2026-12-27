@@ -1,11 +1,5 @@
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Popup } from '@/components/shared/Popup'
 import { BodyText } from '@/components/shared/Text'
 
 export function CountIsLowerDialog({
@@ -30,22 +24,13 @@ export function CountIsLowerDialog({
   danger?: boolean
 }) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col gap-1">
-            {lines.map((line) => (
-              <BodyText key={line} className="font-semibold">
-                {line}
-              </BodyText>
-            ))}
-          </div>
-          <BodyText>{body}</BodyText>
-        </div>
-        <DialogFooter>
+    <Popup
+      open={open}
+      title={title}
+      closeLabel={goBackLabel}
+      onClose={() => onOpenChange(false)}
+      footer={
+        <>
           <Button
             type="button"
             variant="other"
@@ -60,8 +45,19 @@ export function CountIsLowerDialog({
           >
             {continueLabel}
           </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          {lines.map((line) => (
+            <BodyText key={line} className="font-semibold">
+              {line}
+            </BodyText>
+          ))}
+        </div>
+        <BodyText>{body}</BodyText>
+      </div>
+    </Popup>
   )
 }

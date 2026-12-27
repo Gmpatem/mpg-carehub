@@ -1,15 +1,9 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { Choice } from '@/components/shared/Choice'
+import { Popup } from '@/components/shared/Popup'
 import { SearchBox, type SearchBoxResult } from '@/components/shared/SearchBox'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 
 export interface UnknownBarcodeProductChoice {
   id: string
@@ -58,6 +52,7 @@ export function UnknownBarcodeDialog({
   const [selectedProduct, setSelectedProduct] =
     useState<UnknownBarcodeProductChoice | null>(null)
   const [selectedUnitId, setSelectedUnitId] = useState('')
+  const formId = useId()
 
   useEffect(() => {
     if (!open) {
@@ -75,78 +70,78 @@ export function UnknownBarcodeDialog({
   const canConfirm = Boolean(selectedProduct && selectedUnitId && !submitting)
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>{title}</DialogTitle>
-        </DialogHeader>
-        <form
-          className="flex flex-col gap-4"
-          onSubmit={(e) => {
-            e.preventDefault()
-            if (canConfirm && selectedProduct) {
-              onConfirm(selectedProduct.id, selectedUnitId)
-            }
+    <Popup
+      open={open}
+      title={title}
+      closeLabel={cancelLabel}
+      onClose={() => onOpenChange(false)}
+      footerStart={extraAction}
+      footer={
+        <>
+          <Button
+            type="button"
+            variant="other"
+            onClick={() => onOpenChange(false)}
+          >
+            {cancelLabel}
+          </Button>
+          <Button
+            type="submit"
+            form={formId}
+            variant="main"
+            disabled={!canConfirm}
+          >
+            {confirmLabel}
+          </Button>
+        </>
+      }
+    >
+      <form
+        id={formId}
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault()
+          if (canConfirm && selectedProduct) {
+            onConfirm(selectedProduct.id, selectedUnitId)
+          }
+        }}
+      >
+        <div className="flex items-center justify-between gap-4">
+          <HelpText>{barcodeLabel}</HelpText>
+          <BodyText className="font-semibold tabular-nums">{barcode}</BodyText>
+        </div>
+
+        <SearchBox
+          label={productLabel}
+          placeholder={productPlaceholder}
+          value={searchQuery}
+          onChange={onSearchChange}
+          results={searchResults}
+          onSelect={(res) => {
+            const found = products.find((p) => p.id === res.id) ?? null
+            setSelectedProduct(found)
+            setSelectedUnitId(found?.units[0]?.id ?? '')
           }}
-        >
-          <div className="flex items-center justify-between gap-4">
-            <HelpText>{barcodeLabel}</HelpText>
-            <BodyText className="font-semibold tabular-nums">
-              {barcode}
-            </BodyText>
+          emptyText={emptyText}
+          clearOnSelect={false}
+          autoFocus
+        />
+
+        {selectedProduct ? (
+          <div className="flex flex-col gap-2">
+            <HelpText>{packLabel}</HelpText>
+            <Choice
+              ariaLabel={packLabel}
+              value={selectedUnitId}
+              onChange={setSelectedUnitId}
+              options={selectedProduct.units.map((u) => ({
+                value: u.id,
+                label: u.label,
+              }))}
+            />
           </div>
-
-          <SearchBox
-            label={productLabel}
-            placeholder={productPlaceholder}
-            value={searchQuery}
-            onChange={onSearchChange}
-            results={searchResults}
-            onSelect={(res) => {
-              const found = products.find((p) => p.id === res.id) ?? null
-              setSelectedProduct(found)
-              setSelectedUnitId(found?.units[0]?.id ?? '')
-            }}
-            emptyText={emptyText}
-            clearOnSelect={false}
-            autoFocus
-          />
-
-          {selectedProduct ? (
-            <div className="flex flex-col gap-2">
-              <HelpText>{packLabel}</HelpText>
-              <Choice
-                ariaLabel={packLabel}
-                value={selectedUnitId}
-                onChange={setSelectedUnitId}
-                options={selectedProduct.units.map((u) => ({
-                  value: u.id,
-                  label: u.label,
-                }))}
-              />
-            </div>
-          ) : null}
-
-          <DialogFooter>
-            {extraAction}
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => onOpenChange(false)}
-            >
-              {cancelLabel}
-            </Button>
-            <Button
-              type="submit"
-              variant="main"
-              disabled={!canConfirm}
-              shortcut="Enter"
-            >
-              {confirmLabel}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
+        ) : null}
+      </form>
+    </Popup>
   )
 }
