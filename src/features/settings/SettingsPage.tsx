@@ -272,8 +272,8 @@ function SettingsPageContent() {
 
   useEffect(() => {
     if (!hasAppHeader || isProductDetail) return
-    setHeader({ title: headerTitle })
-  }, [hasAppHeader, isProductDetail, headerTitle, setHeader])
+    setHeader({ title: headerTitle, actions: headerAction ?? undefined })
+  }, [hasAppHeader, isProductDetail, headerTitle, headerAction, setHeader])
 
   return (
     <SettingsSectionProvider value={contextValue}>
@@ -281,6 +281,7 @@ function SettingsPageContent() {
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">{routesNode}</div>
       ) : (
         <ListPage
+          hideHeader={hasAppHeader}
           title={headerTitle}
           action={headerAction}
           scrollBody={false}

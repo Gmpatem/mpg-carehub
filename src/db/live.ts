@@ -3,7 +3,11 @@ import { isValidHospitalCode, normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
 import type { ClinicRecord, DeviceRecord, VisitRecord } from '@/db/types'
 import { datePartsInTimeZone, hospitalDayRangeUtcIso } from '@/lib/format'
-import { computeDayMoneyReport } from '@/rules/reports'
+import {
+  computeDayMoneyReport,
+  computeNotClosedYetRows,
+  type NotClosedYetRow,
+} from '@/rules/reports'
 
 function isIsoOnHospitalDay(
   iso: string | null | undefined,
@@ -70,6 +74,7 @@ export interface LiveActionItem {
   at: string
   staffId: string
   staffName: string
+  deviceId?: string | null
   method?: string
   receiptNumber?: string
   detail?: string
@@ -97,6 +102,9 @@ export interface LiveOpenShift {
 
 export interface LiveBoardData {
   dayKey: string
+  observedAt: number
+  devices: DeviceRecord[]
+  openCash: NotClosedYetRow[]
   cashier: {
     receivedByMethod: Record<string, number>
     refundedByMethod: Record<string, number>
@@ -231,13 +239,8 @@ export function useLiveBoardData(
         .between([clinicId, startIso], [clinicId, endIso], true, true)
         .toArray(),
       db.payments
-        .where('[clinic_id+taken_at]')
-        .between(
-          [clinicId, new Date(nowMs - 14 * 86_400_000).toISOString()],
-          [clinicId, endIso],
-          true,
-          true,
-        )
+        .where('clinic_id')
+        .equals(clinicId)
         .filter((p) => p.closing_id === null)
         .toArray(),
       db.visit_totals
@@ -246,6 +249,23 @@ export function useLiveBoardData(
         .filter((vt) => vt.clinic_id === clinicId)
         .count(),
     ])
+
+    const openParentIds = [
+      ...new Set(
+        recentPaymentsForOpen.flatMap((payment) =>
+          payment.corrects_payment_id ? [payment.corrects_payment_id] : [],
+        ),
+      ),
+    ]
+    const openParents = openParentIds.length
+      ? await db.payments.bulkGet(openParentIds)
+      : []
+    const openPaymentsWithParents = [
+      ...recentPaymentsForOpen,
+      ...openParents.filter((payment): payment is NonNullable<typeof payment> =>
+        Boolean(payment && payment.clinic_id === clinicId),
+      ),
+    ]
 
     // Filter strictly to the exact hospital day in the hospital's time zone.
     const paymentsToday = paymentsRaw.filter((p) =>
@@ -446,6 +466,7 @@ export function useLiveBoardData(
               : 'payment'
       cashierActions.push({
         id: `pay:${p.id}`,
+        deviceId: p.device_id,
         place: 'cashier',
         kind,
         at: p.taken_at,
@@ -461,6 +482,7 @@ export function useLiveBoardData(
       if (isIsoOnHospitalDay(r.asked_at, dayKey, timeZone)) {
         cashierActions.push({
           id: `preq-ask:${r.id}`,
+          deviceId: r.device_id,
           place: 'cashier',
           kind: 'payment_request_asked',
           at: r.asked_at,
@@ -489,6 +511,7 @@ export function useLiveBoardData(
                     : 'payment_request_not_possible'
         cashierActions.push({
           id: `preq-ans:${r.id}`,
+          deviceId: r.device_id,
           place: 'cashier',
           kind: answerKind,
           at: r.answered_at!,
@@ -503,6 +526,7 @@ export function useLiveBoardData(
     for (const c of closingsToday) {
       cashierActions.push({
         id: `close:${c.id}`,
+        deviceId: c.device_id,
         place: 'cashier',
         kind: 'closing',
         at: c.closed_at,
@@ -544,6 +568,7 @@ export function useLiveBoardData(
     for (const d of dispensesToday) {
       pharmacyActions.push({
         id: `disp:${d.id}`,
+        deviceId: d.device_id,
         place: 'pharmacy',
         kind: d.kind === 'return' ? 'return' : 'dispense',
         at: d.created_at,
@@ -557,6 +582,7 @@ export function useLiveBoardData(
     for (const ps of pharmShiftsToday) {
       pharmacyActions.push({
         id: `pshift:${ps.id}`,
+        deviceId: ps.device_id,
         place: 'pharmacy',
         kind: 'pharmacy_shift',
         at: ps.closed_at,
@@ -596,6 +622,7 @@ export function useLiveBoardData(
         .join(' · ')
       storeActions.push({
         id: `sdoc:${d.id}`,
+        deviceId: d.device_id,
         place: 'store',
         kind: docKind,
         at: d.created_at,
@@ -611,6 +638,7 @@ export function useLiveBoardData(
     for (const r of stockRequestsToday) {
       storeActions.push({
         id: `sreq:${r.id}`,
+        deviceId: r.device_id,
         place: 'store',
         kind: 'stock_request',
         at: r.created_at,
@@ -635,6 +663,9 @@ export function useLiveBoardData(
 
     return {
       dayKey,
+      observedAt: nowMs,
+      devices,
+      openCash: computeNotClosedYetRows(openPaymentsWithParents, clinicMethods),
       cashier: {
         receivedByMethod,
         refundedByMethod,

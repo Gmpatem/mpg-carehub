@@ -9,7 +9,7 @@ import { FilePickerButton } from '@/components/shared/FilePickerButton'
 import { HospitalPreviewCard } from '@/components/shared/HospitalPreviewCard'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Notice } from '@/components/shared/Notice'
-import { SectionCard } from '@/components/shared/SectionCard'
+import { OfficeSection as SectionCard } from '@/components/shared/OfficeSection'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { FactRow, HelpText } from '@/components/shared/Text'
 import { WorkPage } from '@/components/shared/WorkPage'
@@ -735,7 +735,7 @@ export default function HospitalSection() {
         }
       >
         <div className="flex flex-col gap-4">
-          <SectionCard title={t('settings:hospital.nameAndLook')}>
+          <SectionCard card title={t('settings:hospital.nameAndLook')}>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Field
                 label={t('settings:hospital.fullNameLabel')}
@@ -821,7 +821,7 @@ export default function HospitalSection() {
             />
           </SectionCard>
 
-          <SectionCard title={t('settings:hospital.rulesHeading')}>
+          <SectionCard card title={t('settings:hospital.rulesHeading')}>
             <FieldGroup
               label={t('settings:hospital.unpaidDispensingLabel')}
               help={t('settings:hospital.unpaidHelp')}
@@ -989,7 +989,7 @@ export default function HospitalSection() {
           if (!open) resolveLeave(false)
         }}
       >
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           <DialogHeader>
             <DialogTitle>
               {t('settings:hospital.leaveConfirmTitle')}

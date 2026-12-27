@@ -1,15 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
-import { Choice } from '@/components/shared/Choice'
+import { Segment } from '@/components/shared/Segment'
+import { Popup } from '@/components/shared/Popup'
+import { OfficeNote } from '@/components/shared/OfficeNote'
+import { Notice } from '@/components/shared/Notice'
+import { appFeedback } from '@/components/shared/FeedbackHost'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { LoadingRows } from '@/components/shared/LoadingRows'
-import { SectionCard } from '@/components/shared/SectionCard'
+import { OfficeSection as SectionCard } from '@/components/shared/OfficeSection'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import { hospitalPath } from '@/config/hospital'
-import { useIssuesReportData } from '@/db/reports'
+import { useCashRecordData, useIssuesReportData } from '@/db/reports'
 import type { ClinicRecord, IssueRecord } from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatDateTime } from '@/lib/format'
@@ -36,6 +40,15 @@ export function IssuesSection({
   const { setExportSpec, setHeading } = useReportsLayoutContext()
   const { data, loading } = useIssuesReportData(hospitalCode, clinic)
   const [tab, setTab] = useState<IssueTab>('open')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const selected = [
+    ...(data?.openIssues ?? []),
+    ...(data?.checkedIssues ?? []),
+  ].find((row) => row.id === selectedId)
+  const cash = useCashRecordData(
+    hospitalCode,
+    selected?.kind === 'cash_confirmed_twice' ? selected.record_id : null,
+  )
   const { submitting, runLocked } = useSubmitLock()
 
   useEffect(() => {
@@ -52,7 +65,7 @@ export function IssuesSection({
       return pid ? `stock/product/${pid}` : null
     }
     if (issue.kind === 'cash_confirmed_twice') {
-      return 'reports/closings'
+      return `reports/closings?closing=${encodeURIComponent(issue.record_id)}`
     }
     if (issue.kind === 'dispensed_twice') {
       const vid =
@@ -166,12 +179,16 @@ export function IssuesSection({
   const handleToggle = (issue: IssueRecord, resolved: boolean) => {
     if (!isAdmin) return
     void runLocked(async () => {
-      await resolveIssueOp({
-        hospitalCode,
-        issueId: issue.id,
-        resolved,
-        staffId: activeStaffId,
-      })
+      try {
+        await resolveIssueOp({
+          hospitalCode,
+          issueId: issue.id,
+          resolved,
+          staffId: activeStaffId,
+        })
+      } catch {
+        appFeedback.showToast({ tone: 'bad', message: t('common:errors.save') })
+      }
     })
   }
 
@@ -182,24 +199,11 @@ export function IssuesSection({
         header: t('issues.colWhat'),
         render: (row) => {
           const subject = getSubject(row)
-          const target = getIssueTarget(row)
           return (
             <div className="flex flex-col items-start gap-0.5">
-              {target ? (
-                <Button
-                  type="button"
-                  variant="link"
-                  onClick={() =>
-                    void navigate(hospitalPath(hospitalCode, target))
-                  }
-                >
-                  {t(`issues.kinds.${row.kind}_title`, { subject })}
-                </Button>
-              ) : (
-                <BodyText weight="bold">
-                  {t(`issues.kinds.${row.kind}_title`, { subject })}
-                </BodyText>
-              )}
+              <BodyText weight="bold">
+                {t(`issues.kinds.${row.kind}_title`, { subject })}
+              </BodyText>
               <HelpText>
                 {row.kind === 'overpaid' &&
                 row.details?.cause === 'phone_late_after_timeout'
@@ -282,7 +286,22 @@ export function IssuesSection({
                 ),
             },
           ]
-        : []),
+        : [
+            {
+              key: 'review',
+              header: '',
+              align: 'right' as const,
+              render: (row: IssueRecord) => (
+                <Button
+                  variant="other"
+                  size="sm"
+                  onClick={() => setSelectedId(row.id)}
+                >
+                  {t('office.openRecord')}
+                </Button>
+              ),
+            },
+          ]),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [clinic.time_zone, data, isAdmin, lang, submitting, t],
@@ -296,7 +315,8 @@ export function IssuesSection({
 
   return (
     <div className="flex flex-col gap-4">
-      <Choice<IssueTab>
+      <Segment<IssueTab>
+        appearance="underline"
         ariaLabel={t('issues.title')}
         options={[
           {
@@ -312,7 +332,7 @@ export function IssuesSection({
         onChange={setTab}
       />
 
-      {!isAdmin ? <HelpText>{t('issues.viewerNote')}</HelpText> : null}
+      {!isAdmin ? <OfficeNote>{t('issues.viewerNote')}</OfficeNote> : null}
 
       {activeRows.length === 0 ? (
         <EmptyState
@@ -329,7 +349,12 @@ export function IssuesSection({
         />
       ) : (
         <SectionCard>
-          <DataTable columns={columns} rows={activeRows} />
+          <DataTable
+            office
+            onRowOpen={(row) => setSelectedId(row.id)}
+            columns={columns}
+            rows={activeRows}
+          />
           {tab === 'open' && isAdmin ? (
             <div className="pt-2">
               <HelpText>{t('issues.helpFooter')}</HelpText>
@@ -337,6 +362,89 @@ export function IssuesSection({
           ) : null}
         </SectionCard>
       )}
+      {selected ? (
+        <Popup
+          open
+          size="report"
+          title={
+            selected.kind === 'cash_confirmed_twice'
+              ? t('office.reviewCashConfirmation')
+              : t(`issues.kinds.${selected.kind}_title`, {
+                  subject: getSubject(selected),
+                })
+          }
+          subtitle={formatDateTime(selected.created_at, lang, clinic.time_zone)}
+          closeLabel={t('common:actions.close')}
+          onClose={() => setSelectedId(null)}
+          footer={
+            <>
+              <Button variant="other" onClick={() => setSelectedId(null)}>
+                {t('common:actions.close')}
+              </Button>
+              {getIssueTarget(selected)?.startsWith('reports/') || isAdmin ? (
+                <Button
+                  variant="main"
+                  onClick={() => {
+                    const target = getIssueTarget(selected)
+                    if (target)
+                      void navigate(hospitalPath(hospitalCode, target))
+                  }}
+                >
+                  {t('office.openRelatedRecord')}
+                </Button>
+              ) : null}
+            </>
+          }
+        >
+          <div className="flex flex-col gap-5">
+            <Notice
+              tone="warn"
+              title={t(`issues.kinds.${selected.kind}_body`)}
+            />
+            {cash ? (
+              <DataTable
+                office
+                rows={cash.handovers}
+                columns={[
+                  {
+                    key: 'receiver',
+                    header: t('closings.receivedByLabel'),
+                    render: (row) =>
+                      cash.receiverNames.get(row.received_by) ?? '\u2014',
+                  },
+                  {
+                    key: 'amount',
+                    header: t('closings.colAmount'),
+                    render: (row) =>
+                      formatMoney(
+                        row.amount_received,
+                        clinic.currency,
+                        lang,
+                        true,
+                      ),
+                  },
+                  {
+                    key: 'time',
+                    header: t('closings.receivedAtLabel'),
+                    render: (row) =>
+                      formatDateTime(row.received_at, lang, clinic.time_zone),
+                  },
+                  {
+                    key: 'reason',
+                    header: t('closings.reasonLabel'),
+                    render: (row) => row.reason ?? '\u2014',
+                  },
+                ]}
+              />
+            ) : (
+              <BodyText>{getSubject(selected)}</BodyText>
+            )}
+            {!isAdmin ? (
+              <OfficeNote>{t('office.directorResolvesIssue')}</OfficeNote>
+            ) : null}
+          </div>
+        </Popup>
+      ) : null}
     </div>
   )
 }

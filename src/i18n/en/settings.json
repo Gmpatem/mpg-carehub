@@ -413,5 +413,28 @@
     "alreadyActive": "This person is already active.",
     "approvedDoneToast": "Approved. It counts now.",
     "rolesChange": "{{before}} → {{after}}"
+  },
+  "office": {
+    "computerDepartmentHelp": "Computer departments control how operational activity is grouped. Changing a computer does not change staff roles.",
+    "computerLocalSettings": "Sound and scanner testing apply to this computer.",
+    "computerUniqueHelp": "The name must be unique. Saving requires a connection to the server.",
+    "deviceCount_one": "{{count}} device",
+    "deviceCount_other": "{{count}} devices",
+    "registeredComputers": "Registered computers",
+    "saveChanges": "Save changes",
+    "scannerNoMovement": "This test does not change stock or bills.",
+    "searchComputer": "Search computer",
+    "staleSync": "Stale sync",
+    "synced": "Synced",
+    "allStaff": "All",
+    "findStaff": "Find staff",
+    "officeRoles": "Office",
+    "staffAccessHelp": "Manage staff access through the existing authorization process.",
+    "staffApprovalHelp": "Requests follow the existing staff authorization process. The Director retains oversight.",
+    "soundOn": "Sound on",
+    "soundOff": "Sound off",
+    "thisComputer": "This computer",
+    "copyHospitalAddress": "Copy hospital address",
+    "copyFailed": "Could not copy. Hospital address: {{address}}"
   }
 }

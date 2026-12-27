@@ -330,6 +330,7 @@ export default function DrugsSection() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <DataTable
+          office
           columns={columns}
           rows={rows}
           pageSize={100}
@@ -357,7 +358,7 @@ export default function DrugsSection() {
           if (!open) setInStockAlert(null)
         }}
       >
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           {inStockAlert ? (
             <>
               <DialogHeader>

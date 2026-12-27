@@ -788,6 +788,7 @@ export default function ServicesSection() {
           />
         ) : (
           <EntryTable
+            office
             columns={columns}
             rows={rows}
             getRowState={getRowState}

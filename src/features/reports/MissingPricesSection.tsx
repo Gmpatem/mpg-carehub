@@ -1,30 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useNavigate } from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
-import { SectionCard } from '@/components/shared/SectionCard'
+import { OfficeNote } from '@/components/shared/OfficeNote'
+import { Popup } from '@/components/shared/Popup'
 import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { hospitalPath } from '@/config/hospital'
-import { getHospitalDb } from '@/db/database'
-import { useMissingPricesData, type MissingPriceItemRow } from '@/db/reports'
+  useMissingPricesData,
+  useMissingPriceSuggestion,
+  type MissingPriceItemRow,
+} from '@/db/reports'
 import type { ClinicRecord } from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
 import { formatDate, formatInteger } from '@/lib/format'
+import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
-import { resolveUnitSellingPrice } from '@/rules/stock'
-import { enqueueAndApplyOp } from '@/sync/localApply'
+import { pricedLineTotal } from '@/rules/officeReports'
+import { setMissingPriceOp } from '@/sync/reportsOps'
 
 export function MissingPricesSection({
   hospitalCode,
@@ -38,56 +34,13 @@ export function MissingPricesSection({
   isAdmin: boolean
 }) {
   const { t, i18n } = useTranslation(['reports', 'common'])
-  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
-  const navigate = useNavigate()
   const { setHeading } = useReportsLayoutContext()
   const { rows, loading } = useMissingPricesData(hospitalCode, clinic.id)
-
-  const [target, setTarget] = useState<MissingPriceItemRow | null>(null)
-  const [priceStr, setPriceStr] = useState('')
-  const [error, setError] = useState('')
-  const { submitting, runLocked } = useSubmitLock()
-
+  const [targetId, setTargetId] = useState<string | null>(null)
+  const target = rows.find((row) => row.id === targetId)
   useEffect(() => {
     setHeading(t('reports:missingPrices.title'))
   }, [setHeading, t])
-
-  const handleSave = () => {
-    if (!target || submitting) return
-    const digits = priceStr.replace(/\D+/g, '')
-    const price = digits ? Math.trunc(Number(digits)) : NaN
-    if (!Number.isFinite(price) || price < 0 || price > 99_999_999) {
-      setError(t('reports:missingPrices.priceInvalid'))
-      return
-    }
-    setError('')
-    void runLocked(async () => {
-      const db = getHospitalDb(hospitalCode)
-      const staffRec = activeStaffId
-        ? await db.local_staff_auth.get(activeStaffId)
-        : await db.local_staff_auth.toCollection().first()
-      await enqueueAndApplyOp(hospitalCode, {
-        type: 'bill.set_price',
-        clinicId: clinic.id,
-        maker: {
-          staffId: staffRec?.staff_id ?? activeStaffId ?? 'local-admin',
-          fullName: staffRec?.full_name ?? 'Admin',
-          username: staffRec?.username ?? 'admin',
-        },
-        payload: {
-          bill_item_id: target.id,
-          unit_price: price,
-        },
-      })
-      appFeedback.showToast({
-        message: t('reports:missingPrices.savedToast', {
-          name: target.itemName,
-        }),
-      })
-      setTarget(null)
-    })
-  }
-
   const columns = useMemo<readonly DataTableColumn<MissingPriceItemRow>[]>(
     () => [
       {
@@ -100,174 +53,162 @@ export function MissingPricesSection({
       {
         key: 'bill',
         header: t('reports:missingPrices.colBill'),
-        render: (row) => <BodyText numeric>{row.visitNumber}</BodyText>,
+        render: (row) => row.visitNumber,
       },
       {
         key: 'item',
         header: t('reports:missingPrices.colItem'),
-        render: (row) => <BodyText>{row.itemName}</BodyText>,
+        render: (row) => row.itemName,
       },
       {
         key: 'qty',
         header: t('reports:missingPrices.colQuantity'),
-        align: 'right',
-        render: (row) => (
-          <BodyText numeric>
-            {formatInteger(row.quantity, lang)} {row.unitName}
-          </BodyText>
-        ),
+        render: (row) =>
+          `${formatInteger(row.quantity, i18n.language)} ${row.unitName}`,
       },
       {
         key: 'date',
         header: t('reports:missingPrices.colDate'),
-        render: (row) => formatDate(row.dateIso, lang, clinic.time_zone),
+        render: (row) =>
+          formatDate(row.dateIso, i18n.language, clinic.time_zone),
       },
       ...(isAdmin
-        ? ([
+        ? [
             {
               key: 'action',
               header: '',
-              align: 'right',
-              render: (row) => (
+              render: (row: MissingPriceItemRow) => (
                 <Button
-                  type="button"
-                  variant="main"
+                  variant="other"
                   size="sm"
-                  onClick={() => {
-                    setTarget(row)
-                    setPriceStr('')
-                    setError('')
-                    const db = getHospitalDb(hospitalCode)
-                    void db.bill_items.get(row.id).then((bi) => {
-                      if (!bi?.product_id) return
-                      return db.product_units
-                        .where('product_id')
-                        .equals(bi.product_id)
-                        .toArray()
-                        .then((units) => {
-                          const active = units.filter((u) => u.active)
-                          const targetUnit =
-                            active.find((u) => u.size === bi.unit_size) ??
-                            active.find((u) => u.size === 1) ??
-                            active[0]
-                          if (!targetUnit) return
-                          const resolved = resolveUnitSellingPrice(
-                            active,
-                            targetUnit.id,
-                          )
-                          if (resolved.price !== null) {
-                            setPriceStr(String(resolved.price))
-                          }
-                        })
-                    })
-                  }}
+                  onClick={() => setTargetId(row.id)}
                 >
                   {t('reports:missingPrices.setPrice')}
                 </Button>
               ),
             },
-          ] satisfies DataTableColumn<MissingPriceItemRow>[])
+          ]
         : []),
     ],
-    [clinic.time_zone, isAdmin, lang, t],
+    [t, i18n.language, clinic.time_zone, isAdmin],
   )
-
-  if (loading) {
-    return <LoadingRows rows={5} />
-  }
-
+  if (loading) return <LoadingRows rows={5} />
   return (
-    <>
-      <div className="flex flex-col gap-3">
-        <div>
-          <Button
-            type="button"
-            variant="other"
-            onClick={() =>
-              void navigate(hospitalPath(hospitalCode, 'reports/overview'))
-            }
-          >
-            {t('reports:missingPrices.backToOverview')}
+    <div className="flex flex-col gap-5">
+      <OfficeNote>{t('reports:office.missingPricesHelp')}</OfficeNote>
+      {!isAdmin ? (
+        <HelpText>{t('reports:missingPrices.viewerNote')}</HelpText>
+      ) : null}
+      {rows.length ? (
+        <DataTable office rows={rows} columns={columns} />
+      ) : (
+        <EmptyState
+          title={t('reports:missingPrices.emptyTitle')}
+          body={t('reports:missingPrices.emptyBody')}
+        />
+      )}
+      {target && isAdmin ? (
+        <SetPricePopup
+          key={target.id}
+          target={target}
+          hospitalCode={hospitalCode}
+          clinic={clinic}
+          activeStaffId={activeStaffId}
+          onClose={() => setTargetId(null)}
+        />
+      ) : null}
+    </div>
+  )
+}
+
+function SetPricePopup({
+  target,
+  hospitalCode,
+  clinic,
+  activeStaffId,
+  onClose,
+}: {
+  target: MissingPriceItemRow
+  hospitalCode: string
+  clinic: ClinicRecord
+  activeStaffId: string
+  onClose: () => void
+}) {
+  const { t, i18n } = useTranslation(['reports', 'common'])
+  const suggested = useMissingPriceSuggestion(hospitalCode, target.id)
+  const [draft, setDraft] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const { submitting, runLocked } = useSubmitLock()
+  const value = draft ?? (suggested == null ? '' : String(suggested))
+  const price = value.trim() ? Number(value.replace(/[,\s]/g, '')) : NaN
+  const total = pricedLineTotal(target.quantity, price)
+  const save = () => {
+    if (total === null) {
+      setError(t('reports:missingPrices.priceInvalid'))
+      return
+    }
+    void runLocked(async () => {
+      try {
+        await setMissingPriceOp({
+          hospitalCode,
+          clinicId: clinic.id,
+          staffId: activeStaffId,
+          itemId: target.id,
+          price,
+        })
+        appFeedback.showToast({
+          message: t('reports:missingPrices.savedToast', {
+            name: target.itemName,
+          }),
+        })
+        onClose()
+      } catch {
+        setError(t('common:errors.save'))
+      }
+    })
+  }
+  return (
+    <Popup
+      open
+      size="edit"
+      title={t('reports:missingPrices.dialogTitle', { name: target.itemName })}
+      subtitle={`${target.patientName} · ${target.visitNumber} · ${target.quantity} ${target.unitName}`}
+      closeLabel={t('common:actions.close')}
+      onClose={onClose}
+      footerStart={<HelpText>{t('reports:office.noPaymentCreated')}</HelpText>}
+      footer={
+        <>
+          <Button variant="other" onClick={onClose}>
+            {t('common:actions.cancel')}
           </Button>
-        </div>
-
-        <SectionCard title={t('reports:missingPrices.title')}>
-          {rows.length === 0 ? (
-            <EmptyState
-              title={t('reports:missingPrices.emptyTitle')}
-              body={t('reports:missingPrices.emptyBody')}
-            />
-          ) : (
-            <div className="flex flex-col gap-2">
-              {!isAdmin ? (
-                <HelpText>{t('reports:missingPrices.viewerNote')}</HelpText>
-              ) : null}
-              <DataTable columns={columns} rows={rows} />
-            </div>
-          )}
-        </SectionCard>
+          <Button variant="main" loading={submitting} onClick={save}>
+            {t('reports:office.savePrice')}
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-5">
+        <Field
+          label={t('reports:missingPrices.priceLabel', {
+            currency: clinic.currency,
+          })}
+          type="number-formatted"
+          value={value}
+          onChange={(next) => {
+            setDraft(next)
+            setError('')
+          }}
+          autoFocus
+        />
+        {total !== null ? (
+          <OfficeNote>
+            {t('reports:office.billLineTotal', {
+              amount: formatMoney(total, clinic.currency, i18n.language, true),
+            })}
+          </OfficeNote>
+        ) : null}
+        {error ? <ToneText tone="bad">{error}</ToneText> : null}
       </div>
-
-      <Dialog
-        open={target !== null}
-        onOpenChange={(open) => {
-          if (!open) setTarget(null)
-        }}
-      >
-        <DialogContent>
-          {target ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {t('reports:missingPrices.dialogTitle', {
-                    name: target.itemName,
-                  })}
-                </DialogTitle>
-              </DialogHeader>
-              <div className="flex flex-col gap-3">
-                <HelpText>
-                  {target.patientName} · {target.visitNumber} ·{' '}
-                  {formatInteger(target.quantity, lang)} {target.unitName}
-                </HelpText>
-                <Field
-                  label={t('reports:missingPrices.priceLabel', {
-                    currency: clinic.currency,
-                  })}
-                  type="number-formatted"
-                  value={priceStr}
-                  onChange={(v) => {
-                    setPriceStr(v)
-                    setError('')
-                  }}
-                  autoFocus
-                />
-                {error ? (
-                  <ToneText tone="bad" size="base">
-                    {error}
-                  </ToneText>
-                ) : null}
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="other"
-                  onClick={() => setTarget(null)}
-                >
-                  {t('common:actions.cancel')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="main"
-                  disabled={submitting}
-                  onClick={handleSave}
-                >
-                  {t('common:actions.save')}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-    </>
+    </Popup>
   )
 }

@@ -6,8 +6,11 @@ import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
+import { OfficeFigures } from '@/components/shared/OfficeFigures'
+import { ValueBars } from '@/components/shared/ValueBars'
+import { formatMoney } from '@/lib/money'
 import { Money } from '@/components/shared/Money'
-import { SectionCard } from '@/components/shared/SectionCard'
+import { OfficeSection as SectionCard } from '@/components/shared/OfficeSection'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import {
@@ -25,7 +28,6 @@ import {
   monthKeyFromDateKey,
   shiftDateKey,
   shiftMonthKey,
-  type BilledTypeRow,
   type CashierMoneyRow,
   type DayMoneyReport,
   type RefundReportRow,
@@ -83,8 +85,8 @@ export function MoneySection({
         })
 
   useEffect(() => {
-    setHeading(headingLabel)
-  }, [headingLabel, setHeading])
+    setHeading(t('common:menu.dayReports'))
+  }, [setHeading, t])
 
   const activeTotals = mode === 'day' ? data?.dayReport : data?.monthReport
 
@@ -191,6 +193,7 @@ export function MoneySection({
     monthKey,
     headingLabel,
     clinic.name,
+    todayDateKey,
     methods,
     lang,
     t,
@@ -256,31 +259,6 @@ export function MoneySection({
       },
     ],
     [currency, lang, methods, t],
-  )
-
-  const typeColumns = useMemo<
-    readonly DataTableColumn<BilledTypeRow & { id: string }>[]
-  >(
-    () => [
-      {
-        key: 'type',
-        header: t('reports:money.colType'),
-        render: (row) => (
-          <BodyText weight="semibold">
-            {t(`reports:money.types.${row.bucket}`)}
-          </BodyText>
-        ),
-      },
-      {
-        key: 'amount',
-        header: t('reports:money.colAmount'),
-        align: 'right',
-        render: (row) => (
-          <Money amount={row.amount} currency={currency} locale={lang} />
-        ),
-      },
-    ],
-    [currency, lang, t],
   )
 
   const dayByDayColumns = useMemo<
@@ -429,7 +407,16 @@ export function MoneySection({
             {formatMonthHeadingLabel(monthKey, lang)}
           </BodyText>
         )}
-        <Button type="button" variant="other" onClick={() => handleStep(1)}>
+        <Button
+          type="button"
+          variant="other"
+          disabled={
+            mode === 'day'
+              ? anchorDateKey >= todayDateKey
+              : monthKey >= monthKeyFromDateKey(todayDateKey)
+          }
+          onClick={() => handleStep(1)}
+        >
           {t('reports:money.next')}
         </Button>
       </div>
@@ -438,44 +425,38 @@ export function MoneySection({
         <LoadingRows rows={6} />
       ) : (
         <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            <SectionCard>
-              <HelpText>{t('reports:money.billed')}</HelpText>
-              <Money
-                amount={activeTotals.billed}
-                currency={currency}
-                locale={lang}
-                size="balance"
-              />
-            </SectionCard>
-            <SectionCard>
-              <HelpText>{t('reports:money.received')}</HelpText>
-              <Money
-                amount={activeTotals.received}
-                currency={currency}
-                locale={lang}
-                size="balance"
-              />
-            </SectionCard>
-            <SectionCard>
-              <HelpText>{t('reports:money.refunds')}</HelpText>
-              <Money
-                amount={activeTotals.refunds}
-                currency={currency}
-                locale={lang}
-                size="balance"
-              />
-            </SectionCard>
-            <SectionCard>
-              <HelpText>{t('reports:money.receivedLessRefunds')}</HelpText>
-              <Money
-                amount={activeTotals.receivedLessRefunds}
-                currency={currency}
-                locale={lang}
-                size="balance"
-              />
-            </SectionCard>
-          </div>
+          <OfficeFigures
+            items={[
+              {
+                id: 'billed',
+                label: t('reports:money.billed'),
+                value: formatMoney(activeTotals.billed, currency, lang, true),
+              },
+              {
+                id: 'received',
+                label: t('reports:money.received'),
+                value: formatMoney(activeTotals.received, currency, lang, true),
+                detail: t('reports:office.grossCollections'),
+              },
+              {
+                id: 'refunds',
+                label: t('reports:money.refunds'),
+                value: formatMoney(activeTotals.refunds, currency, lang, true),
+              },
+              {
+                id: 'net',
+                label: t('reports:money.receivedLessRefunds'),
+                value: formatMoney(
+                  activeTotals.receivedLessRefunds,
+                  currency,
+                  lang,
+                  true,
+                ),
+                accent: true,
+                detail: t('reports:office.afterRefunds'),
+              },
+            ]}
+          />
 
           <HelpText>{t('reports:money.explanation')}</HelpText>
 
@@ -500,16 +481,29 @@ export function MoneySection({
             />
           ) : (
             <>
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-                <SectionCard title={t('reports:money.receivedByCashier')}>
-                  <DataTable columns={cashierColumns} rows={cashierRows} />
-                </SectionCard>
-                <SectionCard title={t('reports:money.billedByType')}>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-5">
+                <SectionCard
+                  card
+                  className="lg:col-span-3"
+                  title={t('reports:money.receivedByCashier')}
+                >
                   <DataTable
-                    columns={typeColumns}
-                    rows={activeTotals.billedByType.map((b) => ({
-                      ...b,
-                      id: b.bucket,
+                    office
+                    columns={cashierColumns}
+                    rows={cashierRows}
+                  />
+                </SectionCard>
+                <SectionCard
+                  card
+                  className="lg:col-span-2"
+                  title={t('reports:money.billedByType')}
+                >
+                  <ValueBars
+                    rows={activeTotals.billedByType.map((row) => ({
+                      id: row.bucket,
+                      label: t(`reports:money.types.${row.bucket}`),
+                      value: row.amount,
+                      formatted: formatMoney(row.amount, currency, lang, true),
                     }))}
                   />
                 </SectionCard>
@@ -518,6 +512,7 @@ export function MoneySection({
               {mode === 'month' && data.monthReport ? (
                 <SectionCard title={t('reports:money.dayByDay')}>
                   <DataTable
+                    office
                     columns={dayByDayColumns}
                     rows={data.monthReport.days
                       .filter((d) => d.dayKey <= todayDateKey)
@@ -534,6 +529,7 @@ export function MoneySection({
                   <HelpText>{t('reports:money.noRefunds')}</HelpText>
                 ) : (
                   <DataTable
+                    office
                     columns={refundColumns}
                     rows={activeTotals.refundRows}
                   />

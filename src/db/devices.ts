@@ -9,6 +9,7 @@ import {
 import type { ComputerConfig, DeviceRecord } from '@/db/types'
 
 export interface DevicesSnapshot {
+  observedAt: number
   devices: readonly DeviceRecord[]
   currentComputer: ComputerConfig | null
 }
@@ -26,7 +27,8 @@ export function useHospitalDevices(code: string): DevicesSnapshot | undefined {
   }, [normalized, valid])
 
   return useLiveQuery(async () => {
-    if (!valid) return { devices: [], currentComputer: null }
+    if (!valid)
+      return { devices: [], currentComputer: null, observedAt: Date.now() }
     const db = getHospitalDb(normalized)
     const [devices, compEntry] = await Promise.all([
       db.devices.toArray(),
@@ -34,6 +36,7 @@ export function useHospitalDevices(code: string): DevicesSnapshot | undefined {
     ])
     devices.sort((a, b) => a.device_number - b.device_number)
     return {
+      observedAt: Date.now(),
       devices,
       currentComputer: (compEntry?.value as ComputerConfig | undefined) ?? null,
     }

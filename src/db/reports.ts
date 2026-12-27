@@ -1,4 +1,5 @@
 import Dexie from 'dexie'
+import { resolveUnitSellingPrice } from '@/rules/stock'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb } from '@/db/database'
@@ -10,6 +11,7 @@ import type {
   IssueRecord,
   PatientRecord,
   PaymentRecord,
+  PharmacyShiftRecord,
   StaffRecord,
   SyncStateMeta,
   VisitRecord,
@@ -477,6 +479,7 @@ export function useDebtsReportData(
 }
 
 export interface ClosingsReportData {
+  pharmacyShifts: PharmacyShiftRecord[]
   notClosedYet: NotClosedYetRow[]
   cashToReceive: CashClosingRecord[]
   closings: CashClosingRecord[]
@@ -513,22 +516,35 @@ export function useClosingsReportData(
       timeZone,
     )
 
-    const [openPayments, allClosings, allHandovers, staffList, devicesList] =
+    const [openPayments, allClosings, staffList, devicesList, pharmacyShifts] =
       await Promise.all([
         db.payments
           .where('clinic_id')
           .equals(clinicId)
           .filter((p) => p.closing_id === null)
           .toArray(),
-        db.cash_closings.where('clinic_id').equals(clinicId).toArray(),
-        db.cash_handovers.where('clinic_id').equals(clinicId).toArray(),
+        db.cash_closings
+          .where('[clinic_id+closed_at]')
+          .between([clinicId, startIso], [clinicId, endIso], true, true)
+          .toArray(),
         db.staff.where('clinic_id').equals(clinicId).toArray(),
         db.devices.where('clinic_id').equals(clinicId).toArray(),
+        db.pharmacy_shifts
+          .where('[clinic_id+closed_at]')
+          .between([clinicId, startIso], [clinicId, endIso], true, true)
+          .toArray(),
       ])
     const closingsInRange = allClosings.filter(
       (c) => c.closed_at >= startIso && c.closed_at <= endIso,
     )
 
+    const closingIdsInRange = allClosings.map((closing) => closing.id)
+    const allHandovers = closingIdsInRange.length
+      ? await db.cash_handovers
+          .where('closing_id')
+          .anyOf(closingIdsInRange)
+          .toArray()
+      : []
     const handoversByClosing = new Map<string, CashHandoverRecord[]>()
     for (const h of allHandovers) {
       const list = handoversByClosing.get(h.closing_id) ?? []
@@ -605,6 +621,7 @@ export function useClosingsReportData(
       diffCount,
       staffById: new Map(staffList.map((s) => [s.id, s])),
       deviceById: new Map(devicesList.map((d) => [d.id, d])),
+      pharmacyShifts,
     } satisfies ClosingsReportData
   }, [
     code,
@@ -1530,6 +1547,7 @@ export interface PharmacyShiftReportDetail {
   totalGiven: number
   totalReturned: number
   waiting: PharmacyShiftWaitingRow[]
+  waitingCount: number
 }
 
 /**
@@ -1560,7 +1578,11 @@ export function usePharmacyShiftReportDetail(
               true,
               true,
             )
-            .filter((d) => d.created_by === shift.pharmacist_id)
+            .filter(
+              (d) =>
+                d.created_by === shift.pharmacist_id &&
+                (!d.device_id || d.device_id === shift.device_id),
+            )
             .toArray(),
           db.visit_totals
             .where('clinic_id')
@@ -1665,6 +1687,7 @@ export function usePharmacyShiftReportDetail(
         totalGiven,
         totalReturned,
         waiting,
+        waitingCount: waiting.reduce((sum, row) => sum + row.drugsToGive, 0),
       }
     }, [code, clinicId, shiftId])
 
@@ -2009,4 +2032,66 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
     data: data ?? { toCheck: [], checked: [] },
     loading: data === undefined,
   }
+}
+
+/** The open report stays reactive; no hospital rows are copied into React state. */
+export function useCashRecordData(
+  hospitalCode: string,
+  closingId: string | null,
+) {
+  return useLiveQuery(async () => {
+    if (!closingId) return null
+    const db = getHospitalDb(hospitalCode)
+    const closing = await db.cash_closings.get(closingId)
+    if (!closing) return null
+    const [payments, handovers, cashier, device] = await Promise.all([
+      db.payments.where('closing_id').equals(closingId).toArray(),
+      db.cash_handovers.where('closing_id').equals(closingId).toArray(),
+      db.staff.get(closing.cashier_id),
+      db.devices.get(closing.device_id),
+    ])
+    const effective = resolveEffectiveHandover(handovers) ?? null
+    const receiverIds = [...new Set(handovers.map((h) => h.received_by))]
+    const receivers = await db.staff.bulkGet(receiverIds)
+    const receiverNames = new Map(
+      receivers.flatMap((staff) =>
+        staff ? [[staff.id, staff.full_name] as const] : [],
+      ),
+    )
+    payments.sort((a, b) => b.created_at.localeCompare(a.created_at))
+    return {
+      closing,
+      periodFrom: payments.at(-1)?.created_at ?? closing.closed_at,
+      payments,
+      handovers,
+      effective,
+      cashierName: cashier?.full_name ?? '\u2014',
+      computerLabel: device?.label ?? '',
+      receiverNames,
+      receiverName: effective
+        ? (receiverNames.get(effective.received_by) ?? '\u2014')
+        : '\u2014',
+    }
+  }, [hospitalCode, closingId])
+}
+
+export function useMissingPriceSuggestion(
+  hospitalCode: string,
+  itemId: string,
+) {
+  return useLiveQuery(async () => {
+    const db = getHospitalDb(hospitalCode)
+    const item = await db.bill_items.get(itemId)
+    if (!item?.product_id) return null
+    const units = (
+      await db.product_units
+        .where('product_id')
+        .equals(item.product_id)
+        .toArray()
+    ).filter((unit) => unit.active)
+    const unit =
+      units.find((unit) => unit.size === item.unit_size) ??
+      units.find((unit) => unit.size === 1)
+    return unit ? resolveUnitSellingPrice(units, unit.id).price : null
+  }, [hospitalCode, itemId])
 }

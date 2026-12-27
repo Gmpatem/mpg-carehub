@@ -205,7 +205,7 @@ describe('ComputersSection, AboutSection & device sync follow (Stage 3 Step 7)',
     })
 
     // Toggle sound Off -> saved in device_settings.computer
-    await user.click(screen.getByRole('radio', { name: 'Off' }))
+    await user.click(screen.getByRole('button', { name: 'Sound on' }))
     await waitFor(async () => {
       const cfg = (await getHospitalDb(CODE).device_settings.get('computer'))
         ?.value as ComputerConfig
@@ -217,7 +217,7 @@ describe('ComputersSection, AboutSection & device sync follow (Stage 3 Step 7)',
     const nameInput = screen.getByLabelText('Name of this computer')
     await user.clear(nameInput)
     await user.type(nameInput, 'office 1')
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
     expect(
       await screen.findByText('Another computer has this name.'),
     ).toBeInTheDocument()
@@ -225,8 +225,11 @@ describe('ComputersSection, AboutSection & device sync follow (Stage 3 Step 7)',
     // Valid rename to Cashier Front
     await user.clear(nameInput)
     await user.type(nameInput, 'Cashier Front')
-    await user.click(screen.getByRole('radio', { name: 'Pharmacy' }))
-    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'Department' }),
+      'pharmacy',
+    )
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
 
     await waitFor(() => {
       expect(updateDeviceMock).toHaveBeenCalledWith(

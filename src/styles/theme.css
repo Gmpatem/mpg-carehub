@@ -59,6 +59,7 @@
   --spacing-control: var(--high);
   --spacing-control-lg: var(--high-large);
   --spacing-row: var(--high-row);
+  --spacing-office-row: var(--high-office-row);
   --spacing-row-patient: var(--high-row-patient);
   --spacing-heading: var(--high-heading);
   --spacing-menu-item: var(--high-menu);

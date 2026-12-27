@@ -145,7 +145,8 @@
     "hidePassword": "Hide",
     "decreaseQuantity": "Decrease quantity",
     "increaseQuantity": "Increase quantity",
-    "quantity": "Quantity"
+    "quantity": "Quantity",
+    "closeDialog": "Close dialog"
   },
   "colours": {
     "teal": "Teal",
@@ -158,5 +159,8 @@
   "scanner": {
     "anywhereElse": "Scanning works on Bill, Dispense and Stock pages.",
     "notProductBarcode": "This is not a product barcode."
+  },
+  "errors": {
+    "save": "Could not save. Try again."
   }
 }

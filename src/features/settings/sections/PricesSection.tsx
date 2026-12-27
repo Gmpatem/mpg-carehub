@@ -725,6 +725,7 @@ export default function PricesSection() {
           />
         ) : (
           <EntryTable
+            office
             columns={columns}
             rows={rows}
             getRowState={getRowState}
