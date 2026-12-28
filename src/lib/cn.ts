@@ -17,6 +17,7 @@ export const cn = createCn({
         'control',
         'control-lg',
         'row',
+        'office-row',
         'row-patient',
         'heading',
         'menu-item',

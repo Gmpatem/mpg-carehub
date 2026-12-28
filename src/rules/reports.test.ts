@@ -1,3 +1,7 @@
+import {
+  stockReportMovementValue,
+  stockReportCountQuantities,
+} from '@/rules/reports'
 import { describe, expect, it } from 'vitest'
 import {
   computeDayMoneyReport,
@@ -349,4 +353,46 @@ describe('Stage 7 report rules', () => {
     expect(summary.stockValue).toBe(100)
     expect(summary.unknownCostCount).toBe(1)
   })
+})
+
+describe('stock report movement estimate', () => {
+  it('uses recorded pack cost before the selling price and rounds once', () => {
+    expect(
+      stockReportMovementValue(-3, { unit_cost: 100, cost_unit_size: 6 }, 30),
+    ).toEqual({ value: 50, atSellingPrice: false })
+  })
+  it('distinguishes a selling-price estimate, a zero cost, and an unknown cost', () => {
+    expect(stockReportMovementValue(-2, undefined, 75)).toEqual({
+      value: 150,
+      atSellingPrice: true,
+    })
+    expect(
+      stockReportMovementValue(2, { unit_cost: 0, cost_unit_size: 1 }, 75),
+    ).toEqual({ value: 0, atSellingPrice: false })
+    expect(stockReportMovementValue(2, { unit_cost: null }, null)).toEqual({
+      value: null,
+      atSellingPrice: false,
+    })
+  })
+})
+
+it('groups count quantities only for the requested document and product', () => {
+  const line = {
+    document_id: 'count1',
+    product_id: 'p1',
+    expected_quantity: 12,
+    counted_quantity: 10,
+  }
+  expect(
+    stockReportCountQuantities(
+      [
+        line,
+        { ...line, expected_quantity: 8, counted_quantity: 9 },
+        { ...line, product_id: 'p2', expected_quantity: 100 },
+      ],
+      'count1',
+      'p1',
+    ),
+  ).toEqual({ expected: 20, counted: 19 })
+  expect(stockReportCountQuantities([line], 'other', 'p1')).toBeNull()
 })

@@ -1494,3 +1494,25 @@ They run on every pull request, and nothing is merged until they pass.
 4. Make the change, then run `pnpm check`.
 5. Look at every screenshot that changed. If a screen you did not mean to touch has moved, undo and find a smaller change.
 6. Put one UI change in one pull request, so it can be undone alone.
+
+### Approved Treasurer workspace V1, stage 10
+
+The user approved the supplied Treasurer desktop references in `docs/design/approved-treasurer/` and requested every remaining operational and administration screen. The approved Home is retained. Planned staff schedules are deferred by the user's later instruction.
+
+- Office report and registry tables opt into `DataTable.office`: tinted headings, the `office-row` height token (58 px), plain row openers and an optional quiet footer. Shared catalogue editors opt into `EntryTable.office`; their editing, keyboard and save behavior stays the same. Other areas retain their default variants.
+- `OfficeSection` arranges a titled section or a white card; `OfficeFigures` presents labeled values; `OfficeNote` provides the full-width teal information strip; `ComputerCard` is a keyboard-accessible computer activity opener; `ValueBars` compares labeled categories. These components receive values and translated words and have no hospital data dependencies. Their examples are in the gallery.
+- `Segment.appearance="underline"` supplies the approved office issue tabs. The existing segmented styles remain the default. Office staff dialogs opt into `DialogContent.office` for the wider, scrolling editor; the existing authorization and one-time password flows remain intact.
+- Report and cash dialogs reuse `Popup`, its focus trap, keyboard handling, print infrastructure and existing size tokens. Scanner diagnostics are routed to the topmost popup through the same scanner claim as successful scans. No second key listener is introduced.
+- Enabled modules determine which operational computers appear. Sync badges describe the last synchronization, not online presence. Explicit device IDs determine activity attribution; historical events without an origin remain separately reviewable. Pharmacy reports have no cash action, debt details have no patient-payment action, and Treasurer issue review has no Director resolution action.
+
+See `docs/review/treasurer-workspace/README.md` for screenshots, checks and scope limits.
+
+### Approved Accountant workspace, stage 11
+
+The references and implementation map are in `docs/design/approved-accountant/`. The Accountant retains the approved office navigation and shares Treasurer operational/report/administration screens.
+
+- `OfficeDashboard` supports four financial metrics and an optional second chart panel. `OfficeLinks` presents compact actionable alert totals; it receives translated labels, values and handlers only. Its example is in the gallery.
+- Stock uses underline tabs for Overview, Monthly changes and Department issues, with the existing report calculations and recorded quantities. Stock verification opens the existing `Popup` pattern; history is read-only. A problem requires a remark and never changes stock quantities.
+- Accountant product history opts into office sections/tables and a three-value summary. Store retains its existing default presentation. Product editing and barcodes remain in the existing shared Settings product route.
+- Catalogue modals opt into `DialogContent.office`; Services adds a focused `Popup` using the same save operation as inline editing. Hospital uses Name and look / Rules tabs with one save action. `Choice.appearance="radio"` supplies compact operating-rule choices while retaining existing radio semantics and keyboard behavior; the default button appearance is unchanged.
+- `OfficeFigures` supports two, three or four columns. `WorkPage` omits its side rail when `panel` is null. `Field` accepts native month input for report periods. These are opt-in or content-dependent arrangements, without new visual tokens or packages.

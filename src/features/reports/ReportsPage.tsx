@@ -164,10 +164,6 @@ function ReportsPageContent() {
     : ''
   const firstSegment = subPath.split('/')[0] ?? ''
   const isHomeRouteCheck = firstSegment === '' || firstSegment === 'overview'
-  useEffect(() => {
-    if (!hasAppHeader || isHomeRouteCheck) return
-    setHeader({ title: heading })
-  }, [hasAppHeader, heading, isHomeRouteCheck, setHeader])
   const [exportSpec, setExportSpec] = useState<ReportsExportSpec | null>(null)
   const [exporting, setExporting] = useState(false)
   const [browserOnline, setBrowserOnline] = useState(() =>
@@ -266,6 +262,31 @@ function ReportsPageContent() {
     }
   }, [exportSpec, exporting, heading, t])
 
+  useEffect(() => {
+    if (!hasAppHeader || isHomeRouteCheck) return
+    setHeader({
+      title: heading,
+      actions: exportSpec ? (
+        <Button
+          variant="other"
+          loading={exporting}
+          onClick={() => void handleExport()}
+        >
+          {t('reports:exportExcel')}
+        </Button>
+      ) : undefined,
+    })
+  }, [
+    hasAppHeader,
+    isHomeRouteCheck,
+    heading,
+    exportSpec,
+    exporting,
+    handleExport,
+    setHeader,
+    t,
+  ])
+
   if (!clinic) {
     return <LoadingRows rows={6} />
   }
@@ -353,7 +374,7 @@ function ReportsPageContent() {
                 clinic={clinic}
                 activeStaffId={activeStaffId}
                 todayDateKey={todayDateKey}
-                isOnline={outletCtx?.isOnline ?? true}
+                isOnline={isOnline}
               />
             }
           />
@@ -466,6 +487,7 @@ function ReportsPageContent() {
   return (
     <ReportsLayoutProvider value={contextValue}>
       <ReportPage
+        hideHeader={hasAppHeader}
         title={heading}
         subtitle={t('reports:updatedAt', {
           time:
@@ -510,7 +532,7 @@ function ReportsPageContent() {
           />
         ) : null}
 
-        {staleDevice && activeTab !== 'activity' ? (
+        {staleDevice && activeTab !== 'activity' && activeTab !== 'live' ? (
           <Notice
             tone="info"
             title={t('reports:staleSyncTitle')}

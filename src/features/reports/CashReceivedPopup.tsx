@@ -5,7 +5,6 @@ import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
 import { Popup } from '@/components/shared/Popup'
 import { ToneArea } from '@/components/shared/ToneArea'
 import {
-  RecordTitle,
   SharedIcon,
   WsSummaryRow,
   WsText,
@@ -16,7 +15,7 @@ import type {
   CashHandoverRecord,
   ClinicRecord,
 } from '@/db/types'
-import { formatDateTime, formatDayMonth, formatTime } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 
 export interface CashReceivedPopupProps {
@@ -50,54 +49,27 @@ export function CashReceivedPopup({
     <>
       <Popup
         open
-        size="slip"
-        wideMain
+        size="edit"
         title={t('reports:closings.receivedTitle')}
         subtitle={t('reports:closings.receivedSub')}
         closeLabel={t('common:actions.close')}
         onClose={onClose}
         footerStart={
-          <Button
-            type="button"
-            variant="other"
-            onClick={() => setPrintKey(Date.now())}
-          >
-            <SharedIcon name="printer" />
-            {t('reports:closings.printSlip')}
-          </Button>
+          <WsText tone="quiet">{t('reports:closings.receiptLinked')}</WsText>
         }
         footer={
-          <Button
-            type="button"
-            variant="main"
-            data-autofocus="true"
-            onClick={onClose}
-          >
-            {t('reports:closings.done')}
-          </Button>
+          <>
+            <Button variant="other" onClick={() => setPrintKey(Date.now())}>
+              <SharedIcon name="printer" />
+              {t('reports:closings.printSlip')}
+            </Button>
+            <Button variant="main" data-autofocus="true" onClick={onClose}>
+              {t('reports:closings.done')}
+            </Button>
+          </>
         }
       >
         <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-1">
-            <RecordTitle>{cashierName}</RecordTitle>
-            <WsText tone="quiet" numeric>
-              {[
-                computerLabel,
-                t('reports:closings.closedAt', {
-                  date: formatDayMonth(closing.closed_at, lang, timeZone),
-                  time: formatTime(closing.closed_at, lang, timeZone),
-                }),
-              ]
-                .filter(Boolean)
-                .join(' · ')}
-            </WsText>
-          </div>
-          <ToneArea tone="ok" compact>
-            <WsText weight="bold" tone="ok" className="mb-0.5 block">
-              {t('reports:closings.receiptSaved')}
-            </WsText>
-            <WsText tone="ok">{t('reports:closings.receiptLinked')}</WsText>
-          </ToneArea>
           <ToneArea tone="ok">
             <WsText weight="bold" tone="ok" className="block">
               {t('reports:closings.actualReceived')}
@@ -107,21 +79,25 @@ export function CashReceivedPopup({
             </WsText>
           </ToneArea>
           <WsSummaryRow
-            label={t('reports:closings.cashierCounted')}
-            value={money(closing.counted_cash)}
-          />
-          <WsSummaryRow
-            label={t('reports:closings.handoverDifference')}
-            value={`${handover.difference > 0 ? '+' : ''}${money(handover.difference)}`}
-            tone={handover.difference === 0 ? 'ink' : 'debt'}
+            label={t('reports:closings.colCashier')}
+            value={cashierName}
           />
           <WsSummaryRow
             label={t('reports:closings.receivedByLabel')}
             value={receiverName}
           />
           <WsSummaryRow
+            label={t('reports:closings.cashierCounted')}
+            value={money(closing.counted_cash)}
+          />
+          <WsSummaryRow
             label={t('reports:closings.receivedAtLabel')}
-            value={formatTime(handover.received_at, lang, timeZone)}
+            value={formatDateTime(handover.received_at, lang, timeZone)}
+          />
+          <WsSummaryRow
+            label={t('reports:closings.handoverDifference')}
+            value={money(handover.difference)}
+            tone={handover.difference === 0 ? 'ink' : 'debt'}
           />
           {handover.reason ? (
             <div className="flex flex-col gap-1">

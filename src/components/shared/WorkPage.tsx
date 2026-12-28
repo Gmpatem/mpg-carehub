@@ -65,9 +65,11 @@ export function WorkPage({
             {children}
           </div>
         </div>
-        <div className="w-full shrink-0 @max-4xl:*:w-full! @max-4xl:*:border-t! @max-4xl:*:border-l-0! @4xl:w-panel">
-          {panel}
-        </div>
+        {panel ? (
+          <div className="w-full shrink-0 @max-4xl:*:w-full! @max-4xl:*:border-t! @max-4xl:*:border-l-0! @4xl:w-panel">
+            {panel}
+          </div>
+        ) : null}
       </div>
     </section>
   )

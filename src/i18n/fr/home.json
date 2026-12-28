@@ -77,7 +77,8 @@
       "deposit": "acompte enregistré",
       "refund": "remboursement enregistré",
       "correction": "paiement corrigé",
-      "pharmacy_shift": "service terminé"
+      "pharmacy_shift": "service terminé",
+      "stock": "opération de stock"
     },
     "paymentDate": "Par date de paiement · {{currency}}"
   },
@@ -95,5 +96,19 @@
     "reason": "Motif du refus (obligatoire)",
     "failed": "La décision n’a pas pu être enregistrée.",
     "tryAgain": "Votre vérification est conservée. Réessayez."
+  },
+  "accountant": {
+    "shiftDifferences": "Écarts de clôture",
+    "thisMonth": "Ce mois-ci",
+    "pendingChecks": "Opérations de stock à vérifier",
+    "checksHelp": "Vérifiez les mouvements et les inventaires enregistrés",
+    "reviewChecks": "Vérifier le stock",
+    "inventoryValue": "Valeur du stock",
+    "recordedCosts": "Estimation du stock enregistré",
+    "inventoryAlerts": "Alertes de stock",
+    "outOfStock": "En rupture de stock",
+    "lowStock": "Stock faible",
+    "expired": "Produits périmés",
+    "expiring": "Péremption proche"
   }
 }

@@ -2,7 +2,11 @@ import { normalizeHospitalCode } from '@/config/hospital'
 import { getHospitalDb, notifyHospitalDbChanged } from '@/db/database'
 import type { ComputerConfig, LocalOpRecord } from '@/db/types'
 import { callStaffRpc } from '@/sync/client'
-import { allocateNextLocalOpSeq, type OpMakerInfo } from '@/sync/localApply'
+import {
+  allocateNextLocalOpSeq,
+  enqueueAndApplyOp,
+  type OpMakerInfo,
+} from '@/sync/localApply'
 import { beginLocalSave, endLocalSave } from '@/sync/pwa'
 
 export interface ActivityLogSummary {
@@ -186,4 +190,27 @@ export async function resolveIssueOp(input: {
   }
   globalThis.setTimeout(() => notifyHospitalDbChanged(code), 0)
   return op
+}
+
+/** Sets the existing bill line price without recording any payment. */
+export async function setMissingPriceOp(input: {
+  hospitalCode: string
+  clinicId: string
+  staffId: string
+  itemId: string
+  price: number
+}) {
+  const staff = await getHospitalDb(input.hospitalCode).local_staff_auth.get(
+    input.staffId,
+  )
+  return enqueueAndApplyOp(input.hospitalCode, {
+    type: 'bill.set_price',
+    clinicId: input.clinicId,
+    maker: {
+      staffId: staff?.staff_id ?? input.staffId,
+      fullName: staff?.full_name ?? '',
+      username: staff?.username ?? '',
+    },
+    payload: { bill_item_id: input.itemId, unit_price: input.price },
+  })
 }

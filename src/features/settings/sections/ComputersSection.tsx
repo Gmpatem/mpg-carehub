@@ -1,27 +1,22 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useOutletContext, useParams } from 'react-router'
-import { Choice, type ChoiceOption } from '@/components/shared/Choice'
+import { type ChoiceOption } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
 import { FieldGroup } from '@/components/shared/FieldGroup'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Notice } from '@/components/shared/Notice'
-import { SectionCard } from '@/components/shared/SectionCard'
-import {
-  BodyText,
-  NumberedSteps,
-  SectionHeading,
-} from '@/components/shared/Text'
+import { OfficeSection } from '@/components/shared/OfficeSection'
+import { OfficeNote } from '@/components/shared/OfficeNote'
+import { Popup } from '@/components/shared/Popup'
+import { Status } from '@/components/shared/Status'
+import { InlineSelect } from '@/components/shared/InlineControls'
+import { isComputerSyncStale } from '@/rules/computerActivity'
+import { BodyText, NumberedSteps, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
 import { findProductLabelByBarcode } from '@/db/catalog'
 import { getHospitalDb } from '@/db/database'
@@ -29,7 +24,7 @@ import { setThisComputerSoundEnabled, useHospitalDevices } from '@/db/devices'
 import { useHospitalRecord } from '@/db/hospital'
 import type { ComputerConfig, DeviceRecord } from '@/db/types'
 import { formatLastSyncRelative } from '@/lib/format'
-import { registerScannerClaim } from '@/lib/scanner'
+import type { ScanEvent } from '@/lib/scanner'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   defaultDevicesServerFetcher,
@@ -115,21 +110,22 @@ export default function ComputersSection({
   }, [normalizedCode])
 
   const handleCopyAddress = useCallback(() => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      void navigator.clipboard.writeText(hospitalUrl).catch(() => undefined)
-    }
-    appFeedback.showToast({ message: t('settings:computers.copiedToast') })
+    void (async () => {
+      try {
+        if (!navigator.clipboard?.writeText)
+          throw new Error('clipboard_unavailable')
+        await navigator.clipboard.writeText(hospitalUrl)
+        appFeedback.showToast({ message: t('settings:computers.copiedToast') })
+      } catch {
+        appFeedback.showToast({
+          tone: 'bad',
+          message: t('settings:office.copyFailed', { address: hospitalUrl }),
+        })
+      }
+    })()
   }, [hospitalUrl, t])
 
   const soundEnabled = snapshot?.currentComputer?.sound_enabled ?? true
-
-  const soundOptions: ChoiceOption<'on' | 'off'>[] = useMemo(
-    () => [
-      { value: 'on', label: t('settings:computers.soundOn') },
-      { value: 'off', label: t('settings:computers.soundOff') },
-    ],
-    [t],
-  )
 
   const departmentOptions: ChoiceOption<ComputerConfig['department']>[] =
     useMemo(() => {
@@ -153,7 +149,10 @@ export default function ComputersSection({
       }))
     }, [clinic?.modules, t])
 
-  const [editingDevice, setEditingDevice] = useState<DeviceRecord | null>(null)
+  const [editingDeviceId, setEditingDeviceId] = useState<string | null>(null)
+  const editingDevice =
+    sortedDevices.find((device) => device.id === editingDeviceId) ?? null
+  const [query, setQuery] = useState('')
   const [editLabel, setEditLabel] = useState('')
   const [editDepartment, setEditDepartment] =
     useState<ComputerConfig['department']>('office')
@@ -169,61 +168,40 @@ export default function ComputersSection({
     | null
   >(null)
 
+  const scanGeneration = useRef(0)
   useEffect(() => {
-    if (!testScannerOpen) {
+    return () => {
+      scanGeneration.current += 1
+    }
+  }, [testScannerOpen])
+  const handleTestScan = (ev: ScanEvent) => {
+    const generation = ++scanGeneration.current
+    if (!ev.ok) {
+      if (ev.reason === 'wrong_chars') setTestResult({ kind: 'wrong_chars' })
       return
     }
-    let cancelled = false
-    const unregister = registerScannerClaim({
-      onScan: (ev) => {
-        if (!ev.ok) {
-          if (ev.reason === 'wrong_chars') {
-            setTestResult({ kind: 'wrong_chars' })
-          }
-          return
-        }
-        if (ev.reason === 'no_enter') {
-          setTestResult({ kind: 'no_enter', code: ev.code })
-          return
-        }
-        setTestResult({
-          kind: 'works',
-          code: ev.code,
-          productName: null,
-        })
-        void findProductLabelByBarcode(normalizedCode, ev.code).then(
-          (productName) => {
-            if (!cancelled && productName) {
-              setTestResult({
-                kind: 'works',
-                code: ev.code,
-                productName,
-              })
-            }
-          },
-        )
-      },
-      onDiagnostic: (kind) => {
-        if (kind === 'too_slow') {
-          setTestResult({ kind: 'too_slow' })
-        }
-      },
-    })
-    return () => {
-      cancelled = true
-      unregister()
+    if (ev.reason === 'no_enter') {
+      setTestResult({ kind: 'no_enter', code: ev.code })
+      return
     }
-  }, [testScannerOpen, normalizedCode])
+    setTestResult({ kind: 'works', code: ev.code, productName: null })
+    void findProductLabelByBarcode(normalizedCode, ev.code)
+      .then((productName) => {
+        if (scanGeneration.current === generation)
+          setTestResult({ kind: 'works', code: ev.code, productName })
+      })
+      .catch(() => undefined)
+  }
 
   const openChangeDialog = useCallback((device: DeviceRecord) => {
-    setEditingDevice(device)
+    setEditingDeviceId(device.id)
     setEditLabel(device.label)
     setEditDepartment(device.department)
     setEditError(undefined)
   }, [])
 
   const handleSaveChange = useCallback(async () => {
-    if (!editingDevice || !actorStaffId) return
+    if (!editingDevice || !actorStaffId || !online || savingEdit) return
     const trimmed = editLabel.trim()
     if (!trimmed) {
       setEditError(t('settings:computers.nameRequired'))
@@ -257,11 +235,13 @@ export default function ComputersSection({
         }
         return
       }
-      setEditingDevice(null)
+      setEditingDeviceId(null)
       appFeedback.showToast({ message: t('settings:computers.savedToast') })
     })
   }, [
     editingDevice,
+    online,
+    savingEdit,
     actorStaffId,
     editLabel,
     editDepartment,
@@ -278,9 +258,14 @@ export default function ComputersSection({
         key: 'label',
         header: t('settings:computers.colComputer'),
         render: (row) =>
-          snapshot?.currentComputer?.device_id === row.id
-            ? t('settings:computers.thisComputer', { name: row.label })
-            : row.label,
+          snapshot?.currentComputer?.device_id === row.id ? (
+            <div>
+              <BodyText weight="semibold">{row.label}</BodyText>
+              <HelpText>{t('settings:office.thisComputer')}</HelpText>
+            </div>
+          ) : (
+            row.label
+          ),
       },
       {
         key: 'department',
@@ -303,6 +288,24 @@ export default function ComputersSection({
         },
       },
       {
+        key: 'status',
+        header: t('settings:staff.colStatus'),
+        render: (row) => (
+          <Status
+            tone={
+              isComputerSyncStale(row.last_seen, snapshot?.observedAt ?? 0)
+                ? 'warn'
+                : 'ok'
+            }
+            label={t(
+              isComputerSyncStale(row.last_seen, snapshot?.observedAt ?? 0)
+                ? 'settings:office.staleSync'
+                : 'settings:office.synced',
+            )}
+          />
+        ),
+      },
+      {
         key: 'actions',
         header: '',
         align: 'right',
@@ -321,6 +324,7 @@ export default function ComputersSection({
     [
       t,
       snapshot?.currentComputer?.device_id,
+      snapshot?.observedAt,
       i18n.language,
       clinic?.time_zone,
       online,
@@ -342,128 +346,164 @@ export default function ComputersSection({
     return <LoadingRows rows={4} />
   }
 
+  const current = sortedDevices.find(
+    (device) => device.id === snapshot.currentComputer?.device_id,
+  )
   return (
-    <div className="flex flex-col gap-4">
-      <SectionCard>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-col gap-1">
-            <BodyText tone="quiet">
-              {t('settings:computers.addressPrompt')}
-            </BodyText>
-            <SectionHeading>{hospitalUrl}</SectionHeading>
-          </div>
-          <Button type="button" variant="other" onClick={handleCopyAddress}>
-            {t('settings:computers.copyAddress')}
-          </Button>
-        </div>
-      </SectionCard>
-
-      <SectionCard>
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <BodyText weight="semibold">
-              {t('settings:computers.soundLabel')}
-            </BodyText>
-            <Choice
-              options={soundOptions}
-              value={soundEnabled ? 'on' : 'off'}
-              onChange={(next) => {
-                void setThisComputerSoundEnabled(normalizedCode, next === 'on')
+    <div className="flex flex-col gap-6">
+      <OfficeSection
+        card
+        title={t('settings:computers.thisComputer', {
+          name: current?.label ?? snapshot.currentComputer?.label ?? '',
+        })}
+        description={
+          current
+            ? `${t(`auth:departments.${current.department}`)} · ${formatLastSeen(current.last_seen, i18n.language, clinic?.time_zone)}`
+            : undefined
+        }
+        action={
+          <div className="flex gap-3">
+            <Button
+              variant="other"
+              onClick={() =>
+                void setThisComputerSoundEnabled(normalizedCode, !soundEnabled)
+              }
+            >
+              {t(
+                soundEnabled
+                  ? 'settings:office.soundOn'
+                  : 'settings:office.soundOff',
+              )}
+            </Button>
+            <Button
+              variant="other"
+              onClick={() => {
+                setTestResult(null)
+                setTestScannerOpen(true)
               }}
-              ariaLabel={t('settings:computers.soundLabel')}
+            >
+              {t('settings:computers.testScanner')}
+            </Button>
+          </div>
+        }
+      >
+        <HelpText>{t('settings:office.computerLocalSettings')}</HelpText>
+      </OfficeSection>
+      {!online ? (
+        <Notice tone="info" title={t('settings:computers.offlineNotice')} />
+      ) : null}
+      <OfficeSection
+        title={t('settings:office.registeredComputers')}
+        description={t('settings:office.deviceCount', {
+          count: sortedDevices.length,
+        })}
+      >
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div className="w-full max-w-sm">
+            <Field
+              label={t('settings:office.searchComputer')}
+              value={query}
+              onChange={setQuery}
             />
           </div>
-          <Button
-            type="button"
-            variant="other"
-            onClick={() => {
-              setTestResult(null)
-              setTestScannerOpen(true)
-            }}
-          >
-            {t('settings:computers.testScanner')}
+          <Button variant="other" onClick={handleCopyAddress}>
+            {t('settings:office.copyHospitalAddress')}
           </Button>
         </div>
-      </SectionCard>
-
-      {!online && (
-        <Notice tone="info" title={t('settings:computers.offlineNotice')} />
-      )}
-
-      <DataTable rows={sortedDevices} columns={columns} />
-
-      <Dialog
-        open={editingDevice !== null}
-        onOpenChange={(open) => {
-          if (!open) setEditingDevice(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>{t('settings:computers.changeTitle')}</DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-4">
+        <DataTable
+          office
+          rows={sortedDevices.filter((device) =>
+            device.label
+              .toLocaleLowerCase()
+              .includes(query.trim().toLocaleLowerCase()),
+          )}
+          columns={columns}
+        />
+      </OfficeSection>
+      <OfficeNote>{t('settings:office.computerDepartmentHelp')}</OfficeNote>
+      {editingDevice ? (
+        <Popup
+          open
+          size="edit"
+          title={t('settings:computers.changeTitle')}
+          subtitle={`${editingDevice.label} · ${formatLastSeen(editingDevice.last_seen, i18n.language, clinic?.time_zone)}`}
+          closeLabel={t('common:actions.close')}
+          onClose={() => setEditingDeviceId(null)}
+          footer={
+            <>
+              <Button variant="other" onClick={() => setEditingDeviceId(null)}>
+                {t('common:actions.cancel')}
+              </Button>
+              <Button
+                variant="main"
+                loading={savingEdit}
+                disabled={!online}
+                onClick={() => void handleSaveChange()}
+              >
+                {t('settings:office.saveChanges')}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-5">
             <Field
               label={t('settings:computers.nameLabel')}
               value={editLabel}
               error={editError}
+              autoFocus
               onChange={(value) => {
                 setEditLabel(value)
-                if (editError) setEditError(undefined)
+                setEditError(undefined)
               }}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault()
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault()
                   void handleSaveChange()
                 }
               }}
             />
             <FieldGroup label={t('settings:computers.departmentLabel')}>
-              <Choice
-                options={departmentOptions}
-                value={editDepartment}
-                onChange={setEditDepartment}
+              <InlineSelect
                 ariaLabel={t('settings:computers.departmentLabel')}
+                value={editDepartment}
+                onChange={(value) =>
+                  setEditDepartment(value as ComputerConfig['department'])
+                }
+                options={departmentOptions}
+                className="w-full"
               />
             </FieldGroup>
+            <OfficeNote>{t('settings:office.computerUniqueHelp')}</OfficeNote>
           </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="other"
-              onClick={() => setEditingDevice(null)}
-            >
-              {t('common:actions.cancel')}
+        </Popup>
+      ) : null}
+      {testScannerOpen ? (
+        <Popup
+          open
+          size="edit"
+          title={t('settings:computers.testScannerTitle')}
+          subtitle={current?.label}
+          closeLabel={t('common:actions.close')}
+          onClose={() => setTestScannerOpen(false)}
+          onScan={handleTestScan}
+          onDiagnostic={() => {
+            scanGeneration.current += 1
+            setTestResult({ kind: 'too_slow' })
+          }}
+          footerStart={
+            <HelpText>{t('settings:office.scannerNoMovement')}</HelpText>
+          }
+          footer={
+            <Button variant="main" onClick={() => setTestScannerOpen(false)}>
+              {t('common:actions.close')}
             </Button>
-            <Button
-              type="button"
-              variant="main"
-              loading={savingEdit}
-              onClick={() => void handleSaveChange()}
-            >
-              {t('common:actions.save')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog
-        open={testScannerOpen}
-        onOpenChange={(open) => {
-          setTestScannerOpen(open)
-          if (!open) setTestResult(null)
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {t('settings:computers.testScannerTitle')}
-            </DialogTitle>
-          </DialogHeader>
-          <div className="flex flex-col gap-4">
-            <BodyText weight="semibold">
-              {t('settings:computers.testScannerPrompt')}
-            </BodyText>
+          }
+        >
+          <div className="flex flex-col gap-5">
+            <OfficeNote>
+              <div>{t('settings:computers.testScannerPrompt')}</div>
+              <div>{t('settings:office.scannerNoMovement')}</div>
+            </OfficeNote>
             {testResult?.kind === 'works' ? (
               <Notice
                 tone="ok"
@@ -494,24 +534,13 @@ export default function ComputersSection({
             {testResult?.kind === 'too_slow' ? (
               <Notice tone="warn" title={t('settings:computers.testTooSlow')} />
             ) : null}
-            <div className="flex flex-col gap-2">
-              <BodyText weight="semibold">
-                {t('settings:computers.testHelpHeading')}
-              </BodyText>
-              <NumberedSteps items={testHelpSteps} />
-            </div>
+            <BodyText weight="semibold">
+              {t('settings:computers.testHelpHeading')}
+            </BodyText>
+            <NumberedSteps items={testHelpSteps} />
           </div>
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="main"
-              onClick={() => setTestScannerOpen(false)}
-            >
-              {t('common:actions.close')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        </Popup>
+      ) : null}
     </div>
   )
 }

@@ -65,6 +65,7 @@ export interface EntryTableProps<T extends { id: string }> {
   pinLastRow?: boolean
   /** Optional extra status cell decorator (used in tests/gallery without live-app overhead). */
   renderStatusExtra?: (row: T) => React.ReactNode
+  office?: boolean
   className?: string
 }
 
@@ -265,6 +266,7 @@ export function EntryTable<T extends { id: string }>({
   pinLastRow = false,
   renderStatusExtra,
   className,
+  office = false,
 }: EntryTableProps<T>) {
   const [windowLimit, setWindowLimit] = useState(100)
   const cellRefs = useRef<Map<string, HTMLInputElement | HTMLSelectElement>>(
@@ -405,6 +407,8 @@ export function EntryTable<T extends { id: string }>({
       data-slot="entry-table"
       className={cn(
         'overflow-hidden rounded-md border border-line bg-surface',
+        office &&
+          '[&_[data-slot=table-head]]:bg-info-bg [&_[data-row-id]]:h-office-row',
         className,
       )}
     >

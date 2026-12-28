@@ -9,9 +9,10 @@ import { FilePickerButton } from '@/components/shared/FilePickerButton'
 import { HospitalPreviewCard } from '@/components/shared/HospitalPreviewCard'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Notice } from '@/components/shared/Notice'
-import { SectionCard } from '@/components/shared/SectionCard'
+import { OfficeSection as SectionCard } from '@/components/shared/OfficeSection'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { FactRow, HelpText } from '@/components/shared/Text'
+import { Segment } from '@/components/shared/Segment'
 import { WorkPage } from '@/components/shared/WorkPage'
 import { Button } from '@/components/ui/button'
 import {
@@ -116,8 +117,12 @@ export default function HospitalSection() {
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['settings', 'common'])
   const outletCtx = useOutletContext<HospitalOutletContext | undefined>()
-  const { registerLeaveGuard: registerTabLeaveGuard, openAbout } =
-    useSettingsSectionContext()
+  const {
+    registerLeaveGuard: registerTabLeaveGuard,
+    openAbout,
+    setHeaderAction,
+  } = useSettingsSectionContext()
+  const [hospitalTab, setHospitalTab] = useState('name')
   const clinic = useHospitalRecord(normalizedCode)
 
   const [fallbackStaffId, setFallbackStaffId] = useState('')
@@ -571,6 +576,20 @@ export default function HospitalSection() {
     iconSourceDataUrl,
   ])
 
+  useEffect(() => {
+    setHeaderAction(
+      <Button
+        variant="main"
+        disabled={!isDirty}
+        loading={saving}
+        onClick={() => void handleSave()}
+      >
+        {t('common:actions.save')}
+      </Button>,
+    )
+    return () => setHeaderAction(null)
+  }, [setHeaderAction, isDirty, saving, handleSave, t])
+
   const requestLeaveConfirmation = useCallback(() => {
     if (!isDirtyRef.current) return true
     setLeaveDialogOpen(true)
@@ -671,6 +690,16 @@ export default function HospitalSection() {
 
   return (
     <>
+      <Segment
+        appearance="underline"
+        ariaLabel={t('settings:tabs.hospital')}
+        value={hospitalTab}
+        onChange={setHospitalTab}
+        options={[
+          { value: 'name', label: t('settings:hospital.nameAndLook') },
+          { value: 'rules', label: t('settings:hospital.rulesHeading') },
+        ]}
+      />
       <WorkPage
         notice={
           showBrandNotice ? (
@@ -681,297 +710,310 @@ export default function HospitalSection() {
           ) : undefined
         }
         panel={
-          <SidePanel
-            title={t('settings:hospital.previewTitle')}
-            warnings={
-              remoteUpdatedLabels.length > 0 ? (
-                <Notice
-                  tone="info"
-                  title={t('settings:hospital.remoteUpdatedNotice', {
-                    fields: remoteUpdatedLabels.join(', '),
-                  })}
-                />
-              ) : undefined
-            }
-            actions={
-              <div className="flex flex-col gap-2">
-                <HelpText>
-                  {isDirty
-                    ? t('settings:hospital.notSavedYet')
-                    : t('settings:hospital.everythingSaved')}
-                </HelpText>
-                <Button
-                  type="button"
-                  variant="main"
-                  size="lg"
-                  disabled={!isDirty}
-                  loading={saving}
-                  onClick={() => {
-                    void handleSave()
-                  }}
-                >
-                  {t('common:actions.save')}
-                </Button>
-              </div>
-            }
-          >
-            <HospitalPreviewCard
-              name={effectiveValues.name}
-              shortName={effectiveValues.shortName}
-              colour={effectiveValues.mainColour}
-              logoUrl={effectiveValues.logo}
-              address={effectiveValues.address}
-              phone={effectiveValues.phone}
-              receiptFooter={effectiveValues.receiptFooter}
-              sampleLineLabel={t('settings:hospital.sampleConsultation')}
-              sampleAmountText={sampleMoney}
-              totalLabel={t('settings:hospital.sampleTotal')}
-              totalAmountText={sampleTotalMoney}
-              iconPreviewLabel={t('settings:hospital.iconPreviewLabel')}
-              iconSizeText={t('settings:hospital.iconSizeText')}
-              logoNaturalDimensions={logoDimensions}
-            />
-          </SidePanel>
+          hospitalTab === 'name' ? (
+            <SidePanel
+              title={t('settings:hospital.previewTitle')}
+              warnings={
+                remoteUpdatedLabels.length > 0 ? (
+                  <Notice
+                    tone="info"
+                    title={t('settings:hospital.remoteUpdatedNotice', {
+                      fields: remoteUpdatedLabels.join(', '),
+                    })}
+                  />
+                ) : undefined
+              }
+              actions={
+                <div className="flex flex-col gap-2">
+                  <HelpText>
+                    {isDirty
+                      ? t('settings:hospital.notSavedYet')
+                      : t('settings:hospital.everythingSaved')}
+                  </HelpText>
+                </div>
+              }
+            >
+              <HospitalPreviewCard
+                name={effectiveValues.name}
+                shortName={effectiveValues.shortName}
+                colour={effectiveValues.mainColour}
+                logoUrl={effectiveValues.logo}
+                address={effectiveValues.address}
+                phone={effectiveValues.phone}
+                receiptFooter={effectiveValues.receiptFooter}
+                sampleLineLabel={t('settings:hospital.sampleConsultation')}
+                sampleAmountText={sampleMoney}
+                totalLabel={t('settings:hospital.sampleTotal')}
+                totalAmountText={sampleTotalMoney}
+                iconPreviewLabel={t('settings:hospital.iconPreviewLabel')}
+                iconSizeText={t('settings:hospital.iconSizeText')}
+                logoNaturalDimensions={logoDimensions}
+              />
+            </SidePanel>
+          ) : null
         }
       >
         <div className="flex flex-col gap-4">
-          <SectionCard title={t('settings:hospital.nameAndLook')}>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <Field
-                label={t('settings:hospital.fullNameLabel')}
-                inputRef={nameInputRef}
-                maxLength={200}
-                value={effectiveValues.name}
-                error={errors.name}
-                onChange={(val) => {
-                  setErrors((prev) => ({ ...prev, name: undefined }))
-                  updateField('name', val)
-                }}
-              />
-
-              <Field
-                label={t('settings:hospital.shortNameLabel')}
-                inputRef={shortNameInputRef}
-                maxLength={30}
-                value={effectiveValues.shortName}
-                error={errors.shortName}
-                onChange={(val) => {
-                  setErrors((prev) => ({ ...prev, shortName: undefined }))
-                  updateField('shortName', val)
-                }}
-              />
-            </div>
-
-            <FieldGroup
-              label={t('settings:hospital.logoLabel')}
-              help={t('settings:hospital.logoHelp')}
-              error={logoError}
-            >
-              <div className="flex flex-wrap items-center gap-2">
-                <FilePickerButton
-                  label={t('settings:hospital.changeLogo')}
-                  accept="image/png,image/jpeg"
-                  onFileSelected={(file) => {
-                    void handleLogoFile(file)
+          {hospitalTab === 'name' ? (
+            <SectionCard card title={t('settings:hospital.nameAndLook')}>
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Field
+                  label={t('settings:hospital.fullNameLabel')}
+                  inputRef={nameInputRef}
+                  maxLength={200}
+                  value={effectiveValues.name}
+                  error={errors.name}
+                  onChange={(val) => {
+                    setErrors((prev) => ({ ...prev, name: undefined }))
+                    updateField('name', val)
                   }}
                 />
-                {effectiveValues.logo ? (
-                  <Button
-                    type="button"
-                    variant="other"
-                    onClick={handleRemoveLogo}
-                  >
-                    {t('settings:hospital.removeLogo')}
-                  </Button>
-                ) : null}
+
+                <Field
+                  label={t('settings:hospital.shortNameLabel')}
+                  inputRef={shortNameInputRef}
+                  maxLength={30}
+                  value={effectiveValues.shortName}
+                  error={errors.shortName}
+                  onChange={(val) => {
+                    setErrors((prev) => ({ ...prev, shortName: undefined }))
+                    updateField('shortName', val)
+                  }}
+                />
               </div>
-            </FieldGroup>
 
-            <FieldGroup label={t('settings:hospital.mainColourLabel')}>
-              <Choice<BrandColour>
-                ariaLabel={t('settings:hospital.mainColourLabel')}
-                options={colourOptions}
-                value={effectiveValues.mainColour}
-                onChange={(val) => updateField('mainColour', val)}
-              />
-            </FieldGroup>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <Field
-                label={t('settings:hospital.addressLabel')}
-                maxLength={240}
-                value={effectiveValues.address}
-                onChange={(val) => updateField('address', val)}
-              />
-              <Field
-                label={t('settings:hospital.phoneLabel')}
-                maxLength={40}
-                value={effectiveValues.phone}
-                onChange={(val) => updateField('phone', val)}
-              />
-            </div>
-
-            <Field
-              type="textarea"
-              label={t('settings:hospital.receiptFooterLabel')}
-              rows={2}
-              maxLength={240}
-              value={effectiveValues.receiptFooter}
-              onChange={(val) => updateField('receiptFooter', val)}
-            />
-          </SectionCard>
-
-          <SectionCard title={t('settings:hospital.rulesHeading')}>
-            <FieldGroup
-              label={t('settings:hospital.unpaidDispensingLabel')}
-              help={t('settings:hospital.unpaidHelp')}
-            >
-              <Choice<'warn' | 'block'>
-                ariaLabel={t('settings:hospital.unpaidDispensingLabel')}
-                value={effectiveValues.unpaidDispensing}
-                onChange={(val) => updateField('unpaidDispensing', val)}
-                options={[
-                  { value: 'warn', label: t('settings:hospital.unpaidWarn') },
-                  { value: 'block', label: t('settings:hospital.unpaidBlock') },
-                ]}
-              />
-            </FieldGroup>
-
-            <FieldGroup
-              label={t('settings:hospital.roomChargeLabel')}
-              help={t('settings:hospital.roomHelp')}
-            >
-              <Choice<'per_night' | 'per_day'>
-                ariaLabel={t('settings:hospital.roomChargeLabel')}
-                value={effectiveValues.roomChargeRule}
-                onChange={(val) => updateField('roomChargeRule', val)}
-                options={[
-                  {
-                    value: 'per_night',
-                    label: t('settings:hospital.roomPerNight'),
-                  },
-                  {
-                    value: 'per_day',
-                    label: t('settings:hospital.roomPerDay'),
-                  },
-                ]}
-              />
-            </FieldGroup>
-
-            <FieldGroup label={t('settings:hospital.expiryWarnLabel')}>
-              <Choice<'30' | '60' | '90'>
-                ariaLabel={t('settings:hospital.expiryWarnLabel')}
-                value={effectiveValues.expiryWarningDays}
-                onChange={(val) => updateField('expiryWarningDays', val)}
-                options={[
-                  {
-                    value: '30',
-                    label: t('settings:hospital.daysCount', { count: 30 }),
-                  },
-                  {
-                    value: '60',
-                    label: t('settings:hospital.daysCount', { count: 60 }),
-                  },
-                  {
-                    value: '90',
-                    label: t('settings:hospital.daysCount', { count: 90 }),
-                  },
-                ]}
-              />
-            </FieldGroup>
-
-            <FieldGroup label={t('settings:hospital.defaultLanguageLabel')}>
-              <Choice<'en' | 'fr'>
-                ariaLabel={t('settings:hospital.defaultLanguageLabel')}
-                value={effectiveValues.defaultLanguage}
-                onChange={(val) => updateField('defaultLanguage', val)}
-                options={[
-                  { value: 'en', label: t('common:shell.english') },
-                  { value: 'fr', label: t('common:shell.french') },
-                ]}
-              />
-            </FieldGroup>
-
-            <FieldGroup
-              label={t('settings:hospital.cashHandoverLabel')}
-              help={t('settings:hospital.cashHandoverHelp')}
-            >
-              <Choice<'on' | 'off'>
-                ariaLabel={t('settings:hospital.cashHandoverLabel')}
-                value={effectiveValues.cashHandoverEnabled}
-                onChange={(val) => updateField('cashHandoverEnabled', val)}
-                options={[
-                  { value: 'on', label: t('settings:hospital.cashHandoverOn') },
-                  {
-                    value: 'off',
-                    label: t('settings:hospital.cashHandoverOff'),
-                  },
-                ]}
-              />
-            </FieldGroup>
-
-            {effectiveValues.cashHandoverEnabled === 'on' ? (
               <FieldGroup
-                label={t('settings:hospital.cashHandoverReceiverLabel')}
+                label={t('settings:hospital.logoLabel')}
+                help={t('settings:hospital.logoHelp')}
+                error={logoError}
               >
-                <div className="flex flex-col gap-2">
-                  <Choice<'accountant' | 'treasurer' | 'both'>
-                    ariaLabel={t('settings:hospital.cashHandoverReceiverLabel')}
-                    value={effectiveValues.cashHandoverReceiver}
-                    onChange={(val) => updateField('cashHandoverReceiver', val)}
-                    options={[
-                      {
-                        value: 'accountant',
-                        label: t('settings:hospital.receiverAccountant'),
-                      },
-                      {
-                        value: 'treasurer',
-                        label: t('settings:hospital.receiverTreasurer'),
-                      },
-                      {
-                        value: 'both',
-                        label: t('settings:hospital.receiverBoth'),
-                      },
-                    ]}
+                <div className="flex flex-wrap items-center gap-2">
+                  <FilePickerButton
+                    label={t('settings:hospital.changeLogo')}
+                    accept="image/png,image/jpeg"
+                    onFileSelected={(file) => {
+                      void handleLogoFile(file)
+                    }}
                   />
-                  {missingReceiverRole ? (
-                    <Notice
-                      tone="warn"
-                      title={t('settings:hospital.receiverMissingWarn')}
-                    />
+                  {effectiveValues.logo ? (
+                    <Button
+                      type="button"
+                      variant="other"
+                      onClick={handleRemoveLogo}
+                    >
+                      {t('settings:hospital.removeLogo')}
+                    </Button>
                   ) : null}
                 </div>
               </FieldGroup>
-            ) : null}
-          </SectionCard>
 
-          <SectionCard
-            title={t('settings:hospital.setByMpgHeading')}
-            description={t('settings:hospital.setByMpgHelp')}
-          >
-            <div className="flex flex-col gap-2">
-              <FactRow
-                label={t('settings:hospital.currencyLabel')}
-                value={clinic.currency}
+              <FieldGroup label={t('settings:hospital.mainColourLabel')}>
+                <Choice<BrandColour>
+                  ariaLabel={t('settings:hospital.mainColourLabel')}
+                  options={colourOptions}
+                  value={effectiveValues.mainColour}
+                  onChange={(val) => updateField('mainColour', val)}
+                />
+              </FieldGroup>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <Field
+                  label={t('settings:hospital.addressLabel')}
+                  maxLength={240}
+                  value={effectiveValues.address}
+                  onChange={(val) => updateField('address', val)}
+                />
+                <Field
+                  label={t('settings:hospital.phoneLabel')}
+                  maxLength={40}
+                  value={effectiveValues.phone}
+                  onChange={(val) => updateField('phone', val)}
+                />
+              </div>
+
+              <Field
+                type="textarea"
+                label={t('settings:hospital.receiptFooterLabel')}
+                rows={2}
+                maxLength={240}
+                value={effectiveValues.receiptFooter}
+                onChange={(val) => updateField('receiptFooter', val)}
               />
-              <FactRow
-                label={t('settings:hospital.paymentMethodsLabel')}
-                value={formattedPaymentMethods}
-              />
-              <FactRow
-                label={t('settings:hospital.pharmacyLabel')}
-                value={
-                  hasPharmacy
-                    ? t('settings:hospital.yes')
-                    : t('settings:hospital.no')
-                }
-              />
-              <FactRow
-                label={t('settings:hospital.timeZoneLabel')}
-                value={clinic.time_zone}
-              />
-            </div>
-          </SectionCard>
+            </SectionCard>
+          ) : null}
+
+          {hospitalTab === 'rules' ? (
+            <SectionCard card title={t('settings:hospital.rulesHeading')}>
+              <FieldGroup
+                label={t('settings:hospital.unpaidDispensingLabel')}
+                help={t('settings:hospital.unpaidHelp')}
+              >
+                <Choice<'warn' | 'block'>
+                  appearance="radio"
+                  ariaLabel={t('settings:hospital.unpaidDispensingLabel')}
+                  value={effectiveValues.unpaidDispensing}
+                  onChange={(val) => updateField('unpaidDispensing', val)}
+                  options={[
+                    { value: 'warn', label: t('settings:hospital.unpaidWarn') },
+                    {
+                      value: 'block',
+                      label: t('settings:hospital.unpaidBlock'),
+                    },
+                  ]}
+                />
+              </FieldGroup>
+
+              <FieldGroup
+                label={t('settings:hospital.roomChargeLabel')}
+                help={t('settings:hospital.roomHelp')}
+              >
+                <Choice<'per_night' | 'per_day'>
+                  appearance="radio"
+                  ariaLabel={t('settings:hospital.roomChargeLabel')}
+                  value={effectiveValues.roomChargeRule}
+                  onChange={(val) => updateField('roomChargeRule', val)}
+                  options={[
+                    {
+                      value: 'per_night',
+                      label: t('settings:hospital.roomPerNight'),
+                    },
+                    {
+                      value: 'per_day',
+                      label: t('settings:hospital.roomPerDay'),
+                    },
+                  ]}
+                />
+              </FieldGroup>
+
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FieldGroup label={t('settings:hospital.expiryWarnLabel')}>
+                  <Choice<'30' | '60' | '90'>
+                    appearance="radio"
+                    ariaLabel={t('settings:hospital.expiryWarnLabel')}
+                    value={effectiveValues.expiryWarningDays}
+                    onChange={(val) => updateField('expiryWarningDays', val)}
+                    options={[
+                      {
+                        value: '30',
+                        label: t('settings:hospital.daysCount', { count: 30 }),
+                      },
+                      {
+                        value: '60',
+                        label: t('settings:hospital.daysCount', { count: 60 }),
+                      },
+                      {
+                        value: '90',
+                        label: t('settings:hospital.daysCount', { count: 90 }),
+                      },
+                    ]}
+                  />
+                </FieldGroup>
+
+                <FieldGroup label={t('settings:hospital.defaultLanguageLabel')}>
+                  <Choice<'en' | 'fr'>
+                    appearance="radio"
+                    ariaLabel={t('settings:hospital.defaultLanguageLabel')}
+                    value={effectiveValues.defaultLanguage}
+                    onChange={(val) => updateField('defaultLanguage', val)}
+                    options={[
+                      { value: 'en', label: t('common:shell.english') },
+                      { value: 'fr', label: t('common:shell.french') },
+                    ]}
+                  />
+                </FieldGroup>
+              </div>
+              <FieldGroup
+                label={t('settings:hospital.cashHandoverLabel')}
+                help={t('settings:hospital.cashHandoverHelp')}
+              >
+                <Choice<'on' | 'off'>
+                  appearance="radio"
+                  ariaLabel={t('settings:hospital.cashHandoverLabel')}
+                  value={effectiveValues.cashHandoverEnabled}
+                  onChange={(val) => updateField('cashHandoverEnabled', val)}
+                  options={[
+                    {
+                      value: 'on',
+                      label: t('settings:hospital.cashHandoverOn'),
+                    },
+                    {
+                      value: 'off',
+                      label: t('settings:hospital.cashHandoverOff'),
+                    },
+                  ]}
+                />
+              </FieldGroup>
+
+              {effectiveValues.cashHandoverEnabled === 'on' ? (
+                <FieldGroup
+                  label={t('settings:hospital.cashHandoverReceiverLabel')}
+                >
+                  <div className="flex flex-col gap-2">
+                    <Choice<'accountant' | 'treasurer' | 'both'>
+                      appearance="radio"
+                      ariaLabel={t(
+                        'settings:hospital.cashHandoverReceiverLabel',
+                      )}
+                      value={effectiveValues.cashHandoverReceiver}
+                      onChange={(val) =>
+                        updateField('cashHandoverReceiver', val)
+                      }
+                      options={[
+                        {
+                          value: 'accountant',
+                          label: t('settings:hospital.receiverAccountant'),
+                        },
+                        {
+                          value: 'treasurer',
+                          label: t('settings:hospital.receiverTreasurer'),
+                        },
+                        {
+                          value: 'both',
+                          label: t('settings:hospital.receiverBoth'),
+                        },
+                      ]}
+                    />
+                    {missingReceiverRole ? (
+                      <Notice
+                        tone="warn"
+                        title={t('settings:hospital.receiverMissingWarn')}
+                      />
+                    ) : null}
+                  </div>
+                </FieldGroup>
+              ) : null}
+            </SectionCard>
+          ) : null}
+
+          {hospitalTab === 'name' ? (
+            <SectionCard
+              title={t('settings:hospital.setByMpgHeading')}
+              description={t('settings:hospital.setByMpgHelp')}
+            >
+              <div className="flex flex-col gap-2">
+                <FactRow
+                  label={t('settings:hospital.currencyLabel')}
+                  value={clinic.currency}
+                />
+                <FactRow
+                  label={t('settings:hospital.paymentMethodsLabel')}
+                  value={formattedPaymentMethods}
+                />
+                <FactRow
+                  label={t('settings:hospital.pharmacyLabel')}
+                  value={
+                    hasPharmacy
+                      ? t('settings:hospital.yes')
+                      : t('settings:hospital.no')
+                  }
+                />
+                <FactRow
+                  label={t('settings:hospital.timeZoneLabel')}
+                  value={clinic.time_zone}
+                />
+              </div>
+            </SectionCard>
+          ) : null}
           <Button
             type="button"
             variant="ghost"
@@ -989,7 +1031,7 @@ export default function HospitalSection() {
           if (!open) resolveLeave(false)
         }}
       >
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           <DialogHeader>
             <DialogTitle>
               {t('settings:hospital.leaveConfirmTitle')}

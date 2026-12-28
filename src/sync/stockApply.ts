@@ -225,6 +225,33 @@ async function finalizeStockOp(
     attempts: 0,
     sent_at: null,
   }
+  // Origin is a fact about the creating op, never inferred from a staff role or department.
+  const creating = new Set([
+    'dispense.record',
+    'dispense.return',
+    'stock.receive',
+    'stock.fix_delivery',
+    'stock.transfer',
+    'stock.count',
+    'stock.give',
+    'stock.remove',
+    'stock.opening',
+    'stock.request',
+  ])
+  if (creating.has(params.type)) {
+    for (const ref of params.affected) {
+      if (
+        ref.table !== 'dispenses' &&
+        ref.table !== 'stock_documents' &&
+        ref.table !== 'stock_requests'
+      )
+        continue
+      const table = db.table(ref.table)
+      const row = await table.get(ref.id)
+      if (row && row.created_at === params.createdAt && !row.device_id)
+        await table.update(ref.id, { device_id: params.deviceId })
+    }
+  }
   await db.local_ops.put(op)
   for (const ref of params.affected) {
     await db.pending_marks.put({

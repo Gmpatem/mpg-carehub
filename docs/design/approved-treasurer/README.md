@@ -14,37 +14,47 @@ The Home preview reads at most 50 payment records and 20 pharmacy shift records 
 
 Accountant and Director keep their existing Home rendering and role priority, including when a person also has Treasurer. No Store feature files, package dependencies, migrations or financial formulas change.
 
+## Review stage 10: remaining Treasurer workspace
+
+The user approved implementation of all remaining Treasurer screens. Branch `stage-10-treasurer-workspace` starts from the approved Home commit `b800f85`, already merged into local `main`. Home and proposed-price review remain intact. The two planned staff schedule designs are **deferred at the user's instruction** ("ignore this for now"); no schedule table, op or tab was added.
+
+Implemented Live computer cards and activity dialogs; cash receiving, discrepancies, append-only corrections and printable receipts; reports grouped by hospital closing date with cashier/pharmacy drilldowns; day/month financial reports and Excel export; debts and read-only patient details; issue review with Director-only resolution; missing-price entry without a payment; staff search/filter and existing approval/reset/deactivation flows; the computer registry, rename/department dialog and scanner diagnostics. Shared Prices, Services, Drugs and Hospital retain their existing functional editors with the office frame and presentation variants.
+
+New dispensing and stock records carry explicit originating-computer IDs through the existing local transaction and successful server operation. Migration `20261227000700_treasurer_device_origin.sql` adds nullable origin fields and a restricted trigger. Existing records remain unassigned; the Live screen offers a separate list instead of inferring a computer from a staff member or department. There is no new recurring network timer or subscription.
+
+Evidence, screenshots and tested limits are in [the stage review](../../review/treasurer-workspace/README.md).
+
 ## Design-to-route map
 
-| Approved picture | Route | Existing or implemented owner | This stage |
+| Approved picture | Route | Existing or implemented owner | Status |
 | --- | --- | --- | --- |
 | Home-V1 | `/reports/overview` (also `/reports`) | `reports/TreasurerHomeView.tsx`, shared `OfficeDashboard.tsx` | Implemented |
 | Price-Approval-Modal | Home attention row | `reports/PriceApprovalPopup.tsx`; existing `sync/officeDecisionsOps.ts` | Implemented |
-| Live-Computers | `/reports/live` | `reports/LiveSection.tsx`, `db/live.ts` | Later layout stage |
-| Live-Computer-Activity-Modal | `/reports/live` selection | `reports/LiveSection.tsx`; reliable device attribution needs extension | Later stage |
-| To-Receive-Workspace | `/reports/to-receive` | `reports/ToReceiveSection.tsx` | Later layout stage |
-| Receive-Cash-Matched | To receive selection | `reports/ReceiveCashPopup.tsx` | Later visual verification |
-| Receive-Cash-Difference | To receive selection | `reports/ReceiveCashPopup.tsx` | Later visual verification |
-| Handover-Receipt | To receive confirmation | `reports/CashReceivedPopup.tsx` | Later visual verification |
-| Handover-Correction | `/reports/closings` selection | `reports/ReceiveCashPopup.tsx` | Later visual verification |
-| Shift-Reports-By-Day | `/reports/closings` | `reports/ClosingsSection.tsx` | Later grouping stage |
-| Shift-Reports-Day-Detail | Closing-date selection | `reports/ClosingsSection.tsx` | Later stage |
-| Shift-Report-Cashier-Detail | Closing selection | `reports/ClosingsSection.tsx` | Later stage |
-| Shift-Report-Pharmacy-Detail | Pharmacy shift selection | `reports/ClosingsSection.tsx` | Later stage |
-| Day-Reports | `/reports/money` (day/month) | `reports/MoneySection.tsx` | Later layout stage |
-| Debts | `/reports/debts` | `reports/DebtsSection.tsx` | Later layout stage |
-| Debt-Detail-Modal | Debt selection | `reports/DebtsSection.tsx` | Later layout stage |
-| To-Check | `/reports/issues` | `reports/IssuesSection.tsx` | Later layout stage |
-| To-Check-Review-Modal | Issue selection | `reports/IssuesSection.tsx` | Later stage |
-| Missing-Price-Modal | `/reports/missing-prices` selection | `reports/MissingPricesSection.tsx` | Later layout stage |
-| Staff-Administration | `/settings/staff` | `settings/sections/StaffSection.tsx` | Later layout stage |
-| Staff-Add-Modal | Staff Add | `settings/sections/StaffSection.tsx` | Later layout stage |
-| Staff-Edit-Modal | Staff selection | `settings/sections/StaffSection.tsx` | Later layout stage |
-| Staff-Shift-Configuration | Staff planned schedule tab | No persistence model exists | Proposal below |
-| Staff-Shift-Edit-Modal | Planned schedule selection | No persistence model exists | Proposal below |
-| Computers-Administration | `/settings/computers` | `settings/sections/ComputersSection.tsx` | Later layout stage |
-| Computer-Change-Modal | Computer selection | `settings/sections/ComputersSection.tsx` | Later layout stage |
-| Computer-Scanner-Test | This computer, Test scanner | `settings/sections/ComputersSection.tsx` | Later layout stage |
+| Live-Computers | `/reports/live` | `reports/LiveSection.tsx`, `db/live.ts` | Implemented |
+| Live-Computer-Activity-Modal | `/reports/live` selection | `reports/LiveSection.tsx`; new explicit origin IDs; historical events stay unassigned | Implemented |
+| To-Receive-Workspace | `/reports/to-receive` | `reports/ToReceiveSection.tsx` | Implemented |
+| Receive-Cash-Matched | To receive selection | `reports/ReceiveCashPopup.tsx` | Implemented |
+| Receive-Cash-Difference | To receive selection | `reports/ReceiveCashPopup.tsx` | Implemented |
+| Handover-Receipt | To receive confirmation | `reports/CashReceivedPopup.tsx` | Implemented |
+| Handover-Correction | `/reports/closings` selection | `reports/ReceiveCashPopup.tsx` | Implemented |
+| Shift-Reports-By-Day | `/reports/closings` | `reports/ClosingsSection.tsx` | Implemented |
+| Shift-Reports-Day-Detail | Closing-date selection | `reports/ClosingsSection.tsx` | Implemented |
+| Shift-Report-Cashier-Detail | Closing selection | `reports/CashierShiftPopup.tsx` | Implemented |
+| Shift-Report-Pharmacy-Detail | Pharmacy shift selection | `reports/PharmacyShiftPopup.tsx` | Implemented |
+| Day-Reports | `/reports/money` (day/month) | `reports/MoneySection.tsx` | Implemented |
+| Debts | `/reports/debts` | `reports/DebtsSection.tsx` | Implemented |
+| Debt-Detail-Modal | Debt selection | `reports/DebtsSection.tsx` | Implemented |
+| To-Check | `/reports/issues` | `reports/IssuesSection.tsx` | Implemented |
+| To-Check-Review-Modal | Issue selection | `reports/IssuesSection.tsx` | Implemented |
+| Missing-Price-Modal | `/reports/missing-prices` selection | `reports/MissingPricesSection.tsx` | Implemented |
+| Staff-Administration | `/settings/staff` | `settings/sections/StaffSection.tsx` | Implemented |
+| Staff-Add-Modal | Staff Add | `settings/sections/StaffSection.tsx` | Implemented |
+| Staff-Edit-Modal | Staff selection | `settings/sections/StaffSection.tsx` | Implemented |
+| Staff-Shift-Configuration | Staff planned schedule tab | No persistence model exists | Deferred by user |
+| Staff-Shift-Edit-Modal | Planned schedule selection | No persistence model exists | Deferred by user |
+| Computers-Administration | `/settings/computers` | `settings/sections/ComputersSection.tsx` | Implemented |
+| Computer-Change-Modal | Computer selection | `settings/sections/ComputersSection.tsx` | Implemented |
+| Computer-Scanner-Test | This computer, Test scanner | `settings/sections/ComputersSection.tsx` | Implemented |
 
 Paths in the owner column are relative to `src/features/` unless another root is shown. Every application route remains under `/h/<hospital-code>/`.
 

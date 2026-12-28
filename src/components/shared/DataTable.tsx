@@ -40,6 +40,9 @@ export interface DataTableProps<T extends { id: string }> {
   compact?: boolean
   /** Stack each row as a card below 640px (desktop unchanged). */
   mobileCards?: boolean
+  /** Approved office tables: tinted headings and comfortable operational rows. */
+  office?: boolean
+  footer?: React.ReactNode
   className?: string
 }
 
@@ -49,6 +52,7 @@ interface MemoRowProps<T extends { id: string }> {
   highlighted: boolean
   compact?: boolean
   mobileCards?: boolean
+  office?: boolean
   onRowOpen?: (row: T) => void
 }
 
@@ -58,6 +62,7 @@ function RowInner<T extends { id: string }>({
   highlighted,
   compact,
   mobileCards,
+  office,
   onRowOpen,
 }: MemoRowProps<T>) {
   return (
@@ -66,6 +71,7 @@ function RowInner<T extends { id: string }>({
       data-highlighted={highlighted ? 'true' : undefined}
       onClick={onRowOpen ? () => onRowOpen(row) : undefined}
       className={cn(
+        office && 'h-office-row',
         highlighted && 'animate-glow',
         onRowOpen && 'cursor-pointer hover:bg-page',
         mobileCards &&
@@ -103,7 +109,8 @@ function RowInner<T extends { id: string }>({
                   onRowOpen(row)
                 }}
                 className={cn(
-                  'text-left font-semibold underline underline-offset-4 outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
+                  'text-left font-semibold outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2',
+                  !office && 'underline underline-offset-4',
                   mobileCards && 'max-sm:min-h-11',
                 )}
               >
@@ -143,6 +150,7 @@ const MemoTableRow = memo(RowInner, (prev, next) => {
     prev.highlighted === next.highlighted &&
     prev.compact === next.compact &&
     prev.mobileCards === next.mobileCards &&
+    prev.office === next.office &&
     prev.onRowOpen === next.onRowOpen &&
     shallowEqualRow(
       prev.row as Record<string, unknown>,
@@ -162,6 +170,8 @@ function DataTableInner<T extends { id: string }>({
   empty,
   compact,
   mobileCards,
+  office,
+  footer,
   className,
 }: DataTableProps<T>) {
   const [limit, setLimit] = useState(pageSize)
@@ -182,7 +192,9 @@ function DataTableInner<T extends { id: string }>({
       )}
     >
       <Table className={cn(mobileCards && 'max-sm:block')}>
-        <TableHeader className={cn(mobileCards && 'max-sm:hidden')}>
+        <TableHeader
+          className={cn(office && 'bg-info-bg', mobileCards && 'max-sm:hidden')}
+        >
           <TableRow variant="heading">
             {columns.map((col) => (
               <TableHead
@@ -213,6 +225,7 @@ function DataTableInner<T extends { id: string }>({
               highlighted={highlightedIds?.has(row.id) ?? false}
               compact={compact}
               mobileCards={mobileCards}
+              office={office}
               onRowOpen={onRowOpen}
             />
           ))}
@@ -238,6 +251,11 @@ function DataTableInner<T extends { id: string }>({
           </TableFooter>
         ) : null}
       </Table>
+      {footer ? (
+        <div className="border-t border-line px-3 py-2 text-sm text-ink-quiet">
+          {footer}
+        </div>
+      ) : null}
 
       {hasMore && showMoreLabel ? (
         <div className="flex justify-center border-t border-line-soft p-3">

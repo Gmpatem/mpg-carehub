@@ -3,6 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { useOutletContext, useParams } from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
+import { Choice } from '@/components/shared/Choice'
+import { OfficeNote } from '@/components/shared/OfficeNote'
+import { filteredOfficeStaff } from '@/rules/officeStaff'
 import { Field } from '@/components/shared/Field'
 import { FieldGroup } from '@/components/shared/FieldGroup'
 import { LoadingRows } from '@/components/shared/LoadingRows'
@@ -23,6 +26,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { normalizeHospitalCode } from '@/config/hospital'
+import { useHospitalRecord } from '@/db/hospital'
 import { getHospitalDb } from '@/db/database'
 import { useHospitalStaffList } from '@/db/staff'
 import type { StaffRecord, StaffRequestRecord } from '@/db/types'
@@ -91,6 +95,7 @@ export default function StaffSection({
   >()
   const { setHeaderAction } = useSettingsSectionContext()
   const staffRows = useHospitalStaffList(normalizedCode)
+  const clinic = useHospitalRecord(normalizedCode)
   const syncSnap = useSyncSnapshot(normalizedCode)
   const online = onlineOverride ?? syncSnap.online
 
@@ -174,14 +179,18 @@ export default function StaffSection({
 
   const roleOptions: MultiChoiceOption<RoleCode>[] = useMemo(
     () =>
-      (isDirectorActor
-        ? ROLES
-        : ROLES.filter((r) => SIMPLE_ROLES.includes(r))
-      ).map((role) => ({
-        value: role,
-        label: t(`settings:staff.roleNames.${role}`),
-      })),
-    [isDirectorActor, t],
+      (isDirectorActor ? ROLES : ROLES.filter((r) => SIMPLE_ROLES.includes(r)))
+        .filter(
+          (role) =>
+            !clinic ||
+            ((role !== 'pharmacist' || clinic.modules.includes('pharmacy')) &&
+              (role !== 'storekeeper' || clinic.modules.includes('inventory'))),
+        )
+        .map((role) => ({
+          value: role,
+          label: t(`settings:staff.roleNames.${role}`),
+        })),
+    [isDirectorActor, clinic, t],
   )
 
   const openEditDialog = useCallback((row: StaffRecord) => {
@@ -196,6 +205,12 @@ export default function StaffSection({
   }, [])
 
   const staffList = useMemo(() => staffRows ?? [], [staffRows])
+  const [query, setQuery] = useState('')
+  const [roleFilter, setRoleFilter] = useState('all')
+  const displayedStaff = useMemo(
+    () => filteredOfficeStaff(staffList, query, roleFilter),
+    [staffList, query, roleFilter],
+  )
 
   const activeAdminCount = useMemo(
     () => staffList.filter((s) => s.active && s.roles.includes('admin')).length,
@@ -553,7 +568,19 @@ export default function StaffSection({
       {
         key: 'name',
         header: t('settings:staff.colName'),
-        render: (row) => row.full_name,
+        render: (row) => (
+          <div className="flex flex-col gap-1">
+            <BodyText weight="semibold">{row.full_name}</BodyText>
+            <HelpText>
+              {row.full_name
+                .split(/\s+/)
+                .map((word) => word[0])
+                .slice(0, 2)
+                .join('')
+                .toUpperCase()}
+            </HelpText>
+          </div>
+        ),
       },
       {
         key: 'username',
@@ -696,7 +723,42 @@ export default function StaffSection({
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <DataTable columns={columns} rows={staffList} />
+        <div className="mb-4 flex flex-wrap items-end gap-4">
+          <div className="w-full max-w-sm">
+            <Field
+              label={t('settings:office.findStaff')}
+              value={query}
+              onChange={setQuery}
+            />
+          </div>
+          <Choice
+            ariaLabel={t('settings:staff.colRoles')}
+            value={roleFilter}
+            onChange={setRoleFilter}
+            options={[
+              'all',
+              'cashier',
+              'pharmacist',
+              'storekeeper',
+              'office',
+            ].map((value) => ({
+              value,
+              label: t(
+                value === 'all'
+                  ? 'settings:office.allStaff'
+                  : value === 'office'
+                    ? 'settings:office.officeRoles'
+                    : `settings:staff.roleNames.${value}`,
+              ),
+            }))}
+          />
+        </div>
+        <DataTable
+          office
+          columns={columns}
+          rows={displayedStaff}
+          footer={t('settings:office.staffAccessHelp')}
+        />
       </div>
 
       {/* Add staff member */}
@@ -706,7 +768,7 @@ export default function StaffSection({
           if (!open) setDialog({ kind: 'closed' })
         }}
       >
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           <DialogHeader>
             <DialogTitle>{t('settings:staff.addStaff')}</DialogTitle>
           </DialogHeader>
@@ -779,6 +841,9 @@ export default function StaffSection({
               </div>
             ) : null}
 
+            {!isDirectorActor ? (
+              <OfficeNote>{t('settings:office.staffApprovalHelp')}</OfficeNote>
+            ) : null}
             {addErrors.server ? (
               <Notice tone="bad" title={addErrors.server} />
             ) : null}
@@ -815,7 +880,7 @@ export default function StaffSection({
           if (!open) setDialog({ kind: 'closed' })
         }}
       >
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           {dialog.kind === 'otp' ? (
             <>
               <DialogHeader>
@@ -884,7 +949,7 @@ export default function StaffSection({
           if (!open) setDialog({ kind: 'closed' })
         }}
       >
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           {dialog.kind === 'edit' && editTarget ? (
             dialog.subView === 'last_admin' ? (
               <>
@@ -1129,6 +1194,11 @@ export default function StaffSection({
                     </Button>
                   </div>
 
+                  {!isDirectorActor ? (
+                    <OfficeNote>
+                      {t('settings:office.staffApprovalHelp')}
+                    </OfficeNote>
+                  ) : null}
                   {editErrors.server ? (
                     <Notice tone="bad" title={editErrors.server} />
                   ) : null}

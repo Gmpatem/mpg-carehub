@@ -334,6 +334,8 @@ export interface StockCheckRecord {
 }
 
 export interface StockRequestRecord {
+  /** Originating computer, only when recorded by the creating operation. */
+  device_id?: string | null
   id: string
   clinic_id: string
   asked_by: string
@@ -388,6 +390,8 @@ export interface BatchRecord {
 }
 
 export interface StockDocumentRecord {
+  /** Originating computer, only when recorded by the creating operation. */
+  device_id?: string | null
   id: string
   clinic_id: string
   kind:
@@ -419,6 +423,8 @@ export interface StockDocumentRecord {
 }
 
 export interface DispenseRecord {
+  /** Originating computer, only when recorded by the creating operation. */
+  device_id?: string | null
   id: string
   clinic_id: string
   visit_id: string
