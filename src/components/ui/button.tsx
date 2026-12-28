@@ -14,6 +14,8 @@ const buttonVariants = cva(
         soft: 'border-main bg-main-chosen-bg font-bold text-main-dark hover:bg-main-chosen-line active:bg-main-chosen-line',
         danger:
           'border-transparent bg-danger font-bold text-on-main hover:bg-bad-ink active:bg-bad-ink',
+        remove:
+          'border-danger-edge bg-surface font-semibold text-bad-ink hover:bg-bad-bg active:bg-bad-bg',
         ghost:
           'border-transparent bg-transparent font-semibold text-ink hover:bg-info-bg active:bg-info-bg',
         link: 'border-transparent bg-transparent font-semibold text-main-dark underline-offset-4 hover:underline',

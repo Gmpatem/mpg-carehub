@@ -70,6 +70,7 @@
 
   /* Backgrounds */
   --page: #f3f7f7;
+  --head: #eaf1f1; /* head of a table in a card */
   --surface: #ffffff;
   --veil: rgba(20, 38, 43, 0.6);
 
@@ -103,6 +104,7 @@
   --unpaid-ink: #96522f;
   --bad-bg: #f9eeeb;
   --bad-line: #f2e1dd;
+  --danger-edge: #f1cfcf; /* edge of a button that takes something away */
   --bad-ink: #a5483e;
   --info-bg: #e7eef5;
   --info-ink: #456479;
@@ -217,7 +219,25 @@
   --wide-popup-drugs-side: 430px;
   --wide-popup-report: 980px;
   --wide-popup-handover: 616px;
+  --wide-popup-send: 1200px;
+  --wide-popup-receive: 1120px;
+  --wide-popup-stock: 1080px;
+  --wide-popup-remove: 880px;
+  --wide-popup-link: 760px;
+  --wide-popup-batch: 700px;
+  --high-popup-head: 85px;
+  --high-popup-foot: 70px;
+  --gap-popup-body: 26px;
   --gap-popup-edge: 24px;
+  --gap-page: 28px; /* room at the sides of a page of cards */
+  --wide-card-search: 340px;
+  --wide-half-field: 420px;
+  --wide-field: 372px;
+  --high-card-bar: 63px;
+  --high-card-head: 40px;
+  --high-card-row: 55px;
+  --high-card-row-fields: 60px;
+  --high-card-foot: 48px;
   --high-work-foot: 82px;
   --wide-drug-list: 440px; /* list and buyer beside the drugs to choose */
   --high-head-compact: 52px;
