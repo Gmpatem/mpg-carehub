@@ -1,6 +1,6 @@
 # Try camera scanning on an Android phone
 
-This guide lets you open your local MPG Care Hub server (`http://localhost:4173`) and local Supabase (`http://localhost:54321`) on an Android phone over a USB cable. Because Chrome treats `http://localhost` as a secure context, the camera works with no HTTPS certificate.
+This guide lets you open your local MPG Care Hub server (`http://localhost:4173`) and local Supabase (`http://localhost:64321`) on an Android phone over a USB cable. Because Chrome treats `http://localhost` as a secure context, the camera works with no HTTPS certificate.
 
 ## 1. Start the app on your PC
 
@@ -12,7 +12,7 @@ This guide lets you open your local MPG Care Hub server (`http://localhost:4173`
    pnpm try
    ```
 
-3. Confirm `http://localhost:4173` opens in Chrome on the PC and local Supabase answers on `http://127.0.0.1:54321`.
+3. Confirm `http://localhost:4173` opens in Chrome on the PC and local Supabase answers on `http://127.0.0.1:64321`.
 
 ## 2. Connect the Android phone over USB
 
@@ -27,7 +27,7 @@ This guide lets you open your local MPG Care Hub server (`http://localhost:4173`
 3. Click **Port forwarding...**.
 4. Add both rows:
    - Port `4173` -> `localhost:4173`
-   - Port `54321` -> `localhost:54321`
+   - Port `64321` -> `localhost:64321`
 5. Tick **Enable port forwarding** and click **Done**.
 
 ## 4. Open and test on the phone
@@ -45,5 +45,5 @@ This guide lets you open your local MPG Care Hub server (`http://localhost:4173`
 
 ## What was verified here vs. not tested
 
-- **Verified on this PC:** local preview server (`localhost:4173`), local Supabase (`127.0.0.1:54321`), local `zxing_reader.wasm` served from `/wasm/zxing_reader.wasm` with Workbox runtime caching and zero external requests, and the responsive `360 x 740` card layout.
+- **Verified on this PC:** local preview server (`localhost:4173`), local Supabase (`127.0.0.1:64321`), local `zxing_reader.wasm` served from `/wasm/zxing_reader.wasm` with Workbox runtime caching and zero external requests, and the responsive `360 x 740` card layout.
 - **Not tested without a physical phone:** USB debugging pairing, `chrome://inspect` port forwarding, physical back-camera autofocus, torch/light toggle, and vibration feedback on Android hardware.
