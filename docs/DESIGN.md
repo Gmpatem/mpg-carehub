@@ -1516,3 +1516,16 @@ The references and implementation map are in `docs/design/approved-accountant/`.
 - Accountant product history opts into office sections/tables and a three-value summary. Store retains its existing default presentation. Product editing and barcodes remain in the existing shared Settings product route.
 - Catalogue modals opt into `DialogContent.office`; Services adds a focused `Popup` using the same save operation as inline editing. Hospital uses Name and look / Rules tabs with one save action. `Choice.appearance="radio"` supplies compact operating-rule choices while retaining existing radio semantics and keyboard behavior; the default button appearance is unchanged.
 - `OfficeFigures` supports two, three or four columns. `WorkPage` omits its side rail when `panel` is null. `Field` accepts native month input for report periods. These are opt-in or content-dependent arrangements, without new visual tokens or packages.
+
+
+### Approved Director workspace, stage 13
+
+The approved references and implementation map are in `docs/design/approved-director/`. Director is the existing admin role. It shares the approved office navigation, Live, cash, reports, stock, catalogue, computer and hospital modules.
+
+- `OfficeExecutive` arranges the financial/chart and decision/operations columns. `OfficeQueue` supplies compact translated review/activity rows. Both receive only presentation values and handlers. `OfficeLinks.horizontal` arranges attention links in a responsive row. Their gallery examples show populated and empty states.
+- `MoneyBar.variant="executive"` retains the financial summary and comparison while using the approved office payment-method palette. `DayColumns.shortPlot` provides the compact plot beside this summary. Existing variants retain their dimensions.
+- `OfficeDecisionPopup` presents short staff decisions using the existing Popup focus and scanner behavior. Home and Staff share this component, description helpers and `useStaffDecision`; only their selection IDs are held in React state. Undo guidance describes the actual operation rather than assuming every undo disables an account.
+- Director Prices uses Catalogue / Price lists tabs. Lists use Waiting / History office tables, with focused entry, review, refusal and second-person PIN dialogs. Staff uses Members / Requests tabs, role and status filters, and the existing online-only account dialogs. One-time passwords are never placed in a toast, log or persisted review image.
+- Director issue actions open a focused review before recording a checked status. Checked history includes the checker and time. Resolution/reopening changes only the existing issue record; corrections of money or stock remain separate authorized operations.
+
+Schedules remain deferred. See `docs/review/director-workspace/README.md` for evidence, validation and the reference gaps.

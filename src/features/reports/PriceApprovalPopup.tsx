@@ -10,6 +10,7 @@ import { ToneArea } from '@/components/shared/ToneArea'
 import { Button } from '@/components/ui/button'
 import type { ClinicRecord, PriceListRecord } from '@/db/types'
 import { formatDateTime } from '@/lib/format'
+import { cashReceiverText } from '@/lib/cashReceiverText'
 import { formatMoney } from '@/lib/money'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
@@ -33,7 +34,7 @@ export function PriceApprovalPopup({
   enteredBy: string
   onClose: () => void
 }) {
-  const { t, i18n } = useTranslation(['home', 'common'])
+  const { t, i18n } = useTranslation(['home', 'common', 'settings'])
   const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
   const { submitting, runLocked } = useSubmitLock()
   const [refusing, setRefusing] = useState(false)
@@ -67,7 +68,11 @@ export function PriceApprovalPopup({
   return (
     <Popup
       open
-      title={t('home:approval.title')}
+      title={t(
+        list.kind === 'cash_receiver'
+          ? 'settings:priceLists.cashReceiverTitle'
+          : 'home:approval.title',
+      )}
       subtitle={t('home:approval.enteredBy', {
         name: enteredBy,
         when: formatDateTime(list.entered_at, lang, clinic.time_zone),
@@ -112,7 +117,11 @@ export function PriceApprovalPopup({
               disabled={!canDecide}
               onClick={() => decide(false)}
             >
-              {t('home:approval.confirm')}
+              {t(
+                list.kind === 'cash_receiver'
+                  ? 'settings:priceLists.confirm'
+                  : 'home:approval.confirm',
+              )}
             </Button>
           </>
         )
@@ -120,6 +129,7 @@ export function PriceApprovalPopup({
     >
       <div className="flex flex-col gap-6">
         <DataTable
+          office
           rows={list.items.map((item, i) => ({
             ...item,
             id: `${list.id}:${i}`,
@@ -131,7 +141,9 @@ export function PriceApprovalPopup({
               render: (row) => (
                 <div>
                   <BodyText weight="semibold">
-                    {row.name ?? t('home:dashboard.catalogue')}
+                    {row.target_type === 'cash_receiver'
+                      ? t('settings:priceLists.cashReceiverTitle')
+                      : (row.name ?? t('home:dashboard.catalogue'))}
                   </BodyText>
                   {row.new_size != null && row.new_size !== row.old_size ? (
                     <HelpText>
@@ -146,22 +158,34 @@ export function PriceApprovalPopup({
             },
             {
               key: 'current',
-              header: t('home:approval.current'),
+              header: t(
+                list.kind === 'cash_receiver'
+                  ? 'settings:director.current'
+                  : 'home:approval.current',
+              ),
               align: 'right',
               render: (row) =>
-                row.old_price == null
-                  ? '—'
-                  : formatMoney(row.old_price, clinic.currency, lang, true),
+                row.target_type === 'cash_receiver'
+                  ? cashReceiverText(t, row.old_value)
+                  : row.old_price == null
+                    ? '—'
+                    : formatMoney(row.old_price, clinic.currency, lang, true),
             },
             {
               key: 'proposed',
-              header: t('home:approval.proposed'),
+              header: t(
+                list.kind === 'cash_receiver'
+                  ? 'settings:director.proposed'
+                  : 'home:approval.proposed',
+              ),
               align: 'right',
               render: (row) => (
                 <BodyText weight="bold">
-                  {row.new_price == null
-                    ? '—'
-                    : formatMoney(row.new_price, clinic.currency, lang, true)}
+                  {row.target_type === 'cash_receiver'
+                    ? cashReceiverText(t, row.new_value)
+                    : row.new_price == null
+                      ? '—'
+                      : formatMoney(row.new_price, clinic.currency, lang, true)}
                 </BodyText>
               ),
             },

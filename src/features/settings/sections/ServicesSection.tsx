@@ -17,6 +17,7 @@ import { FieldGroup } from '@/components/shared/FieldGroup'
 import { InlineSelect } from '@/components/shared/InlineControls'
 import { OfficeSection } from '@/components/shared/OfficeSection'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { PriceListsPanel } from '@/features/settings/components/PriceListsPanel'
 import { useSettingsSectionContext } from '@/features/settings/settingsContext'
 import { Button } from '@/components/ui/button'
 import { normalizeHospitalCode } from '@/config/hospital'
@@ -81,7 +82,9 @@ export default function ServicesSection() {
   const { code = '' } = useParams()
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['settings', 'common'])
-  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const outletCtx = useOutletContext<
+    { activeStaffId?: string; activeStaffRoles?: readonly string[] } | undefined
+  >()
   const clinic = useHospitalRecord(normalizedCode)
   const snapshot = useHospitalServices(normalizedCode)
   const syncSnap = useSyncSnapshot(normalizedCode)
@@ -813,109 +816,123 @@ export default function ServicesSection() {
   ]
 
   return (
-    <OfficeSection card>
-      <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <Field
-            label={t('settings:services.searchLabel')}
-            placeholder={t('settings:services.searchPlaceholder')}
-            value={search}
-            onChange={setSearch}
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+      {!clinic.modules.includes('pharmacy') &&
+      outletCtx?.activeStaffRoles?.includes('admin') ? (
+        <PriceListsPanel
+          hospitalCode={normalizedCode}
+          clinicId={clinic.id}
+          currency={clinic.currency}
+          timeZone={clinic.time_zone}
+          activeStaffId={staffId}
+          activeRoles={outletCtx.activeStaffRoles}
+          includeProducts={false}
+        />
+      ) : null}
+      <OfficeSection card>
+        <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0 flex-1">
+            <Field
+              label={t('settings:services.searchLabel')}
+              placeholder={t('settings:services.searchPlaceholder')}
+              value={search}
+              onChange={setSearch}
+            />
+          </div>
+          <Choice<ServiceFilter>
+            ariaLabel={t('settings:services.colStatus')}
+            options={filterOptions}
+            value={filter}
+            onChange={setFilter}
           />
         </div>
-        <Choice<ServiceFilter>
-          ariaLabel={t('settings:services.colStatus')}
-          options={filterOptions}
-          value={filter}
-          onChange={setFilter}
-        />
-      </div>
 
-      <div className="flex shrink-0 flex-col gap-0.5">
-        {priceNeededCount > 0 ? (
-          <BodyText weight="bold">
-            {t('settings:services.priceNeededSummary', {
-              count: priceNeededCount,
-            })}
-          </BodyText>
-        ) : null}
-        <HelpText>
-          {t('settings:services.tableHelp', { currency: clinic.currency })}
-        </HelpText>
-      </div>
+        <div className="flex shrink-0 flex-col gap-0.5">
+          {priceNeededCount > 0 ? (
+            <BodyText weight="bold">
+              {t('settings:services.priceNeededSummary', {
+                count: priceNeededCount,
+              })}
+            </BodyText>
+          ) : null}
+          <HelpText>
+            {t('settings:services.tableHelp', { currency: clinic.currency })}
+          </HelpText>
+        </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {filter === 'stopped' && rows.length === 0 ? (
-          <EmptyState
-            title={t('settings:services.emptyStoppedTitle')}
-            body={t('settings:services.emptyStoppedBody')}
-          />
-        ) : (
-          <EntryTable
-            office
-            columns={columns}
-            rows={rows}
-            getRowState={getRowState}
-            statusHeader={t('settings:services.colStatus')}
-            renderRowAction={renderRowAction}
-            showMoreLabel={t('common:actions.showMore')}
-            pinLastRow={filter === 'all' && !search.trim()}
-          />
-        )}
-      </div>
-      {addOpen ? (
-        <Popup
-          open
-          size="edit"
-          title={t('settings:accountant.addService')}
-          closeLabel={t('common:actions.closeDialog')}
-          onClose={() => setAddOpen(false)}
-          footer={
-            <>
-              <Button variant="other" onClick={() => setAddOpen(false)}>
-                {t('common:actions.cancel')}
-              </Button>
-              <Button variant="main" loading={adding} onClick={addService}>
-                {t('settings:accountant.addService')}
-              </Button>
-            </>
-          }
-        >
-          <div className="flex flex-col gap-4">
-            <Field
-              label={t('settings:services.colName')}
-              autoFocus
-              value={newName}
-              onChange={(value) => {
-                setNewName(value)
-                setAddError('')
-              }}
-              maxLength={200}
-              error={addError || undefined}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          {filter === 'stopped' && rows.length === 0 ? (
+            <EmptyState
+              title={t('settings:services.emptyStoppedTitle')}
+              body={t('settings:services.emptyStoppedBody')}
             />
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <FieldGroup label={t('settings:services.colCategory')}>
-                <InlineSelect
-                  ariaLabel={t('settings:services.colCategory')}
-                  value={newCategory}
-                  onChange={(value) => setNewCategory(toCategory(value))}
-                  options={categoryOptions}
-                />
-              </FieldGroup>
+          ) : (
+            <EntryTable
+              office
+              columns={columns}
+              rows={rows}
+              getRowState={getRowState}
+              statusHeader={t('settings:services.colStatus')}
+              renderRowAction={renderRowAction}
+              showMoreLabel={t('common:actions.showMore')}
+              pinLastRow={filter === 'all' && !search.trim()}
+            />
+          )}
+        </div>
+        {addOpen ? (
+          <Popup
+            open
+            size="edit"
+            title={t('settings:accountant.addService')}
+            closeLabel={t('common:actions.closeDialog')}
+            onClose={() => setAddOpen(false)}
+            footer={
+              <>
+                <Button variant="other" onClick={() => setAddOpen(false)}>
+                  {t('common:actions.cancel')}
+                </Button>
+                <Button variant="main" loading={adding} onClick={addService}>
+                  {t('settings:accountant.addService')}
+                </Button>
+              </>
+            }
+          >
+            <div className="flex flex-col gap-4">
               <Field
-                label={t('settings:services.colPrice')}
-                type="number-formatted"
-                locale={i18n.language}
-                value={newPrice}
+                label={t('settings:services.colName')}
+                autoFocus
+                value={newName}
                 onChange={(value) => {
-                  setNewPrice(value)
+                  setNewName(value)
                   setAddError('')
                 }}
+                maxLength={200}
+                error={addError || undefined}
               />
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FieldGroup label={t('settings:services.colCategory')}>
+                  <InlineSelect
+                    ariaLabel={t('settings:services.colCategory')}
+                    value={newCategory}
+                    onChange={(value) => setNewCategory(toCategory(value))}
+                    options={categoryOptions}
+                  />
+                </FieldGroup>
+                <Field
+                  label={t('settings:services.colPrice')}
+                  type="number-formatted"
+                  locale={i18n.language}
+                  value={newPrice}
+                  onChange={(value) => {
+                    setNewPrice(value)
+                    setAddError('')
+                  }}
+                />
+              </div>
             </div>
-          </div>
-        </Popup>
-      ) : null}
-    </OfficeSection>
+          </Popup>
+        ) : null}
+      </OfficeSection>
+    </div>
   )
 }

@@ -83,7 +83,7 @@
   },
   "staff": {
     "addStaff": "Ajouter un membre",
-    "onlyOneAdminTitle": "Ajoutez un deuxième administrateur",
+    "onlyOneAdminTitle": "Un seul directeur",
     "onlyOneAdminBody": "Pour que l'hôpital ne soit jamais bloqué.",
     "offlineTitle": "Pas d'internet",
     "offlineBody": "Le personnel pourra être modifié dès le retour de la connexion. Tout le reste fonctionne.",
@@ -112,7 +112,7 @@
       "accountant": "Comptable",
       "treasurer": "Trésorier",
       "viewer": "Observateur",
-      "admin": "Administrateur"
+      "admin": "Directeur"
     },
     "roleDescriptions": {
       "cashier": "Caissier : patients, factures et paiements.",
@@ -142,8 +142,8 @@
     "deactivatedTitle": "{{name}} est désactivé",
     "deactivatedBody": "Cette personne ne peut pas se connecter. Tout le travail passé reste sous ce nom. Pour la laisser travailler à nouveau, activez le compte. Elle recevra un nouveau mot de passe à usage unique.",
     "activateAgain": "Réactiver",
-    "lastAdminTitle": "{{name}} est le seul administrateur",
-    "lastAdminBody": "Nommez d'abord un autre administrateur. Ensuite vous pourrez modifier celui-ci.",
+    "lastAdminTitle": "{{name}} est le seul directeur",
+    "lastAdminBody": "L’hôpital doit conserver un directeur actif. Attribuez d’abord le rôle de directeur à une autre personne.",
     "requestFailed": "Impossible d'enregistrer ce changement. Vérifiez internet et réessayez.",
     "savedToast": "Personnel mis à jour"
   },
@@ -396,19 +396,22 @@
       "add": "Ajouter {{name}}",
       "set_roles": "Changer le rôle de {{name}}",
       "deactivate": "Désactiver {{name}}",
-      "activate": "Réactiver {{name}}"
+      "activate": "Réactiver {{name}}",
+      "reset_password": "Réinitialiser le mot de passe de {{name}}"
     },
     "awayTitle": {
       "add": "Ajout de {{name}}",
       "set_roles": "Changement du rôle de {{name}}",
       "deactivate": "Désactivation de {{name}}",
-      "activate": "Réactivation de {{name}}"
+      "activate": "Réactivation de {{name}}",
+      "reset_password": "Le mot de passe de {{name}} a été réinitialisé"
     },
     "undoneToastFor": {
       "add": "Compte de {{name}} désactivé. Le travail déjà fait reste.",
       "set_roles": "{{name}} retrouve son ancien rôle.",
       "deactivate": "{{name}} peut de nouveau se connecter.",
-      "activate": "Compte de {{name}} de nouveau désactivé."
+      "activate": "Compte de {{name}} de nouveau désactivé.",
+      "reset_password": "La décision existante du compte a été enregistrée."
     },
     "alreadyActive": "Ce compte est déjà actif.",
     "approvedDoneToast": "Approuvé. Le changement est appliqué.",
@@ -435,10 +438,61 @@
     "soundOff": "Son désactivé",
     "thisComputer": "Cet ordinateur",
     "copyHospitalAddress": "Copier l’adresse de l’hôpital",
-    "copyFailed": "Copie impossible. Adresse de l’hôpital : {{address}}"
+    "copyFailed": "Copie impossible. Adresse de l’hôpital : {{address}}",
+    "saveFailed": "Enregistrement impossible. Réessayez."
   },
   "accountant": {
     "addService": "Ajouter une prestation",
     "saveFailed": "Enregistrement impossible. Réessayez."
+  },
+  "director": {
+    "catalogue": "Catalogue",
+    "waiting": "En attente ({{count}})",
+    "history": "Historique",
+    "list": "Liste",
+    "enteredBy": "Saisi par",
+    "date": "Date",
+    "items": "Articles",
+    "viewDetails": "Voir les détails",
+    "viewList": "Voir la liste",
+    "review": "Examiner",
+    "current": "Réglage actuel",
+    "proposed": "Réglage proposé",
+    "secondPersonHelp": "Les listes que vous avez saisies doivent être confirmées par une autre personne habilitée du bureau.",
+    "reviewHelp": "La confirmation applique cette liste. Les factures existantes conservent leurs prix enregistrés.",
+    "soloHelp": "Vous êtes la seule personne active du bureau. Les prix peuvent s’appliquer immédiatement ; le statut d’approbation est enregistré dans la liste.",
+    "threeDays": "Aucune seconde approbation après 3 jours. Vous pouvez appliquer ces changements ; ils seront marqués Non confirmés.",
+    "invalidPriceLines": "Choisissez un article différent par ligne et saisissez un prix entier entre 0 et 99 999 999.",
+    "staffMembers": "Membres du personnel",
+    "requests": "Demandes",
+    "allRoles": "Tous les rôles",
+    "allStatuses": "Tous les statuts",
+    "reviewRequest": "Examiner la demande",
+    "reviewDecision": "Examiner la décision",
+    "requestedBy": "Demandé / approuvé par",
+    "approve": "Approuver",
+    "refuse": "Refuser",
+    "provisioningHelp": "Après approbation, le demandeur peut fournir le premier mot de passe si nécessaire. Le travail existant est conservé.",
+    "awayHelp": "Conservez ou annulez la décision. Le travail antérieur et l’historique sont conservés.",
+    "reactivateHelp": "Réactivez ce compte et fournissez un nouveau mot de passe à usage unique. Le travail et l’historique sont conservés.",
+    "undoHelp": {
+      "add": "Annuler désactive le compte. Le travail antérieur est conservé.",
+      "activate": "Annuler désactive à nouveau le compte. Le travail antérieur est conservé.",
+      "deactivate": "Annuler rétablit l’accès au compte. Le travail antérieur est conservé.",
+      "set_roles": "Annuler rétablit les rôles précédents. Le travail antérieur est conservé.",
+      "reset_password": "Le travail antérieur est conservé. L’accès suit la procédure existante du compte."
+    },
+    "receivers": {
+      "accountant": "Comptable",
+      "treasurer": "Trésorier",
+      "both": "Les deux"
+    },
+    "currentPrice": "Prix actuel",
+    "proposedPrice": "Nouveau prix",
+    "editStaff": "Modifier un membre du personnel",
+    "reactivateTitle": "Réactiver {{name}}",
+    "refuseTitle": "Refuser les changements de prix",
+    "entryHelp": "La modification d’un prix existant exige une autre personne habilitée du bureau. Les premiers prix peuvent s’appliquer immédiatement.",
+    "copyFailed": "Impossible de copier les identifiants. Vous pouvez toujours les lire dans cette fenêtre."
   }
 }

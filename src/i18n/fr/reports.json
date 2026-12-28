@@ -651,5 +651,31 @@
     "issuedBy": "Sortie enregistrée par",
     "notRequired": "Non requis",
     "updatingActivity": "Actualisation de l’activité…"
+  },
+  "director": {
+    "checkedBy": "Vérifié par",
+    "checkedAt": "Vérifié le",
+    "reviewIssue": "Examiner le problème",
+    "openIssues": "Problèmes ouverts",
+    "checkedIssues": "Problèmes vérifiés",
+    "stockOnHand": "Stock disponible",
+    "givenOut": "Distribué",
+    "balance": "Solde",
+    "noMutation": "Marquer ce problème comme vérifié enregistre uniquement votre examen. Les factures, paiements et stocks ne changent pas.",
+    "actions": {
+      "stock_below_zero": "Demandez au magasinier de compter ce produit et d’enregistrer toute correction dans Stock.",
+      "overpaid": "Demandez au caissier de vérifier la facture et d’enregistrer tout remboursement nécessaire avec un motif.",
+      "payment_changed_twice": "Demandez au caissier de vérifier les corrections de paiement avant toute nouvelle correction.",
+      "dispensed_twice": "Demandez au pharmacien de vérifier la délivrance et d’enregistrer un retour si nécessaire.",
+      "cash_confirmed_twice": "Comparez les remises enregistrées avec les espèces et enregistrez une correction si nécessaire.",
+      "transfer_confirmed_twice": "Demandez au magasinier et au pharmacien de comparer le transfert enregistré et le stock reçu.",
+      "clock_wrong": "Corrigez la date et l’heure de l’ordinateur concerné avant de poursuivre le travail."
+    },
+    "markChecked": "Marquer comme vérifié",
+    "reviewStock": "Examiner le problème de stock",
+    "locations": {
+      "store": "Magasin",
+      "pharmacy": "Pharmacie"
+    }
   }
 }

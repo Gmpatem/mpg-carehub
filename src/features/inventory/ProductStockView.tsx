@@ -103,7 +103,8 @@ export function ProductStockView() {
 
   const staffId = outletCtx?.activeStaffId || fallbackStaffId
   const activeRoles = outletCtx?.activeStaffRoles ?? fallbackRoles
-  const isOffice = activeRoles.includes('accountant')
+  const isOffice =
+    activeRoles.includes('accountant') || activeRoles.includes('admin')
   const StockSection = isOffice ? OfficeSection : SectionCard
   const canEditProduct = roleAllowsAction(activeRoles, 'product.save')
   const detail = useProductStockDetail(normalizedCode, productId, movLimit)

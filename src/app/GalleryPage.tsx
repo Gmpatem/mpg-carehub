@@ -31,6 +31,9 @@ import { OfficeFigures } from '@/components/shared/OfficeFigures'
 import { OfficeNote } from '@/components/shared/OfficeNote'
 import { ComputerCard } from '@/components/shared/ComputerCard'
 import { ValueBars } from '@/components/shared/ValueBars'
+import { OfficeExecutive } from '@/components/shared/OfficeExecutive'
+import { OfficeQueue } from '@/components/shared/OfficeQueue'
+import { OfficeDecisionPopup } from '@/components/shared/OfficeDecisionPopup'
 import { OfficeDashboard } from '@/components/shared/OfficeDashboard'
 import { Notice } from '@/components/shared/Notice'
 import { NotificationBell } from '@/components/shared/NotificationBell'
@@ -209,6 +212,7 @@ export function GalleryPage() {
   const [gQueueId, setGQueueId] = useState('q1')
   const [gQueueQuery, setGQueueQuery] = useState('')
   const [gPopupOpen, setGPopupOpen] = useState(false)
+  const [officeDecisionOpen, setOfficeDecisionOpen] = useState(false)
   const [gSegment, setGSegment] = useState<'find' | 'new' | 'walkin'>('find')
   const [gMethod, setGMethod] = useState<'cash' | 'mtn' | 'orange'>('cash')
   const [gSelectedRow, setGSelectedRow] = useState('r1')
@@ -1517,6 +1521,111 @@ export function GalleryPage() {
                 onChange={() => undefined}
               />
             </OfficeSection>
+
+            <OfficeExecutive
+              title={t('gallery:v116.waitingForYou')}
+              description={t('gallery:v116.today')}
+              action={
+                <Button onClick={() => setOfficeDecisionOpen(true)}>
+                  {t('gallery:v116.yesPriceTitle')}
+                </Button>
+              }
+              financial={
+                <OfficeSection card>
+                  <MoneyBar
+                    variant="executive"
+                    title={t('gallery:v116.receivedToday')}
+                    totalText="659,000"
+                    currency="XAF"
+                    comparisonText={t('gallery:v116.moreThanYesterday')}
+                    parts={[
+                      {
+                        kind: 'cash',
+                        label: t('gallery:v116.cash'),
+                        amount: 659000,
+                        formattedAmount: '659,000',
+                      },
+                    ]}
+                  />
+                </OfficeSection>
+              }
+              chart={
+                <DayColumns
+                  variant="dashboard"
+                  shortPlot
+                  title={t('gallery:v116.last7Days')}
+                  days={[
+                    {
+                      key: 'today',
+                      dayLabel: t('gallery:v116.today'),
+                      amount: 659000,
+                      formattedAmount: '659k',
+                      isToday: true,
+                    },
+                  ]}
+                />
+              }
+              decisions={
+                <OfficeSection card title={t('gallery:v116.waitingForYou')}>
+                  <OfficeQueue
+                    empty={t('gallery:states.emptyTitle')}
+                    rows={[
+                      {
+                        id: 'review',
+                        label: t('gallery:v116.yesPriceTitle'),
+                        detail: t('gallery:v116.yesPriceMeta'),
+                        action: t('gallery:v116.yesBtn'),
+                        onOpen: () => setOfficeDecisionOpen(true),
+                      },
+                    ]}
+                  />
+                </OfficeSection>
+              }
+              people={
+                <OfficeSection card title={t('gallery:v116.navLive')}>
+                  <OfficeQueue
+                    rows={[]}
+                    empty={t('gallery:states.emptyTitle')}
+                  />
+                </OfficeSection>
+              }
+              attention={
+                <OfficeLinks
+                  horizontal
+                  title={t('gallery:v116.cashToReceive')}
+                  items={[
+                    {
+                      id: 'one',
+                      label: t('gallery:v116.cashToReceive'),
+                      value: '2',
+                      onOpen: () => {},
+                    },
+                  ]}
+                />
+              }
+            />
+            {officeDecisionOpen ? (
+              <OfficeDecisionPopup
+                title={t('gallery:v116.yesPriceTitle')}
+                subtitle={t('gallery:v116.yesPriceMeta')}
+                name={t('gallery:v116.waitingForYou')}
+                fields={[
+                  {
+                    label: t('gallery:v116.today'),
+                    value: t('gallery:v116.cashToReceiveSub'),
+                  },
+                ]}
+                notice={t('gallery:v116.cashToReceiveSub')}
+                positive={t('gallery:v116.yesBtn')}
+                negative={t('gallery:v116.noBtn')}
+                cancel={t('common:actions.cancel')}
+                closeLabel={t('common:actions.closeDialog')}
+                busy={false}
+                onClose={() => setOfficeDecisionOpen(false)}
+                onPositive={() => setOfficeDecisionOpen(false)}
+                onNegative={() => setOfficeDecisionOpen(false)}
+              />
+            ) : null}
 
             <OfficeDashboard
               priority={{

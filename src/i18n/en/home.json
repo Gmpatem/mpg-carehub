@@ -110,5 +110,11 @@
     "lowStock": "Low stock",
     "expired": "Expired products",
     "expiring": "Approaching expiry"
+  },
+  "director": {
+    "greeting": "Welcome, {{name}}",
+    "decisions": "Waiting for your decision",
+    "priceDetail": "{{count}} items · {{name}} · {{time}}",
+    "offline": "Offline · showing the records on this computer"
   }
 }

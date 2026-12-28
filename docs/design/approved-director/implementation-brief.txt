@@ -1,0 +1,319 @@
+# Implement the Approved Director Workspace
+
+You are working on the MPG CareHub hospital management system, a desktop-first PWA.
+
+The Director workspace UI designs have been approved. Your task is to implement them directly within the existing application.
+
+Do not produce another design proposal or implementation plan and stop. Study the repository and approved designs, then proceed with the actual implementation, testing and verification.
+
+## 1. Design references
+
+Review all 25 approved `MPG-CareHub-Director-*.png` files.
+
+Also review the previously approved and implemented Accountant, Treasurer, Store, Pharmacy and Cashier interfaces.
+
+The approved PNGs are the visual source of truth. The existing repository is the functional source of truth.
+
+## 2. Implementation constraints
+
+- Preserve the existing architecture, technology stack, database schemas, synchronization architecture and authentication.
+- Preserve all existing business rules, permissions and security restrictions.
+- Use the existing theme, typography, component library and teal-green navigation.
+- Do not introduce a new UI framework or independent design system.
+- Do not hardcode demonstration data from the PNGs.
+- Reuse shared components instead of duplicating them.
+- Preserve English and French localization.
+- Preserve offline functionality and existing online-only restrictions.
+- Do not overwrite unfinished work from other development agents.
+- Do not redesign unrelated workspaces.
+
+## 3. Director dashboard
+
+Implement the approved Director home dashboard.
+
+The Director's dashboard must be a modern executive decision centre, not another operational workspace.
+
+### Financial overview
+
+Display:
+
+- Total collections received today.
+- Comparison against yesterday.
+- Collections broken down by available payment methods.
+- Seven-day collections chart.
+- Direct access to day reports.
+
+Use existing reporting calculations and real application data.
+
+### Waiting for your decision
+
+Create a compact, actionable decision queue containing:
+
+- Pending price changes.
+- Staff approval requests.
+- Staff approvals made during the Director's absence.
+- Cash handover configuration changes.
+- Other existing decisions requiring the Director's attention.
+
+Selecting a decision must open the appropriate review modal without requiring unnecessary page navigation.
+
+### Live operations
+
+Display staff actively working across operational workspaces, including Cashier, Pharmacy and Store.
+
+Provide direct access to the shared Live workspace.
+
+### Operational attention
+
+Display actionable summaries for:
+
+- Unresolved issues.
+- Pending stock checks.
+- Missing prices.
+- Pending cash handovers.
+
+Each summary must open the relevant existing module.
+
+Hide irrelevant components according to hospital configuration and available modules.
+
+## 4. Price management and approval
+
+Implement the approved price-list interfaces and decision modals.
+
+Support:
+
+- Creating a new price list.
+- Selecting multiple services or drugs.
+- Displaying existing and proposed prices side by side.
+- Adding multiple price changes in a single submission.
+- Optional explanatory notes.
+- Confirming price lists.
+- Refusing price lists with the existing required reason.
+- Reviewing previously submitted lists.
+- Taking back an eligible pending list.
+- Confirmation by another authorized person using the existing PIN mechanism.
+- Existing three-day fallback behavior.
+- Existing single-person office behavior.
+- Price-list history and statuses.
+
+Preserve the existing separation between price entry and price confirmation.
+
+The Director must not bypass second-person confirmation rules simply because they hold the administrative role.
+
+Existing bills must retain their historical prices.
+
+Do not modify price approval logic to fit the demonstration data.
+
+## 5. Staff administration
+
+Implement the approved Staff workspace with:
+
+- Staff members.
+- Staff requests.
+- Shared shift configuration.
+
+Provide staff search, role filters, status filters and clear account status indicators.
+
+### Add staff modal
+
+Implement:
+
+- Full name.
+- Username.
+- Assignment of supported roles.
+- Existing form validation.
+- Direct account creation by the Director where authorized.
+
+Use the approved compact role-selection components.
+
+### Edit staff modal
+
+Implement the existing functionality for:
+
+- Editing staff names.
+- Reviewing usernames.
+- Assigning and updating roles.
+- Resetting passwords.
+- Deactivating accounts.
+- Reactivating accounts.
+
+### One-time password modal
+
+After applicable account creation, reactivation or password reset, display the existing generated credentials securely.
+
+Preserve the one-time password lifecycle and copy functionality.
+
+Never hardcode, log or persist illustrative passwords from the mockups.
+
+### Last Director protection
+
+Preserve the existing safeguards preventing the hospital from losing its final active Director account.
+
+Preserve all restrictions concerning self-modification, role assignment and account deactivation.
+
+## 6. Staff approval workflows
+
+Implement the approved staff request interfaces and modals.
+
+### Requests awaiting approval
+
+Display:
+
+- Requested staff member.
+- Proposed role.
+- Requesting staff member.
+- Request date and time.
+- Approval and refusal actions.
+
+Approval must follow the existing account provisioning process.
+
+### Approved while the Director was away
+
+Display staff decisions made by authorized office personnel during the Director's absence.
+
+Allow the Director to:
+
+- Keep the decision.
+- Undo the decision.
+
+Preserve the existing consequences of undoing an approval, including disabling login access without deleting historical work.
+
+Ensure that staff requests appearing on the dashboard and Staff workspace use the same underlying state and decision components.
+
+## 7. Operational issues
+
+Implement the approved To Check workspace with:
+
+- Open issues.
+- Checked issue history.
+- Relevant record details.
+- Responsible staff.
+- Date and time.
+- Existing reopening behavior.
+
+### Issue review modal
+
+Display the relevant issue information dynamically according to issue type.
+
+Support existing issue types, including:
+
+- Patient overpayments.
+- Duplicate payment changes.
+- Stock falling below zero.
+- Duplicate dispensing.
+- Duplicate cash confirmations.
+- Duplicate transfer confirmations.
+- Incorrect computer date or time.
+
+Provide direct access to the associated record wherever supported by existing permissions.
+
+Clearly explain the corrective action required.
+
+Marking an issue as checked must not automatically refund money, modify bills, change stock quantities or perform unrelated mutations.
+
+## 8. Cash handover configuration
+
+Implement the approved cash handover settings approval modal.
+
+Display the existing configuration and proposed configuration side by side.
+
+Preserve the second-person confirmation mechanism.
+
+The Director must not become a routine patient payment receiver.
+
+The Cashier remains responsible for patient billing and payment collection.
+
+Preserve the existing cash handover authorization and fallback rules, including the conditional appearance of the Director's To Receive navigation module.
+
+## 9. Reuse approved shared modules
+
+Do not rebuild these modules independently for the Director.
+
+Reuse the approved Accountant and Treasurer interfaces for:
+
+- Live computer monitoring.
+- Computer activity modals.
+- Shift reports and report details.
+- Day reports.
+- Debts.
+- Cash handovers.
+- Stock reports.
+- Stock checks.
+- Product stock movement history.
+- Activity log.
+- Product and price configuration.
+- Services and drugs.
+- Staff shift configuration.
+- Computer administration.
+- Hospital configuration.
+
+Where a shared module contains Director-specific permissions or actions, expose them through the existing authorization system.
+
+Maintain a unified visual and functional experience across all office roles.
+
+## 10. UI and UX standards
+
+Implement the approved designs faithfully.
+
+The application must remain:
+
+- Modern.
+- Professional.
+- Simple.
+- Fast.
+- Accessible.
+- Consistent across workspaces.
+
+Use flat surfaces, restrained colors, consistent component dimensions, readable typography and efficient use of desktop space.
+
+Do not introduce unnecessary cards, excessive shadows, decorative badges, duplicated headings or redundant explanations.
+
+Use focused modals for short tasks and meaningful confirmation dialogs for sensitive actions.
+
+Frequently performed Director actions should require minimal clicks.
+
+Preserve the existing navigation structure and responsive behavior.
+
+## 11. Performance requirements
+
+- Avoid unnecessary database queries and repeated subscriptions.
+- Reuse existing data hooks and state management.
+- Avoid unnecessary component rerenders.
+- Preserve existing lazy-loading mechanisms.
+- Maintain fast workspace navigation.
+- Use appropriate loading states without blocking the entire workspace unnecessarily.
+- Do not regress the application's offline-first performance.
+
+## 12. Testing and verification
+
+After implementing the redesign:
+
+1. Verify every Director route and navigation entry.
+2. Test all approval, refusal, keep and undo workflows.
+3. Test staff creation, editing, deactivation, reactivation and password reset.
+4. Verify last-Director protection.
+5. Test price confirmation and PIN authorization.
+6. Verify cash handover restrictions.
+7. Test operational issue resolution and reopening.
+8. Verify existing offline and synchronization behavior.
+9. Check English and French layouts.
+10. Verify that shared components continue working for their other authorized roles.
+11. Run applicable type checking, linting, automated tests and production builds.
+12. Capture screenshots and compare them against the approved PNG references.
+
+If a visual reference conflicts with an existing business rule, preserve the business rule and report the discrepancy.
+
+## 13. Completion report
+
+Provide:
+
+- Implemented modules and modal flows.
+- Shared components reused.
+- Files changed.
+- Test and build results.
+- Remaining issues, if any.
+- Screenshots of the completed Director workspace.
+
+Do not deploy to production or overwrite other agents' work without authorization.
+
+**Proceed with implementation now. The objective is to deliver the approved Director workspace as a fully functional part of MPG CareHub, not merely a static frontend or another prototype.**
