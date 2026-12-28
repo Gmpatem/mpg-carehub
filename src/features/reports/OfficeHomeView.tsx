@@ -22,6 +22,8 @@ import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { staffRequestText } from '@/lib/staffRequestText'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { AccountantHomeView } from '@/features/reports/AccountantHomeView'
+import { TreasurerHomeView } from '@/features/reports/TreasurerHomeView'
 import {
   approveStaffRequestOp,
   confirmPriceListOp,
@@ -36,6 +38,7 @@ export interface OfficeHomeViewProps {
   clinic: ClinicRecord
   todayDateKey: string
   roles: readonly string[]
+  isOnline?: boolean
   /** Optional "Waiting for your yes" cards rendered with YesCard (wired in #12/#13). */
   waitingYesNode?: React.ReactNode
 }
@@ -53,6 +56,14 @@ function shortDayLabel(dateKey: string, lang: 'en' | 'fr'): string {
 export function OfficeHomeView(props: OfficeHomeViewProps) {
   const ready = useI18nNamespaces(['home', 'settings'])
   if (!ready) return <LoadingRows rows={5} />
+  if (
+    props.roles.includes('treasurer') &&
+    !props.roles.includes('admin') &&
+    !props.roles.includes('accountant')
+  )
+    return <TreasurerHomeView {...props} />
+  if (props.roles.includes('accountant') && !props.roles.includes('admin'))
+    return <AccountantHomeView {...props} />
   return <OfficeHomeContent {...props} />
 }
 

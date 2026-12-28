@@ -21,6 +21,7 @@ export interface FieldProps {
     | 'number-formatted'
     | 'textarea'
     | 'date'
+    | 'month'
     | 'time'
   value: string
   onChange: (value: string) => void

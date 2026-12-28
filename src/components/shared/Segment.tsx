@@ -18,6 +18,7 @@ export interface SegmentProps<T extends string = string> {
   onChange: (value: T) => void
   /** 'choice' for an answer in a form (Sex, Age unit); 'tabs' switches a view. */
   kind?: 'tabs' | 'choice'
+  appearance?: 'default' | 'underline'
   className?: string
 }
 
@@ -31,6 +32,7 @@ export function Segment<T extends string = string>({
   options,
   onChange,
   kind = 'tabs',
+  appearance = 'default',
   className,
 }: SegmentProps<T>) {
   const buttonsRef = useRef<Array<HTMLButtonElement | null>>([])
@@ -57,7 +59,9 @@ export function Segment<T extends string = string>({
       aria-label={ariaLabel}
       data-slot="segment"
       className={cn(
-        'inline-flex w-full shrink-0 items-center gap-1 rounded-md border border-line bg-line-soft p-1',
+        appearance === 'underline'
+          ? 'flex w-full shrink-0 items-center gap-6 border-b border-line'
+          : 'inline-flex w-full shrink-0 items-center gap-1 rounded-md border border-line bg-line-soft p-1',
         className,
       )}
     >
@@ -88,9 +92,13 @@ export function Segment<T extends string = string>({
             }}
             className={cn(
               'inline-flex min-h-control-sm min-w-0 flex-auto items-center justify-center gap-1.5 rounded-md px-1.5 text-table whitespace-nowrap transition-colors duration-[var(--time-press)] outline-none focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50',
-              selected
-                ? 'border border-line bg-surface font-bold text-main-dark'
-                : 'border border-transparent font-medium text-ink-quiet hover:text-ink',
+              appearance === 'underline'
+                ? selected
+                  ? 'flex-none rounded-none border-b-3 border-main py-3 font-bold text-main'
+                  : 'flex-none rounded-none border-b-3 border-transparent py-3 font-medium text-ink-quiet'
+                : selected
+                  ? 'border border-line bg-surface font-bold text-main-dark'
+                  : 'border border-transparent font-medium text-ink-quiet hover:text-ink',
             )}
           >
             <span className="truncate">{opt.label}</span>

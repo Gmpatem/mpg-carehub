@@ -371,7 +371,9 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
 
       await adminPage.getByRole('link', { name: 'Day reports' }).click()
       await expect(
-        adminPage.getByRole('heading', { name: /Money,/i }).first(),
+        adminPage
+          .getByRole('heading', { name: 'Day reports', exact: true })
+          .first(),
       ).toBeVisible({ timeout: 15_000 })
       await expect(adminPage.getByText(/12,025/).first()).toBeVisible()
       await adminPage.waitForTimeout(300)
@@ -392,11 +394,18 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/debts.png` })
 
       await adminPage.getByRole('link', { name: 'Shift reports' }).click()
+      await adminPage
+        .getByRole('table')
+        .last()
+        .getByRole('button')
+        .first()
+        .click()
       await expect(adminPage.getByText('Grace Ndi').first()).toBeVisible({
         timeout: 15_000,
       })
       await adminPage.waitForTimeout(300)
       await adminPage.screenshot({ path: `${SCREENSHOT_DIR}/closings.png` })
+      await adminPage.keyboard.press('Escape')
 
       await adminPage.getByRole('link', { name: 'Stock', exact: true }).click()
       await expect(

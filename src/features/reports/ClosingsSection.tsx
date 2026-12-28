@@ -1,58 +1,31 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useOutletContext, useSearchParams } from 'react-router'
-import { Choice } from '@/components/shared/Choice'
-import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
-import { EmptyState } from '@/components/shared/EmptyState'
+import { DataTable } from '@/components/shared/DataTable'
 import { Field } from '@/components/shared/Field'
 import { LoadingRows } from '@/components/shared/LoadingRows'
-import { Money } from '@/components/shared/Money'
-import { PrintPortal } from '@/components/shared/paper/PrintHost'
-import { ReceiptPaper } from '@/components/shared/paper/ReceiptPaper'
-import { SectionCard } from '@/components/shared/SectionCard'
-import { ShiftReportCard } from '@/components/shared/ShiftReportCard'
+import { OfficeNote } from '@/components/shared/OfficeNote'
+import { OfficeSection } from '@/components/shared/OfficeSection'
+import { Popup } from '@/components/shared/Popup'
+import { Segment } from '@/components/shared/Segment'
 import { Status } from '@/components/shared/Status'
-import { BodyText, HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, ToneText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { getHospitalDb } from '@/db/database'
-import {
-  useClosingsReportData,
-  usePharmacyShiftReportDetail,
-} from '@/db/reports'
-import type {
-  CashClosingRecord,
-  CashHandoverRecord,
-  ClinicRecord,
-  PaymentRecord,
-} from '@/db/types'
-import { paymentMethodLabel } from '@/lib/paymentMethod'
-import { CashReceivedPopup } from '@/features/reports/CashReceivedPopup'
-import { ReceiveCashPopup } from '@/features/reports/ReceiveCashPopup'
+import { useCashRecordData, useClosingsReportData } from '@/db/reports'
+import type { ClinicRecord } from '@/db/types'
+import { CashReceiptDialogs } from '@/features/reports/CashReceiptDialogs'
+import { CashierShiftPopup } from '@/features/reports/CashierShiftPopup'
+import { PharmacyShiftPopup } from '@/features/reports/PharmacyShiftPopup'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
-import type { ExcelSheetSpec } from '@/lib/exportExcel'
-import { formatDateTime, formatTime } from '@/lib/format'
+import { formatDayMonthYear, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { canReceiveCashWithFallback } from '@/rules/permissions'
-import { comparePaymentsOrder } from '@/rules/cashier'
+import { groupSubmittedShifts } from '@/rules/officeReports'
 import {
-  isNoCashClosing,
+  dateKeyFromIso,
+  isClosingWaitingHandover,
   monthKeyFromDateKey,
-  type NotClosedYetRow,
 } from '@/rules/reports'
-
-interface ReceiveDialogState {
-  closing: CashClosingRecord
-  correctsHandoverId: string | null
-}
-
 export function ClosingsSection({
   hospitalCode,
   clinic,
@@ -63,883 +36,466 @@ export function ClosingsSection({
   todayDateKey: string
 }) {
   const { t, i18n } = useTranslation(['reports', 'cashier', 'common'])
-  const lang = i18n.language.startsWith('fr') ? 'fr' : 'en'
-  const outletCtx = useOutletContext<{
+  const lang = i18n.language
+  const actor = useOutletContext<{
     activeStaffId?: string
-    activeStaffName?: string
     activeStaffRoles?: string[]
     activeDeviceId?: string
   }>()
-  const [searchParams, setSearchParams] = useSearchParams()
-  const pharmacyShiftId = searchParams.get('pharmacyShift')
-  const { setExportSpec, setHeading } = useReportsLayoutContext()
-
-  const defaultFrom = `${monthKeyFromDateKey(todayDateKey)}-01`
-  const [fromDate, setFromDate] = useState(defaultFrom)
-  const [toDate, setToDate] = useState(todayDateKey)
-  const [diffOnly, setDiffOnly] = useState(searchParams.get('diff') === '1')
-  const [selected, setSelected] = useState<CashClosingRecord | null>(null)
-  const [selectedPayments, setSelectedPayments] = useState<PaymentRecord[]>([])
-  useEffect(() => {
-    if (!selected) {
-      setSelectedPayments([])
-      return
-    }
-    let cancelled = false
-    void getHospitalDb(hospitalCode)
-      .payments.where('closing_id')
-      .equals(selected.id)
-      .toArray()
-      .then((rows) => {
-        if (!cancelled) {
-          setSelectedPayments([...rows].sort(comparePaymentsOrder))
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [hospitalCode, selected])
-  const [printKey, setPrintKey] = useState<number | null>(null)
-  const [lastSlip, setLastSlip] = useState<{
-    closing: CashClosingRecord
-    handover: CashHandoverRecord
-  } | null>(null)
-
-  const [receiveState, setReceiveState] = useState<ReceiveDialogState | null>(
-    null,
-  )
-
-  const [fallbackStaff, setFallbackStaff] = useState<{
+  const [params, setParams] = useSearchParams()
+  const [from, setFrom] = useState(`${monthKeyFromDateKey(todayDateKey)}-01`)
+  const [to, setTo] = useState(todayDateKey)
+  const [receiving, setReceiving] = useState<{
     id: string
-    name: string
-    roles: string[]
+    correction: boolean
   } | null>(null)
-  useEffect(() => {
-    if (outletCtx?.activeStaffId || !hospitalCode) return
-    let cancelled = false
-    void getHospitalDb(hospitalCode)
-      .local_staff_auth.toCollection()
-      .first()
-      .then((s) => {
-        if (!cancelled && s) {
-          setFallbackStaff({
-            id: s.staff_id,
-            name: s.full_name,
-            roles: s.roles,
-          })
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [outletCtx?.activeStaffId, hospitalCode])
-
-  const activeStaffId = outletCtx?.activeStaffId || fallbackStaff?.id || ''
-  const activeRoles = outletCtx?.activeStaffRoles ?? fallbackStaff?.roles ?? []
-  const cashHandoverEnabled = clinic.cash_handover_enabled !== false
-
-  const currency = clinic.currency
-  const timeZone = clinic.time_zone
-  const methods = useMemo(
-    () => clinic.payment_methods ?? ['cash', 'mtn_momo', 'orange_money'],
-    [clinic.payment_methods],
+  const diffOnly = params.get('diff') === '1'
+  const day = params.get('day')
+  const closingId = params.get('closing')
+  const pharmacyId = params.get('pharmacyShift')
+  const { setHeading, setExportSpec } = useReportsLayoutContext()
+  const { data } = useClosingsReportData(hospitalCode, clinic, from, to, false)
+  const selected = useCashRecordData(hospitalCode, closingId)
+  const money = (amount: number) =>
+    formatMoney(amount, clinic.currency, lang, true)
+  const date = useCallback(
+    (key: string) =>
+      formatDayMonthYear(
+        key.length === 10 ? `${key}T12:00:00Z` : key,
+        lang,
+        key.length === 10 ? 'UTC' : clinic.time_zone,
+      ),
+    [lang, clinic.time_zone],
   )
-
-  const { data, loading } = useClosingsReportData(
-    hospitalCode,
-    clinic,
-    fromDate,
-    toDate,
-    diffOnly,
-  )
-  const { data: pharmShiftDetail, loading: pharmShiftLoading } =
-    usePharmacyShiftReportDetail(hospitalCode, clinic.id, pharmacyShiftId)
-  const activeStaffList = useMemo(
-    () => (data ? Array.from(data.staffById.values()) : []),
-    [data],
-  )
-  const canReceiveCash = selected
-    ? canReceiveCashWithFallback(
-        activeRoles,
-        clinic.cash_handover_receiver ?? 'accountant',
-        activeStaffList,
-        selected.cashier_id,
-      )
-    : false
-
-  useEffect(() => {
-    setHeading(t('reports:closings.title'))
-  }, [setHeading, t])
-
-  const openReceiveDialog = (
-    closing: CashClosingRecord,
-    correctsHandoverId: string | null = null,
-  ) => {
-    // One pop-up at a time: the report closes when the counting starts.
-    setSelected(null)
-    setReceiveState({ closing, correctsHandoverId })
-  }
-
-  const cashierNameOf = (closing: CashClosingRecord) =>
-    data?.staffById.get(closing.cashier_id)?.full_name ?? ''
-  const computerLabelOf = (closing: CashClosingRecord) =>
-    data?.deviceById.get(closing.device_id)?.label ?? ''
-
-  const exportSpec = useMemo((): {
-    fileName: string
-    sheets: ExcelSheetSpec[]
-  } | null => {
-    if (!data) return null
-    return {
-      fileName: `closings-${fromDate}-${toDate}.xlsx`,
-      sheets: [
-        {
-          sheetName: t('reports:closings.title'),
-          title: t('reports:closings.title'),
-          periodLabel: `${fromDate} – ${toDate}`,
-          hospitalName: clinic.name,
-          columns: [
-            { header: t('reports:closings.colFrom'), width: 20 },
-            { header: t('reports:closings.colClosed'), width: 20 },
-            { header: t('reports:closings.colCashier'), width: 24 },
-            { header: t('reports:closings.colComputer'), width: 18 },
-            {
-              header: t('reports:closings.colExpected'),
-              width: 16,
-              format: '#,##0',
-            },
-            {
-              header: t('reports:closings.colCounted'),
-              width: 16,
-              format: '#,##0',
-            },
-            {
-              header: t('reports:closings.colDifference'),
-              width: 16,
-              format: '#,##0',
-            },
-            { header: t('reports:closings.colNote'), width: 24 },
-            { header: t('reports:closings.colReceived'), width: 32 },
-            { header: t('reports:closings.colRemark'), width: 28 },
-          ],
-          rows: data.closings.map((c) => {
-            const eff = data.effectiveHandoverByClosing.get(c.id)
-            const beforeStart = Boolean(
-              clinic.cash_handover_from &&
-              c.closed_at < clinic.cash_handover_from,
-            )
-            const receivedLabel = eff
-              ? t('reports:closings.receivedByShort', {
-                  name: data.staffById.get(eff.received_by)?.full_name ?? '—',
-                  when: formatDateTime(eff.received_at, lang, timeZone),
-                  amount: formatMoney(eff.amount_received, currency, lang),
-                })
-              : isNoCashClosing(c)
-                ? t('reports:closings.noCashToBring')
-                : !beforeStart && cashHandoverEnabled
-                  ? t('reports:closings.waitingHandover')
-                  : '—'
-            const fromAt = data.periodFromByClosing.get(c.id)
-            return [
-              fromAt ? formatDateTime(fromAt, lang, timeZone) : '—',
-              formatDateTime(c.closed_at, lang, timeZone),
-              data.staffById.get(c.cashier_id)?.full_name ?? '',
-              data.deviceById.get(c.device_id)?.label ?? '',
-              c.expected_by_method.cash ?? 0,
-              c.counted_cash,
-              c.difference,
-              c.note ?? '',
-              receivedLabel,
-              eff?.remark ?? '',
-            ]
-          }),
-        },
-      ],
-    }
-  }, [
-    data,
-    clinic.name,
-    clinic.cash_handover_from,
-    cashHandoverEnabled,
-    currency,
-    fromDate,
-    toDate,
-    lang,
-    t,
-    timeZone,
-  ])
-
-  useEffect(() => {
-    setExportSpec(exportSpec)
-    return () => setExportSpec(null)
-  }, [exportSpec, setExportSpec])
-
-  const openColumns = useMemo<readonly DataTableColumn<NotClosedYetRow>[]>(
-    () => [
-      {
-        key: 'cashier',
-        header: t('reports:closings.colCashier'),
-        render: (row) => (
-          <BodyText weight="semibold">
-            {data?.staffById.get(row.staffId)?.full_name ?? ''}
-          </BodyText>
-        ),
-      },
-      {
-        key: 'device',
-        header: t('reports:closings.colComputer'),
-        render: (row) => data?.deviceById.get(row.deviceId)?.label ?? '',
-      },
-      {
-        key: 'since',
-        header: t('reports:closings.colSince'),
-        render: (row) => formatDateTime(row.earliestTakenAt, lang, timeZone),
-      },
-      {
-        key: 'lastSync',
-        header: t('reports:closings.colLastSync'),
-        render: (row) => {
-          const seen = data?.deviceById.get(row.deviceId)?.last_seen
-          return seen ? formatTime(seen, lang, timeZone) : '—'
-        },
-      },
-      {
-        key: 'expected',
-        header: t('reports:closings.colCashExpected'),
-        align: 'right',
-        render: (row) => (
-          <BodyText weight="bold" numeric>
-            <Money
-              amount={row.expectedCash}
-              currency={currency}
-              locale={lang}
-            />
-          </BodyText>
-        ),
-      },
-    ],
-    [currency, data, lang, t, timeZone],
-  )
-
-  const closedColumns = useMemo<readonly DataTableColumn<CashClosingRecord>[]>(
-    () => [
-      {
-        key: 'from',
-        header: t('reports:closings.colFrom'),
-        render: (row) => {
-          const fromAt = data?.periodFromByClosing.get(row.id)
-          return fromAt ? formatDateTime(fromAt, lang, timeZone) : '—'
-        },
-      },
-      {
-        key: 'closed',
-        header: t('reports:closings.colClosed'),
-        render: (row) => (
-          <Button type="button" variant="link" onClick={() => setSelected(row)}>
-            {formatDateTime(row.closed_at, lang, timeZone)}
-          </Button>
-        ),
-      },
-      {
-        key: 'cashier',
-        header: t('reports:closings.colCashier'),
-        render: (row) => data?.staffById.get(row.cashier_id)?.full_name ?? '',
-      },
-      {
-        key: 'device',
-        header: t('reports:closings.colComputer'),
-        render: (row) => data?.deviceById.get(row.device_id)?.label ?? '',
-      },
-      {
-        key: 'expected',
-        header: t('reports:closings.colExpected'),
-        align: 'right',
-        render: (row) => (
-          <Money
-            amount={row.expected_by_method.cash ?? 0}
-            currency={currency}
-            locale={lang}
-          />
-        ),
-      },
-      {
-        key: 'counted',
-        header: t('reports:closings.colCounted'),
-        align: 'right',
-        render: (row) => (
-          <Money amount={row.counted_cash} currency={currency} locale={lang} />
-        ),
-      },
-      {
-        key: 'diff',
-        header: t('reports:closings.colDifference'),
-        align: 'right',
-        render: (row) => (
-          <BodyText weight="bold" numeric>
-            {row.difference > 0 ? '+' : ''}
-            <Money amount={row.difference} currency={currency} locale={lang} />
-          </BodyText>
-        ),
-      },
-      {
-        key: 'received',
-        header: t('reports:closings.colReceived'),
-        render: (row) => {
-          const eff = data?.effectiveHandoverByClosing.get(row.id)
-          if (eff) {
-            return (
-              <div className="flex flex-col gap-0.5">
-                <Status tone="ok" label={t('reports:closings.receivedState')} />
-                <HelpText>
-                  {t('reports:closings.receivedByShort', {
-                    name:
-                      data?.staffById.get(eff.received_by)?.full_name ?? '—',
-                    when: formatDateTime(eff.received_at, lang, timeZone),
-                    amount: formatMoney(eff.amount_received, currency, lang),
-                  })}
-                </HelpText>
-                {eff.difference !== 0 && eff.reason ? (
-                  <HelpText>{eff.reason}</HelpText>
-                ) : null}
-                {eff.remark ? <HelpText>{eff.remark}</HelpText> : null}
-              </div>
-            )
-          }
-          if (isNoCashClosing(row)) {
-            return (
-              <Status tone="info" label={t('reports:closings.noCashToBring')} />
-            )
-          }
-          const beforeStart = Boolean(
-            clinic.cash_handover_from &&
-            row.closed_at < clinic.cash_handover_from,
+  const select = (key: string, value: string | null) =>
+    setParams((previous) => {
+      const next = new URLSearchParams(previous)
+      if (value) next.set(key, value)
+      else next.delete(key)
+      return next
+    })
+  const groups = useMemo(
+    () =>
+      data
+        ? groupSubmittedShifts(
+            data.closings,
+            data.pharmacyShifts,
+            data.handoversByClosing,
+            clinic,
+            clinic.time_zone,
           )
-          if (!beforeStart && cashHandoverEnabled) {
-            return (
-              <Status
-                tone="warn"
-                label={t('reports:closings.waitingHandover')}
-              />
-            )
+        : [],
+    [data, clinic],
+  )
+  const visibleGroups = useMemo(
+    () => (diffOnly ? groups.filter((row) => row.hasDifference) : groups),
+    [groups, diffOnly],
+  )
+  const activeDay = groups.find((row) => row.dayKey === day)
+  const canReceive = Boolean(
+    selected &&
+    selected.closing.cashier_id !== actor?.activeStaffId &&
+    canReceiveCashWithFallback(
+      actor?.activeStaffRoles ?? [],
+      clinic.cash_handover_receiver,
+      data ? [...data.staffById.values()] : [],
+      selected.closing.cashier_id,
+    ),
+  )
+  useEffect(() => {
+    setHeading(t('common:menu.shiftReports'))
+  }, [setHeading, t])
+  useEffect(() => {
+    setExportSpec(
+      data
+        ? {
+            fileName: `shift-reports-${from}-${to}.xlsx`,
+            sheets: [
+              {
+                sheetName: t('reports:closings.title'),
+                title: t('reports:closings.title'),
+                periodLabel: `${from} – ${to}`,
+                hospitalName: clinic.name,
+                columns: [
+                  { header: t('reports:toReceive.colDay'), width: 18 },
+                  { header: t('reports:office.cashierShifts'), width: 18 },
+                  {
+                    header: t('reports:toReceive.pharmacyShiftsHeading'),
+                    width: 18,
+                  },
+                  { header: t('reports:closings.cashCounted'), width: 18 },
+                  { header: t('reports:closings.colReceived'), width: 18 },
+                ],
+                rows: visibleGroups.map((row) => [
+                  date(row.dayKey),
+                  row.cashierCount,
+                  row.pharmacyCount,
+                  row.counted,
+                  row.received,
+                ]),
+              },
+            ],
           }
-          return <HelpText>—</HelpText>
-        },
-      },
-      {
-        key: 'note',
-        header: t('reports:closings.colNote'),
-        render: (row) => row.note ?? '',
-      },
-    ],
-    [
-      cashHandoverEnabled,
-      clinic.cash_handover_from,
-      currency,
-      data,
-      lang,
-      t,
-      timeZone,
-    ],
+        : null,
+    )
+    return () => setExportSpec(null)
+  }, [data, visibleGroups, date, from, to, clinic.name, t, setExportSpec])
+  if (!data) return <LoadingRows rows={6} />
+  const cashForDay = data.closings.filter(
+    (c) => dateKeyFromIso(c.closed_at, clinic.time_zone) === day,
   )
-
-  if (loading || !data) {
-    return <LoadingRows rows={6} />
-  }
-
-  const selectedCorrections = Object.entries(
-    selected?.corrections_by_method ?? {},
+  const pharmacyForDay = data.pharmacyShifts.filter(
+    (s) => dateKeyFromIso(s.closed_at, clinic.time_zone) === day,
   )
-  const selectedEffHandover = selected
-    ? (data.effectiveHandoverByClosing.get(selected.id) ?? null)
-    : null
-  const selectedHandovers = selected
-    ? (data.handoversByClosing.get(selected.id) ?? [])
-    : []
-
+  const status = (row: (typeof groups)[number]) => (
+    <Status
+      tone={row.waiting || row.hasDifference ? 'warn' : 'ok'}
+      label={
+        row.waiting
+          ? t('reports:office.waitingCount', { count: row.waiting })
+          : row.hasDifference
+            ? t('reports:closings.difference')
+            : row.cashierCount === 0 || row.counted === 0
+              ? t('reports:office.closed')
+              : t('reports:closings.receivedState')
+      }
+    />
+  )
   return (
     <>
-      <div className="flex flex-col gap-4">
-        <SectionCard title={t('reports:closings.notClosedYet')}>
-          {data.notClosedYet.length === 0 ? (
-            <HelpText>{t('reports:closings.noneOpen')}</HelpText>
-          ) : (
-            <div className="flex flex-col gap-2">
-              <DataTable columns={openColumns} rows={data.notClosedYet} />
-              <HelpText>{t('reports:closings.notClosedHelp')}</HelpText>
-            </div>
-          )}
-        </SectionCard>
-
-        <SectionCard title={t('reports:closings.closedHeading')}>
-          <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap items-end gap-3">
-              <Choice<'all' | 'diff'>
-                ariaLabel={t('reports:closings.closedHeading')}
-                options={[
-                  { value: 'all', label: t('reports:closings.filterAll') },
+      <div className="flex flex-col gap-5">
+        <div className="flex flex-wrap items-end gap-3">
+          <Field
+            label={t('reports:closings.from')}
+            type="date"
+            value={from}
+            onChange={(value) => {
+              if (value) {
+                setFrom(value)
+                if (value > to) setTo(value)
+              }
+            }}
+          />
+          <Field
+            label={t('reports:closings.to')}
+            type="date"
+            value={to}
+            onChange={(value) => {
+              if (value) {
+                setTo(value)
+                if (value < from) setFrom(value)
+              }
+            }}
+          />
+          <Segment
+            className="w-auto"
+            ariaLabel={t('reports:closings.filterAll')}
+            value={diffOnly ? 'diff' : 'all'}
+            options={[
+              { value: 'all', label: t('reports:closings.filterAll') },
+              {
+                value: 'diff',
+                label: t('reports:closings.filterDiff', {
+                  count: groups.filter((g) => g.hasDifference).length,
+                }),
+              },
+            ]}
+            onChange={(value) => select('diff', value === 'diff' ? '1' : null)}
+          />
+        </div>
+        <OfficeSection title={t('reports:closings.notClosedYet')}>
+          <DataTable
+            office
+            rows={data.notClosedYet}
+            empty={<HelpText>{t('reports:closings.noneOpen')}</HelpText>}
+            columns={[
+              {
+                key: 'cashier',
+                header: t('reports:closings.colCashier'),
+                render: (row) =>
+                  data.staffById.get(row.staffId)?.full_name ?? '—',
+              },
+              {
+                key: 'computer',
+                header: t('reports:closings.colComputer'),
+                render: (row) =>
+                  data.deviceById.get(row.deviceId)?.label ?? '—',
+              },
+              {
+                key: 'since',
+                header: t('reports:closings.colSince'),
+                render: (row) =>
+                  `${date(row.earliestTakenAt)} · ${formatTime(row.earliestTakenAt, lang, clinic.time_zone)}`,
+              },
+              {
+                key: 'cash',
+                header: t('reports:closings.colCashExpected'),
+                render: (row) => money(row.expectedCash),
+              },
+              {
+                key: 'sync',
+                header: t('reports:closings.colLastSync'),
+                render: (row) =>
+                  formatTime(
+                    data.deviceById.get(row.deviceId)?.last_seen,
+                    lang,
+                    clinic.time_zone,
+                  ),
+              },
+            ]}
+            footer={t('reports:closings.notClosedHelp')}
+          />
+        </OfficeSection>
+        <OfficeSection
+          title={t('reports:office.submittedShifts')}
+          description={t('reports:office.groupedClosingDate')}
+        >
+          <DataTable
+            office
+            rows={visibleGroups}
+            onRowOpen={(row) => select('day', row.dayKey)}
+            showMoreLabel={t('reports:live.showMore')}
+            empty={<HelpText>{t('reports:closings.emptyTitle')}</HelpText>}
+            columns={[
+              {
+                key: 'day',
+                header: t('reports:toReceive.colDay'),
+                render: (row) => date(row.dayKey),
+              },
+              {
+                key: 'cashier',
+                header: t('reports:office.cashierShifts'),
+                render: (row) => row.cashierCount,
+              },
+              {
+                key: 'pharmacy',
+                header: t('reports:toReceive.pharmacyShiftsHeading'),
+                render: (row) => row.pharmacyCount,
+              },
+              {
+                key: 'counted',
+                header: t('reports:closings.cashCounted'),
+                render: (row) => money(row.counted),
+              },
+              {
+                key: 'received',
+                header: t('reports:closings.colReceived'),
+                render: (row) => money(row.received),
+              },
+              {
+                key: 'status',
+                header: t('reports:office.handoverStatus'),
+                render: status,
+              },
+            ]}
+            footer={t('reports:office.automaticReports')}
+          />
+        </OfficeSection>
+      </div>
+      {activeDay && !closingId && !pharmacyId && !receiving ? (
+        <Popup
+          open
+          size="lg"
+          title={`${t('reports:closings.title')} · ${date(activeDay.dayKey)}`}
+          subtitle={t('reports:office.dayShiftCounts', {
+            cashier: activeDay.cashierCount,
+            pharmacy: activeDay.pharmacyCount,
+          })}
+          closeLabel={t('common:actions.close')}
+          onClose={() => select('day', null)}
+          footerStart={
+            <HelpText>
+              {t('reports:office.amountsInCurrency', {
+                currency: clinic.currency,
+              })}
+            </HelpText>
+          }
+          footer={
+            <Button variant="main" onClick={() => select('day', null)}>
+              {t('common:actions.close')}
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-5">
+            <OfficeSection title={t('reports:office.cashierShifts')}>
+              <DataTable
+                office
+                rows={cashForDay}
+                columns={[
                   {
-                    value: 'diff',
-                    label: t('reports:closings.filterDiff', {
-                      count: data.diffCount,
-                    }),
+                    key: 'cashier',
+                    header: t('reports:office.cashierComputer'),
+                    render: (c) => (
+                      <div>
+                        <BodyText weight="semibold">
+                          {data.staffById.get(c.cashier_id)?.full_name}
+                        </BodyText>
+                        <HelpText>
+                          {data.deviceById.get(c.device_id)?.label}
+                        </HelpText>
+                      </div>
+                    ),
+                  },
+                  {
+                    key: 'period',
+                    header: t('reports:office.period'),
+                    render: (c) =>
+                      `${formatTime(data.periodFromByClosing.get(c.id), lang, clinic.time_zone)} – ${formatTime(c.closed_at, lang, clinic.time_zone)}`,
+                  },
+                  {
+                    key: 'expected',
+                    header: t('reports:closings.colExpected'),
+                    render: (c) => money(c.expected_by_method.cash ?? 0),
+                  },
+                  {
+                    key: 'counted',
+                    header: t('reports:closings.colCounted'),
+                    render: (c) => money(c.counted_cash),
+                  },
+                  {
+                    key: 'difference',
+                    header: t('reports:closings.colDifference'),
+                    render: (c) => (
+                      <ToneText tone={c.difference ? 'bad' : 'normal'}>
+                        {money(c.difference)}
+                      </ToneText>
+                    ),
+                  },
+                  {
+                    key: 'status',
+                    header: t('reports:office.handoverStatus'),
+                    render: (c) => (
+                      <Status
+                        tone={
+                          isClosingWaitingHandover(
+                            c,
+                            clinic,
+                            data.handoversByClosing.get(c.id) ?? [],
+                          )
+                            ? 'warn'
+                            : 'ok'
+                        }
+                        label={t(
+                          isClosingWaitingHandover(
+                            c,
+                            clinic,
+                            data.handoversByClosing.get(c.id) ?? [],
+                          )
+                            ? 'reports:closings.waitingHandover'
+                            : 'reports:closings.receivedState',
+                        )}
+                      />
+                    ),
+                  },
+                  {
+                    key: 'open',
+                    header: '',
+                    render: (c) => (
+                      <Button
+                        variant="other"
+                        size="sm"
+                        onClick={() => select('closing', c.id)}
+                      >
+                        {t('reports:live.open')}
+                      </Button>
+                    ),
                   },
                 ]}
-                value={diffOnly ? 'diff' : 'all'}
-                onChange={(v) => {
-                  const isDiff = v === 'diff'
-                  setDiffOnly(isDiff)
-                  setSearchParams(isDiff ? { diff: '1' } : {})
-                }}
+                empty={<HelpText>{t('reports:closings.emptyTitle')}</HelpText>}
               />
-              <Field
-                label={t('reports:closings.from')}
-                type="date"
-                value={fromDate}
-                onChange={(val) => {
-                  if (val) setFromDate(val)
-                }}
-              />
-              <Field
-                label={t('reports:closings.to')}
-                type="date"
-                value={toDate}
-                onChange={(val) => {
-                  if (val) setToDate(val)
-                }}
-              />
-            </div>
-
-            {data.closings.length === 0 ? (
-              <EmptyState
-                title={t('reports:closings.emptyTitle')}
-                body={t('reports:closings.emptyBody')}
-              />
-            ) : (
-              <DataTable columns={closedColumns} rows={data.closings} />
-            )}
-          </div>
-        </SectionCard>
-      </div>
-
-      {/* Closing detail dialog */}
-      <Dialog
-        open={selected !== null}
-        onOpenChange={(open) => {
-          if (!open) setSelected(null)
-        }}
-      >
-        <DialogContent>
-          {selected ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>
-                  {t('reports:closings.detailTitle', {
-                    name:
-                      data.staffById.get(selected.cashier_id)?.full_name ?? '',
-                  })}
-                </DialogTitle>
-                <DialogDescription>
-                  <span className="inline-flex flex-wrap items-center gap-2">
-                    <span>
-                      {formatDateTime(selected.closed_at, lang, timeZone)},{' '}
-                      {data.deviceById.get(selected.device_id)?.label ?? ''}
-                    </span>
-                    <Status
-                      tone="info"
-                      label={t('reports:closings.copyBadge')}
-                    />
-                  </span>
-                </DialogDescription>
-              </DialogHeader>
-              <div className="flex flex-col gap-3">
-                <ShiftReportCard
-                  cashierName={
-                    data.staffById.get(selected.cashier_id)?.full_name ?? ''
-                  }
-                  computerLabel={
-                    data.deviceById.get(selected.device_id)?.label ?? ''
-                  }
-                  periodLabel={(() => {
-                    const fromAt =
-                      selectedPayments[0]?.created_at ??
-                      data.periodFromByClosing.get(selected.id)
-                    return fromAt
-                      ? t('cashier:closeDay.periodLabel', {
-                          from: formatDateTime(fromAt, lang, timeZone),
-                          to: formatDateTime(
-                            selected.closed_at,
-                            lang,
-                            timeZone,
-                          ),
-                        })
-                      : formatDateTime(selected.closed_at, lang, timeZone)
-                  })()}
-                  methods={methods.map((m) => {
-                    let paymentCount = 0
-                    let received = 0
-                    let refundCount = 0
-                    let refunds = 0
-                    for (const p of selectedPayments) {
-                      if (p.method !== m) continue
-                      if (p.kind === 'refund' || p.amount < 0) {
-                        refunds += Math.abs(p.amount)
-                        if (p.kind === 'refund') refundCount += 1
-                      } else {
-                        received += p.amount
-                        if (p.kind === 'payment' || p.kind === 'deposit') {
-                          paymentCount += 1
-                        }
-                      }
-                    }
-                    return {
-                      id: m,
-                      methodLabel: paymentMethodLabel(t, m),
-                      paymentCount,
-                      received,
-                      refundCount,
-                      refunds,
-                      expected: selected.expected_by_method[m] ?? 0,
-                    }
-                  })}
-                  corrections={selectedCorrections.map(([m, amount]) => ({
-                    id: m,
-                    methodLabel: paymentMethodLabel(t, m),
-                    amount,
-                  }))}
-                  expectedCash={selected.expected_by_method.cash ?? 0}
-                  countedCash={selected.counted_cash}
-                  difference={selected.difference}
-                  note={selected.note}
-                  transactions={selectedPayments.map((p) => ({
-                    id: p.id,
-                    timeLabel: formatTime(p.created_at, lang, timeZone),
-                    receiptNumber: p.receipt_number,
-                    methodLabel: paymentMethodLabel(t, p.method),
-                    amount: p.amount,
-                  }))}
-                  currency={currency}
-                  locale={lang}
-                  labels={{
-                    cashier: t('reports:closings.colCashier'),
-                    computer: t('reports:closings.colComputer'),
-                    period: t('reports:closings.colFrom'),
-                    method: t('cashier:columns.method'),
-                    paymentsCount: t('reports:closings.paymentsCount'),
-                    received: t('cashier:columns.received'),
-                    refundsCount: t('reports:closings.refundsCount'),
-                    refunds: t('cashier:columns.refunds'),
-                    expected: t('cashier:columns.expected'),
-                    correctionsTitle: t('reports:closings.correctionsEarlier'),
-                    expectedCash: t('reports:closings.cashExpected'),
-                    countedCash: t('reports:closings.cashCounted'),
-                    difference: t('reports:closings.difference'),
-                    note: t('reports:closings.note'),
-                    transactionsTitle: t('reports:closings.transactionsTitle'),
-                    time: t('reports:closings.colTime'),
-                    receipt: t('reports:closings.colReceipt'),
-                    amount: t('reports:closings.colAmount'),
-                    noTransactions: t('reports:closings.noTransactions'),
-                  }}
+            </OfficeSection>
+            {clinic.modules.includes('pharmacy') ? (
+              <OfficeSection
+                title={t('reports:toReceive.pharmacyShiftsHeading')}
+              >
+                <DataTable
+                  office
+                  rows={pharmacyForDay}
+                  columns={[
+                    {
+                      key: 'name',
+                      header: t('reports:office.pharmacistComputer'),
+                      render: (s) => (
+                        <div>
+                          <BodyText weight="semibold">
+                            {data.staffById.get(s.pharmacist_id)?.full_name}
+                          </BodyText>
+                          <HelpText>
+                            {data.deviceById.get(s.device_id)?.label}
+                          </HelpText>
+                        </div>
+                      ),
+                    },
+                    {
+                      key: 'period',
+                      header: t('reports:office.period'),
+                      render: (s) =>
+                        `${formatTime(s.period_from, lang, clinic.time_zone)} – ${formatTime(s.closed_at, lang, clinic.time_zone)}`,
+                    },
+                    {
+                      key: 'status',
+                      header: t('reports:office.handoverStatus'),
+                      render: () => (
+                        <Status tone="ok" label={t('reports:office.closed')} />
+                      ),
+                    },
+                    {
+                      key: 'open',
+                      header: '',
+                      render: (s) => (
+                        <Button
+                          variant="other"
+                          size="sm"
+                          onClick={() => select('pharmacyShift', s.id)}
+                        >
+                          {t('reports:toReceive.openPharmacyShift')}
+                        </Button>
+                      ),
+                    },
+                  ]}
                 />
-                {selectedHandovers.length > 0 ? (
-                  <div className="flex flex-col gap-1">
-                    <BodyText weight="semibold">
-                      {t('reports:closings.colReceived')}
-                    </BodyText>
-                    {selectedHandovers.map((h) => (
-                      <HelpText key={h.id}>
-                        {t('reports:closings.receivedByShort', {
-                          name:
-                            data.staffById.get(h.received_by)?.full_name ?? '—',
-                          when: formatDateTime(h.received_at, lang, timeZone),
-                          amount: formatMoney(
-                            h.amount_received,
-                            currency,
-                            lang,
-                          ),
-                        })}
-                        {h.difference !== 0 || h.reason
-                          ? ` (${h.difference > 0 ? '+' : ''}${formatMoney(h.difference, currency, lang)}${h.reason ? `: ${h.reason}` : ''})`
-                          : ''}
-                        {h.remark ? ` — ${h.remark}` : ''}
-                      </HelpText>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-              <DialogFooter>
-                {canReceiveCash &&
-                selectedEffHandover &&
-                selected.cashier_id !== activeStaffId ? (
-                  <Button
-                    type="button"
-                    variant="other"
-                    onClick={() =>
-                      openReceiveDialog(selected, selectedEffHandover.id)
-                    }
-                  >
-                    {t('reports:closings.correct')}
-                  </Button>
-                ) : null}
-                <Button
-                  type="button"
-                  variant="other"
-                  onClick={() => setPrintKey(Date.now())}
-                >
-                  {t('reports:closings.printAgain')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="main"
-                  onClick={() => setSelected(null)}
-                >
-                  {t('reports:closings.close')}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-
-      {receiveState ? (
-        <ReceiveCashPopup
+                <OfficeNote>{t('reports:office.pharmacyReadOnly')}</OfficeNote>
+              </OfficeSection>
+            ) : null}
+          </div>
+        </Popup>
+      ) : null}
+      {closingId && !receiving ? (
+        <CashierShiftPopup
           hospitalCode={hospitalCode}
-          clinicId={clinic.id}
-          currency={currency}
-          timeZone={timeZone}
-          staffId={activeStaffId}
-          deviceId={outletCtx?.activeDeviceId}
-          closing={receiveState.closing}
-          correctsHandoverId={receiveState.correctsHandoverId}
-          cashierName={cashierNameOf(receiveState.closing)}
-          computerLabel={computerLabelOf(receiveState.closing)}
-          onClose={() => setReceiveState(null)}
-          onReceived={(handover) => {
-            setReceiveState(null)
-            setSelected(null)
-            setLastSlip({ closing: receiveState.closing, handover })
+          clinic={clinic}
+          closingId={closingId}
+          canReceive={canReceive}
+          onClose={() => select('closing', null)}
+          onReceive={() => {
+            setReceiving({ id: closingId, correction: false })
+            select('closing', null)
+          }}
+          onCorrect={() => {
+            setReceiving({ id: closingId, correction: true })
+            select('closing', null)
           }}
         />
       ) : null}
-
-      {lastSlip ? (
-        <CashReceivedPopup
+      {pharmacyId ? (
+        <PharmacyShiftPopup
+          hospitalCode={hospitalCode}
           clinic={clinic}
-          closing={lastSlip.closing}
-          handover={lastSlip.handover}
-          cashierName={cashierNameOf(lastSlip.closing)}
-          computerLabel={computerLabelOf(lastSlip.closing)}
-          receiverName={
-            data.staffById.get(lastSlip.handover.received_by)?.full_name ?? ''
-          }
-          onClose={() => setLastSlip(null)}
+          shiftId={pharmacyId}
+          onClose={() => select('pharmacyShift', null)}
         />
       ) : null}
-
-      <PrintPortal triggerKey={printKey} onAfterPrint={() => setPrintKey(null)}>
-        {selected ? (
-          <ReceiptPaper
-            header={{
-              hospitalName: clinic.name,
-              address: clinic.address,
-              phone: clinic.phone,
-              footer: clinic.receipt_footer,
-              isTestData: clinic.is_sample,
-              isCopy: true,
-            }}
-            title={t('cashier:paper.closingTitle')}
-            isClosingSummary
-            dateLabel={formatDateTime(selected.closed_at, lang, timeZone)}
-            cashierName={
-              data.staffById.get(selected.cashier_id)?.full_name ?? ''
-            }
-            computerLabel={data.deviceById.get(selected.device_id)?.label ?? ''}
-            currency={currency}
-            closingRows={methods.map((m) => ({
-              methodLabel: paymentMethodLabel(t, m),
-              received: selected.expected_by_method[m] ?? 0,
-              refunds: 0,
-              expected: selected.expected_by_method[m] ?? 0,
-            }))}
-            correctionsRows={selectedCorrections.map(([method, amount]) => ({
-              methodLabel: paymentMethodLabel(t, method),
-              amount,
-            }))}
-            expectedCash={selected.expected_by_method.cash ?? 0}
-            countedCash={selected.counted_cash}
-            difference={selected.difference}
-            note={selected.note}
-            showHandoverLines={cashHandoverEnabled}
-            receivedByName={
-              selectedEffHandover
-                ? (data.staffById.get(selectedEffHandover.received_by)
-                    ?.full_name ?? '')
-                : null
-            }
-            receivedAtLabel={
-              selectedEffHandover
-                ? formatDateTime(
-                    selectedEffHandover.received_at,
-                    lang,
-                    timeZone,
-                  )
-                : null
-            }
-            receivedAmount={selectedEffHandover?.amount_received ?? null}
-          />
-        ) : null}
-      </PrintPortal>
-
-      <Dialog
-        open={Boolean(pharmacyShiftId)}
-        onOpenChange={(open) => {
-          if (!open) {
-            const next = new URLSearchParams(searchParams)
-            next.delete('pharmacyShift')
-            setSearchParams(next)
-          }
-        }}
-      >
-        <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle>
-              {t('reports:toReceive.pharmacyShiftReportTitle', {
-                name: pharmShiftDetail?.pharmacistName ?? '—',
-              })}
-            </DialogTitle>
-            {pharmShiftDetail ? (
-              <DialogDescription>
-                {pharmShiftDetail.periodFrom
-                  ? t('cashier:closeDay.periodLabel', {
-                      from: formatDateTime(
-                        pharmShiftDetail.periodFrom,
-                        lang,
-                        timeZone,
-                      ),
-                      to: formatDateTime(
-                        pharmShiftDetail.closedAt,
-                        lang,
-                        timeZone,
-                      ),
-                    })
-                  : formatDateTime(pharmShiftDetail.closedAt, lang, timeZone)}
-                {pharmShiftDetail.computerLabel
-                  ? ` · ${pharmShiftDetail.computerLabel}`
-                  : ''}
-              </DialogDescription>
-            ) : null}
-          </DialogHeader>
-          {pharmShiftLoading ? (
-            <LoadingRows rows={4} />
-          ) : pharmShiftDetail ? (
-            <div className="flex flex-col gap-4">
-              {pharmShiftDetail.note ? (
-                <BodyText>{pharmShiftDetail.note}</BodyText>
-              ) : null}
-              <SectionCard
-                title={`${t('reports:toReceive.pharmacyShiftGiven')} (${pharmShiftDetail.totalGiven}) / ${t('reports:toReceive.pharmacyShiftReturned')} (${pharmShiftDetail.totalReturned})`}
-              >
-                {pharmShiftDetail.products.length === 0 ? (
-                  <HelpText>
-                    {t('reports:toReceive.pharmacyShiftNoDispenses')}
-                  </HelpText>
-                ) : (
-                  <DataTable
-                    compact
-                    columns={[
-                      {
-                        key: 'name',
-                        header: t('reports:toReceive.pharmacyShiftColProduct'),
-                        render: (r) => r.productName,
-                      },
-                      {
-                        key: 'given',
-                        header: t('reports:toReceive.pharmacyShiftGiven'),
-                        align: 'right',
-                        render: (r) => {
-                          const unit = r.unitName
-                            ? t(
-                                `reports:toReceive.units.${r.unitName.toLowerCase()}`,
-                                {
-                                  defaultValue: r.unitName,
-                                },
-                              )
-                            : ''
-                          return `${r.givenOut}${unit ? ` ${unit}` : ''}`
-                        },
-                      },
-                      {
-                        key: 'returned',
-                        header: t('reports:toReceive.pharmacyShiftReturned'),
-                        align: 'right',
-                        render: (r) => {
-                          const unit = r.unitName
-                            ? t(
-                                `reports:toReceive.units.${r.unitName.toLowerCase()}`,
-                                {
-                                  defaultValue: r.unitName,
-                                },
-                              )
-                            : ''
-                          return `${r.takenBack}${unit ? ` ${unit}` : ''}`
-                        },
-                      },
-                    ]}
-                    rows={pharmShiftDetail.products}
-                  />
-                )}
-              </SectionCard>
-              <SectionCard
-                title={`${t('reports:toReceive.pharmacyShiftWaiting')} (${pharmShiftDetail.waiting.length})`}
-              >
-                {pharmShiftDetail.waiting.length === 0 ? (
-                  <HelpText>
-                    {t('reports:toReceive.pharmacyShiftNoWaiting')}
-                  </HelpText>
-                ) : (
-                  <DataTable
-                    compact
-                    columns={[
-                      {
-                        key: 'patient',
-                        header: t('reports:overview.colPatient'),
-                        render: (r) => r.patientName,
-                      },
-                      {
-                        key: 'visit',
-                        header: t('reports:debts.detailVisit'),
-                        render: (r) => r.visitNumber,
-                      },
-                      {
-                        key: 'count',
-                        header: t('reports:toReceive.pharmacyShiftWaiting'),
-                        align: 'right',
-                        render: (r) => String(r.drugsToGive),
-                      },
-                    ]}
-                    rows={pharmShiftDetail.waiting}
-                  />
-                )}
-              </SectionCard>
-            </div>
-          ) : (
-            <HelpText>{t('reports:toReceive.nonePharmacyShifts')}</HelpText>
-          )}
-          <DialogFooter>
-            <Button
-              type="button"
-              variant="main"
-              onClick={() => {
-                const next = new URLSearchParams(searchParams)
-                next.delete('pharmacyShift')
-                setSearchParams(next)
-              }}
-            >
-              {t('reports:closings.close')}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      {receiving ? (
+        <CashReceiptDialogs
+          hospitalCode={hospitalCode}
+          clinic={clinic}
+          closingId={receiving.id}
+          correction={receiving.correction}
+          staffId={actor?.activeStaffId ?? ''}
+          deviceId={actor?.activeDeviceId}
+          onClose={() => setReceiving(null)}
+        />
+      ) : null}
     </>
   )
 }

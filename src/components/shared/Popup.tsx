@@ -2,7 +2,11 @@ import { useEffect, useId, useRef } from 'react'
 import type * as React from 'react'
 import { X } from 'lucide-react'
 import { cn } from '@/lib/cn'
-import { registerScannerClaim, type ScanEvent } from '@/lib/scanner'
+import {
+  registerScannerClaim,
+  type ScanEvent,
+  type ScanDiagnosticKind,
+} from '@/lib/scanner'
 
 export type PopupSize =
   | 'md'
@@ -31,6 +35,7 @@ export interface PopupProps {
   onClose: () => void
   /** Optional scan handler: while this pop-up is on top, scans route only here. */
   onScan?: (event: ScanEvent) => void
+  onDiagnostic?: (kind: ScanDiagnosticKind, rawCode: string) => void
   /** Optional footer buttons aligned right. */
   footer?: React.ReactNode
   /** Optional left footer content (e.g. Discard draft link or total summary). */
@@ -99,6 +104,7 @@ export function Popup({
   closeLabel,
   onClose,
   onScan,
+  onDiagnostic,
   footer,
   footerStart,
   footerCenter,
@@ -114,6 +120,10 @@ export function Popup({
   const openerRef = useRef<HTMLElement | null>(null)
   const onCloseRef = useRef(onClose)
   const onScanRef = useRef(onScan)
+  const diagnosticRef = useRef(onDiagnostic)
+  useEffect(() => {
+    diagnosticRef.current = onDiagnostic
+  }, [onDiagnostic])
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -132,6 +142,7 @@ export function Popup({
     popupStack.push(popupId)
 
     const releaseScan = registerScannerClaim({
+      onDiagnostic: (kind, rawCode) => diagnosticRef.current?.(kind, rawCode),
       onScan: (ev) => {
         if (popupStack[popupStack.length - 1] !== popupId) return
         onScanRef.current?.(ev)

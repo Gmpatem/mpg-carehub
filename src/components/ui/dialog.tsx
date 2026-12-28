@@ -47,9 +47,11 @@ function DialogContent({
   closeLabel,
   onInteractOutside,
   onPointerDownOutside,
+  office = false,
   ...props
 }: React.ComponentProps<typeof DialogPrimitive.Content> & {
   closeLabel?: string
+  office?: boolean
 }) {
   return (
     <DialogPortal>
@@ -66,6 +68,8 @@ function DialogContent({
         }}
         className={cn(
           'fixed top-1/2 left-1/2 z-50 grid w-full max-w-dialog -translate-x-1/2 -translate-y-1/2 gap-4 rounded-md border border-line bg-surface p-6 text-base text-ink shadow-lg outline-none animate-dialog',
+          office &&
+            'max-h-full max-w-popup-edit overflow-y-auto max-sm:h-full max-sm:rounded-none [&_[data-slot=dialog-header]]:border-b [&_[data-slot=dialog-header]]:border-line [&_[data-slot=dialog-header]]:pb-4 [&_[data-slot=dialog-footer]]:border-t [&_[data-slot=dialog-footer]]:border-line [&_[data-slot=dialog-footer]]:pt-4',
           className,
         )}
         {...props}

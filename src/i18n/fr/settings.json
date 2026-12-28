@@ -413,5 +413,32 @@
     "alreadyActive": "Ce compte est déjà actif.",
     "approvedDoneToast": "Approuvé. Le changement est appliqué.",
     "rolesChange": "{{before}} → {{after}}"
+  },
+  "office": {
+    "computerDepartmentHelp": "Le service de l’ordinateur détermine le regroupement des opérations. Modifier un ordinateur ne change pas les rôles du personnel.",
+    "computerLocalSettings": "Le son et le test du lecteur concernent cet ordinateur.",
+    "computerUniqueHelp": "Le nom doit être unique. Une connexion au serveur est nécessaire pour enregistrer.",
+    "deviceCount_one": "{{count}} appareil",
+    "deviceCount_other": "{{count}} appareils",
+    "registeredComputers": "Ordinateurs enregistrés",
+    "saveChanges": "Enregistrer les modifications",
+    "scannerNoMovement": "Ce test ne modifie ni le stock ni les factures.",
+    "searchComputer": "Rechercher un ordinateur",
+    "staleSync": "Synchronisation ancienne",
+    "synced": "Synchronisé",
+    "allStaff": "Tous",
+    "findStaff": "Rechercher un membre",
+    "officeRoles": "Bureau",
+    "staffAccessHelp": "Gérez les accès du personnel selon le processus d’autorisation existant.",
+    "staffApprovalHelp": "Les demandes suivent le processus d’autorisation existant. Le directeur conserve la supervision.",
+    "soundOn": "Son activé",
+    "soundOff": "Son désactivé",
+    "thisComputer": "Cet ordinateur",
+    "copyHospitalAddress": "Copier l’adresse de l’hôpital",
+    "copyFailed": "Copie impossible. Adresse de l’hôpital : {{address}}"
+  },
+  "accountant": {
+    "addService": "Ajouter une prestation",
+    "saveFailed": "Enregistrement impossible. Réessayez."
   }
 }

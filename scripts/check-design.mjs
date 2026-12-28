@@ -310,6 +310,9 @@ if (existsSync(join(root, TOKENS))) {
     ['chart-cash', 'surface', 3],
     ['chart-mtn', 'surface', 3],
     ['chart-orange', 'surface', 3],
+    ['chart-office-cash', 'surface', 3],
+    ['chart-office-mtn', 'surface', 3],
+    ['chart-office-orange', 'surface', 3],
   ]
   const mixWhite = (hex, pct) => {
     const p = pct / 100

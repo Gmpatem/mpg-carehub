@@ -1,0 +1,30 @@
+[
+  {
+    "route": "Live",
+    "milliseconds": 39
+  },
+  {
+    "route": "Shift reports",
+    "milliseconds": 28
+  },
+  {
+    "route": "Day reports",
+    "milliseconds": 29
+  },
+  {
+    "route": "Debts",
+    "milliseconds": 25
+  },
+  {
+    "route": "To check",
+    "milliseconds": 29
+  },
+  {
+    "route": "Staff",
+    "milliseconds": 20
+  },
+  {
+    "route": "Computers",
+    "milliseconds": 27
+  }
+]

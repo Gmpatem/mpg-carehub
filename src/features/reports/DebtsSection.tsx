@@ -7,18 +7,11 @@ import { EmptyState } from '@/components/shared/EmptyState'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
 import { Field } from '@/components/shared/Field'
-import { SectionCard } from '@/components/shared/SectionCard'
-import { Status } from '@/components/shared/Status'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Popup } from '@/components/shared/Popup'
+import { OfficeFigures } from '@/components/shared/OfficeFigures'
+import { formatMoney } from '@/lib/money'
 import { useDebtsReportData } from '@/db/reports'
 import type { ClinicRecord } from '@/db/types'
 import { useReportsLayoutContext } from '@/features/reports/reportsContext'
@@ -157,16 +150,10 @@ export function DebtsSection({
         key: 'patient',
         header: t('debts.colPatient'),
         render: (row) => (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              type="button"
-              variant="link"
-              onClick={() => setSearchParams({ patient: row.id })}
-            >
-              {row.patientName}
-            </Button>
+          <div className="flex flex-col gap-1">
+            <BodyText weight="semibold">{row.patientName}</BodyText>
             {row.isAdmitted ? (
-              <Status tone="info" label={t('debts.admittedTag')} />
+              <HelpText>{t('debts.admittedTag')}</HelpText>
             ) : null}
           </div>
         ),
@@ -265,33 +252,27 @@ export function DebtsSection({
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <SectionCard>
-          <HelpText>{t('debts.owedByPatients')}</HelpText>
-          <Money
-            amount={data.summary.totalOwed}
-            currency={currency}
-            locale={lang}
-            size="balance"
-          />
-        </SectionCard>
-        <SectionCard>
-          <HelpText>{t('debts.patientsWhoOwe')}</HelpText>
-          <BodyText weight="bold" numeric>
-            {formatInteger(data.summary.patientCount, lang)}
-          </BodyText>
-        </SectionCard>
-        <SectionCard>
-          <HelpText>{t('debts.olderThan30')}</HelpText>
-          <Money
-            amount={data.summary.olderThan30DaysAmount}
-            currency={currency}
-            locale={lang}
-            size="balance"
-          />
-        </SectionCard>
-      </div>
-
+      <OfficeFigures
+        items={[
+          {
+            id: 'owed',
+            label: t('debts.owedByPatients'),
+            value: formatMoney(data.summary.totalOwed, currency, lang, true),
+          },
+          {
+            id: 'patients',
+            label: t('debts.patientsWhoOwe'),
+            value: formatInteger(data.summary.patientCount, lang),
+          },
+          {
+            id: 'older',
+            label: t('debts.olderThan30'),
+            value: t('office.patientCount', {
+              count: data.summary.olderThan30DaysCount,
+            }),
+          },
+        ]}
+      />
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-64 flex-1">
           <Field
@@ -332,8 +313,20 @@ export function DebtsSection({
       {filteredRows.length === 0 ? (
         <EmptyState title={t('debts.emptyTitle')} body={t('debts.emptyBody')} />
       ) : (
-        <SectionCard>
-          <DataTable columns={columns} rows={visibleRows} />
+        <div>
+          <DataTable
+            office
+            onRowOpen={(row) =>
+              setSearchParams((previous) => {
+                const next = new URLSearchParams(previous)
+                next.set('patient', row.id)
+                return next
+              })
+            }
+            footer={t('debts.detailHelp')}
+            columns={columns}
+            rows={visibleRows}
+          />
           {filteredRows.length > visibleLimit ? (
             <div className="flex justify-center pt-2">
               <Button
@@ -345,62 +338,73 @@ export function DebtsSection({
               </Button>
             </div>
           ) : null}
-        </SectionCard>
+        </div>
       )}
 
-      <Dialog
-        open={selectedDebtor !== null}
-        onOpenChange={(open) => {
-          if (!open) setSearchParams({})
-        }}
-      >
-        <DialogContent>
-          {selectedDebtor ? (
-            <>
-              <DialogHeader>
-                <DialogTitle>{selectedDebtor.patientName}</DialogTitle>
-                <DialogDescription>
-                  {[
-                    selectedDebtor.patientNumber,
-                    selectedDebtor.phone || t('debts.notGiven'),
-                  ]
-                    .filter(Boolean)
-                    .join(', ')}
-                </DialogDescription>
-              </DialogHeader>
-              <div className="flex flex-col gap-3">
-                <DataTable
-                  columns={detailColumns}
-                  rows={selectedDebtor.visits.map((v) => ({
-                    ...v,
-                    id: v.visit_id,
-                  }))}
-                />
-                <div className="flex items-center justify-between">
-                  <BodyText weight="semibold">{t('debts.owedInAll')}</BodyText>
-                  <Money
-                    amount={selectedDebtor.totalOwed}
-                    currency={currency}
-                    locale={lang}
-                    showCurrency
-                    size="total"
-                  />
-                </div>
-                <HelpText>{t('debts.detailHelp')}</HelpText>
-              </div>
-              <DialogFooter>
-                <Button
-                  type="button"
-                  variant="main"
-                  onClick={() => setSearchParams({})}
-                >
-                  {t('debts.close')}
-                </Button>
-              </DialogFooter>
-            </>
-          ) : null}
-        </DialogContent>
-      </Dialog>
+      {selectedDebtor ? (
+        <Popup
+          open
+          size="report"
+          title={t('office.outstandingBills', {
+            name: selectedDebtor.patientName,
+          })}
+          subtitle={[
+            selectedDebtor.patientNumber,
+            selectedDebtor.isAdmitted ? t('debts.admittedTag') : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          closeLabel={t('debts.close')}
+          onClose={() =>
+            setSearchParams((previous) => {
+              const next = new URLSearchParams(previous)
+              next.delete('patient')
+              return next
+            })
+          }
+          footerStart={<HelpText>{t('debts.detailHelp')}</HelpText>}
+          footer={
+            <Button
+              variant="main"
+              onClick={() =>
+                setSearchParams((previous) => {
+                  const next = new URLSearchParams(previous)
+                  next.delete('patient')
+                  return next
+                })
+              }
+            >
+              {t('debts.close')}
+            </Button>
+          }
+        >
+          <div className="flex flex-col gap-5">
+            <OfficeFigures
+              items={[
+                {
+                  id: 'owed',
+                  label: t('debts.owedInAll'),
+                  value: formatMoney(
+                    selectedDebtor.totalOwed,
+                    currency,
+                    lang,
+                    true,
+                  ),
+                  accent: true,
+                },
+              ]}
+            />
+            <DataTable
+              office
+              columns={detailColumns}
+              rows={selectedDebtor.visits.map((visit) => ({
+                ...visit,
+                id: visit.visit_id,
+              }))}
+            />
+          </div>
+        </Popup>
+      ) : null}
     </div>
   )
 }

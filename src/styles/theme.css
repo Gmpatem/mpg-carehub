@@ -59,6 +59,7 @@
   --spacing-control: var(--high);
   --spacing-control-lg: var(--high-large);
   --spacing-row: var(--high-row);
+  --spacing-office-row: var(--high-office-row);
   --spacing-row-patient: var(--high-row-patient);
   --spacing-heading: var(--high-heading);
   --spacing-menu-item: var(--high-menu);
@@ -144,6 +145,9 @@
   --color-chart-cash: var(--chart-cash);
   --color-chart-mtn: var(--chart-mtn);
   --color-chart-orange: var(--chart-orange);
+  --color-chart-office-cash: var(--chart-office-cash);
+  --color-chart-office-mtn: var(--chart-office-mtn);
+  --color-chart-office-orange: var(--chart-office-orange);
   --color-ink: var(--ink);
   --color-ink-menu: var(--ink-menu);
   --color-ink-quiet: var(--ink-quiet);
