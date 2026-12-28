@@ -1,3 +1,4 @@
+import { stockReportMovementValue } from '@/rules/reports'
 import Dexie from 'dexie'
 import { resolveUnitSellingPrice } from '@/rules/stock'
 import { useLiveQuery } from 'dexie-react-hooks'
@@ -646,6 +647,19 @@ async function loadStockSummary(
   summary: StockReportSummary
   productNameById: Map<string, string>
   staffNameById: Map<string, string>
+  countLines: import('@/db/types').StockCountLineRecord[]
+  checks: import('@/db/types').StockCheckRecord[]
+  removedOperations: {
+    id: string
+    documentId: string | null
+    productId: string
+    quantity: number
+    reason: string
+    value: number | null
+    atSellingPrice: boolean
+    createdAt: string
+    createdBy: string
+  }[]
 }> {
   const db = getHospitalDb(hospitalCode)
   const clinicId = clinic.id
@@ -725,8 +739,40 @@ async function loadStockSummary(
     expiryWarningDays: clinic.expiry_warning_days,
   })
 
+  const [countLines, checks] = await Promise.all([
+    docIds.length
+      ? db.stock_count_lines.where('document_id').anyOf(docIds).toArray()
+      : [],
+    docIds.length
+      ? db.stock_checks
+          .where('target_id')
+          .anyOf(docIds)
+          .filter((check) => check.clinic_id === clinicId)
+          .toArray()
+      : [],
+  ])
+  const batchById = new Map(batches.map((batch) => [batch.id, batch]))
+  const removedOperations = movementsInMonth
+    .filter((m) => m.clinic_id === clinicId && m.kind === 'removed')
+    .map((m) => ({
+      id: m.id,
+      documentId: m.document_id,
+      productId: m.product_id,
+      quantity: Math.abs(m.quantity),
+      reason: m.reason ?? 'other',
+      createdAt: m.created_at,
+      createdBy: m.created_by,
+      ...stockReportMovementValue(
+        m.quantity,
+        batchById.get(m.batch_id),
+        sellingPriceByProduct[m.product_id] ?? null,
+      ),
+    }))
   return {
     summary,
+    countLines,
+    checks,
+    removedOperations,
     productNameById: new Map(
       products.map((p) => [
         p.id,
@@ -1735,6 +1781,14 @@ export function useDepartmentGiftsReport(
         .toArray(),
       db.products.where('clinic_id').equals(clinicId).toArray(),
     ])
+    const authors = await db.staff.bulkGet(
+      Array.from(new Set(docs.map((doc) => doc.created_by))),
+    )
+    const authorNameById = new Map(
+      authors
+        .filter((staff) => staff?.clinic_id === clinicId)
+        .map((staff) => [staff!.id, staff!.full_name]),
+    )
     const docById = new Map(docs.map((d) => [d.id, d]))
     const prodById = new Map(
       products.map((p) => [
@@ -1767,7 +1821,7 @@ export function useDepartmentGiftsReport(
           people: new Set<string>(),
         }
         entry.qty += qty
-        if (d.taken_by?.trim()) entry.people.add(d.taken_by.trim())
+        entry.people.add(authorNameById.get(d.created_by) ?? '\u2014')
         curAgg.set(key, entry)
       } else if (d.doc_date.startsWith(prevMonthKey)) {
         prevAgg.set(key, (prevAgg.get(key) ?? 0) + qty)
@@ -1797,6 +1851,14 @@ export function useDepartmentGiftsReport(
 }
 
 export interface StockCheckCandidateRow {
+  products: string
+  countLines: {
+    id: string
+    product: string
+    location: string
+    expected: number
+    counted: number
+  }[]
   id: string
   targetKind:
     'delivery' | 'fix_delivery' | 'transfer' | 'count' | 'remove' | 'return'
@@ -1986,6 +2048,14 @@ export function useStockChecksData(hospitalCode: string, clinicId: string) {
       const key = `${targetKind}:${d.id}`
       const chk = latestCheckByKey.get(key)
       const row: StockCheckCandidateRow = {
+        products: prodNames,
+        countLines: (countLinesByDoc.get(d.id) ?? []).map((line) => ({
+          id: line.id,
+          product: prodById.get(line.product_id) ?? '\u2014',
+          location: line.location,
+          expected: line.expected_quantity,
+          counted: line.counted_quantity,
+        })),
         id: key,
         targetKind,
         targetId: d.id,

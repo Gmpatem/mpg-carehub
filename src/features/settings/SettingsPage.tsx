@@ -34,15 +34,13 @@ import {
 } from '@/features/settings/settingsContext'
 import { useI18nNamespaces } from '@/i18n'
 import { retryableLazy } from '@/lib/lazyWithRetry'
+import StaffSection from '@/features/settings/sections/StaffSection'
 
 type SettingsTab =
   'hospital' | 'staff' | 'services' | 'drugs' | 'prices' | 'computers' | 'about'
 
 const HospitalLazy = retryableLazy(
   () => import('@/features/settings/sections/HospitalSection'),
-)
-const StaffLazy = retryableLazy(
-  () => import('@/features/settings/sections/StaffSection'),
 )
 const ServicesLazy = retryableLazy(
   () => import('@/features/settings/sections/ServicesSection'),
@@ -64,7 +62,6 @@ const AboutLazy = retryableLazy(
 )
 
 const HospitalSection = HospitalLazy.Component
-const StaffSection = StaffLazy.Component
 const ServicesSection = ServicesLazy.Component
 const DrugsSection = DrugsLazy.Component
 const PricesSection = PricesLazy.Component

@@ -655,6 +655,52 @@ export interface StockReportCountDiffRow {
   created_at: string
 }
 
+export function stockReportCountQuantities(
+  lines: readonly {
+    document_id: string
+    product_id: string
+    expected_quantity: number
+    counted_quantity: number
+  }[],
+  documentId: string | null,
+  productId: string,
+) {
+  const matching = lines.filter(
+    (line) => line.document_id === documentId && line.product_id === productId,
+  )
+  return matching.length
+    ? {
+        expected: matching.reduce(
+          (sum, line) => sum + line.expected_quantity,
+          0,
+        ),
+        counted: matching.reduce((sum, line) => sum + line.counted_quantity, 0),
+      }
+    : null
+}
+
+/** The same cost-first estimate used by the stock report, with a selling-price fallback. */
+export function stockReportMovementValue(
+  quantity: number,
+  batch:
+    { unit_cost: number | null; cost_unit_size?: number | null } | undefined,
+  sellingPrice: number | null,
+) {
+  const cost =
+    batch &&
+    batch.unit_cost !== null &&
+    batch.cost_unit_size &&
+    batch.cost_unit_size > 0
+      ? batch.unit_cost / batch.cost_unit_size
+      : null
+  const unitValue = cost ?? sellingPrice
+  return {
+    value:
+      unitValue === null ? null : Math.round(Math.abs(quantity) * unitValue),
+    atSellingPrice: cost === null && sellingPrice !== null,
+  }
+}
+
 export interface StockReportRemovedReasonRow {
   reason: StockRemovalReason
   productCount: number

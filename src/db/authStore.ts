@@ -31,6 +31,22 @@ export async function getKnownStaffAuthList(
   return db.local_staff_auth.orderBy('last_unlocked_at').reverse().toArray()
 }
 
+/** A single cached identity for isolated settings routes without shell context. */
+export function useLocalStaffRoles(
+  hospitalCode: string,
+  staffId?: string,
+  enabled = true,
+) {
+  return useLiveQuery(async () => {
+    if (!enabled || !hospitalCode) return [] as string[]
+    const db = getHospitalDb(normalizeHospitalCode(hospitalCode))
+    const person = staffId
+      ? await db.local_staff_auth.get(staffId)
+      : await db.local_staff_auth.orderBy('last_unlocked_at').reverse().first()
+    return person?.roles ?? []
+  }, [hospitalCode, staffId, enabled])
+}
+
 export async function countUnsentOpsForStaff(
   hospitalCode: string,
   staffId: string,

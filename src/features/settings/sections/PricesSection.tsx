@@ -18,6 +18,8 @@ import { LoadingRows } from '@/components/shared/LoadingRows'
 import { BodyText, HelpText } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { roleAllowsAction } from '@/rules/permissions'
+import { useLocalStaffRoles } from '@/db/authStore'
 import { useHospitalCatalog } from '@/db/catalog'
 import { getHospitalDb } from '@/db/database'
 import { clearPersonDraft, readPersonDraft, savePersonDraft } from '@/db/drafts'
@@ -80,6 +82,12 @@ export default function PricesSection() {
   const outletCtx = useOutletContext<
     { activeStaffId?: string; activeStaffRoles?: readonly string[] } | undefined
   >()
+  const localRoles = useLocalStaffRoles(
+    normalizedCode,
+    outletCtx?.activeStaffId,
+    outletCtx?.activeStaffRoles === undefined,
+  )
+  const activeRoles = outletCtx?.activeStaffRoles ?? localRoles ?? []
   const { setHeaderAction } = useSettingsSectionContext()
   const clinic = useHospitalRecord(normalizedCode)
   const catalog = useHospitalCatalog(normalizedCode)
@@ -677,7 +685,7 @@ export default function PricesSection() {
         currency={clinic.currency}
         timeZone={clinic.time_zone}
         activeStaffId={staffId}
-        activeRoles={outletCtx?.activeStaffRoles ?? ['admin']}
+        activeRoles={activeRoles}
       />
       <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
         <div className="min-w-0 flex-1">
@@ -695,13 +703,17 @@ export default function PricesSection() {
           value={filter}
           onChange={setFilter}
         />
-        <Button
-          type="button"
-          variant="other"
-          onClick={() => navigate(hospitalPath(normalizedCode, 'stock/prices'))}
-        >
-          {t('inventory:enterCounts', { defaultValue: 'Enter counts' })}
-        </Button>
+        {roleAllowsAction(activeRoles, 'stock.opening') ? (
+          <Button
+            type="button"
+            variant="other"
+            onClick={() =>
+              navigate(hospitalPath(normalizedCode, 'stock/prices'))
+            }
+          >
+            {t('inventory:enterCounts', { defaultValue: 'Enter counts' })}
+          </Button>
+        ) : null}
       </div>
 
       <div className="flex shrink-0 flex-col gap-0.5">

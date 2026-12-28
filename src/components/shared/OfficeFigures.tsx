@@ -19,7 +19,7 @@ export function OfficeFigures({
         items.length > 1 && 'sm:grid-cols-2',
         items.length === 3
           ? 'lg:grid-cols-3'
-          : items.length > 1 && 'lg:grid-cols-4',
+          : items.length > 3 && 'lg:grid-cols-4',
       )}
     >
       {items.map((item) => (

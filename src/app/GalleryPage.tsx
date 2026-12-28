@@ -26,6 +26,7 @@ import { MethodTiles } from '@/components/shared/MethodTiles'
 import { Money } from '@/components/shared/Money'
 import { MoneyBar } from '@/components/shared/MoneyBar'
 import { OfficeSection } from '@/components/shared/OfficeSection'
+import { OfficeLinks } from '@/components/shared/OfficeLinks'
 import { OfficeFigures } from '@/components/shared/OfficeFigures'
 import { OfficeNote } from '@/components/shared/OfficeNote'
 import { ComputerCard } from '@/components/shared/ComputerCard'
@@ -1417,6 +1418,27 @@ export function GalleryPage() {
               </QueuePage>
             </div>
 
+            <OfficeLinks
+              title={t('gallery:v116.cashToReceive')}
+              items={[
+                {
+                  id: 'example',
+                  label: t('gallery:v116.giveOut'),
+                  value: '3',
+                  onOpen: () => undefined,
+                },
+              ]}
+            />
+            <Choice
+              appearance="radio"
+              ariaLabel={t('gallery:v116.today')}
+              value="one"
+              onChange={() => undefined}
+              options={[
+                { value: 'one', label: t('gallery:v116.today') },
+                { value: 'two', label: t('gallery:v116.last7Days') },
+              ]}
+            />
             <OfficeSection card title={t('gallery:v116.cashToReceive')}>
               <OfficeFigures
                 items={[

@@ -9,7 +9,8 @@ import { Field } from '@/components/shared/Field'
 import { FieldGroup } from '@/components/shared/FieldGroup'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Money } from '@/components/shared/Money'
-import { SectionCard } from '@/components/shared/SectionCard'
+import { OfficeSection } from '@/components/shared/OfficeSection'
+import { OfficeFigures } from '@/components/shared/OfficeFigures'
 import { SidePanel } from '@/components/shared/SidePanel'
 import { Status } from '@/components/shared/Status'
 import { HelpText } from '@/components/shared/Text'
@@ -23,6 +24,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { hospitalPath, normalizeHospitalCode } from '@/config/hospital'
+import { roleAllowsAction } from '@/rules/permissions'
+import { useLocalStaffRoles } from '@/db/authStore'
 import { useProductDetail } from '@/db/catalog'
 import { useHospitalRecord } from '@/db/hospital'
 import type { ProductBarcodeRecord, ProductUnitRecord } from '@/db/types'
@@ -57,7 +60,18 @@ export default function ProductDetailSection() {
   const normalizedCode = normalizeHospitalCode(code)
   const { t, i18n } = useTranslation(['settings', 'common'])
   const navigate = useNavigate()
-  const outletCtx = useOutletContext<{ activeStaffId?: string } | undefined>()
+  const outletCtx = useOutletContext<
+    { activeStaffId?: string; activeStaffRoles?: readonly string[] } | undefined
+  >()
+  const localRoles = useLocalStaffRoles(
+    normalizedCode,
+    outletCtx?.activeStaffId,
+    outletCtx?.activeStaffRoles === undefined,
+  )
+  const canLinkBarcode = roleAllowsAction(
+    outletCtx?.activeStaffRoles ?? localRoles ?? [],
+    'barcode.link',
+  )
   const clinic = useHospitalRecord(normalizedCode)
   const detail = useProductDetail(normalizedCode, productId)
   const { submitting, runLocked } = useSubmitLock()
@@ -156,6 +170,7 @@ export default function ProductDetailSection() {
   )
 
   const openAddBarcode = () => {
+    if (!canLinkBarcode) return
     const defaultUnit =
       activeUnits.find((u) => u.size > 1) ?? activeUnits[0] ?? null
     setBarcodeValue('')
@@ -186,7 +201,7 @@ export default function ProductDetailSection() {
   }
 
   const handleSaveBarcode = () => {
-    if (!clinic || !detail?.product) return
+    if (!canLinkBarcode || !clinic || !detail?.product) return
     const clean = barcodeValue.trim()
     const validation = validateBarcodeInput(clean)
     const allowScannedBadCheckDigit =
@@ -245,7 +260,7 @@ export default function ProductDetailSection() {
 
   const handleRemoveBarcode = useCallback(
     (bc: ProductBarcodeRecord) => {
-      if (!clinic) return
+      if (!clinic || !canLinkBarcode) return
       void saveBarcodeLinkOp({
         hospitalCode: normalizedCode,
         clinicId: clinic.id,
@@ -263,7 +278,7 @@ export default function ProductDetailSection() {
         })
       })
     },
-    [clinic, normalizedCode, outletCtx?.activeStaffId, t],
+    [clinic, normalizedCode, outletCtx?.activeStaffId, t, canLinkBarcode],
   )
 
   const handleSaveEdit = () => {
@@ -454,21 +469,23 @@ export default function ProductDetailSection() {
                   className="flex items-center justify-between gap-2"
                 >
                   <span>{bc.code}</span>
-                  <Button
-                    type="button"
-                    variant="other"
-                    size="sm"
-                    onClick={() => handleRemoveBarcode(bc)}
-                  >
-                    {t('settings:product.removeBarcode')}
-                  </Button>
+                  {canLinkBarcode ? (
+                    <Button
+                      type="button"
+                      variant="other"
+                      size="sm"
+                      onClick={() => handleRemoveBarcode(bc)}
+                    >
+                      {t('settings:product.removeBarcode')}
+                    </Button>
+                  ) : null}
                 </div>
               ))}
             </div>
           ),
       },
     ],
-    [clinic?.currency, handleRemoveBarcode, i18n.language, t],
+    [clinic?.currency, handleRemoveBarcode, i18n.language, t, canLinkBarcode],
   )
 
   if (!clinic || !detail) {
@@ -505,6 +522,7 @@ export default function ProductDetailSection() {
     )
   }
 
+  const { smallestUnit, packUnit } = findPrimaryUnits(detail.units)
   const subtitle = [
     detail.product.strength ?? '',
     formatFormDisplay(detail.product.form, translateForm).toLowerCase(),
@@ -522,53 +540,88 @@ export default function ProductDetailSection() {
       <WorkPage
         title={detail.product.name}
         subtitle={subtitle || undefined}
-        panel={
-          <SidePanel
-            title={t('settings:product.actionsTitle')}
-            actions={
-              <div className="flex flex-col gap-2">
+        panel={null}
+        headerActions={
+          <>
+            <Button
+              variant="link"
+              onClick={() =>
+                void navigate(hospitalPath(normalizedCode, 'settings/prices'))
+              }
+            >
+              {t('settings:product.backToPrices')}
+            </Button>
+            <Button variant="main" onClick={openEditProduct}>
+              {t('settings:product.editProduct')}
+            </Button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-4">
+          <OfficeFigures
+            items={[
+              {
+                id: 'unit',
+                label: t('settings:product.priceForOneLabel'),
+                value:
+                  smallestUnit?.selling_price == null ? (
+                    t('settings:services.statusPriceNeeded')
+                  ) : (
+                    <Money
+                      amount={smallestUnit.selling_price}
+                      currency={clinic.currency}
+                      locale={i18n.language}
+                    />
+                  ),
+              },
+              {
+                id: 'pack',
+                label: t('settings:product.packOfLabel'),
+                value: packUnit?.size ?? '\u2014',
+              },
+              {
+                id: 'packPrice',
+                label: t('settings:product.priceForPackLabel'),
+                value:
+                  packUnit?.selling_price == null ? (
+                    '\u2014'
+                  ) : (
+                    <Money
+                      amount={packUnit.selling_price}
+                      currency={clinic.currency}
+                      locale={i18n.language}
+                    />
+                  ),
+              },
+              {
+                id: 'low',
+                label: t('settings:product.lowBelowLabel'),
+                value: detail.product.low_stock_level,
+              },
+            ]}
+          />
+          <OfficeSection
+            card
+            title={t('settings:product.packsAndBarcodes')}
+            action={
+              canLinkBarcode ? (
                 <Button
-                  type="button"
                   variant="main"
-                  size="lg"
                   disabled={activeUnits.length === 0}
                   onClick={openAddBarcode}
                 >
                   {t('settings:product.addBarcode')}
                 </Button>
-                <Button
-                  type="button"
-                  variant="other"
-                  size="lg"
-                  onClick={openEditProduct}
-                >
-                  {t('settings:product.editProduct')}
-                </Button>
-                <Button
-                  type="button"
-                  variant="other"
-                  size="lg"
-                  shortcut="Esc"
-                  onClick={() =>
-                    void navigate(
-                      hospitalPath(normalizedCode, 'settings/prices'),
-                    )
-                  }
-                >
-                  {t('settings:product.backToPrices')}
-                </Button>
-              </div>
+              ) : undefined
             }
-          />
-        }
-      >
-        <SectionCard title={t('settings:product.packsAndBarcodes')}>
-          <DataTable columns={columns} rows={packRows} />
-        </SectionCard>
+          >
+            <DataTable office columns={columns} rows={packRows} />
+          </OfficeSection>
+        </div>
       </WorkPage>
 
       <Dialog open={addBarcodeOpen} onOpenChange={setAddBarcodeOpen}>
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           <DialogHeader>
             <DialogTitle>{t('settings:product.addBarcode')}</DialogTitle>
           </DialogHeader>
@@ -619,7 +672,7 @@ export default function ProductDetailSection() {
       </Dialog>
 
       <Dialog open={editOpen} onOpenChange={setEditOpen}>
-        <DialogContent>
+        <DialogContent office closeLabel={t('common:actions.closeDialog')}>
           <DialogHeader>
             <DialogTitle>{t('settings:product.editProduct')}</DialogTitle>
           </DialogHeader>
@@ -630,22 +683,35 @@ export default function ProductDetailSection() {
               handleSaveEdit()
             }}
           >
-            <Field
-              label={t('settings:drugs.nameLabel')}
-              maxLength={200}
-              value={editName}
-              error={editErrors.name}
-              onChange={(val) => {
-                setEditName(val)
-                setEditErrors((prev) => ({ ...prev, name: undefined }))
-              }}
-            />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field
+                label={t('settings:drugs.nameLabel')}
+                maxLength={200}
+                value={editName}
+                error={editErrors.name}
+                onChange={(val) => {
+                  setEditName(val)
+                  setEditErrors((prev) => ({ ...prev, name: undefined }))
+                }}
+              />
               <Field
                 label={t('settings:drugs.strengthLabel')}
                 maxLength={80}
                 value={editStrength}
                 onChange={setEditStrength}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <Field
+                label={t('settings:product.priceForOneLabel')}
+                type="number-formatted"
+                locale={i18n.language}
+                value={editPriceOne}
+                error={editErrors.priceOne}
+                onChange={(val) => {
+                  setEditPriceOne(val)
+                  setEditErrors((prev) => ({ ...prev, priceOne: undefined }))
+                }}
               />
               <Field
                 label={t('settings:product.lowBelowLabel')}
@@ -659,19 +725,7 @@ export default function ProductDetailSection() {
                 }}
               />
             </div>
-
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <Field
-                label={t('settings:product.priceForOneLabel')}
-                type="number-formatted"
-                locale={i18n.language}
-                value={editPriceOne}
-                error={editErrors.priceOne}
-                onChange={(val) => {
-                  setEditPriceOne(val)
-                  setEditErrors((prev) => ({ ...prev, priceOne: undefined }))
-                }}
-              />
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <Field
                 label={t('settings:product.packOfLabel')}
                 type="number-formatted"
@@ -695,7 +749,6 @@ export default function ProductDetailSection() {
                 }}
               />
             </div>
-
             <HelpText>{t('settings:product.packPriceHelp')}</HelpText>
 
             <DialogFooter>
