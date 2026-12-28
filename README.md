@@ -30,6 +30,8 @@ pnpm supabase:functions  # Serve Edge Functions locally using .env.scripts.local
 pnpm supabase:stop       # Stop local Supabase containers (keeps database backup)
 ```
 
+Local services use API port **64321**, database **64322**, Studio **64323**, and test mail **64324**. These avoid the 5432x range reserved by Windows on the development computer. If existing ignored `.env.local` or `.env.scripts.local` files still point to `127.0.0.1:54321`, update only their local Supabase URL to `http://127.0.0.1:64321`; update a local database connection URL from port 54322 to 64322. Keep the keys and other settings unchanged. Android USB forwarding uses 4173 and 64321.
+
 ### After the computer restarts
 
 1. Start **Docker Desktop** and wait until the Engine is running.

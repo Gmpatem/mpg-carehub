@@ -218,7 +218,7 @@ function ensureLocalEnvFiles() {
   if (!needsLocal && !needsScripts) return
 
   const supa = getSupabaseEnvMap()
-  const apiUrl = supa.get('API_URL') || 'http://127.0.0.1:54321'
+  const apiUrl = supa.get('API_URL') || 'http://127.0.0.1:64321'
   const pubKey = supa.get('PUBLISHABLE_KEY') || ''
   const secKey = supa.get('SECRET_KEY') || ''
   const appUrl = `http://localhost:${PREVIEW_PORT}`
@@ -517,7 +517,7 @@ async function main() {
           env: {
             ...process.env,
             APP_URL: `http://localhost:${PREVIEW_PORT}`,
-            PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+            PUBLIC_SUPABASE_URL: 'http://127.0.0.1:64321',
             STAFF_EMAIL_DOMAIN: 'staff.mpgcarehub.local',
           },
         },

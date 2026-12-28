@@ -361,3 +361,11 @@ Chosen where a picture and the app differ:
 - Windows reserved the standard local API/database ports. Verification used temporary ports with the preserved database and process-level overrides; saved environment files were untouched, original Supabase config restored, test services stopped with data preserved. No hosted database or production deployment changed.
 - Only 13 of the stated 22 Accountant reference images were available. Remaining surfaces follow the explicit brief and approved shared office patterns. Review images, evidence and limits: `docs/review/accountant-workspace/README.md`.
 - Open the stage PR against `stage-10-treasurer-workspace`, then stop for review. Do not merge remote `main` or deploy production.
+
+# Stage 12: Windows local Supabase ports
+
+- The user reported `pnpm try --new` failing because Windows refused binding port 54322. Bind probes confirmed ports 54321–54324 were unavailable while 64320–64329 were available.
+- Moved local Supabase API/database/Studio/mail and auxiliary ports to the 6432x range, aligned the try script's local API defaults, and updated local/Android setup documentation. Updated only local URL fields in the existing ignored environment files; credentials and other settings were preserved and remain uncommitted.
+- Re-ran the user's fresh-demo command successfully, then started `pnpm try` without another reset and left the demo running. Verified the generated Accountant password through local authentication and HTTP 200 at `http://localhost:4173/h/palm-valley/`. No password is recorded in version-controlled files.
+- Validation: 7 pgTAP files / 130 assertions, production static build, formatting, lint (existing warnings), TypeScript and design checks pass. No app behavior, schema, hosted configuration or package changes are included.
+- Isolated on `stage-12-local-supabase-ports`, based on the Accountant stage. Open its PR and stop for review.
