@@ -36,3 +36,75 @@ export function staffRequestText(
   })
   return `${what} (${staffRolesText(t, req)})`
 }
+
+/** The same decision description is used on Home and in Staff requests. */
+export function staffDecisionWords(
+  t: Translate,
+  request: StaffRequestTextInput & {
+    status: string
+    username: string
+    asked_at: string
+    asked_by: string
+    decided_by: string | null
+    decided_at: string | null
+  },
+  name: string,
+  when: string,
+) {
+  const away = request.status === 'approved_away'
+  return {
+    title: t(
+      away
+        ? 'settings:staffRequests.awayHeading'
+        : `settings:staffRequests.askTitle.${request.action}`,
+      { name: request.full_name },
+    ),
+    subtitle: t(
+      away
+        ? 'settings:staffRequests.addedAwayBy'
+        : 'settings:staffRequests.askedBy',
+      { name, when },
+    ),
+    name: request.full_name,
+    fields: [
+      { label: t('settings:staff.usernameLabel', {}), value: request.username },
+      {
+        label: t('settings:staff.rolesLabel', {}),
+        value: staffRolesText(t, request),
+      },
+    ],
+    notice: t(
+      away
+        ? `settings:director.undoHelp.${request.action}`
+        : 'settings:director.provisioningHelp',
+      {},
+    ),
+    positive: t(
+      away ? 'settings:staffRequests.keep' : 'settings:director.approve',
+      {},
+    ),
+    negative: t(
+      away ? 'settings:staffRequests.undo' : 'settings:director.refuse',
+      {},
+    ),
+    cancel: t('common:actions.cancel', {}),
+    closeLabel: t('common:actions.closeDialog', {}),
+  }
+}
+
+export function staffDecisionToast(
+  t: Translate,
+  request: StaffRequestTextInput & { status: string },
+  positive: boolean,
+): string {
+  if (request.status === 'approved_away')
+    return positive
+      ? t('settings:staffRequests.keptToast', {})
+      : t(`settings:staffRequests.undoneToastFor.${request.action}`, {
+          name: request.full_name,
+        })
+  if (!positive) return t('settings:staffRequests.refusedToast', {})
+  return request.action === 'set_roles' || request.action === 'deactivate'
+    ? t('settings:staffRequests.approvedDoneToast', {})
+    : t('settings:staffRequests.approvedToast', { name: request.full_name })
+}

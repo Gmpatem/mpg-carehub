@@ -22,6 +22,7 @@ import { formatDateTime, formatTime } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
 import { staffRequestText } from '@/lib/staffRequestText'
 import { useSubmitLock } from '@/lib/useSubmitLock'
+import { DirectorHomeView } from '@/features/reports/DirectorHomeView'
 import { AccountantHomeView } from '@/features/reports/AccountantHomeView'
 import { TreasurerHomeView } from '@/features/reports/TreasurerHomeView'
 import {
@@ -64,6 +65,7 @@ export function OfficeHomeView(props: OfficeHomeViewProps) {
     return <TreasurerHomeView {...props} />
   if (props.roles.includes('accountant') && !props.roles.includes('admin'))
     return <AccountantHomeView {...props} />
+  if (props.roles.includes('admin')) return <DirectorHomeView {...props} />
   return <OfficeHomeContent {...props} />
 }
 

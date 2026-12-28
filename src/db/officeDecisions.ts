@@ -1,5 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { normalizeHospitalCode } from '@/config/hospital'
+import { roleAllowsAction } from '@/rules/permissions'
 import { getHospitalDb } from '@/db/database'
 
 const NO_WAITING_PRICES: ReadonlyMap<string, number> = new Map()
@@ -62,6 +63,13 @@ export function usePriceListsPanelData(
       localAuth: localAuth.filter(
         (la) =>
           la.staff_id !== activeStaffId &&
+          staff.some(
+            (person) =>
+              person.id === la.staff_id &&
+              person.active &&
+              !person.must_change_password &&
+              roleAllowsAction(person.roles, 'price_list.confirm'),
+          ) &&
           la.pin_hash &&
           (la.roles.includes('admin') ||
             la.roles.includes('accountant') ||

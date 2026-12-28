@@ -83,7 +83,7 @@
   },
   "staff": {
     "addStaff": "Add staff member",
-    "onlyOneAdminTitle": "Add a second Admin",
+    "onlyOneAdminTitle": "Only 1 Director",
     "onlyOneAdminBody": "So the hospital is never locked out.",
     "offlineTitle": "No internet",
     "offlineBody": "Staff can be changed again when the connection returns. Everything else works.",
@@ -112,7 +112,7 @@
       "accountant": "Accountant",
       "treasurer": "Treasurer",
       "viewer": "Viewer",
-      "admin": "Admin"
+      "admin": "Director"
     },
     "roleDescriptions": {
       "cashier": "Cashier: patients, bills and payments.",
@@ -142,8 +142,8 @@
     "deactivatedTitle": "{{name}} is deactivated",
     "deactivatedBody": "They cannot log in. All past work stays under this name. To let them work again, activate the login. They get a new one-time password.",
     "activateAgain": "Activate again",
-    "lastAdminTitle": "{{name}} is the only Admin",
-    "lastAdminBody": "Make another person Admin first. Then you can change this one.",
+    "lastAdminTitle": "{{name}} is the only Director",
+    "lastAdminBody": "The hospital must retain an active Director. Assign the Director role to another person first.",
     "requestFailed": "Could not save this staff change. Check the internet and try again.",
     "savedToast": "Staff updated"
   },
@@ -396,19 +396,22 @@
       "add": "Add {{name}}",
       "set_roles": "Change the role of {{name}}",
       "deactivate": "Switch off {{name}}",
-      "activate": "Switch on {{name}} again"
+      "activate": "Switch on {{name}} again",
+      "reset_password": "Reset the password for {{name}}"
     },
     "awayTitle": {
       "add": "{{name}} was added",
       "set_roles": "The role of {{name}} was changed",
       "deactivate": "{{name}} was switched off",
-      "activate": "{{name}} was switched on again"
+      "activate": "{{name}} was switched on again",
+      "reset_password": "The password for {{name}} was reset"
     },
     "undoneToastFor": {
       "add": "{{name}} is switched off. Work already done stays.",
       "set_roles": "{{name}} has the old role again.",
       "deactivate": "{{name}} can log in again.",
-      "activate": "{{name}} is switched off again."
+      "activate": "{{name}} is switched off again.",
+      "reset_password": "The existing account decision was recorded."
     },
     "alreadyActive": "This person is already active.",
     "approvedDoneToast": "Approved. It counts now.",
@@ -435,10 +438,61 @@
     "soundOff": "Sound off",
     "thisComputer": "This computer",
     "copyHospitalAddress": "Copy hospital address",
-    "copyFailed": "Could not copy. Hospital address: {{address}}"
+    "copyFailed": "Could not copy. Hospital address: {{address}}",
+    "saveFailed": "Could not save. Try again."
   },
   "accountant": {
     "addService": "Add service",
     "saveFailed": "Could not save. Try again."
+  },
+  "director": {
+    "catalogue": "Catalogue",
+    "waiting": "Waiting ({{count}})",
+    "history": "History",
+    "list": "List",
+    "enteredBy": "Entered by",
+    "date": "Date",
+    "items": "Items",
+    "viewDetails": "View details",
+    "viewList": "View list",
+    "review": "Review",
+    "current": "Current setting",
+    "proposed": "Proposed setting",
+    "secondPersonHelp": "Lists you entered require confirmation by another authorized office staff member.",
+    "reviewHelp": "Confirming applies this list. Existing bills keep their recorded prices.",
+    "soloHelp": "You are the only active office staff member. Prices can apply immediately, with the approval status recorded on the list.",
+    "threeDays": "No second approval after 3 days. You may let these changes count; they will be marked Not confirmed.",
+    "invalidPriceLines": "Choose a different item on each line and enter a whole price from 0 to 99,999,999.",
+    "staffMembers": "Staff members",
+    "requests": "Requests",
+    "allRoles": "All roles",
+    "allStatuses": "All statuses",
+    "reviewRequest": "Review request",
+    "reviewDecision": "Review decision",
+    "requestedBy": "Requested / approved by",
+    "approve": "Approve",
+    "refuse": "Refuse",
+    "provisioningHelp": "After approval, the requester can issue the first password where needed. Existing work is preserved.",
+    "awayHelp": "Keep the decision or undo it. Previous work and audit history are preserved.",
+    "reactivateHelp": "Reactivate this login and issue a new one-time password. Existing work and audit history are preserved.",
+    "undoHelp": {
+      "add": "Undo switches off the login. Previous work stays.",
+      "activate": "Undo switches off the login again. Previous work stays.",
+      "deactivate": "Undo restores login access. Previous work stays.",
+      "set_roles": "Undo restores the previous roles. Previous work stays.",
+      "reset_password": "Previous work is preserved. Password access follows the existing account workflow."
+    },
+    "receivers": {
+      "accountant": "Accountant",
+      "treasurer": "Treasurer",
+      "both": "Both"
+    },
+    "currentPrice": "Current price",
+    "proposedPrice": "New price",
+    "editStaff": "Edit staff member",
+    "reactivateTitle": "Reactivate {{name}}",
+    "refuseTitle": "Refuse price changes",
+    "entryHelp": "Changes to existing prices require another authorized office person. First prices can apply immediately.",
+    "copyFailed": "Could not copy credentials. You can still read them in this dialog."
   }
 }

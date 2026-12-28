@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { useNavigate } from 'react-router'
 import { Segment } from '@/components/shared/Segment'
 import { Popup } from '@/components/shared/Popup'
+import { OfficeFigures } from '@/components/shared/OfficeFigures'
 import { OfficeNote } from '@/components/shared/OfficeNote'
 import { Notice } from '@/components/shared/Notice'
 import { appFeedback } from '@/components/shared/FeedbackHost'
@@ -10,7 +11,7 @@ import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { EmptyState } from '@/components/shared/EmptyState'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { OfficeSection as SectionCard } from '@/components/shared/OfficeSection'
-import { BodyText, HelpText } from '@/components/shared/Text'
+import { BodyText, HelpText, FactRow } from '@/components/shared/Text'
 import { Button } from '@/components/ui/button'
 import { hospitalPath } from '@/config/hospital'
 import { useCashRecordData, useIssuesReportData } from '@/db/reports'
@@ -67,6 +68,7 @@ export function IssuesSection({
     if (issue.kind === 'cash_confirmed_twice') {
       return `reports/closings?closing=${encodeURIComponent(issue.record_id)}`
     }
+    if (issue.kind === 'clock_wrong') return 'settings/computers'
     if (issue.kind === 'dispensed_twice') {
       const vid =
         typeof issue.details?.visit_id === 'string'
@@ -110,7 +112,15 @@ export function IssuesSection({
         typeof issue.details?.had === 'number' ? String(issue.details.had) : ''
       const countPart =
         given && had ? `(${given} / ${had})` : qty ? `(${qty})` : ''
-      return [prod, loc, countPart].filter(Boolean).join(' ')
+      return [
+        prod,
+        loc === 'store' || loc === 'pharmacy'
+          ? t(`director.locations.${loc}`)
+          : loc,
+        countPart,
+      ]
+        .filter(Boolean)
+        .join(' ')
     }
     if (issue.kind === 'clock_wrong') {
       return data.deviceLabelById.get(issue.record_id) ?? ''
@@ -186,8 +196,12 @@ export function IssuesSection({
           resolved,
           staffId: activeStaffId,
         })
+        setSelectedId(null)
       } catch {
-        appFeedback.showToast({ tone: 'bad', message: t('common:errors.save') })
+        appFeedback.showToast({
+          tone: 'bad',
+          message: t('settings:office.saveFailed'),
+        })
       }
     })
   }
@@ -258,6 +272,24 @@ export function IssuesSection({
         header: t('issues.colWho'),
         render: (row) => data?.staffNameById.get(row.created_by) ?? '',
       },
+      ...(tab === 'checked'
+        ? [
+            {
+              key: 'checkedBy',
+              header: t('director.checkedBy'),
+              render: (row: IssueRecord) =>
+                data?.staffNameById.get(row.resolved_by ?? '') ?? '—',
+            },
+            {
+              key: 'checkedAt',
+              header: t('director.checkedAt'),
+              render: (row: IssueRecord) =>
+                row.resolved_at
+                  ? formatDateTime(row.resolved_at, lang, clinic.time_zone)
+                  : '—',
+            },
+          ]
+        : []),
       ...(isAdmin
         ? [
             {
@@ -270,9 +302,9 @@ export function IssuesSection({
                     type="button"
                     variant="other"
                     disabled={submitting}
-                    onClick={() => handleToggle(row, true)}
+                    onClick={() => setSelectedId(row.id)}
                   >
-                    {t('issues.markChecked')}
+                    {t('director.reviewIssue')}
                   </Button>
                 ) : (
                   <Button
@@ -304,7 +336,7 @@ export function IssuesSection({
           ]),
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [clinic.time_zone, data, isAdmin, lang, submitting, t],
+    [clinic.time_zone, data, isAdmin, lang, submitting, t, tab],
   )
 
   if (loading || !data) {
@@ -348,7 +380,12 @@ export function IssuesSection({
           }
         />
       ) : (
-        <SectionCard>
+        <SectionCard
+          card
+          title={t(
+            tab === 'open' ? 'director.openIssues' : 'director.checkedIssues',
+          )}
+        >
           <DataTable
             office
             onRowOpen={(row) => setSelectedId(row.id)}
@@ -365,25 +402,34 @@ export function IssuesSection({
       {selected ? (
         <Popup
           open
-          size="report"
+          size={isAdmin ? 'edit' : 'report'}
           title={
-            selected.kind === 'cash_confirmed_twice'
-              ? t('office.reviewCashConfirmation')
-              : t(`issues.kinds.${selected.kind}_title`, {
-                  subject: getSubject(selected),
-                })
+            isAdmin
+              ? t(
+                  selected.kind === 'stock_below_zero'
+                    ? 'director.reviewStock'
+                    : 'director.reviewIssue',
+                )
+              : selected.kind === 'cash_confirmed_twice'
+                ? t('office.reviewCashConfirmation')
+                : t(`issues.kinds.${selected.kind}_title`, {
+                    subject: getSubject(selected),
+                  })
           }
           subtitle={formatDateTime(selected.created_at, lang, clinic.time_zone)}
-          closeLabel={t('common:actions.close')}
+          closeLabel={t(
+            isAdmin ? 'common:actions.closeDialog' : 'common:actions.close',
+          )}
           onClose={() => setSelectedId(null)}
           footer={
             <>
               <Button variant="other" onClick={() => setSelectedId(null)}>
                 {t('common:actions.close')}
               </Button>
-              {getIssueTarget(selected)?.startsWith('reports/') || isAdmin ? (
+              {getIssueTarget(selected) &&
+              (getIssueTarget(selected)?.startsWith('reports/') || isAdmin) ? (
                 <Button
-                  variant="main"
+                  variant="other"
                   onClick={() => {
                     const target = getIssueTarget(selected)
                     if (target)
@@ -393,14 +439,63 @@ export function IssuesSection({
                   {t('office.openRelatedRecord')}
                 </Button>
               ) : null}
+              {isAdmin ? (
+                <Button
+                  variant="main"
+                  loading={submitting}
+                  onClick={() => handleToggle(selected, !selected.resolved_at)}
+                >
+                  {t(
+                    selected.resolved_at
+                      ? 'issues.openAgain'
+                      : 'director.markChecked',
+                  )}
+                </Button>
+              ) : null}
             </>
           }
         >
           <div className="flex flex-col gap-5">
-            <Notice
-              tone="warn"
-              title={t(`issues.kinds.${selected.kind}_body`)}
-            />
+            {isAdmin ? (
+              <>
+                <BodyText weight="bold">{getSubject(selected)}</BodyText>
+                <FactRow
+                  label={t('accountant.recordedBy')}
+                  value={data.staffNameById.get(selected.created_by) ?? '—'}
+                />
+              </>
+            ) : (
+              <Notice
+                tone="warn"
+                title={t(`issues.kinds.${selected.kind}_body`)}
+              />
+            )}
+            {selected.kind === 'stock_below_zero' &&
+            data.stockBelowZeroDetailById.has(selected.id) ? (
+              <OfficeFigures
+                items={[
+                  {
+                    id: 'had',
+                    label: t('director.stockOnHand'),
+                    value: data.stockBelowZeroDetailById.get(selected.id)!.had,
+                  },
+                  {
+                    id: 'given',
+                    label: t('director.givenOut'),
+                    value: data.stockBelowZeroDetailById.get(selected.id)!
+                      .given,
+                  },
+                  {
+                    id: 'now',
+                    label: t('director.balance'),
+                    value: data.stockBelowZeroDetailById.get(selected.id)!.now,
+                  },
+                ]}
+              />
+            ) : null}
+            {isAdmin ? (
+              <OfficeNote>{t(`director.actions.${selected.kind}`)}</OfficeNote>
+            ) : null}
             {cash ? (
               <DataTable
                 office
@@ -436,9 +531,12 @@ export function IssuesSection({
                   },
                 ]}
               />
-            ) : (
+            ) : !isAdmin ? (
               <BodyText>{getSubject(selected)}</BodyText>
-            )}
+            ) : null}
+            {isAdmin ? (
+              <OfficeNote>{t('director.noMutation')}</OfficeNote>
+            ) : null}
             {!isAdmin ? (
               <OfficeNote>{t('office.directorResolvesIssue')}</OfficeNote>
             ) : null}

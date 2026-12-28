@@ -22,7 +22,7 @@ export interface MoneyBarProps {
   parts: readonly MoneyBarPart[]
   className?: string
   /** The approved Home payment-method panel omits the repeated total. */
-  variant?: 'summary' | 'dashboard'
+  variant?: 'summary' | 'dashboard' | 'executive'
 }
 
 const SEGMENT_CLASS: Record<MoneyBarKind, string> = {
@@ -47,7 +47,9 @@ export function MoneyBar({
 }: MoneyBarProps) {
   const positiveParts = parts.filter((p) => p.amount > 0)
   const segmentClass =
-    variant === 'dashboard' ? DASHBOARD_SEGMENT_CLASS : SEGMENT_CLASS
+    variant === 'dashboard' || variant === 'executive'
+      ? DASHBOARD_SEGMENT_CLASS
+      : SEGMENT_CLASS
   const positiveSum = positiveParts.reduce((s, p) => s + p.amount, 0)
 
   return (
@@ -69,7 +71,7 @@ export function MoneyBar({
       >
         {title}
       </h2>
-      {variant === 'summary' ? (
+      {variant !== 'dashboard' ? (
         <div className="flex flex-wrap items-baseline gap-2">
           <span className="text-4xl font-bold text-ink tabular-nums">
             {totalText}

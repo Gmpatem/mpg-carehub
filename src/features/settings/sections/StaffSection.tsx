@@ -3,6 +3,8 @@ import { useTranslation } from 'react-i18next'
 import { useOutletContext, useParams } from 'react-router'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
+import { Segment } from '@/components/shared/Segment'
+import { InlineSelect } from '@/components/shared/InlineControls'
 import { Choice } from '@/components/shared/Choice'
 import { OfficeNote } from '@/components/shared/OfficeNote'
 import { filteredOfficeStaff } from '@/rules/officeStaff'
@@ -207,9 +209,11 @@ export default function StaffSection({
   const staffList = useMemo(() => staffRows ?? [], [staffRows])
   const [query, setQuery] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
+  const [statusFilter, setStatusFilter] = useState('all')
+  const [tab, setTab] = useState<'members' | 'requests'>('members')
   const displayedStaff = useMemo(
-    () => filteredOfficeStaff(staffList, query, roleFilter),
-    [staffList, query, roleFilter],
+    () => filteredOfficeStaff(staffList, query, roleFilter, statusFilter),
+    [staffList, query, roleFilter, statusFilter],
   )
 
   const activeAdminCount = useMemo(
@@ -650,116 +654,161 @@ export default function StaffSection({
         />
       ) : null}
 
-      {activeAdminCount === 1 ? (
-        <Notice
-          tone="warn"
-          title={t('settings:staff.onlyOneAdminTitle')}
-          body={t('settings:staff.onlyOneAdminBody')}
-          action={
-            <Button
-              type="button"
-              variant="other"
-              size="sm"
-              disabled={!online}
-              onClick={openAddDialog}
-            >
-              {t('settings:staff.addStaff')}
-            </Button>
-          }
+      {isDirectorActor ? (
+        <Segment
+          appearance="underline"
+          ariaLabel={t('settings:tabs.staff')}
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'members', label: t('settings:director.staffMembers') },
+            { value: 'requests', label: t('settings:director.requests') },
+          ]}
         />
       ) : null}
 
-      <StaffRequestsPanel
-        hospitalCode={normalizedCode}
-        clinicId={staffList[0]?.clinic_id ?? ''}
-        activeStaffId={actorStaffId}
-        activeRoles={actorRoles}
-        onFulfillApprovedRequest={(req: StaffRequestRecord) => {
-          void runLocked(async () => {
-            const otp = generateOneTimePassword()
-            const res = await runStaffAdminAction(
-              normalizedCode,
-              actorStaffId,
-              req.action === 'activate' && req.target_staff_id
-                ? {
-                    action: 'activate',
-                    staff_id: req.target_staff_id,
-                    password: otp,
-                    request_id: req.id,
-                  }
-                : {
-                    action: 'create',
-                    full_name: req.full_name,
-                    username: req.username,
-                    password: otp,
-                    roles: [...req.roles],
-                    must_change_password: true,
-                    request_id: req.id,
+      {!isDirectorActor || tab === 'requests' ? (
+        <StaffRequestsPanel
+          hospitalCode={normalizedCode}
+          clinicId={staffList[0]?.clinic_id ?? ''}
+          activeStaffId={actorStaffId}
+          activeRoles={actorRoles}
+          timeZone={clinic?.time_zone}
+          onFulfillApprovedRequest={(req: StaffRequestRecord) => {
+            void runLocked(async () => {
+              const otp = generateOneTimePassword()
+              const res = await runStaffAdminAction(
+                normalizedCode,
+                actorStaffId,
+                req.action === 'activate' && req.target_staff_id
+                  ? {
+                      action: 'activate',
+                      staff_id: req.target_staff_id,
+                      password: otp,
+                      request_id: req.id,
+                    }
+                  : {
+                      action: 'create',
+                      full_name: req.full_name,
+                      username: req.username,
+                      password: otp,
+                      roles: [...req.roles],
+                      must_change_password: true,
+                      request_id: req.id,
+                    },
+                callStaffAdmin,
+              )
+              if (res.ok) {
+                // Mark request used locally immediately so "Ready to start" hides it before pull
+                void getHospitalDb(normalizedCode).staff_requests.update(
+                  req.id,
+                  {
+                    status: 'used',
+                    target_staff_id: res.staff.id,
                   },
-              callStaffAdmin,
-            )
-            if (res.ok) {
-              // Mark request used locally immediately so "Ready to start" hides it before pull
-              void getHospitalDb(normalizedCode).staff_requests.update(req.id, {
-                status: 'used',
-                target_staff_id: res.staff.id,
-              })
-              // One-time password is shown ONLY in this dialog (never toast/bell)
-              setDialog({
-                kind: 'otp',
-                mode: req.action === 'activate' ? 'reset' : 'added',
-                fullName: req.full_name,
-                username: req.username,
-                password: otp,
-              })
-            } else {
-              appFeedback.showToast({
-                tone: 'bad',
-                message: staffErrorText(res.kind),
-              })
-            }
-          })
-        }}
-      />
+                )
+                // One-time password is shown ONLY in this dialog (never toast/bell)
+                setDialog({
+                  kind: 'otp',
+                  mode: req.action === 'activate' ? 'reset' : 'added',
+                  fullName: req.full_name,
+                  username: req.username,
+                  password: otp,
+                })
+              } else {
+                appFeedback.showToast({
+                  tone: 'bad',
+                  message: staffErrorText(res.kind),
+                })
+              }
+            })
+          }}
+        />
+      ) : null}
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="mb-4 flex flex-wrap items-end gap-4">
-          <div className="w-full max-w-sm">
-            <Field
-              label={t('settings:office.findStaff')}
-              value={query}
-              onChange={setQuery}
-            />
+      {!isDirectorActor || tab === 'members' ? (
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <div className="mb-4 flex flex-wrap items-end gap-4">
+            <div className="w-full max-w-sm">
+              <Field
+                label={t('settings:office.findStaff')}
+                value={query}
+                onChange={setQuery}
+              />
+            </div>
+            {isDirectorActor ? (
+              <>
+                <InlineSelect
+                  ariaLabel={t('settings:staff.colRoles')}
+                  value={roleFilter}
+                  onChange={setRoleFilter}
+                  options={[
+                    { value: 'all', label: t('settings:director.allRoles') },
+                    ...roleOptions.map((role) => ({
+                      value: role.value,
+                      label: role.label,
+                    })),
+                  ]}
+                />
+                <InlineSelect
+                  ariaLabel={t('settings:staff.colStatus')}
+                  value={statusFilter}
+                  onChange={setStatusFilter}
+                  options={[
+                    { value: 'all', label: t('settings:director.allStatuses') },
+                    {
+                      value: 'active',
+                      label: t('settings:staff.statusActive'),
+                    },
+                    {
+                      value: 'first_login',
+                      label: t('settings:staff.statusFirstLogin'),
+                    },
+                    {
+                      value: 'deactivated',
+                      label: t('settings:staff.statusDeactivated'),
+                    },
+                  ]}
+                />
+                {activeAdminCount === 1 ? (
+                  <Status
+                    tone="warn"
+                    label={t('settings:staff.onlyOneAdminTitle')}
+                  />
+                ) : null}
+              </>
+            ) : (
+              <Choice
+                ariaLabel={t('settings:staff.colRoles')}
+                value={roleFilter}
+                onChange={setRoleFilter}
+                options={[
+                  'all',
+                  'cashier',
+                  'pharmacist',
+                  'storekeeper',
+                  'office',
+                ].map((value) => ({
+                  value,
+                  label: t(
+                    value === 'all'
+                      ? 'settings:office.allStaff'
+                      : value === 'office'
+                        ? 'settings:office.officeRoles'
+                        : `settings:staff.roleNames.${value}`,
+                  ),
+                }))}
+              />
+            )}
           </div>
-          <Choice
-            ariaLabel={t('settings:staff.colRoles')}
-            value={roleFilter}
-            onChange={setRoleFilter}
-            options={[
-              'all',
-              'cashier',
-              'pharmacist',
-              'storekeeper',
-              'office',
-            ].map((value) => ({
-              value,
-              label: t(
-                value === 'all'
-                  ? 'settings:office.allStaff'
-                  : value === 'office'
-                    ? 'settings:office.officeRoles'
-                    : `settings:staff.roleNames.${value}`,
-              ),
-            }))}
+          <DataTable
+            office
+            columns={columns}
+            rows={displayedStaff}
+            footer={t('settings:office.staffAccessHelp')}
           />
         </div>
-        <DataTable
-          office
-          columns={columns}
-          rows={displayedStaff}
-          footer={t('settings:office.staffAccessHelp')}
-        />
-      </div>
+      ) : null}
 
       {/* Add staff member */}
       <Dialog
@@ -909,22 +958,29 @@ export default function StaffSection({
                     numeric
                   />
                 </SectionCard>
-                <HelpText>{t('settings:staff.otpShownOnceHelp')}</HelpText>
+                <Notice
+                  tone="warn"
+                  title={t('settings:staff.otpShownOnceHelp')}
+                />
               </div>
               <DialogFooter>
                 <Button
                   type="button"
                   variant="other"
-                  onClick={() => {
-                    const text = `${dialog.username} / ${dialog.password}`
-                    if (navigator.clipboard?.writeText) {
-                      void navigator.clipboard
-                        .writeText(text)
-                        .catch(() => undefined)
+                  onClick={async () => {
+                    try {
+                      await navigator.clipboard.writeText(
+                        `${dialog.username} / ${dialog.password}`,
+                      )
+                      appFeedback.showToast({
+                        message: t('settings:staff.copied'),
+                      })
+                    } catch {
+                      appFeedback.showToast({
+                        tone: 'bad',
+                        message: t('settings:director.copyFailed'),
+                      })
                     }
-                    appFeedback.showToast({
-                      message: t('settings:staff.copied'),
-                    })
                   }}
                 >
                   {t('settings:staff.copy')}
@@ -960,7 +1016,7 @@ export default function StaffSection({
                     })}
                   </DialogTitle>
                 </DialogHeader>
-                <BodyText>{t('settings:staff.lastAdminBody')}</BodyText>
+                <Notice tone="warn" title={t('settings:staff.lastAdminBody')} />
                 <DialogFooter>
                   <Button
                     type="button"
@@ -975,15 +1031,27 @@ export default function StaffSection({
               <>
                 <DialogHeader>
                   <DialogTitle>
-                    {t('settings:staff.deactivatedTitle', {
+                    {t('settings:director.reactivateTitle', {
                       name: editTarget.full_name,
                     })}
                   </DialogTitle>
                 </DialogHeader>
+                <SectionCard>
+                  <FactRow
+                    label={t('settings:staff.usernameLabel')}
+                    value={editTarget.username}
+                  />
+                  <FactRow
+                    label={t('settings:staff.rolesLabel')}
+                    value={editTarget.roles
+                      .map((role) => t(`settings:staff.roleNames.${role}`))
+                      .join(', ')}
+                  />
+                </SectionCard>
                 <BodyText>
                   {!isDirectorActor && editTarget.undone_by_director
                     ? t('settings:staffRequests.directorOnlyReactivate')
-                    : t('settings:staff.deactivatedBody')}
+                    : t('settings:director.reactivateHelp')}
                 </BodyText>
                 {editErrors.server ? (
                   <Notice tone="bad" title={editErrors.server} />
@@ -1015,6 +1083,12 @@ export default function StaffSection({
                     })}
                   </DialogTitle>
                 </DialogHeader>
+                <SectionCard>
+                  <FactRow
+                    label={t('settings:staff.usernameLabel')}
+                    value={editTarget.username}
+                  />
+                </SectionCard>
                 <BodyText>{t('settings:staff.resetConfirmBody')}</BodyText>
                 {editErrors.server ? (
                   <Notice tone="bad" title={editErrors.server} />
@@ -1052,11 +1126,16 @@ export default function StaffSection({
                     })}
                   </DialogTitle>
                 </DialogHeader>
-                <BodyText>
-                  {t('settings:staff.deactivateConfirmBody', {
+                <SectionCard>
+                  <BodyText weight="bold">{editTarget.full_name}</BodyText>
+                  <HelpText>{editTarget.username}</HelpText>
+                </SectionCard>
+                <Notice
+                  tone="bad"
+                  title={t('settings:staff.deactivateConfirmBody', {
                     name: editTarget.full_name,
                   })}
-                </BodyText>
+                />
                 {editErrors.server ? (
                   <Notice tone="bad" title={editErrors.server} />
                 ) : null}
@@ -1086,7 +1165,8 @@ export default function StaffSection({
             ) : (
               <>
                 <DialogHeader>
-                  <DialogTitle>{editTarget.full_name}</DialogTitle>
+                  <DialogTitle>{t('settings:director.editStaff')}</DialogTitle>
+                  <HelpText>{editTarget.full_name}</HelpText>
                 </DialogHeader>
                 <form
                   className="flex flex-col gap-4"

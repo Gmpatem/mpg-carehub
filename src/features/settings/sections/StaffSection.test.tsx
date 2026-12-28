@@ -1,3 +1,5 @@
+import { useState, type ReactNode } from 'react'
+import { SettingsSectionProvider } from '@/features/settings/settingsContext'
 import {
   cleanup,
   render,
@@ -13,6 +15,23 @@ import { deleteHospitalDb, getHospitalDb } from '@/db/database'
 import type { ClinicRecord, StaffRecord } from '@/db/types'
 import StaffSection from '@/features/settings/sections/StaffSection'
 import type { StaffAdminCaller } from '@/sync/staffAdmin'
+
+/** The installed Settings shell owns the Add action in the page header. */
+function StaffWithHeader(props: React.ComponentProps<typeof StaffSection>) {
+  const [action, setHeaderAction] = useState<ReactNode>(null)
+  return (
+    <SettingsSectionProvider
+      value={{
+        setHeaderAction,
+        registerLeaveGuard: () => {},
+        openAbout: () => {},
+      }}
+    >
+      {action}
+      <StaffSection {...props} />
+    </SettingsSectionProvider>
+  )
+}
 
 const CODE = 'staff-set-test'
 const ADMIN_ID = '11111111-1111-4111-8111-000000000001'
@@ -175,7 +194,7 @@ describe('StaffSection (Stage 3 Step 5)', () => {
           <Route
             path="/h/:code/settings/staff"
             element={
-              <StaffSection
+              <StaffWithHeader
                 onlineOverride={true}
                 callStaffAdmin={staffAdminMock}
               />
@@ -185,7 +204,7 @@ describe('StaffSection (Stage 3 Step 5)', () => {
       </MemoryRouter>,
     )
 
-    expect(await screen.findByText('Add a second Admin')).toBeInTheDocument()
+    expect(await screen.findByText('Only 1 Director')).toBeInTheDocument()
     expect(screen.getByText('Victor Epie')).toBeInTheDocument()
 
     // Open Add staff member dialog
@@ -231,7 +250,7 @@ describe('StaffSection (Stage 3 Step 5)', () => {
     await user.click(editButtons[1]) // Helen Mbua (sorted after Daniel Ashu)
     await user.click(screen.getByRole('button', { name: 'Deactivate' }))
     expect(
-      await screen.findByText('Helen Mbua is the only Admin'),
+      await screen.findByText('Helen Mbua is the only Director'),
     ).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Close' }))
 
@@ -260,7 +279,7 @@ describe('StaffSection (Stage 3 Step 5)', () => {
         <Routes>
           <Route
             path="/h/:code/settings/staff"
-            element={<StaffSection onlineOverride={false} />}
+            element={<StaffWithHeader onlineOverride={false} />}
           />
         </Routes>
       </MemoryRouter>,

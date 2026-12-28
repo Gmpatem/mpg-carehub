@@ -6,6 +6,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router'
+import { Segment } from '@/components/shared/Segment'
 import { Choice, type ChoiceOption } from '@/components/shared/Choice'
 import { EmptyState } from '@/components/shared/EmptyState'
 import {
@@ -105,6 +106,9 @@ export default function PricesSection() {
     searchParams.get('filter') === 'price_needed' ? 'price_needed' : 'all',
   )
   const [addOpen, setAddOpen] = useState(false)
+  const [officeTab, setOfficeTab] = useState<'catalogue' | 'lists'>('catalogue')
+  const [enterListOpen, setEnterListOpen] = useState(false)
+  const director = activeRoles.includes('admin')
   const [drafts, setDrafts] = useState<Record<string, PriceRowDraft>>({})
   const [draftLoadedForStaff, setDraftLoadedForStaff] = useState('')
   const lastCommittedSigRef = useRef<Map<string, string>>(new Map())
@@ -112,14 +116,26 @@ export default function PricesSection() {
 
   useEffect(() => {
     setHeaderAction(
-      <Button type="button" variant="main" onClick={() => setAddOpen(true)}>
-        {t('settings:drugs.addDrug')}
+      <Button
+        type="button"
+        variant="main"
+        onClick={() =>
+          director && officeTab === 'lists'
+            ? setEnterListOpen(true)
+            : setAddOpen(true)
+        }
+      >
+        {t(
+          director && officeTab === 'lists'
+            ? 'settings:priceLists.enterNew'
+            : 'settings:drugs.addDrug',
+        )}
       </Button>,
     )
     return () => {
       setHeaderAction(null)
     }
-  }, [setHeaderAction, t])
+  }, [setHeaderAction, t, director, officeTab])
 
   useEffect(() => {
     if (outletCtx?.activeStaffId || !normalizedCode) return
@@ -679,74 +695,93 @@ export default function PricesSection() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
-      <PriceListsPanel
-        hospitalCode={normalizedCode}
-        clinicId={clinic.id}
-        currency={clinic.currency}
-        timeZone={clinic.time_zone}
-        activeStaffId={staffId}
-        activeRoles={activeRoles}
-      />
-      <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <Field
-            label={t('settings:prices.searchLabel')}
-            placeholder={t('settings:prices.searchPlaceholder')}
-            value={search}
-            onChange={setSearch}
-            autoFocus
-          />
-        </div>
-        <Choice<PricesFilter>
+      {director ? (
+        <Segment
+          appearance="underline"
           ariaLabel={t('settings:tabs.prices')}
-          options={filterOptions}
-          value={filter}
-          onChange={setFilter}
+          value={officeTab}
+          onChange={setOfficeTab}
+          options={[
+            { value: 'catalogue', label: t('settings:director.catalogue') },
+            { value: 'lists', label: t('settings:priceLists.heading') },
+          ]}
         />
-        {roleAllowsAction(activeRoles, 'stock.opening') ? (
-          <Button
-            type="button"
-            variant="other"
-            onClick={() =>
-              navigate(hospitalPath(normalizedCode, 'stock/prices'))
-            }
-          >
-            {t('inventory:enterCounts', { defaultValue: 'Enter counts' })}
-          </Button>
-        ) : null}
-      </div>
+      ) : null}
+      {!director || officeTab === 'lists' ? (
+        <PriceListsPanel
+          hospitalCode={normalizedCode}
+          clinicId={clinic.id}
+          currency={clinic.currency}
+          timeZone={clinic.time_zone}
+          activeStaffId={staffId}
+          activeRoles={activeRoles}
+          entryOpen={director ? enterListOpen : undefined}
+          onEntryClose={() => setEnterListOpen(false)}
+        />
+      ) : null}
+      {!director || officeTab === 'catalogue' ? (
+        <>
+          <div className="flex shrink-0 flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0 flex-1">
+              <Field
+                label={t('settings:prices.searchLabel')}
+                placeholder={t('settings:prices.searchPlaceholder')}
+                value={search}
+                onChange={setSearch}
+                autoFocus
+              />
+            </div>
+            <Choice<PricesFilter>
+              ariaLabel={t('settings:tabs.prices')}
+              options={filterOptions}
+              value={filter}
+              onChange={setFilter}
+            />
+            {roleAllowsAction(activeRoles, 'stock.opening') ? (
+              <Button
+                type="button"
+                variant="other"
+                onClick={() =>
+                  navigate(hospitalPath(normalizedCode, 'stock/prices'))
+                }
+              >
+                {t('inventory:enterCounts', { defaultValue: 'Enter counts' })}
+              </Button>
+            ) : null}
+          </div>
 
-      <div className="flex shrink-0 flex-col gap-0.5">
-        {priceNeededCount > 0 ? (
-          <BodyText weight="bold">
-            {t('settings:prices.priceNeededSummary', {
-              count: priceNeededCount,
-            })}
-          </BodyText>
-        ) : null}
-        <HelpText>
-          {t('settings:prices.tableHelp', { currency: clinic.currency })}
-        </HelpText>
-      </div>
+          <div className="flex shrink-0 flex-col gap-0.5">
+            {priceNeededCount > 0 ? (
+              <BodyText weight="bold">
+                {t('settings:prices.priceNeededSummary', {
+                  count: priceNeededCount,
+                })}
+              </BodyText>
+            ) : null}
+            <HelpText>
+              {t('settings:prices.tableHelp', { currency: clinic.currency })}
+            </HelpText>
+          </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        {rows.length === 0 ? (
-          <EmptyState
-            title={t('settings:prices.emptyTitle')}
-            body={t('settings:prices.emptyBody')}
-          />
-        ) : (
-          <EntryTable
-            office
-            columns={columns}
-            rows={rows}
-            getRowState={getRowState}
-            statusHeader={t('settings:prices.colStatus')}
-            showMoreLabel={t('common:actions.showMore')}
-          />
-        )}
-      </div>
-
+          <div className="min-h-0 flex-1 overflow-y-auto">
+            {rows.length === 0 ? (
+              <EmptyState
+                title={t('settings:prices.emptyTitle')}
+                body={t('settings:prices.emptyBody')}
+              />
+            ) : (
+              <EntryTable
+                office
+                columns={columns}
+                rows={rows}
+                getRowState={getRowState}
+                statusHeader={t('settings:prices.colStatus')}
+                showMoreLabel={t('common:actions.showMore')}
+              />
+            )}
+          </div>
+        </>
+      ) : null}
       <AddDrugDialog
         open={addOpen}
         onOpenChange={setAddOpen}

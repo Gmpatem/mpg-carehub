@@ -651,5 +651,31 @@
     "issuedBy": "Given by",
     "notRequired": "Not required",
     "updatingActivity": "Updating activity…"
+  },
+  "director": {
+    "checkedBy": "Checked by",
+    "checkedAt": "Checked at",
+    "reviewIssue": "Review issue",
+    "openIssues": "Open issues",
+    "checkedIssues": "Checked issues",
+    "stockOnHand": "Stock on hand",
+    "givenOut": "Given out",
+    "balance": "Balance",
+    "noMutation": "Marking this issue checked only records your review. It does not change bills, payments or stock.",
+    "actions": {
+      "stock_below_zero": "Ask the Storekeeper to count this product and record any correction in Stock.",
+      "overpaid": "Ask the Cashier to review the bill and record any required refund with a reason.",
+      "payment_changed_twice": "Ask the Cashier to review the payment corrections before recording any further correction.",
+      "dispensed_twice": "Ask the Pharmacist to review dispensing and record a return if necessary.",
+      "cash_confirmed_twice": "Compare the handover entries with the physical cash and record a correction if needed.",
+      "transfer_confirmed_twice": "Ask the Storekeeper and Pharmacist to compare the recorded transfer and physically received stock.",
+      "clock_wrong": "Correct the date and time on the affected computer before continuing work."
+    },
+    "markChecked": "Mark checked",
+    "reviewStock": "Review stock issue",
+    "locations": {
+      "store": "Store",
+      "pharmacy": "Pharmacy"
+    }
   }
 }

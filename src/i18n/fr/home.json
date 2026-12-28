@@ -110,5 +110,11 @@
     "lowStock": "Stock faible",
     "expired": "Produits périmés",
     "expiring": "Péremption proche"
+  },
+  "director": {
+    "greeting": "Bienvenue, {{name}}",
+    "decisions": "En attente de votre décision",
+    "priceDetail": "{{count}} articles · {{name}} · {{time}}",
+    "offline": "Hors connexion · données de cet ordinateur"
   }
 }

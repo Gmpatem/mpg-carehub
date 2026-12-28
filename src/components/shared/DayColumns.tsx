@@ -19,6 +19,8 @@ export interface DayColumnsProps {
   onOpenDay?: (key: string) => void
   description?: string
   locale?: string
+  /** Short plot for an executive overview beside its financial summary. */
+  shortPlot?: boolean
 }
 
 export function DayColumns({
@@ -29,6 +31,7 @@ export function DayColumns({
   onOpenDay,
   description,
   locale = 'en',
+  shortPlot = false,
 }: DayColumnsProps) {
   const maxVal = Math.max(1, ...days.map((d) => d.amount))
 
@@ -64,7 +67,10 @@ export function DayColumns({
         {variant === 'dashboard' ? (
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-x-0 bottom-6 h-48"
+            className={cn(
+              'pointer-events-none absolute inset-x-0 bottom-6',
+              shortPlot ? 'h-32' : 'h-48',
+            )}
           >
             {[1, 2 / 3, 1 / 3, 0].map((fraction) => (
               <div
@@ -104,7 +110,10 @@ export function DayColumns({
                 className={cn(
                   'relative flex items-end',
                   variant === 'dashboard'
-                    ? 'h-48 w-full justify-center border-b border-line'
+                    ? cn(
+                        'w-full justify-center border-b border-line',
+                        shortPlot ? 'h-32' : 'h-48',
+                      )
                     : 'h-24 w-6',
                 )}
               >
