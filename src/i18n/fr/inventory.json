@@ -29,7 +29,10 @@
     "store": "Magasin",
     "pharmacy": "Pharmacie",
     "nearestExpiry": "Expiration proche",
-    "warning": "Alerte"
+    "warning": "Alerte",
+    "expiry": "Péremption",
+    "expiryTyped": "Péremption (MM/AAAA)",
+    "unit": "Unité"
   },
   "warnings": {
     "stopped": "Arrêté",
@@ -153,7 +156,21 @@
     "scanRaised": "{{name}}, quantité passée à {{qty}}.",
     "scanUnknown": "Aucun produit n'a le code-barres {{code}}.",
     "scanBadCode": "Ce n'est pas un code-barres de produit.",
-    "addNewProduct": "Ajouter un nouveau produit"
+    "addNewProduct": "Ajouter un nouveau produit",
+    "batchNo": "Numéro de lot",
+    "converted": "Le stock est enregistré dans la plus petite unité. Les conditionnements sont convertis automatiquement.",
+    "cost": "Coût ({{currency}})",
+    "costOptional": "Le coût est facultatif et correspond à une unité sélectionnée.",
+    "costShort": "Coût",
+    "date": "Date de livraison",
+    "duplicate": "La facture {{invoice}} a été reçue le {{date}}. Vérifiez avant d’enregistrer à nouveau.",
+    "emptyBody": "Scannez une boîte ou recherchez un produit pour l’ajouter à cette livraison.",
+    "emptyTitle": "Ajouter des produits à cette livraison",
+    "fromScan": "Données du scan. Vérifiez avec la boîte.",
+    "futureDate": "Cette date n’est pas encore arrivée.",
+    "lines_one": "{{count}} produit",
+    "lines_other": "{{count}} produits",
+    "qty": "Quantité"
   },
   "sendOut": {
     "title": "Sortir du stock",
@@ -356,7 +373,19 @@
     "errorUnit": "Saisissez la plus petite unité.",
     "errorPackSize": "Saisissez au moins 2 pièces par paquet.",
     "priceNeeded": "Prix manquant",
-    "addedToast": "{{name}} ajouté."
+    "addedToast": "{{name}} ajouté.",
+    "back": "Retour",
+    "category": "Catégorie",
+    "checkSimilar": "Vérifiez les produits similaires avant d’en ajouter un nouveau. Le prix de vente sera ajouté plus tard.",
+    "create": "Ajouter le produit",
+    "form": "Forme",
+    "name": "Nom du produit",
+    "pack": "Nom du conditionnement (facultatif)",
+    "packSize": "Unités par conditionnement",
+    "piece": "Plus petite unité",
+    "returnHint": "Le produit sera ajouté à cette livraison.",
+    "similar": "Produits similaires",
+    "strength": "Dosage (facultatif)"
   },
   "camera": {
     "button": "Scanner avec la caméra",
@@ -391,5 +420,34 @@
       "broken_or_expired": "Cassé ou périmé",
       "not_known": "Inconnu"
     }
-  }
+  },
+  "barcode": {
+    "findProduct": "Rechercher un produit",
+    "linkAndAdd": "Associer et ajouter",
+    "linkedToast": "Code-barres associé à {{name}}.",
+    "notLinked": "Ce code-barres n’est pas encore associé à un produit.",
+    "returnHint": "Retour à la livraison après l’association.",
+    "scanned": "Code-barres scanné",
+    "searchFirst": "Recherchez d’abord un produit",
+    "unknownTitle": "Code-barres inconnu",
+    "whichUnit": "Quel est ce conditionnement ?"
+  },
+  "batchNotKnown": "Lot inconnu",
+  "completeRed": "Remplissez d’abord les champs en rouge.",
+  "drafts": {
+    "discarded": "Travail inachevé abandonné.",
+    "savedHere": "Le travail inachevé est conservé sur cet ordinateur."
+  },
+  "list": {
+    "emptyTitle": "Aucun produit ne correspond."
+  },
+  "noBatchNumber": "Aucun numéro de lot",
+  "removeRow": "Retirer {{name}}",
+  "search": {
+    "add": "Ajouter un produit",
+    "clear": "Effacer la recherche",
+    "inStock": "Magasin : {{store}} · Pharmacie : {{pharmacy}}",
+    "placeholder": "Rechercher un produit ou scanner une boîte"
+  },
+  "unitOf": "{{unit}} de {{size}}"
 }

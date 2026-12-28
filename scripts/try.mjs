@@ -4,7 +4,10 @@ import net from 'node:net'
 import path from 'node:path'
 import readline from 'node:readline'
 import { HOSPITAL_CODE, ensurePalmValley } from './lib/palm-valley.mjs'
-import { createScriptAdminClient, requireScriptConfig } from './lib/supabase-script.mjs'
+import {
+  createScriptAdminClient,
+  requireScriptConfig,
+} from './lib/supabase-script.mjs'
 import { askFunction, startEdgeFunctions } from './lib/edge-functions.mjs'
 
 const PREVIEW_PORT = 4173
@@ -266,7 +269,6 @@ async function sampleHospitalExists(config) {
   if (error) throw error
   return Boolean(data)
 }
-
 
 function killProcessTree(proc) {
   if (!proc || proc.killed || proc.exitCode !== null) return

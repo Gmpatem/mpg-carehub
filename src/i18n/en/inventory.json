@@ -29,7 +29,10 @@
     "store": "Store",
     "pharmacy": "Pharmacy",
     "nearestExpiry": "Nearest expiry",
-    "warning": "Warning"
+    "warning": "Warning",
+    "expiry": "Expiry",
+    "expiryTyped": "Expiry (MM/YYYY)",
+    "unit": "Unit"
   },
   "warnings": {
     "stopped": "Stopped",
@@ -153,7 +156,21 @@
     "scanRaised": "{{name}}, quantity raised to {{qty}}.",
     "scanUnknown": "No product has barcode {{code}}.",
     "scanBadCode": "This is not a product barcode.",
-    "addNewProduct": "Add a new product"
+    "addNewProduct": "Add a new product",
+    "batchNo": "Batch number",
+    "converted": "Stock is recorded in the smallest unit. Packs are converted automatically.",
+    "cost": "Cost ({{currency}})",
+    "costOptional": "Cost is optional and is for one selected unit.",
+    "costShort": "Cost",
+    "date": "Delivery date",
+    "duplicate": "Invoice {{invoice}} was received on {{date}}. Check before saving again.",
+    "emptyBody": "Scan a box or find a product to add it to this delivery.",
+    "emptyTitle": "Add products to this delivery",
+    "fromScan": "From the scan. Check against the box.",
+    "futureDate": "This day has not come yet.",
+    "lines_one": "{{count}} product",
+    "lines_other": "{{count}} products",
+    "qty": "Quantity"
   },
   "sendOut": {
     "title": "Send out stock",
@@ -356,7 +373,19 @@
     "errorUnit": "Enter the smallest unit.",
     "errorPackSize": "Enter at least 2 pieces in a pack.",
     "priceNeeded": "Price needed",
-    "addedToast": "{{name}} added."
+    "addedToast": "{{name}} added.",
+    "back": "Go back",
+    "category": "Category",
+    "checkSimilar": "Check similar products before adding a new one. The selling price will be added later.",
+    "create": "Add product",
+    "form": "Form",
+    "name": "Product name",
+    "pack": "Pack name (optional)",
+    "packSize": "Pieces in one pack",
+    "piece": "Smallest unit",
+    "returnHint": "The product will be added to this delivery.",
+    "similar": "Similar products",
+    "strength": "Strength (optional)"
   },
   "camera": {
     "button": "Scan with camera",
@@ -391,5 +420,34 @@
       "broken_or_expired": "Broken or expired",
       "not_known": "Not known"
     }
-  }
+  },
+  "barcode": {
+    "findProduct": "Find a product",
+    "linkAndAdd": "Link and add",
+    "linkedToast": "Barcode linked to {{name}}.",
+    "notLinked": "This barcode is not linked to a product yet.",
+    "returnHint": "Return to the delivery after linking.",
+    "scanned": "Scanned barcode",
+    "searchFirst": "Find a product first",
+    "unknownTitle": "Unrecognized barcode",
+    "whichUnit": "Which pack is this?"
+  },
+  "batchNotKnown": "Batch not known",
+  "completeRed": "Complete the fields in red first.",
+  "drafts": {
+    "discarded": "Unfinished work discarded.",
+    "savedHere": "Unfinished work is saved on this computer."
+  },
+  "list": {
+    "emptyTitle": "No products match."
+  },
+  "noBatchNumber": "No batch number",
+  "removeRow": "Remove {{name}}",
+  "search": {
+    "add": "Add a product",
+    "clear": "Clear search",
+    "inStock": "Store: {{store}} · Pharmacy: {{pharmacy}}",
+    "placeholder": "Find a product or scan a box"
+  },
+  "unitOf": "{{unit}} of {{size}}"
 }
