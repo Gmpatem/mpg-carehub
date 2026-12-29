@@ -32,7 +32,7 @@ export function getE2eSupabaseConfig() {
     process.env.SUPABASE_URL ||
     scriptsEnv.SUPABASE_URL ||
     localEnv.VITE_SUPABASE_URL ||
-    'http://127.0.0.1:54321'
+    'http://127.0.0.1:64321'
   )
     .trim()
     .replace(/\/+$/, '')
