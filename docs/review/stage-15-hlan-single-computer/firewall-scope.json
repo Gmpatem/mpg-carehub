@@ -1,0 +1,29 @@
+{
+  "rule": {
+    "DisplayName": "MPG CareHub Local Connect LAN (TCP 47822)",
+    "Enabled": 1,
+    "Profile": 2,
+    "Direction": 1,
+    "Action": 2
+  },
+  "address": {
+    "LocalAddress": "Any",
+    "RemoteAddress": "LocalSubnet"
+  },
+  "port": {
+    "Protocol": "TCP",
+    "LocalPort": "47822",
+    "RemotePort": "Any"
+  },
+  "application": {
+    "Program": "C:\\Program Files\\MPG CareHub\\Local Connect\\carehub-local-connect.exe"
+  },
+  "networkProfiles": [
+    {
+      "NetworkCategory": 0
+    },
+    {
+      "NetworkCategory": 0
+    }
+  ]
+}

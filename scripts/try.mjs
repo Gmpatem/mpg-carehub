@@ -9,6 +9,7 @@ import {
   requireScriptConfig,
 } from './lib/supabase-script.mjs'
 import { askFunction, startEdgeFunctions } from './lib/edge-functions.mjs'
+import { prepareLocalFunctionsWorkspace } from './lib/local-functions-workspace.mjs'
 
 const PREVIEW_PORT = 4173
 
@@ -361,22 +362,30 @@ async function main() {
   // Always write .env.try.local with MOBILE_MONEY_TEST=on (only for pnpm try),
   // and replace any Edge Functions container that is already there, so new
   // functions and env vars are guaranteed live.
-  writeTryEnvFile()
+  const tryEnvPath = writeTryEnvFile()
+  const functionsWorkspace = prepareLocalFunctionsWorkspace(process.cwd())
   console.log('Starting local Edge Functions with test payments on...')
   const functionsUrl = `${config.supabaseUrl}/functions/v1/brand-files`
   const functionsResult = await startEdgeFunctions({
     spawnServe: () =>
       spawn(
-        'pnpm',
+        process.execPath,
         [
-          'exec',
-          'supabase',
+          path.join(
+            process.cwd(),
+            'node_modules',
+            'supabase',
+            'dist',
+            'supabase.js',
+          ),
+          '--workdir',
+          functionsWorkspace,
           'functions',
           'serve',
           '--env-file',
-          '.env.try.local',
+          tryEnvPath,
         ],
-        { stdio: 'pipe', shell: process.platform === 'win32' },
+        { stdio: 'pipe' },
       ),
     ask: () => askFunction(functionsUrl),
     stop: killProcessTree,

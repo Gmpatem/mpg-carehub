@@ -1,0 +1,12 @@
+{"time":"2026-12-29T15:51:01.004Z","test":"encrypted-authenticated-coordinator-onward-relay","result":"passed","opId":"0c37f5b1-d8fe-41e9-b427-c08ac4101716"}
+{"time":"2026-12-29T15:51:02.217Z","test":"duplicate-business-operation","result":"passed"}
+{"time":"2026-12-29T15:51:02.221Z","test":"unauthorized-origin-token-integrity-and-conflict-rejection","result":"passed"}
+{"time":"2026-12-29T15:51:03.242Z","test":"direct-peer-fallback","result":"passed","opId":"8d903ea7-01d8-4753-8ba8-5c471a9c0bfb"}
+{"time":"2026-12-29T15:51:06.397Z","test":"durable-backlog-recovery-after-sender-and-receiver-restart","result":"passed","count":32,"identityRetained":true}
+{"time":"2026-12-29T15:51:06.397Z","test":"lab-complete","result":"passed","physicalComputers":1,"processes":3,"loopbackOnly":true}
+{"time":"2026-12-29T16:21:11.783Z","test":"encrypted-authenticated-coordinator-onward-relay","result":"passed","opId":"f45c5883-d1d3-4166-bd3a-e86a068b92b9"}
+{"time":"2026-12-29T16:21:13.003Z","test":"duplicate-business-operation","result":"passed"}
+{"time":"2026-12-29T16:21:13.009Z","test":"unauthorized-origin-token-integrity-and-conflict-rejection","result":"passed"}
+{"time":"2026-12-29T16:21:14.006Z","test":"direct-peer-fallback","result":"passed","opId":"cc102579-f320-49ec-a860-6b04dd73a237"}
+{"time":"2026-12-29T16:21:17.179Z","test":"durable-backlog-recovery-after-sender-and-receiver-restart","result":"passed","count":32,"identityRetained":true}
+{"time":"2026-12-29T16:21:17.179Z","test":"lab-complete","result":"passed","physicalComputers":1,"processes":3,"loopbackOnly":true}

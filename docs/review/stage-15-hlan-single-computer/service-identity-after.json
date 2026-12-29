@@ -1,0 +1,19 @@
+{
+  "authorizedRemotePeerCount": 0,
+  "certFingerprint": "05dd7052186ba7767f3c8236fbd1b60b6b3e6ea5edd6d6d12f0928630e342580",
+  "deviceId": "3fa58bba-40fa-47c8-b849-94456a7be77d",
+  "hospitalFingerprint": "b7dfb05b215fbc71",
+  "inboxCount": 0,
+  "isPreferredCoordinator": true,
+  "isTransactionAuthority": false,
+  "lastLanTransactionAt": "",
+  "localNetworkInterfaceAvailable": true,
+  "protocolVersion": "1.0.0",
+  "publicKeyHex": "b618922746228cab4b7389a8268224a8705140bb1ec55e465dbe6147ee59c160",
+  "relayedOpsCount": 0,
+  "remoteCoordinatorId": "",
+  "remoteCoordinatorReachable": false,
+  "requiresLocalToken": true,
+  "service": "carehub-local-connect",
+  "uptimeSeconds": 13
+}

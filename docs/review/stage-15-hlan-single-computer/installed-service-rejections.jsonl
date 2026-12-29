@@ -1,0 +1,2 @@
+{"path":"/peers","origin":"http://localhost:4173","status":401}
+{"path":"/health","origin":"http://unapproved.invalid","status":403}

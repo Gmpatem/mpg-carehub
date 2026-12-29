@@ -1,0 +1,15 @@
+/tmp/tests/01_security_and_isolation.sql ... ok
+psql:/tmp/tests/02_ops_sync_and_rules.sql:667: NOTICE:  relation "_pull_buf" already exists, skipping
+/tmp/tests/02_ops_sync_and_rules.sql ....... ok
+/tmp/tests/03_last_round.sql ............... ok
+/tmp/tests/04_new_layout.sql ............... ok
+/tmp/tests/05_pr12_fixes.sql ............... ok
+/tmp/tests/06_cashier_look_part_a.sql ...... ok
+/tmp/tests/07_treasurer_device_origin.sql .. ok
+/tmp/tests/08_cashier_paid_walk_in.sql ..... ok
+/tmp/tests/09_patient_record_v2.sql ........ ok
+/tmp/tests/10_staff_sessions.sql ........... ok
+/tmp/tests/11_hlan_identity.sql ............ ok
+All tests successful.
+Files=11, Tests=179,  1 wallclock secs ( 0.06 usr  0.03 sys +  0.08 cusr  0.08 csys =  0.25 CPU)
+Result: PASS
