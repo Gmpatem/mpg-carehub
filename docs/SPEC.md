@@ -2,6 +2,8 @@
 
 > **Newer rules, 26 December 2026:** `docs/rules-office.md` decides about notifications, the end of a shift, the workspaces of accountant, treasurer and director, and who changes prices and staff. Where this file differs, that one counts.
 
+> **Approved cashier corrections, 29 December 2026:** Receipts and refund/correction slips download automatically as PDFs after the financial entry is saved. A local computer setting can also request printing to its configured receipt printer. The normal payment confirmation has no reprint step; receipt history provides recovery and copies. Silent physical printing needs browser/printer configuration; the app cannot infer printer connection or paper output from the browser print API. A walk-in sale on which a positive payment has been recorded stays closed to new items, including after refunds or corrections. Identifying its buyer converts it to an ordinary patient bill when further care is needed.
+
 
 This defines what the coding agent must build for the test version. Every rule in it is decided, and changes wait on a list until the current build stage is merged. “MPG Care Hub” is a working name.
 
@@ -634,7 +636,7 @@ Chrome 111 or newer is required. Older versions see a clear message instead of a
 
 ### Not in the test version
 
-QR receipts, one-click printing, the local server and the real connections to MTN and Orange. A person’s first login on each computer needs the internet. After that, their PIN works offline.
+QR receipts, the local server and the real connections to MTN and Orange. Automatic receipt PDFs and optional printer requests are included by the approved 29 December 2026 cashier correction above. A person’s first login on each computer needs the internet. After that, their PIN works offline.
 
 ### Room to grow
 

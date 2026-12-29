@@ -1,6 +1,7 @@
 /* Print styles for 80mm thermal receipts/slips/bills/closings and A4 bilingual paper forms. */
 :root {
   --receipt-width: 80mm;
+  --receipt-pdf-page-height: 1122.52px;
 }
 
 .print-only-portal {

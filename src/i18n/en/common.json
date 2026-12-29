@@ -162,5 +162,6 @@
   },
   "errors": {
     "save": "Could not save. Try again."
-  }
+  },
+  "walkInSaleClosed": "This walk-in sale already has a payment. Start a new sale or identify the patient before adding items."
 }

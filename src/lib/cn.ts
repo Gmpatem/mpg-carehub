@@ -9,8 +9,18 @@ import { createCn } from 'cn/config'
 export const cn = createCn({
   extend: {
     theme: {
-      text: ['label', 'table', 'item', 'input', 'dialog', 'cash', 'amount'],
-      radius: ['label', 'card'],
+      text: [
+        'label',
+        'table',
+        'item',
+        'input',
+        'dialog',
+        'cash',
+        'amount',
+        'auth-heading',
+        'auth-brand',
+      ],
+      radius: ['label', 'card', 'auth', 'auth-badge', 'auth-control'],
       shadow: ['row-bar'],
       spacing: [
         'control-sm',
@@ -62,6 +72,12 @@ export const cn = createCn({
         'popup-admit-w',
         'popup-admit-h',
         'login',
+        'auth-card',
+        'auth-card-h',
+        'auth-brand',
+        'auth-input',
+        'auth-btn',
+        'auth-card-btn',
         'content',
         'scan-w',
         'menu-icon',

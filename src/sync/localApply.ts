@@ -22,6 +22,7 @@ import {
   computeCashClosingPreview,
   formatReceiptNumber,
   formatVisitNumber,
+  isWalkInSaleLocked,
 } from '@/rules/cashier'
 import { buildPatientSearchTokens, formatPatientNumber } from '@/rules/patients'
 import {
@@ -34,6 +35,20 @@ export interface OpMakerInfo {
   staffId: string
   username: string
   fullName: string
+}
+
+async function assertWalkInOpenForItems(
+  db: ReturnType<typeof getHospitalDb>,
+  visitId: string,
+): Promise<void> {
+  const visit = await db.visits.get(visitId)
+  if (!visit?.is_walk_in) return
+  const payment = await db.payments
+    .where('visit_id')
+    .equals(visitId)
+    .filter((row) => isWalkInSaleLocked(visit, [row]))
+    .first()
+  if (payment) throw new Error('walk_in_sale_closed')
 }
 
 export type ClientOpType =
@@ -594,6 +609,7 @@ export async function enqueueAndApplyOp(
       } else if (options.type === 'bill.add_items') {
         const visitId = String(payload.visit_id)
         const items = Array.isArray(payload.items) ? payload.items : []
+        if (items.length) await assertWalkInOpenForItems(db, visitId)
         for (const rawItem of items) {
           const it = rawItem as Record<string, unknown>
           const itemId =
@@ -1298,6 +1314,10 @@ export async function enqueueBillItemsAndPaymentAtomic(
           const id = typeof raw.id === 'string' && raw.id ? raw.id : ''
           return !id || !existingItemIds.has(id)
         })
+
+        if (unsavedRawItems.length > 0 && existingVisit?.is_walk_in) {
+          await assertWalkInOpenForItems(db, input.visitId)
+        }
 
         const shouldCreateVisit =
           !existingVisit &&

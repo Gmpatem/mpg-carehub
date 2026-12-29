@@ -183,8 +183,7 @@ export function SideMenu({
             )
           }
           const { group } = entry
-          const hasActive = group.items.some((i) => i.active)
-          const collapsed = Boolean(group.collapsed) && !hasActive
+          const collapsed = Boolean(group.collapsed)
           const sumBadge = group.items.reduce(
             (sum, i) => sum + (i.badge && i.badge > 0 ? i.badge : 0),
             0,

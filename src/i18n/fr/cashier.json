@@ -552,5 +552,15 @@
       "correction": "Correction"
     },
     "diffZero": "Écart : {{amount}}"
+  },
+  "receiptOutput": {
+    "preparing": "Préparation du reçu…",
+    "download": "Téléchargement du reçu lancé.",
+    "both": "Téléchargement du reçu lancé. Impression demandée.",
+    "downloadAction": "Télécharger le PDF",
+    "attention": "Reçu à vérifier",
+    "failed": "L’écriture est enregistrée. Téléchargez le reçu depuis l’historique des paiements. N’encaissez pas une seconde fois.",
+    "closedSale": "Cette vente directe est clôturée. Commencez une nouvelle vente pour ajouter des articles.",
+    "closedSaleDraft": "Cette vente est clôturée. Vos articles supplémentaires restent dans le brouillon ; identifiez le patient pour poursuivre cette facture."
   }
 }

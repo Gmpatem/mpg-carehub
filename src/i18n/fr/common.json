@@ -162,5 +162,6 @@
   },
   "errors": {
     "save": "Enregistrement impossible. Réessayez."
-  }
+  },
+  "walkInSaleClosed": "Cette vente directe comporte déjà un paiement. Commencez une nouvelle vente ou identifiez le patient avant d’ajouter des articles."
 }

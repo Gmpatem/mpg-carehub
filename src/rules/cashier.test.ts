@@ -9,6 +9,7 @@ import {
   formatReceiptNumber,
   formatVisitNumber,
   isVisitOpenForBilling,
+  isWalkInSaleLocked,
   maxCorrectableAmount,
   compareReceivedCash,
   paymentRequestAge,
@@ -16,6 +17,23 @@ import {
 } from '@/rules/cashier'
 
 describe('cashier rules', () => {
+  it('locks paid walk-in sales even after refunds or corrections, while patient bills stay editable', () => {
+    const sale = { is_walk_in: true }
+    const payment = { kind: 'payment', amount: 100 }
+    expect(isWalkInSaleLocked(null, [])).toBe(false)
+    expect(isWalkInSaleLocked(sale, [])).toBe(false)
+    expect(isWalkInSaleLocked(sale, [{ kind: 'payment', amount: 0 }])).toBe(
+      false,
+    )
+    expect(isWalkInSaleLocked(sale, [payment])).toBe(true)
+    expect(
+      isWalkInSaleLocked(sale, [payment, { kind: 'refund', amount: -100 }]),
+    ).toBe(true)
+    expect(
+      isWalkInSaleLocked(sale, [payment, { kind: 'correction', amount: -100 }]),
+    ).toBe(true)
+    expect(isWalkInSaleLocked({ is_walk_in: false }, [payment])).toBe(false)
+  })
   it('formats visit and receipt numbers as V-00001 and C1-00001', () => {
     expect(formatVisitNumber(1)).toBe('V-00001')
     expect(formatVisitNumber(1873)).toBe('V-01873')

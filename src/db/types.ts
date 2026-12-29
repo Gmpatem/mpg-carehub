@@ -572,6 +572,8 @@ export interface ComputerConfig {
   device_kind?: 'computer' | 'store_phone'
   clinic_id: string
   sound_enabled: boolean
+  /** Local receipt destination; existing computers default to PDF downloads. */
+  receipt_output?: 'download' | 'printer'
 }
 
 export interface SyncStateMeta {

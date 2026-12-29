@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useOutletContext, useParams } from 'react-router'
-import { type ChoiceOption } from '@/components/shared/Choice'
+import { Choice, type ChoiceOption } from '@/components/shared/Choice'
 import { DataTable, type DataTableColumn } from '@/components/shared/DataTable'
 import { appFeedback } from '@/components/shared/FeedbackHost'
 import { Field } from '@/components/shared/Field'
@@ -35,6 +35,10 @@ import {
   type UpdateDeviceCaller,
 } from '@/sync/devicesAdmin'
 import { useSyncSnapshot } from '@/sync/receiver'
+import {
+  setThisComputerReceiptOutput,
+  type ReceiptOutput,
+} from '@/sync/receiptOutput'
 
 export interface ComputersSectionProps {
   onlineOverride?: boolean
@@ -388,6 +392,26 @@ export default function ComputersSection({
         }
       >
         <HelpText>{t('settings:office.computerLocalSettings')}</HelpText>
+        <FieldGroup label={t('settings:computers.receiptOutputLabel')}>
+          <Choice<ReceiptOutput>
+            ariaLabel={t('settings:computers.receiptOutputLabel')}
+            value={snapshot.currentComputer?.receipt_output ?? 'download'}
+            options={[
+              {
+                value: 'download',
+                label: t('settings:computers.receiptDownload'),
+              },
+              {
+                value: 'printer',
+                label: t('settings:computers.receiptPrinter'),
+              },
+            ]}
+            onChange={(value) => {
+              void setThisComputerReceiptOutput(normalizedCode, value)
+            }}
+          />
+          <HelpText>{t('settings:computers.receiptOutputHelp')}</HelpText>
+        </FieldGroup>
       </OfficeSection>
       {!online ? (
         <Notice tone="info" title={t('settings:computers.offlineNotice')} />

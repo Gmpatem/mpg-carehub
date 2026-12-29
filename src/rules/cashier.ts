@@ -32,6 +32,21 @@ export function isUnpaidWalkIn(
   return Boolean(visit.is_walk_in) && paid <= 0
 }
 
+/** Refunds and corrections do not turn a completed sale into a new sale. */
+export function isWalkInSaleLocked(
+  visit: { is_walk_in: boolean } | null | undefined,
+  payments: readonly { kind: string; amount: number }[],
+): boolean {
+  return (
+    Boolean(visit?.is_walk_in) &&
+    payments.some(
+      (payment) =>
+        (payment.kind === 'payment' || payment.kind === 'deposit') &&
+        payment.amount > 0,
+    )
+  )
+}
+
 /**
  * Unpaid walk-in lists leave Cashier and Pharmacy waiting lists at the end of the next hospital day.
  * They remain searchable by bill/visit number.
