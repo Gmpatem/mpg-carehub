@@ -16,6 +16,30 @@ import {
 import { HospitalCodePage } from '@/features/auth/HospitalCodePage'
 
 describe('Stage 2b Step 9: PWA update checks, save waiting, and code page notice', () => {
+  it('keeps the app usable when service worker registration is denied', async () => {
+    const env = import.meta.env as { PROD: boolean }
+    const previousProd = env.PROD
+    const previousSw = navigator.serviceWorker
+    const register = vi.fn(async () => {
+      throw new Error('registration denied')
+    })
+    env.PROD = true
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { controller: null, addEventListener: vi.fn(), register },
+    })
+    try {
+      initPwaRegistration()
+      window.dispatchEvent(new Event('load'))
+      await vi.waitFor(() => expect(register).toHaveBeenCalledTimes(1))
+    } finally {
+      env.PROD = previousProd
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: previousSw,
+      })
+    }
+  })
   afterEach(() => {
     cleanup()
     resetPwaStateForTest()

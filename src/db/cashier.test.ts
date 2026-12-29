@@ -87,6 +87,99 @@ describe('Stage 4 Step 2 local data invariants', () => {
     await deleteHospitalDb(CODE)
   })
 
+  it('rejects new items on a paid or refunded walk-in atomically and permits a converted patient bill', async () => {
+    const db = await seedBase()
+    const visitId = crypto.randomUUID()
+    const item = () => ({
+      id: crypto.randomUUID(),
+      kind: 'product',
+      service_id: null,
+      product_id: crypto.randomUUID(),
+      name: 'Test capsules',
+      unit_name: 'capsule',
+      unit_size: 1,
+      quantity: 1,
+      unit_price: 100,
+      amount: 100,
+      given_at: null,
+    })
+    await enqueueAndApplyOp(CODE, {
+      type: 'visit.open',
+      clinicId: CLINIC_ID,
+      deviceId: DEVICE_ID,
+      maker: STAFF_CASHIER,
+      payload: {
+        id: visitId,
+        patient_id: null,
+        is_walk_in: true,
+        is_emergency: false,
+        opened_at: new Date().toISOString(),
+        items: [item()],
+      },
+    })
+    const paid = await enqueueBillItemsAndPaymentAtomic(CODE, {
+      clinicId: CLINIC_ID,
+      visitId,
+      deviceId: DEVICE_ID,
+      maker: STAFF_CASHIER,
+      items: [],
+      payment: { kind: 'payment', method: 'cash', amount: 100 },
+    })
+    const before = {
+      items: await db.bill_items.count(),
+      payments: await db.payments.count(),
+      ops: await db.local_ops.count(),
+      receipt: await db.device_settings.get('receipt_seq'),
+    }
+    await expect(
+      enqueueBillItemsAndPaymentAtomic(CODE, {
+        clinicId: CLINIC_ID,
+        visitId,
+        maker: STAFF_CASHIER,
+        items: [item()],
+        payment: { kind: 'payment', method: 'cash', amount: 100 },
+      }),
+    ).rejects.toThrow('walk_in_sale_closed')
+    await expect(
+      enqueueAndApplyOp(CODE, {
+        type: 'bill.add_items',
+        clinicId: CLINIC_ID,
+        maker: STAFF_CASHIER,
+        payload: { visit_id: visitId, items: [item()] },
+      }),
+    ).rejects.toThrow('walk_in_sale_closed')
+    expect(await db.bill_items.count()).toBe(before.items)
+    expect(await db.payments.count()).toBe(before.payments)
+    expect(await db.local_ops.count()).toBe(before.ops)
+    expect(await db.device_settings.get('receipt_seq')).toEqual(before.receipt)
+    await db.payments.put({
+      ...paid.paymentRecord!,
+      id: crypto.randomUUID(),
+      kind: 'refund',
+      amount: -100,
+      corrects_payment_id: paid.paymentRecord!.id,
+    })
+    await expect(
+      enqueueBillItemsAndPaymentAtomic(CODE, {
+        clinicId: CLINIC_ID,
+        visitId,
+        maker: STAFF_CASHIER,
+        items: [item()],
+      }),
+    ).rejects.toThrow('walk_in_sale_closed')
+    await db.visits.update(visitId, {
+      is_walk_in: false,
+      patient_id: 'aaaaaaaa-0000-4000-8000-000000000001',
+    })
+    await enqueueBillItemsAndPaymentAtomic(CODE, {
+      clinicId: CLINIC_ID,
+      visitId,
+      maker: STAFF_CASHIER,
+      items: [item()],
+    })
+    expect(await db.bill_items.count()).toBe(before.items + 1)
+  })
+
   it('keeps visit_totals in sync across local ops, atomic draft save+pay, pulls, and set-aside', async () => {
     const db = await seedBase()
 

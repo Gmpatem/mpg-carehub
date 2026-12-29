@@ -1,6 +1,8 @@
 # CareHub design system: Clear desk
 
-Version 1.16. Layout, navigation and notifications are new since 26 December 2026, approved by Malcom. The rest is locked since 24 December 2026.
+Version 1.17. Receipt output and consistent navigation toggles were approved by Malcom on 29 December 2026. Other layout and notification rules follow version 1.16. The rest is locked since 24 December 2026.
+
+**Approved cashier corrections, stage 14:** Payment confirmation keeps the amount, change and remaining balance without a normal-success reprint prompt. Payment receipts and refund/correction slips download automatically as PDFs. This computer's receipt setting can additionally send them to its configured receipt printer; silent output requires browser/printer setup. Printer output is requested, never reported as physically confirmed. Receipt history retains deliberate reprinting and PDF downloads. PDFs use the same translated receipt content and bundled font as paper, and receipt recovery never records another payment. A paid walk-in sale cannot receive new items through search, scanning or saving an old draft; refunds, corrections and identifying the buyer remain available.
 
 **Approved Treasurer V1, 27 December 2026:** the Treasurer PNGs supplied by the user supersede the older Treasurer layouts below. Their map and staged implementation status are in `docs/design/approved-treasurer/README.md`. The first review stage changes Treasurer Home and its proposed-price review popup: full-width priority cash panel, three financial figures, seven-day columns alongside payment methods, then attention and recent recorded computer activity. Accountant and Director retain their current layouts. `OfficeDashboard` is the shared arrangement; `DayColumns` and `MoneyBar` gain an opt-in `dashboard` variant. Existing tokens, translations, permissions and financial rules remain authoritative. The activity preview shows only records with reliable computer attribution and explicitly says unsynced work may be absent.
 
@@ -144,7 +146,7 @@ Every screen after sign-in uses this frame. The drawing is "The new layout, work
 
 **Menu:** 224 px, `side` background, text in `main-soft`. Items are an icon, a word and, when work waits, its number in a `badge`. The current item is `surface` with `main-dark` bold text and `aria-current="page"`.
 
-- **Groups** have a name in 13 px and an arrow. Pressing it folds the group. A folded group shows the sum of its numbers. The group of the current page is never folded by itself. What each person folded is remembered on that computer.
+- **Groups** have a name in 13 px and an arrow. Pressing it folds or expands the group, including the group containing the current page. Every office group follows this same behavior, including Administration for Director, Accountant and Treasurer. A folded group shows the sum of its numbers. What each person folded is remembered on that computer.
 - The number counts work that waits, not notifications. It falls when the work is done, by anybody.
 - **Bottom of the menu:** the connection line, the person (round initials, name, role and computer) as a button, then **Sign out**. Language is in the person's dialog.
 - The menu scrolls between the hospital's name and the connection line, when it must. At 1366 × 700 no menu scrolls while Administration is folded.
@@ -1425,6 +1427,7 @@ If a screen seems to need one of these, stop and ask.
 | 1.14 | 25 December 2026 | Admission completed before Stage 6 and Reports before Stage 7: choosing a room and bed, the bill of an admitted patient, change bed, discharge and its undo. The Daily report is now Money, for a day or a month. Overview opens every report behind it, and Reports work on a phone. An emergency stays in the pharmacy's list for 24 hours, and unfinished stock work belongs to the person who started it. The look does not change. | Asked for by Malcom |
 | 1.15 | 26 December 2026 | The missing flows: the pharmacist's own list, piece or box, another batch, older bills, Close shift with its report and receiver, a payment request to the patient's phone, asking the store, what arrived, putting a delivery right, a new product in a delivery, scanning stock with a camera, counting without seeing the app's number, Live, Stock checks, product history and missing prices. Stock pages work on a phone. The look does not change. | Asked for by Malcom |
 | 1.16 | 26 December 2026 | New layout: dark menu with groups and own workspaces, queue pages, home pages, a rail instead of boxes, denser sizes. Notifications and short messages. Labels instead of wide yellow bars. Lock is called Sign out. New prices with a second yes, staff with "Ask the director", two small charts on the home pages. | Asked for and approved by Malcom |
+| 1.17 | 29 December 2026 | Automatic receipt PDFs, optional printer requests with PDF backup, receipt recovery without another payment, paid walk-in item lock, and explicit expand/collapse for every office navigation group including the current page. | Asked for and approved by Malcom; PDF packages explicitly approved |
 
 ## 13. Changing the UI safely
 
@@ -1452,6 +1455,8 @@ Everything has one home. Change it there and the whole app follows.
 | Product name | `src/config/brand.ts` | Login, the hospital code page and About |
 | Hospital name, logo or receipt message | Administration, Hospital, in the app. No code. | That hospital only |
 | Receipts and other papers | `src/components/shared/paper/` and `src/styles/print.css` | Every printed paper |
+| Receipt PDF layout and fonts | `src/lib/paperDocument.ts`, `src/lib/paperPdf.ts`, and the licensed static Inter files in `public/fonts/` | Automatically downloaded receipts and history copies |
+| This computer's receipt output | Administration, Computers, in the app; `src/sync/receiptOutput.ts` saves the preference | Only this computer in this hospital |
 | What one screen contains | Its file in `src/features/<area>/` | That screen only |
 
 ### Rules that keep it modular

@@ -124,13 +124,18 @@ export function initPwaRegistration() {
     notifyListeners()
   })
 
-  void wb.register().then((registration) => {
-    if (registration?.waiting) {
-      markWaiting()
-    } else {
-      void checkForAppUpdate()
-    }
-  })
+  void wb
+    .register()
+    .then((registration) => {
+      if (registration?.waiting) {
+        markWaiting()
+      } else {
+        void checkForAppUpdate()
+      }
+    })
+    .catch(() => {
+      // A browser may deny service worker registration. The open app still works.
+    })
 
   onlineHandler = () => {
     void checkForAppUpdate()

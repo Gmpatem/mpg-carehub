@@ -305,7 +305,11 @@
     "testHelp1": "Vérifiez que le voyant du scanner est allumé.",
     "testHelp2": "Débranchez-le et utilisez un autre port USB.",
     "testHelp3": "Ouvrez le Bloc-notes et scannez une boîte. Si des chiffres apparaissent, le scanner fonctionne : prévenez MPG. Sinon, le scanner ou son câble est défectueux.",
-    "testHelp4": "Vous pouvez toujours chercher par nom à la place."
+    "testHelp4": "Vous pouvez toujours chercher par nom à la place.",
+    "receiptOutputLabel": "Reçus sur cet ordinateur",
+    "receiptDownload": "Télécharger le PDF automatiquement",
+    "receiptPrinter": "Imprimante de reçus et copie PDF",
+    "receiptOutputHelp": "Chaque paiement génère un PDF selon les paramètres de téléchargement du navigateur. Le mode imprimante demande aussi l’impression sur l’imprimante par défaut. Configurez l’impression silencieuse sur ce poste avant de l’utiliser ; l’application ne détecte ni le papier ni la connexion de l’imprimante."
   },
   "about": {
     "versionLabel": "Version",

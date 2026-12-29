@@ -16,6 +16,7 @@ export type BillPrintJob =
       snapshot: PrintBillSnapshot
       isCopy: boolean
       key: number
+      output?: 'print' | 'download' | 'both'
     }
   /** The bill as it stands. */
   | { kind: 'bill'; snapshot: PrintBillSnapshot; key: number }

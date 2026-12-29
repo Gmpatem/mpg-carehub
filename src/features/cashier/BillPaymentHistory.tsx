@@ -23,6 +23,7 @@ export function BillPaymentHistory({
   timeZone,
   canChange,
   onPrint,
+  onDownload,
   onRefund,
   onCorrect,
 }: {
@@ -35,6 +36,7 @@ export function BillPaymentHistory({
   timeZone: string | null
   canChange: boolean
   onPrint: (payment: PaymentRecord) => void
+  onDownload?: (payment: PaymentRecord) => void
   onRefund: (payment: PaymentRecord) => void
   onCorrect: (payment: PaymentRecord) => void
 }) {
@@ -93,6 +95,11 @@ export function BillPaymentHistory({
             <ActionLink size="label" onClick={() => onPrint(payment)}>
               {t('cashier:bill.print')}
             </ActionLink>
+            {onDownload ? (
+              <ActionLink size="label" onClick={() => onDownload(payment)}>
+                {t('cashier:receiptOutput.downloadAction')}
+              </ActionLink>
+            ) : null}
             {canChange && may.canRefund ? (
               <ActionLink size="label" onClick={() => onRefund(payment)}>
                 {t('cashier:bill.refund')}

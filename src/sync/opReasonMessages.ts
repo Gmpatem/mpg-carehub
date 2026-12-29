@@ -1,5 +1,7 @@
 import type { OpReasonCode } from '@/sync/ops/reasons'
 import type { AppLanguage } from '@/i18n'
+import syncEn from '@/i18n/en/common.json'
+import syncFr from '@/i18n/fr/common.json'
 
 interface ReasonContext {
   adminName?: string
@@ -10,6 +12,10 @@ const MESSAGES: Record<
   OpReasonCode,
   { en: (ctx: ReasonContext) => string; fr: (ctx: ReasonContext) => string }
 > = {
+  walk_in_sale_closed: {
+    en: () => syncEn.walkInSaleClosed,
+    fr: () => syncFr.walkInSaleClosed,
+  },
   forbidden_role: {
     en: ({ adminName }) =>
       adminName

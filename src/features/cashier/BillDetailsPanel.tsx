@@ -94,6 +94,8 @@ export interface BillDetailsPanelProps {
   menu: readonly WsMenuOption[]
   onPrintBill?: () => void
   onPrintPayment: (payment: PaymentRecord) => void
+  onDownloadPayment?: (payment: PaymentRecord) => void
+  itemEditingNote?: string
   onRefundPayment: (payment: PaymentRecord) => void
   onCorrectPayment: (payment: PaymentRecord) => void
   onOpenPatient?: () => void
@@ -134,6 +136,8 @@ export function BillDetailsPanel({
   menu,
   onPrintBill,
   onPrintPayment,
+  onDownloadPayment,
+  itemEditingNote,
   onRefundPayment,
   onCorrectPayment,
   onOpenPatient,
@@ -374,6 +378,12 @@ export function BillDetailsPanel({
           ) : null}
         </div>
 
+        {itemEditingNote ? (
+          <WsText size="label" tone="quiet">
+            {itemEditingNote}
+          </WsText>
+        ) : null}
+
         {isEmergency && !readOnly && drugsOnBill.length > 0 ? (
           <ToneArea tone="warn" compact>
             <div className="flex flex-col gap-0.5">
@@ -471,6 +481,7 @@ export function BillDetailsPanel({
           timeZone={timeZone}
           canChange={canChangePayments}
           onPrint={onPrintPayment}
+          onDownload={onDownloadPayment}
           onRefund={onRefundPayment}
           onCorrect={onCorrectPayment}
         />

@@ -305,7 +305,11 @@
     "testHelp1": "Check that the light on the scanner is on.",
     "testHelp2": "Unplug it and use another USB port.",
     "testHelp3": "Open Notepad and scan a box. If digits appear, the scanner works: tell MPG. If not, the scanner or its cable is faulty.",
-    "testHelp4": "You can always search by name instead."
+    "testHelp4": "You can always search by name instead.",
+    "receiptOutputLabel": "Receipts on this computer",
+    "receiptDownload": "Download PDF automatically",
+    "receiptPrinter": "Receipt printer and PDF backup",
+    "receiptOutputHelp": "Every payment saves a PDF using this browser’s download settings. Printer mode also requests printing to the default printer. Configure silent printing on this PC before using printer mode; the app cannot detect paper or printer connection."
   },
   "about": {
     "versionLabel": "Version",

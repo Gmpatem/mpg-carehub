@@ -21,8 +21,9 @@ export interface SavedPaymentInfo {
   visitId: string
   payment: PaymentRecord
   changeGiven: number | null
-  /** The print window did not open. */
+  /** Receipt preparation, download or the print request failed; the payment is saved. */
   printFailed: boolean
+  receiptStatus?: 'preparing' | 'download' | 'both'
 }
 
 /** An Enter that saved the payment must not also open the next bill. */
@@ -178,28 +179,32 @@ export function PaymentSavedView({
         <ToneArea tone="warn">
           <div className="flex flex-col gap-0.5">
             <WsText size="item" weight="semibold" tone="warn">
-              {t('cashier:ws.printerNeedsAttention')}
+              {t('cashier:receiptOutput.attention')}
             </WsText>
             <WsText size="label" tone="warn">
-              {t('cashier:ws.printerRetryNote')}
+              {t('cashier:receiptOutput.failed')}
             </WsText>
           </div>
         </ToneArea>
       ) : null}
 
-      <Button
-        type="button"
-        variant="other"
-        onClick={onPrintAgain}
-        className="w-full justify-start"
-      >
-        <SharedIcon name="printer" />
-        <span>
-          {printFailed
-            ? t('cashier:ws.retryReceipt')
-            : t('cashier:ws.printReceiptAgain')}
-        </span>
-      </Button>
+      {!printFailed && saved.receiptStatus ? (
+        <WsText size="label" tone="quiet">
+          {t(`cashier:receiptOutput.${saved.receiptStatus}`)}
+        </WsText>
+      ) : null}
+
+      {printFailed ? (
+        <Button
+          type="button"
+          variant="other"
+          onClick={onPrintAgain}
+          className="w-full justify-start"
+        >
+          <SharedIcon name="printer" />
+          <span>{t('cashier:ws.retryReceipt')}</span>
+        </Button>
+      ) : null}
     </PaymentPanelFrame>
   )
 }

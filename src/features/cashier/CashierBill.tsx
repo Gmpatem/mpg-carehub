@@ -28,6 +28,7 @@ import {
   type CatalogBillItemOption,
 } from '@/db/cashier'
 import type { ClinicRecord, PaymentRecord } from '@/db/types'
+import { useReceiptOutput } from '@/db/receiptOutput'
 import { BillDetailsPanel } from '@/features/cashier/BillDetailsPanel'
 import { BillPaper, type BillPrintJob } from '@/features/cashier/BillPaper'
 import { billTableRows } from '@/features/cashier/billRows'
@@ -46,6 +47,7 @@ import {
   todayIsoDateInTimeZone,
 } from '@/lib/format'
 import { formatMoney } from '@/lib/money'
+import { readPaperDocument, receiptFilename } from '@/lib/paperDocument'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
   computeBillTotalsWithRoom,
@@ -56,6 +58,7 @@ import { billDraftPayload, billDraftSums } from '@/rules/billDraft'
 import {
   computePaymentRefundEligibility,
   isUnpaidWalkIn,
+  isWalkInSaleLocked,
 } from '@/rules/cashier'
 import { roleAllowsAction, type ActionCode } from '@/rules/permissions'
 import { changeBedOp, undoDischargeOp } from '@/sync/admissionApply'
@@ -74,6 +77,7 @@ import {
 } from '@/sync/mobileMoney'
 import { useSyncSnapshot } from '@/sync/receiver'
 import { recordBillTakeOffReturnOp } from '@/sync/stockApply'
+import { readReceiptFont } from '@/sync/receiptOutput'
 
 const AdmitPatientPopup = lazy(() =>
   import('@/features/cashier/AdmitPatientPopup').then((m) => ({
@@ -209,6 +213,7 @@ export function CashierBill({
   const { currency, time_zone: timeZone } = clinic
   const actor = { hospitalCode, clinicId: clinic.id, staffId, deviceId }
   const { online } = useSyncSnapshot(hospitalCode)
+  const receiptOutput = useReceiptOutput(hospitalCode)
   const { submitting, runLocked } = useSubmitLock()
 
   /** Nobody logged in only happens where a single page is tested. */
@@ -249,6 +254,8 @@ export function CashierBill({
   const isWalkIn = Boolean((visit ?? pending)?.is_walk_in)
   const isEmergency = Boolean((visit ?? pending)?.is_emergency)
   const isAdmitted = Boolean(visit?.admitted_at && !visit.discharged_at)
+  const saleLocked = isWalkInSaleLocked(visit, detail?.payments ?? [])
+  const canAddItems = canEdit && !saleLocked
 
   // Room of someone who is in a bed now, or was until discharge.
   const beds = useVisitBedStays(hospitalCode, visitId)
@@ -287,11 +294,11 @@ export function CashierBill({
 
   const rows = billTableRows({
     detail,
-    draftLines: draft.lines,
+    draftLines: canAddItems ? draft.lines : [],
     roomLines: isAdmitted ? (roomCharges?.lines ?? []) : [],
     nameOfItem: (item) => nameOfItem(item, roomCharges?.lines ?? []),
   })
-  const typed = billDraftSums(draft.lines)
+  const typed = billDraftSums(canAddItems ? draft.lines : [])
   const totals = computeBillTotalsWithRoom({
     savedTotal: (detail?.totals?.total ?? 0) + typed.total,
     paid: detail?.totals?.paid ?? 0,
@@ -347,12 +354,31 @@ export function CashierBill({
   const print = async (
     job:
       | { kind: 'bill' }
-      | { kind: 'payment'; payment: PaymentRecord; isCopy: boolean },
+      | {
+          kind: 'payment'
+          payment: PaymentRecord
+          isCopy: boolean
+          output?: 'print' | 'download' | 'both'
+        },
   ): Promise<boolean> => {
     try {
       const snapshot = await readBillSnapshotForPrint(hospitalCode, visitId)
       if (!snapshot) return false
-      setPrintJob({ ...job, snapshot, key: Date.now() })
+      const output =
+        job.kind === 'payment'
+          ? (job.output ??
+            (job.isCopy
+              ? 'print'
+              : receiptOutput === 'printer'
+                ? 'both'
+                : 'download'))
+          : undefined
+      setPrintJob({
+        ...job,
+        ...(job.kind === 'payment' ? { output } : {}),
+        snapshot,
+        key: Date.now(),
+      })
       return true
     } catch {
       return false
@@ -363,7 +389,13 @@ export function CashierBill({
     changeGiven: number | null,
   ) => {
     const printed = await print({ kind: 'payment', payment, isCopy: false })
-    setSaved({ visitId, payment, changeGiven, printFailed: !printed })
+    setSaved({
+      visitId,
+      payment,
+      changeGiven,
+      printFailed: !printed,
+      receiptStatus: 'preparing',
+    })
   }
 
   const mobile = useMobileRequests({
@@ -403,7 +435,7 @@ export function CashierBill({
     onChange: draft.changeLines,
   })
   const addItem = (opt: CatalogBillItemOption, inHand = false) =>
-    editing.add({ ...opt, givenAt: typedGivenAt }, inHand)
+    canAddItems && editing.add({ ...opt, givenAt: typedGivenAt }, inHand)
 
   const pendingToSave = () =>
     visit || !pending
@@ -415,7 +447,7 @@ export function CashierBill({
 
   /** A walk-in is saved with its payment, so it stays typed until then. */
   const saveTyped = async (evenWalkIn = false) => {
-    if (!canEdit || draft.lines.length === 0) return
+    if (!canAddItems || draft.lines.length === 0) return
     if (!visit && (!pending || (isWalkIn && !evenWalkIn))) return
     await draft.settle()
     await addBillItemsOp({
@@ -432,7 +464,7 @@ export function CashierBill({
     showPayment: () => setSaved(null),
     saveTyped,
     addScanned: (opt) =>
-      canEdit &&
+      canAddItems &&
       document.activeElement === addItemInputRef.current &&
       addItem(opt, true),
   }))
@@ -478,12 +510,12 @@ export function CashierBill({
     const result = await saveDraftAndRecordPaymentOp({
       ...actor,
       visitId,
-      draftItems: billDraftPayload(draft.lines),
+      draftItems: billDraftPayload(canAddItems ? draft.lines : []),
       payment: { kind: isAdmitted ? 'deposit' : 'payment', ...payment },
-      clearDraftScreen: draft.screen,
+      clearDraftScreen: canAddItems ? draft.screen : undefined,
       pendingVisit: pendingToSave(),
     })
-    draft.empty()
+    if (canAddItems) draft.empty()
     return result.payment
   }
 
@@ -671,7 +703,7 @@ export function CashierBill({
         }
         rows={rows}
         rowActions={{
-          ...(canEdit
+          ...(canAddItems
             ? {
                 onQuantity: editing.setQuantity,
                 onUnit: editing.setUnit,
@@ -688,10 +720,19 @@ export function CashierBill({
             ? takeOffReturn
             : undefined,
         }}
-        onAddItem={canEdit ? (opt) => addItem(opt) : undefined}
+        onAddItem={canAddItems ? (opt) => addItem(opt) : undefined}
+        itemEditingNote={
+          saleLocked && !readOnly
+            ? t(
+                draft.lines.length > 0
+                  ? 'cashier:receiptOutput.closedSaleDraft'
+                  : 'cashier:receiptOutput.closedSale',
+              )
+            : undefined
+        }
         addItemInputRef={addItemInputRef}
         givenAt={
-          canEdit && isOlderBill
+          canAddItems && isOlderBill
             ? { ...givenParts, onDate: setGivenDate, onTime: setGivenTime }
             : undefined
         }
@@ -729,6 +770,14 @@ export function CashierBill({
         }
         onPrintPayment={(payment) =>
           void print({ kind: 'payment', payment, isCopy: true })
+        }
+        onDownloadPayment={(payment) =>
+          void print({
+            kind: 'payment',
+            payment,
+            isCopy: true,
+            output: 'download',
+          })
         }
         onRefundPayment={(payment) => setPopup({ kind: 'refund', payment })}
         onCorrectPayment={(payment) => setPopup({ kind: 'correct', payment })}
@@ -797,6 +846,7 @@ export function CashierBill({
               kind: 'payment',
               payment,
               isCopy: !printFailed,
+              output: 'download',
             }).then((printed) => {
               if (printed) setSaved({ ...saved, printFailed: false })
             })
@@ -1032,6 +1082,54 @@ export function CashierBill({
 
       <PrintPortal
         triggerKey={printJob?.key ?? null}
+        autoPrint={
+          printJob?.kind !== 'payment' || printJob.output !== 'download'
+        }
+        onReady={
+          printJob?.kind === 'payment' && printJob.output !== 'print'
+            ? async (root) => {
+                const job = printJob
+                const document = readPaperDocument(root)
+                const [
+                  { createPaperPdfOffThread },
+                  { downloadPaperPdf },
+                  font,
+                ] = await Promise.all([
+                  import('@/lib/paperPdfClient'),
+                  import('@/lib/downloadPdf'),
+                  readReceiptFont(),
+                ])
+                const bytes = await createPaperPdfOffThread(document, font)
+                downloadPaperPdf(
+                  bytes,
+                  receiptFilename(job.payment.receipt_number),
+                )
+                setSaved((current) =>
+                  current?.payment.id === job.payment.id
+                    ? {
+                        ...current,
+                        printFailed: false,
+                        receiptStatus:
+                          job.output === 'both' ? 'both' : 'download',
+                      }
+                    : current,
+                )
+              }
+            : undefined
+        }
+        onOutputError={() => {
+          if (printJob?.kind !== 'payment') return
+          const paymentId = printJob.payment.id
+          setSaved((current) =>
+            current?.payment.id === paymentId
+              ? { ...current, printFailed: true }
+              : current,
+          )
+          appFeedback.showToast({
+            tone: 'warn',
+            message: t('cashier:receiptOutput.failed'),
+          })
+        }}
         onAfterPrint={() => setPrintJob(null)}
       >
         {printJob ? (

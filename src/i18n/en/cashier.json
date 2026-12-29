@@ -552,5 +552,15 @@
       "correction": "Correction"
     },
     "diffZero": "{{amount}} difference"
+  },
+  "receiptOutput": {
+    "preparing": "Preparing receipt…",
+    "download": "Receipt download started.",
+    "both": "Receipt download started. Printing requested.",
+    "downloadAction": "Download PDF",
+    "attention": "Receipt needs attention",
+    "failed": "The entry is saved. Download the receipt again from payment history. Do not take the payment again.",
+    "closedSale": "This walk-in sale is closed. Start a new sale for additional items.",
+    "closedSaleDraft": "This sale is closed. Your extra draft items are kept separately; identify the patient to continue that bill."
   }
 }
