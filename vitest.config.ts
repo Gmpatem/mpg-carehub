@@ -10,6 +10,9 @@ export default defineConfig({
     },
   },
   test: {
+    // Each worker owns a jsdom instance and an isolated module graph.
+    // Keep concurrent imports from exhausting memory on development machines.
+    maxWorkers: 2,
     environment: 'jsdom',
     setupFiles: ['./tests/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}', 'tests/unit/**/*.test.{ts,tsx}'],
