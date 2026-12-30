@@ -312,7 +312,7 @@ export function useNotifications(
             count: req.lines.length,
           }),
           detail: getName(req.asked_by),
-          route: 'stock/send-out',
+          route: 'stock/requests',
           done: false,
         })
       } else if (req.status === 'closed') {

@@ -35,7 +35,11 @@ function draftSize(data: Record<string, unknown>): number {
     const { counts, extras } = (place ?? {}) as Record<string, unknown>
     const typed =
       counts && typeof counts === 'object' ? Object.keys(counts).length : 0
-    return sum + typed + (Array.isArray(extras) ? extras.length : 0)
+    // An older version kept the counts of added batches beside the others.
+    const added = Array.isArray(extras)
+      ? extras.filter((e) => (e as { countedStr?: string }).countedStr)
+      : []
+    return sum + typed + added.length
   }, 0)
 }
 

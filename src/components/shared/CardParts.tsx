@@ -33,7 +33,7 @@ export function CardPage({
         {children}
       </div>
       {footer ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line bg-surface px-3 py-3.5 md:px-page">
+        <div className="mx-3 flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-line-strong/70 pt-3 pb-4 md:mx-page md:pb-7">
           {footer}
         </div>
       ) : null}
@@ -56,7 +56,7 @@ export function CardPageHead({
       <button
         type="button"
         onClick={onBack}
-        className="inline-flex min-h-8 items-center gap-2 rounded-sm text-item font-semibold text-main-dark outline-none hover:underline focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
+        className="inline-flex min-h-8 items-center gap-2 rounded-sm text-item md:ml-4 font-semibold text-main-dark outline-none hover:underline focus-visible:outline-3 focus-visible:outline-focus focus-visible:outline-offset-2"
       >
         <SharedIcon name="arrow-left" />
         <span>{backLabel}</span>
@@ -76,7 +76,7 @@ export function StepTrail({
   current: number
 }) {
   return (
-    <ol className="flex shrink-0 flex-wrap items-center gap-3">
+    <ol className="flex shrink-0 flex-wrap items-center gap-3 md:pr-14">
       {steps.map((step, at) => {
         const done = at < current
         const now = at === current
@@ -105,7 +105,7 @@ export function StepTrail({
             <span
               className={cn(
                 'text-item font-semibold',
-                now ? 'text-ink' : 'text-ink-quiet',
+                now ? 'text-main-dark' : 'text-ink-quiet',
               )}
             >
               {step}
@@ -494,6 +494,32 @@ export function CellName({
         <span className="truncate text-label text-ink-quiet">{detail}</span>
       ) : null}
     </span>
+  )
+}
+
+/** Grey strip over the tabs of a pop-up: two large figures and a button. */
+export function CardFigures({
+  figures,
+  action,
+}: {
+  figures: readonly { key: string; label: React.ReactNode; value: string }[]
+  action?: React.ReactNode
+}) {
+  return (
+    <div className="flex shrink-0 flex-wrap items-center gap-3 rounded-md bg-page px-4 py-3">
+      {figures.map((figure) => (
+        <div
+          key={figure.key}
+          className="flex min-w-32 flex-1 flex-col gap-0.5 md:w-1/4 md:flex-none"
+        >
+          <span className="truncate text-label text-ink-quiet">
+            {figure.label}
+          </span>
+          <span className="text-dialog font-bold text-ink">{figure.value}</span>
+        </div>
+      ))}
+      {action ? <div className="ml-auto">{action}</div> : null}
+    </div>
   )
 }
 

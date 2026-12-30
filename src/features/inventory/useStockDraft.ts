@@ -28,6 +28,8 @@ export function useStockDraft<T extends object>({
   const [loaded, setLoaded] = useState(false)
   /** Two quick scans come in before the page is drawn again. */
   const latest = useRef(draft)
+  /** True once there is a saved draft, so Cancel has something to throw away. */
+  const kept = useRef(false)
   const readRef = useRef(read)
   const hasContentRef = useRef(hasContent)
 
@@ -43,7 +45,10 @@ export function useStockDraft<T extends object>({
       .then((found) => (found ? readRef.current(found.data) : null))
       .then((saved) => {
         if (cancelled) return
-        if (saved) show(saved)
+        if (saved) {
+          kept.current = true
+          show(saved)
+        }
         setLoaded(true)
       })
     return () => {
@@ -59,6 +64,7 @@ export function useStockDraft<T extends object>({
           : { ...latest.current, ...next }
       show(value)
       if (!staffId) return
+      kept.current = true
       void (hasContentRef.current(value)
         ? savePersonDraft(
             hospitalCode,
@@ -74,7 +80,8 @@ export function useStockDraft<T extends object>({
   /** Cancel throws the draft away and offers it back for a moment. */
   const discard = useCallback(() => {
     const thrown = latest.current
-    if (!staffId || !hasContentRef.current(thrown)) return
+    if (!staffId || !kept.current || !hasContentRef.current(thrown)) return
+    kept.current = false
     void clearPersonDraft(hospitalCode, staffId, screen).then(() => {
       appFeedback.showToast({
         message: t('inventory:drafts.discarded'),
@@ -90,5 +97,6 @@ export function useStockDraft<T extends object>({
     })
   }, [hospitalCode, staffId, screen, t])
 
-  return { draft, latest, loaded, change, discard }
+  /** `fill` shows a first proposal; it is kept only once somebody changes it. */
+  return { draft, latest, loaded, fill: show, change, discard }
 }

@@ -20,7 +20,13 @@ const MOVEMENT_KINDS = [
   'opening',
   'delivery',
   'fix_delivery',
-  'transfer',
+  // One send-out has a name for each side and each step of it.
+  'sent_to_pharmacy',
+  'transfer_waiting',
+  'transfer_received',
+  'returned_to_store',
+  'received_back',
+  'not_arrived',
   'dispense',
   'return',
   'given',
@@ -60,11 +66,11 @@ describe('last-round 14: EN/FR coverage for DB issue, movement, count reason, an
   })
 
   it('every stock movement kind has both EN and FR text', () => {
-    const enMoves = enInventory.product.moveKinds as Record<string, string>
-    const frMoves = frInventory.product.moveKinds as Record<string, string>
+    const enMoves = enInventory.movement as Record<string, string>
+    const frMoves = frInventory.movement as Record<string, string>
     for (const k of MOVEMENT_KINDS) {
-      expect(enMoves[k], `EN missing moveKinds.${k}`).toBeTruthy()
-      expect(frMoves[k], `FR missing moveKinds.${k}`).toBeTruthy()
+      expect(enMoves[k], `EN missing movement.${k}`).toBeTruthy()
+      expect(frMoves[k], `FR missing movement.${k}`).toBeTruthy()
     }
   })
 

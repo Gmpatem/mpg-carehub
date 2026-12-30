@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  batchState,
   countSummary,
   deliveryPackSize,
+  earlierBatch,
   movementLines,
   splitIntoPacks,
   storeStates,
   storeStatus,
+  totalOf,
   typedLater,
   type MovementInput,
 } from '@/rules/stockDesk'
@@ -150,5 +153,55 @@ describe('splitIntoPacks', () => {
   it('gives whole packs and the pieces over', () => {
     expect(splitIntoPacks(1240, 100)).toEqual({ packs: 12, pieces: 40 })
     expect(splitIntoPacks(7, 1)).toEqual({ packs: 7, pieces: 0 })
+  })
+})
+
+describe('earlierBatch', () => {
+  const batch = (number: string, expiry: string, quantity = 5) => ({
+    batch_id: number,
+    batch_number: number,
+    expiry_date: expiry,
+    is_not_known: false,
+    quantity,
+  })
+  const batches = [
+    batch('OLD', '2026-11-30'),
+    batch('EMPTY', '2027-01-31', 0),
+    batch('FIRST', '2027-03-31'),
+    batch('LATER', '2028-04-30'),
+  ]
+
+  it('names the usable batch that expires before the scanned one', () => {
+    expect(earlierBatch(batches, 'later', '2026-12-27')).toBe('FIRST')
+  })
+
+  it('says nothing for the first batch, an unknown one or no number', () => {
+    expect(earlierBatch(batches, 'FIRST', '2026-12-27')).toBeNull()
+    expect(earlierBatch(batches, 'X1', '2026-12-27')).toBeNull()
+    expect(earlierBatch(batches, null, '2026-12-27')).toBeNull()
+  })
+
+  it('adds up all batches', () => {
+    expect(totalOf(batches)).toBe(15)
+  })
+})
+
+describe('batchState', () => {
+  const state = (change: object) =>
+    batchState({
+      isNotKnown: false,
+      expiryDate: '2028-04-30',
+      quantity: 10,
+      todayIso: '2026-12-27',
+      expiryWarningDays: 90,
+      ...change,
+    })
+
+  it('says whether a batch may still go out', () => {
+    expect(state({})).toBe('usable')
+    expect(state({ expiryDate: '2027-01-31' })).toBe('expiring')
+    expect(state({ expiryDate: '2026-11-30' })).toBe('expired')
+    expect(state({ expiryDate: '2026-11-30', quantity: 0 })).toBe('empty')
+    expect(state({ isNotKnown: true, expiryDate: null })).toBe('not_known')
   })
 })

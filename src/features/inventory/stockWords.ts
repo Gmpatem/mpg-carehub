@@ -1,6 +1,12 @@
 import type { ProductRecord } from '@/db/types'
-import { formatExpiryInWords, formatInteger } from '@/lib/format'
-import { unitForCount } from '@/rules/dispense'
+import {
+  formatDayMonthRecent,
+  formatExpiryInWords,
+  formatInteger,
+  formatTime,
+  todayIsoDateInTimeZone,
+} from '@/lib/format'
+import { shiftReference, unitForCount } from '@/rules/dispense'
 
 type Translate = (key: string, options: Record<string, unknown>) => string
 type Lang = 'en' | 'fr'
@@ -92,4 +98,31 @@ export function expiryText(typed: string, before: string): string {
   return adding && /^\d{2}$/.test(clean)
     ? `${clean}/`
     : clean.replace(/^(\d{2})(\d{1,4})$/, '$1/$2').replace(/\/{2,}/, '/')
+}
+
+/** "Today · 10:26", or "26 Dec · 09:10" for an earlier day. */
+export function whenWords(
+  t: Translate,
+  iso: string,
+  lang: Lang,
+  timeZone: string | null,
+): string {
+  const isToday =
+    todayIsoDateInTimeZone(new Date(iso), timeZone) ===
+    todayIsoDateInTimeZone(new Date(), timeZone)
+  return [
+    isToday
+      ? t('inventory:today', {})
+      : formatDayMonthRecent(iso, lang, timeZone),
+    formatTime(iso, lang, timeZone),
+  ].join(' · ')
+}
+
+/** Number that both sides of a request can say on the phone. */
+export const requestNumber = (id: string) => shiftReference('REQ', id)
+
+/** "+120" or "−3", with the sign of a figure that is written, not computed. */
+export function signed(value: number, lang: Lang): string {
+  const figure = formatInteger(Math.abs(value), lang)
+  return value > 0 ? `+${figure}` : value < 0 ? `−${figure}` : figure
 }

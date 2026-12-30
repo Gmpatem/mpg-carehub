@@ -31,6 +31,13 @@ export function ChoiceOrText({
 }) {
   const { t } = useTranslation('inventory')
   const [typing, setTyping] = useState(false)
+  // Usual words are shown in the language of the person, and saved as they are.
+  const inWords = (word: string) =>
+    capital(
+      t(`newProduct.words.${word.toLowerCase()}` as 'newProduct.words.box', {
+        defaultValue: word,
+      }),
+    )
   const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase()
   const known = options.find((o) => same(o, value))
   const all = known || !value ? options : [value, ...options]
@@ -55,7 +62,7 @@ export function ChoiceOrText({
           value={known ?? value}
           options={[
             ...(optional ? [{ value: NONE, label: t('none') }] : []),
-            ...all.map((o) => ({ value: o, label: capital(o) })),
+            ...all.map((o) => ({ value: o, label: inWords(o) })),
             { value: OTHER, label: t('otherWord') },
           ]}
           onChange={(next) => {

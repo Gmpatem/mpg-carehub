@@ -1,4 +1,10 @@
-import type { StockLocation, StockWarningCode } from '@/rules/stock'
+import {
+  isExpiryPassed,
+  isExpirySoon,
+  type BatchStockCandidate,
+  type StockLocation,
+  type StockWarningCode,
+} from '@/rules/stock'
 
 /** What the list of the storekeeper says about one product. */
 export type StoreStatus = StockWarningCode | 'in_stock'
@@ -165,4 +171,53 @@ export function splitIntoPacks(
 ): { packs: number; pieces: number } {
   const size = Math.max(1, Math.trunc(packSize))
   return { packs: Math.floor(smallest / size), pieces: smallest % size }
+}
+
+/** Number or expiry of a batch that should go out before the one in the hand. */
+export function earlierBatch(
+  batches: readonly BatchStockCandidate[],
+  scannedBatchNumber: string | null,
+  todayIso: string,
+): string | null {
+  const wanted = scannedBatchNumber?.trim().toUpperCase()
+  if (!wanted) return null
+  const usable = batches
+    .filter(
+      (b) =>
+        b.quantity > 0 &&
+        b.expiry_date &&
+        !isExpiryPassed(b.expiry_date, todayIso),
+    )
+    .sort((a, b) => a.expiry_date!.localeCompare(b.expiry_date!))
+  const scanned = usable.find(
+    (b) => b.batch_number?.trim().toUpperCase() === wanted,
+  )
+  const first = usable[0]
+  if (!scanned || !first || first.expiry_date! >= scanned.expiry_date!) {
+    return null
+  }
+  return first.batch_number || first.expiry_date
+}
+
+/** What lies at one place, over all batches of a product. */
+export function totalOf(batches: readonly { quantity: number }[]): number {
+  return batches.reduce((sum, b) => sum + b.quantity, 0)
+}
+
+export type BatchState =
+  'usable' | 'expiring' | 'expired' | 'empty' | 'not_known'
+
+export function batchState(input: {
+  isNotKnown: boolean
+  expiryDate: string | null
+  quantity: number
+  todayIso: string
+  expiryWarningDays: number
+}): BatchState {
+  if (input.isNotKnown) return 'not_known'
+  if (input.quantity === 0) return 'empty'
+  if (isExpiryPassed(input.expiryDate, input.todayIso)) return 'expired'
+  return isExpirySoon(input.expiryDate, input.todayIso, input.expiryWarningDays)
+    ? 'expiring'
+    : 'usable'
 }

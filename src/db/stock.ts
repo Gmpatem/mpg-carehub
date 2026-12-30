@@ -561,6 +561,7 @@ export function useCountStockData(code: string, location: StockLocation) {
           batch,
           product,
           packSize: packByProd.get(product.id)?.size ?? 1,
+          packName: packByProd.get(product.id)?.name ?? '',
           appQty,
         }
       })
