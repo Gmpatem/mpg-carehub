@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Browser, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Page } from './helpers/artifactTest.js'
 import { takeCash } from './helpers/cashierUi.js'
 import { seedPharmacyHospital } from './helpers/pharmacySeed.js'
 import {

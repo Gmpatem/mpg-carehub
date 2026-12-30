@@ -72,16 +72,14 @@ jobs:
       - name: Run checks
         run: pnpm check
 
+      - name: Test local artifact redaction
+        run: python3 -m unittest discover -s tests/unit -p test_artifact_sanitizer.py
+
       - name: Run Playwright E2E tests
         run: pnpm test:e2e
 
-      - name: Upload Playwright report on failure
-        if: ${{ !cancelled() && failure() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
+      # Browser evidence stays on the test runner. The user explicitly declined
+      # uploading screenshots, reports and retry traces to GitHub artifacts.
 
   server-and-db:
     runs-on: ubuntu-latest

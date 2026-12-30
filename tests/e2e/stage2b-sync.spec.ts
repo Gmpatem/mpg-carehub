@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { chromium, expect, test } from '@playwright/test'
+import { chromium, expect, test } from './helpers/artifactTest.js'
 import {
   completeBrowserOnboarding,
   createE2eHospital,

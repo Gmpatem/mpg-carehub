@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/artifactTest.js'
 import {
   createE2eHospital,
   deleteE2eHospital,

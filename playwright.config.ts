@@ -6,10 +6,18 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
   workers: 1,
-  reporter: 'list',
+  reporter: [
+    ['list'],
+    ['html', { outputFolder: 'playwright-report/html', open: 'never' }],
+  ],
   use: {
-    baseURL: 'http://localhost:4173',
-    trace: 'on-first-retry',
+    baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4173',
+    trace: {
+      mode: 'on-first-retry',
+      screenshots: false,
+      snapshots: true,
+      sources: false,
+    },
     // A button that is not there fails at once, with a picture of the page.
     actionTimeout: 15_000,
     screenshot: 'only-on-failure',
@@ -21,8 +29,8 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: 'pnpm exec vite preview --port 4173 --strictPort',
-    url: 'http://localhost:4173',
+    command: `pnpm exec vite preview --port ${new URL(process.env.E2E_BASE_URL ?? 'http://localhost:4173').port} --strictPort`,
+    url: process.env.E2E_BASE_URL ?? 'http://localhost:4173',
     reuseExistingServer: !process.env.CI,
   },
 })
