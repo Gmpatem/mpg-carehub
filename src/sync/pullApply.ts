@@ -295,8 +295,8 @@ export async function applyPullPage(
           if (skipDiff) {
             await tbl.bulkPut(rowsToPut)
           } else {
-            for (let off = 0; off < rowsToPut.length; off += 250) {
-              await tbl.bulkPut(rowsToPut.slice(off, off + 250))
+            for (let off = 0; off < rowsToPut.length; off += 100) {
+              await tbl.bulkPut(rowsToPut.slice(off, off + 100))
             }
           }
         }
