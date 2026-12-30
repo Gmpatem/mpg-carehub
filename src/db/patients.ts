@@ -440,16 +440,18 @@ export function usePatientsPageList(
               ? `\u0001${prefixes[0]} ${prefixes[1]}`
               : null
 
-          const pairKeysPromise = pairKey
+          const pairReadLimit = Math.max(limit, 500)
+          const pairRowsPromise = pairKey
             ? db.patients
                 .where('search_tokens')
                 .startsWith(pairKey)
-                .primaryKeys()
-            : Promise.resolve(null as string[] | null)
+                .limit(pairReadLimit + 1)
+                .toArray()
+            : Promise.resolve(null as PatientRecord[] | null)
 
-          const [exactRows, pairKeys] = await Promise.all([
+          const [exactRows, pairRows] = await Promise.all([
             exactRowsPromise,
-            pairKeysPromise,
+            pairRowsPromise,
           ])
           const exactIds = new Set(exactRows.map((r) => r.id))
           const compareSearchMatches = buildSearchMatchComparator(
@@ -457,7 +459,28 @@ export function usePatientsPageList(
             queryLower,
           )
 
-          if (pairKeys && pairKeys.length > 0) {
+          if (
+            pairRows &&
+            pairRows.length > 0 &&
+            pairRows.length <= pairReadLimit
+          ) {
+            const byId = new Map(
+              [...pairRows, ...exactRows].map((p) => [p.id, p]),
+            )
+            const verified = [...byId.values()].filter(
+              (p) =>
+                exactIds.has(p.id) ||
+                matchesAllTokens(p, tokens, phoneDigits, hasLetters),
+            )
+            verified.sort(compareSearchMatches)
+            patients = verified.slice(0, limit)
+            totalCount = verified.length
+            hasMore = verified.length > limit
+          } else if (pairKey && pairRows && pairRows.length > pairReadLimit) {
+            const pairKeys = await db.patients
+              .where('search_tokens')
+              .startsWith(pairKey)
+              .primaryKeys()
             const matchedSet = new Set(pairKeys)
             for (const row of exactRows) matchedSet.add(row.id)
             const resolved = await resolveMatchedSetResult(
@@ -593,7 +616,10 @@ export function usePatientsPageList(
         })
       }
     }
-    void run()
+    const db = getHospitalDb(normalized)
+    // Keep patient rows and their pending marks in one consistent read snapshot.
+    // This also avoids opening a transaction for every step of a search.
+    void db.transaction('r', db.patients, db.pending_marks, run)
     return () => {
       cancelled = true
     }
@@ -617,8 +643,13 @@ export function usePatientsPageList(
     }
   }, [patientIdsKey])
 
+  const summaryIdsKey =
+    baseSnapshot?.resolvedQuery === query && patientIdsKey === settledIdsKey
+      ? settledIdsKey
+      : ''
+
   const summaries = useLiveQuery(async () => {
-    if (!valid || !settledIdsKey) {
+    if (!valid || !summaryIdsKey) {
       return {
         key: '',
         balanceByPatient: new Map<string, number>(),
@@ -626,10 +657,10 @@ export function usePatientsPageList(
       }
     }
     const db = getHospitalDb(normalized)
-    const ids = settledIdsKey.split(',').filter(Boolean)
+    const ids = summaryIdsKey.split(',').filter(Boolean)
     if (ids.length === 0) {
       return {
-        key: settledIdsKey,
+        key: summaryIdsKey,
         balanceByPatient: new Map<string, number>(),
         lastVisitByPatient: new Map<string, string>(),
       }
@@ -693,8 +724,8 @@ export function usePatientsPageList(
       }
     }
 
-    return { key: settledIdsKey, balanceByPatient, lastVisitByPatient }
-  }, [normalized, valid, settledIdsKey, remoteTick])
+    return { key: summaryIdsKey, balanceByPatient, lastVisitByPatient }
+  }, [normalized, valid, summaryIdsKey, remoteTick])
 
   const activeSummaries =
     summaries && summaries.key === patientIdsKey ? summaries : null
