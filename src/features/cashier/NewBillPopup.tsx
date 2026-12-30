@@ -87,6 +87,7 @@ export function NewBillPopup({
   const [mode, setMode] = useState<'find' | 'new' | 'walk_in'>('find')
   const [target, setTarget] = useState<Target | null>(null)
   const [buyerName, setBuyerName] = useState('')
+  const buyerInput = useRef({ value: '', revision: 0 })
   const [lines, setLines] = useState<BillDraftLine[]>([])
   const [askDiscard, setAskDiscard] = useState(false)
   const { submitting, runLocked } = useSubmitLock()
@@ -146,6 +147,7 @@ export function NewBillPopup({
 
   /** Opens the bill this belongs to and brings along what is typed already. */
   const moveTo = async (next: Target) => {
+    const buyerRevision = buyerInput.current.revision
     const draft = await readPersonDraft(
       hospitalCode,
       staffId,
@@ -161,11 +163,13 @@ export function NewBillPopup({
     )
     const nextLines = [...kept, ...typed]
     const nextBuyer =
-      typeof draft?.data.buyerName === 'string'
-        ? draft.data.buyerName
-        : walkIn
-          ? buyerName
-          : ''
+      walkIn && buyerInput.current.revision !== buyerRevision
+        ? buyerInput.current.value
+        : typeof draft?.data.buyerName === 'string'
+          ? draft.data.buyerName
+          : walkIn
+            ? buyerInput.current.value
+            : ''
     if (target && target.visitId !== next.visitId) {
       await clearPersonDraft(
         hospitalCode,
@@ -175,8 +179,10 @@ export function NewBillPopup({
     }
     setTarget(next)
     setLines(nextLines)
+    buyerInput.current.value = nextBuyer
     setBuyerName(nextBuyer)
-    if (typed.length > 0) await keep(next, nextLines, nextBuyer)
+    if (typed.length > 0 || (walkIn && nextBuyer.trim()))
+      await keep(next, nextLines, nextBuyer)
   }
 
   /** A patient never gets a second open bill. */
@@ -447,6 +453,10 @@ export function NewBillPopup({
                       maxLength={160}
                       value={buyerName}
                       onChange={(name) => {
+                        buyerInput.current = {
+                          value: name,
+                          revision: buyerInput.current.revision + 1,
+                        }
                         setBuyerName(name)
                         if (target) void keep(target, lines, name)
                       }}
