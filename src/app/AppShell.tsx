@@ -1317,6 +1317,18 @@ export function AppShell({
         brand={brand}
         people={knownPeople}
         online={effectiveOnline}
+        onPersonSelected={(person) => {
+          // Load only public screen code while the person enters their PIN.
+          // Unlock still verifies the PIN and current staff permissions.
+          void readPersonDraft(normalizedCode, person.staff_id, '__route__')
+            .then((draft) => {
+              const savedPath =
+                typeof draft?.data?.path === 'string' ? draft.data.path : null
+              const { targetPath } = resolveStartTargetPath(person, savedPath)
+              return preloadMenuRoute(targetPath)
+            })
+            .catch(() => undefined)
+        }}
         onUnlocked={(person, savedRoutePath) =>
           enterAsPerson(person, savedRoutePath)
         }

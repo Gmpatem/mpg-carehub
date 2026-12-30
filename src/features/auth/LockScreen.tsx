@@ -21,6 +21,7 @@ export interface LockScreenProps {
   brand: HospitalBrand
   people: readonly LocalStaffAuthRecord[]
   online: boolean
+  onPersonSelected?: (person: LocalStaffAuthRecord) => void
   onUnlocked: (
     person: LocalStaffAuthRecord,
     savedRoutePath?: string | null,
@@ -33,6 +34,7 @@ export function LockScreen({
   brand,
   people,
   online,
+  onPersonSelected,
   onUnlocked,
   onSomeoneElse,
 }: LockScreenProps) {
@@ -111,6 +113,8 @@ export function LockScreen({
             }))}
             onSelect={(id) => {
               setSelectedId(id)
+              const person = people.find((p) => p.staff_id === id)
+              if (person) onPersonSelected?.(person)
               setPin('')
               setPinError(undefined)
               setOverrideLockoutUntil(null)
