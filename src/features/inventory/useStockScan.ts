@@ -22,6 +22,7 @@ export function useStockScan({
   refuseExpired = false,
   onFound,
   onUnknown,
+  unknownShown = false,
   onRefused,
 }: {
   store: Store
@@ -29,6 +30,8 @@ export function useStockScan({
   refuseExpired?: boolean
   onFound: (hit: ScanHit, box: ScannedBox) => void
   onUnknown?: (box: ScannedBox) => void
+  /** `onUnknown` opens a pop-up that says it, so no second message is needed. */
+  unknownShown?: boolean
   onRefused?: (message: string) => void
 }) {
   const { t } = useTranslation('inventory')
@@ -52,10 +55,13 @@ export function useStockScan({
       void findProductUnitByBarcodeForStock(hospitalCode, box.code).then(
         (hit) => {
           if (!hit) {
-            appFeedback.showScan({
-              kind: 'bad',
-              title: t('scan.unknown', { code: box.code }),
-            })
+            if (unknownShown) appFeedback.clearScan()
+            else {
+              appFeedback.showScan({
+                kind: 'bad',
+                title: t('scan.unknown', { code: box.code }),
+              })
+            }
             latest.current.onUnknown?.(box)
             return
           }
@@ -69,6 +75,6 @@ export function useStockScan({
         },
       )
     },
-    [hospitalCode, today, refuseExpired, t],
+    [hospitalCode, today, refuseExpired, unknownShown, t],
   )
 }

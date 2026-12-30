@@ -62,6 +62,7 @@ export function ReceivePopup({
       if (rowId) camera.show({ rowId })
     },
     onUnknown: setUnknown,
+    unknownShown: true,
     onRefused: (message) => camera.show({ message, tone: 'bad' }),
   })
 

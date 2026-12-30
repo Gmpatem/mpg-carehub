@@ -116,17 +116,24 @@ function formatDateInWords(
   }
   const cleanTz = timeZone?.trim()
   const key = `w${withYear ? 'y' : ''}:${intlLocale}`
+  // Every English month has three letters, also September.
+  const words = (text: string) =>
+    intlLocale === 'en-GB' ? text.replace('Sept', 'Sep') : text
   if (cleanTz) {
     try {
-      return getCachedDateTimeFormat(intlLocale, `${key}:${cleanTz}`, {
-        ...options,
-        timeZone: cleanTz,
-      }).format(date)
+      return words(
+        getCachedDateTimeFormat(intlLocale, `${key}:${cleanTz}`, {
+          ...options,
+          timeZone: cleanTz,
+        }).format(date),
+      )
     } catch {
       // Fallback to local time zone if invalid
     }
   }
-  return getCachedDateTimeFormat(intlLocale, `${key}:`, options).format(date)
+  return words(
+    getCachedDateTimeFormat(intlLocale, `${key}:`, options).format(date),
+  )
 }
 
 /** "26 Dec", for narrow lists of recent dates. */

@@ -78,7 +78,7 @@ export function CloseRequestPopup({
         </WsNoteBar>
         <WsFieldBox flat label={t('inventory:requests.request')}>
           <WsReadBox>
-            {`${requestNumber(request.id)} · ${request.askedByName}`}
+            {`${requestNumber(request.id)} · ${t('inventory:places.pharmacy')}`}
           </WsReadBox>
         </WsFieldBox>
         <WsField

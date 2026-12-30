@@ -27,7 +27,7 @@ export function CardPage({
         data-card-page
         className={cn(
           'flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-3 pt-4 pb-6 md:px-page',
-          wideEdges ? 'md:pt-5' : 'md:pt-6',
+          wideEdges ? 'md:pt-6.5' : 'md:pt-7.5',
         )}
       >
         {children}
@@ -52,7 +52,7 @@ export function CardPageHead({
   children?: React.ReactNode
 }) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 md:pb-1">
       <button
         type="button"
         onClick={onBack}
@@ -147,7 +147,7 @@ export function CardBar({
   return (
     <div
       className={cn(
-        'flex min-h-card-bar flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5',
+        'flex min-h-card-bar flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2.5 md:px-4.5',
         className,
       )}
     >
@@ -179,7 +179,7 @@ export function CardFoot({
   end?: React.ReactNode
 }) {
   return (
-    <div className="flex min-h-card-foot flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-1.5">
+    <div className="flex min-h-card-foot flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-1.5 md:px-4.5">
       <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-table text-ink">
         {children}
       </div>
@@ -349,7 +349,7 @@ export function CardTable<T>({
                 key={col.key}
                 className={cn(
                   'px-3 font-semibold',
-                  at === 0 && 'pl-4',
+                  at === 0 && 'pl-3.5',
                   at === columns.length - 1 && 'pr-4',
                   col.align === 'right'
                     ? 'text-right'
@@ -387,7 +387,7 @@ export function CardTable<T>({
                     key={col.key}
                     className={cn(
                       'text-table text-ink max-md:block max-md:min-w-0 md:px-3 md:py-1.5',
-                      at === 0 && 'md:pl-4',
+                      at === 0 && 'md:pl-3.5',
                       at === columns.length - 1 && 'md:pr-4',
                       (at === 0 || col.full) && 'max-md:col-span-2',
                       (content === null || content === undefined) &&
