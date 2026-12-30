@@ -103,10 +103,29 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
 
       // 2. Staff: single Admin notice, create Daniel Ashu with OTP, deactivate & activate again
       await openSettings(p1, 'Staff')
-      await expect(p1.getByText(/Add a second Admin/i)).toBeVisible()
+      await expect(
+        p1.getByText('Only 1 Director', { exact: true }),
+      ).toBeVisible()
+      await p1
+        .getByRole('row', { name: /Helen Mbua/ })
+        .getByRole('button', { name: 'Edit', exact: true })
+        .click()
+      await p1
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Deactivate', exact: true })
+        .click()
+      await expect(
+        p1.getByRole('heading', { name: 'Helen Mbua is the only Director' }),
+      ).toBeVisible()
+      await expect(
+        p1
+          .getByRole('dialog')
+          .getByRole('button', { name: 'Deactivate', exact: true }),
+      ).toHaveCount(0)
+      await p1.getByRole('dialog').getByText('Close', { exact: true }).click()
       await p1.getByRole('button', { name: 'Add staff member' }).first().click()
       await p1.getByLabel('Full name').fill('Daniel Ashu')
-      await p1.getByRole('button', { name: 'Cashier' }).click()
+      await p1.getByRole('button', { name: 'Cashier', exact: true }).click()
       await p1
         .getByRole('dialog')
         .getByRole('button', { name: 'Add staff member' })
@@ -115,8 +134,12 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
       await expect(p1.getByText(/^[a-z]+-\d{4}-[a-z]+$/)).toBeVisible({
         timeout: 15_000,
       })
+      const originalOtp = await p1
+        .getByText(/^[a-z]+-\d{4}-[a-z]+$/)
+        .textContent()
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '02-settings-staff-otp-en.png'),
+        mask: [p1.getByText(/^[a-z]+-\d{4}-[a-z]+$/)],
       })
       await p1.getByRole('button', { name: 'Close' }).first().click()
 
@@ -141,13 +164,22 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
         .getByRole('button')
         .first()
         .click()
-      await expect(p1.getByText('Daniel Ashu is deactivated')).toBeVisible({
+      await expect(
+        p1.getByRole('heading', { name: 'Reactivate Daniel Ashu' }),
+      ).toBeVisible({
         timeout: 15_000,
       })
       await p1.getByRole('button', { name: 'Activate again' }).click()
       await expect(p1.getByText(/^[a-z]+-\d{4}-[a-z]+$/)).toBeVisible({
         timeout: 15_000,
       })
+      const replacementOtp = await p1
+        .getByText(/^[a-z]+-\d{4}-[a-z]+$/)
+        .textContent()
+      expect(
+        replacementOtp === originalOtp,
+        'Reactivation must rotate the one-time password',
+      ).toBe(false)
       await p1.getByRole('button', { name: 'Close' }).first().click()
       await p1.screenshot({
         path: path.join(SCREENSHOT_DIR, '03-settings-staff-en.png'),
@@ -272,7 +304,9 @@ test.describe('Stage 3 Settings & Patients end-to-end against real local Supabas
         .getByRole('button', { name: 'Change' })
         .click()
       await p1.getByLabel('Name of this computer').fill('Cashier Desk')
-      await p1.getByRole('button', { name: 'Save', exact: true }).click()
+      await p1
+        .getByRole('button', { name: 'Save changes', exact: true })
+        .click()
       await expect(p1.getByText('Cashier Desk')).toBeVisible({
         timeout: 15_000,
       })

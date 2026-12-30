@@ -11,6 +11,7 @@ import {
   takeDeposit,
   dischargePatient,
   addBillItem,
+  configureReceiptPrinter,
   goToPayment,
   itemSearchIn,
   newBillForNewPatient,
@@ -277,6 +278,7 @@ test.describe('Part A fixes', () => {
         (s) => s.username === 'cashier1',
       )!.password
       await loginAndSetup(page, code, 'cashier1', cashierPw, /Cashier/i)
+      await configureReceiptPrinter(page, code)
 
       const popup = await newBillForNewPatient(page, {
         name: 'Mary Tabi',

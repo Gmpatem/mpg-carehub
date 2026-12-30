@@ -8,6 +8,7 @@ import {
 } from './helpers/supabaseE2e.js'
 import {
   addBillItem,
+  configureReceiptPrinter,
   closeShift,
   goToPayment,
   newBillForNewPatient,
@@ -114,6 +115,8 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
         hosp.staff[0].password,
       )
 
+      await configureReceiptPrinter(page, code)
+
       // Engage 4x CPU throttling for Point 1 race check on the very first payment
       const cdp = await ctx.newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
@@ -153,7 +156,7 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       expect(paper1).toContain('1,025')
 
       // Print again -> short copy format (no item table)
-      await page.getByRole('button', { name: 'Print receipt again' }).click()
+      await openPaymentAction(page, 'Print')
       await expect
         .poll(() =>
           page.evaluate(
@@ -226,10 +229,11 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
 
       // Refund slip format check
       await openQueueBill(page, 'Receipt Check Patient')
-      await page.getByRole('button', { name: /Payment history/ }).click()
+      const history = page.getByRole('button', { name: /Payment history/ })
+      if ((await history.getAttribute('aria-expanded')) !== 'true') await history.click()
       const firstPayment = page
         .locator('div')
-        .filter({ hasText: 'C1-00001' })
+        .filter({ has: page.getByText('C1-00001', { exact: true }) })
         .filter({ has: page.getByRole('button', { name: 'Refund' }) })
         .last()
       await firstPayment.getByRole('button', { name: 'Refund' }).click()
@@ -771,6 +775,8 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
         hosp.staff[0].password,
       )
 
+      await configureReceiptPrinter(page, code)
+
       // Helper to open a new patient bill with one service
       const openNewBillWithService = async (
         patientName: string,
@@ -867,6 +873,17 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
             ),
           )
           .toBeGreaterThan(beforeCount)
+
+        await expect
+          .poll(() =>
+            page.evaluate(() => {
+              const papers = (
+                window as unknown as { __printedPapers: string[] }
+              ).__printedPapers
+              return papers[papers.length - 1] ?? ''
+            }),
+          )
+          .toMatch(/Paid now, Cash[\s\S]*500 XAF/)
 
         const corrPaper = await page.evaluate(() => {
           const papers = (window as unknown as { __printedPapers: string[] })

@@ -161,7 +161,9 @@ test.describe('Last Round Item 2: Mobile money payment requests (real Edge Funct
       await phonePage.getByRole('button', { name: 'Confirm' }).click()
 
       // Cashier page sees Payment saved dialog automatically with M-00001!
-      await expect(cashierPage.getByText(/Receipt M-00001/i)).toBeVisible({
+      await expect(
+        cashierPage.getByText('Receipt M-00001', { exact: true }),
+      ).toBeVisible({
         timeout: 15_000,
       })
       // PR #11 #8: Waiting toast must go away when the answer arrives
