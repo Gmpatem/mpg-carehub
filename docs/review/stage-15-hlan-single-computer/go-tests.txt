@@ -1,0 +1,43 @@
+=== RUN   TestBrowserProofKeepsAdminTokenPrivate
+--- PASS: TestBrowserProofKeepsAdminTokenPrivate (0.01s)
+=== RUN   TestConfigPersistenceAndIdentityPreservationAcrossRestart
+2026/12/30 00:00:39 CareHub Local Connect TLS LAN listener on 127.0.0.1:47982 (certFP=f58ded4a2b71f59d...)
+2026/12/30 00:00:39 CareHub Local Connect v1.0.0 listening on 127.0.0.1:47981 (coordinator=true, pubKey=415e6b47d570f68a...)
+2026/12/30 00:00:40 CareHub Local Connect TLS LAN listener on 127.0.0.1:47982 (certFP=f58ded4a2b71f59d...)
+2026/12/30 00:00:40 CareHub Local Connect v1.0.0 listening on 127.0.0.1:47981 (coordinator=true, pubKey=415e6b47d570f68a...)
+--- PASS: TestConfigPersistenceAndIdentityPreservationAcrossRestart (0.30s)
+=== RUN   TestPeerProbeRequiresTheEnrolledCertificatePin
+2026/12/30 00:00:40 http: TLS handshake error from 127.0.0.1:56197: remote error: tls: bad certificate
+--- PASS: TestPeerProbeRequiresTheEnrolledCertificatePin (0.03s)
+=== RUN   TestCoordinatorRelaysDurablyAndRecoversBoundedBacklog
+--- PASS: TestCoordinatorRelaysDurablyAndRecoversBoundedBacklog (0.34s)
+=== RUN   TestAuthenticatedTLSPeerExchangeAndFailover
+--- PASS: TestAuthenticatedTLSPeerExchangeAndFailover (0.06s)
+=== RUN   TestPeerSecurityRejectsUnsignedRevokedWrongHospitalAndStorePhone
+--- PASS: TestPeerSecurityRejectsUnsignedRevokedWrongHospitalAndStorePhone (0.05s)
+=== RUN   TestLocalTokenAndPaginatedInbox
+--- PASS: TestLocalTokenAndPaginatedInbox (0.03s)
+=== RUN   TestAcceptEnvelopeSecurityAndIdempotency
+--- PASS: TestAcceptEnvelopeSecurityAndIdempotency (0.01s)
+=== RUN   TestValidDuplicateDelivery
+--- PASS: TestValidDuplicateDelivery (0.00s)
+=== RUN   TestTamperedDuplicateRejected
+--- PASS: TestTamperedDuplicateRejected (0.00s)
+=== RUN   TestConflictingOperationPayloadRejected
+=== RUN   TestConflictingOperationPayloadRejected/different_payload
+=== RUN   TestConflictingOperationPayloadRejected/different_opType
+=== RUN   TestConflictingOperationPayloadRejected/different_originStaffId
+=== RUN   TestConflictingOperationPayloadRejected/different_recordIds
+--- PASS: TestConflictingOperationPayloadRejected (0.01s)
+    --- PASS: TestConflictingOperationPayloadRejected/different_payload (0.00s)
+    --- PASS: TestConflictingOperationPayloadRejected/different_opType (0.00s)
+    --- PASS: TestConflictingOperationPayloadRejected/different_originStaffId (0.00s)
+    --- PASS: TestConflictingOperationPayloadRejected/different_recordIds (0.00s)
+=== RUN   TestUnauthorizedSenderRejected
+--- PASS: TestUnauthorizedSenderRejected (0.00s)
+=== RUN   TestHTTPRelayEndpointAndCORS
+--- PASS: TestHTTPRelayEndpointAndCORS (0.01s)
+=== RUN   TestCrossLanguageCanonicalDigestVector
+--- PASS: TestCrossLanguageCanonicalDigestVector (0.00s)
+PASS
+ok  	mpgcarehub/local-connect	2.183s

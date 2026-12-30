@@ -243,3 +243,52 @@ export async function dischargePatient(
   await popup.getByRole('button', { name: 'Discharge & print' }).click()
   await expect(popup).toBeHidden({ timeout: 15_000 })
 }
+
+/** Physical-paper fixtures opt in; ordinary computers retain automatic PDFs.
+ * Cashiers cannot administer computers. Set only this local technical preference,
+ * then revisit the cashier so its live query opens with the configured output.
+ * The authorized Settings UI is covered separately by cashier-receipts.spec.ts.
+ */
+export async function configureReceiptPrinter(
+  page: Page,
+  code: string,
+): Promise<void> {
+  await page.evaluate(async (hospitalCode) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(`mpg-carehub-${hospitalCode}`)
+      request.onerror = () => reject(request.error)
+      request.onsuccess = () => {
+        const db = request.result
+        const tx = db.transaction('device_settings', 'readwrite')
+        tx.oncomplete = () => {
+          db.close()
+          resolve()
+        }
+        tx.onabort = () => {
+          db.close()
+          reject(tx.error)
+        }
+        const store = tx.objectStore('device_settings')
+        const computer = store.get('computer')
+        computer.onsuccess = () => {
+          if (!computer.result?.value) {
+            tx.abort()
+            return
+          }
+          store.put({
+            ...computer.result,
+            value: { ...computer.result.value, receipt_output: 'printer' },
+          })
+        }
+      }
+    })
+  }, code)
+  await page.getByRole('link', { name: 'Patients', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Patients', exact: true }),
+  ).toBeVisible()
+  await page.getByRole('link', { name: 'Cashier', exact: true }).click()
+  await expect(
+    page.getByRole('heading', { name: 'Cashier', exact: true }),
+  ).toBeVisible()
+}

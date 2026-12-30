@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/artifactTest.js'
 import {
   completeBrowserOnboarding,
   createE2eHospital,
@@ -331,16 +331,24 @@ test.describe('PR #12 fixes verification', () => {
       await expect(
         pAcc.getByRole('heading', { name: 'Home', level: 1 }),
       ).toBeVisible({ timeout: 20_000 })
-      // #15: Accountant receiving cash must NOT show as "Cashier, Working"
-      await expect(pAcc.getByText(/Grace Ndi/)).toBeVisible()
+      // #15: Follow Home -> Live. A handover does not make its receiver a cashier.
+      await pAcc.getByRole('link', { name: 'Live', exact: true }).click()
+      const cashierComputer = pAcc.getByRole('button', { name: /Seed Cash/ })
       await expect(
-        pAcc.locator('[data-slot="rail"]').getByText(/Paul Mba/i),
-      ).toHaveCount(0)
-      // #8: Home translates "Queued from product edit"
-      await expect(pAcc.getByText('Queued from product edit')).toHaveCount(0)
-      await expect(
-        pAcc.getByText(/Price changed from Prices table/i),
+        cashierComputer.getByText('Grace Ndi', { exact: true }),
       ).toBeVisible()
+      await expect(
+        cashierComputer.getByText('Paul Mba', { exact: true }),
+      ).toHaveCount(0)
+      await cashierComputer.click()
+      await expect(
+        pAcc.getByRole('dialog').getByText('Grace Ndi', { exact: true }),
+      ).toBeVisible()
+      await expect(
+        pAcc.getByRole('dialog').getByText('Paul Mba', { exact: true }),
+      ).toHaveCount(0)
+      await pAcc.getByRole('dialog').getByText('Close', { exact: true }).click()
+      await pAcc.getByRole('link', { name: 'Home', exact: true }).click()
       await assertNoCodeWords(pAcc, 'Accountant Home EN')
 
       // #11: Closed shift bell shows counted cash (4,900), NOT expected (5,000)
@@ -367,6 +375,10 @@ test.describe('PR #12 fixes verification', () => {
       await expect(
         pAcc.getByRole('heading', { name: 'Prices', level: 1 }),
       ).toBeVisible({ timeout: 10_000 })
+      // #8: The current price-list table translates legacy notes.
+      await expect(
+        pAcc.getByText(/Price changed from Prices table/i),
+      ).toBeVisible()
       await expect(pAcc.getByText(/Waits for a second yes/i)).toBeVisible()
       await expect(pAcc.getByText('Queued from product edit')).toHaveCount(0)
       const amoxPrice = pAcc.getByRole('textbox', { name: 'Price 1' })

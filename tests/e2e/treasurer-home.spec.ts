@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/artifactTest.js'
 import {
   completeBrowserOnboarding,
   createE2eHospital,

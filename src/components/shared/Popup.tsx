@@ -148,6 +148,7 @@ export function Popup({
     onScanRef.current = onScan
   }, [onScan])
 
+  const capturesDiagnostics = Boolean(onDiagnostic)
   useEffect(() => {
     if (!open) return
     openerRef.current =
@@ -157,7 +158,9 @@ export function Popup({
     popupStack.push(popupId)
 
     const releaseScan = registerScannerClaim({
-      onDiagnostic: (kind, rawCode) => diagnosticRef.current?.(kind, rawCode),
+      onDiagnostic: capturesDiagnostics
+        ? (kind, rawCode) => diagnosticRef.current?.(kind, rawCode)
+        : undefined,
       onScan: (ev) => {
         if (popupStack[popupStack.length - 1] !== popupId) return
         onScanRef.current?.(ev)
@@ -219,7 +222,7 @@ export function Popup({
         opener.focus()
       }
     }
-  }, [open, popupId])
+  }, [open, popupId, capturesDiagnostics])
 
   if (!open) return null
 

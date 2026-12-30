@@ -37,3 +37,6 @@ blob-report
 
 # Pictures the browser tests make for a look, never committed
 .tmp-screenshots/
+# Local browser evidence and Python test caches must never be committed.
+.ci-artifacts/
+__pycache__/

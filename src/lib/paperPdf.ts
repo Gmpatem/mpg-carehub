@@ -2,28 +2,39 @@ import fontkit from '@pdf-lib/fontkit'
 import { PDFDocument, type PDFFont, type PDFPage } from 'pdf-lib'
 import type { PaperCell, PaperDocument, PaperFonts } from '@/lib/paperDocument'
 
+type MeasureText = (text: string, font: PDFFont, size: number) => number
+
 /** Word wrapping also splits long identifiers, so text never leaves the paper. */
 function wrap(
   text: string,
   font: PDFFont,
   size: number,
   width: number,
+  measure: MeasureText,
 ): string[] {
   const lines: string[] = []
   let line = ''
   for (const word of text.split(' ')) {
-    if (line && font.widthOfTextAtSize(`${line} ${word}`, size) > width) {
+    const candidate = line ? `${line} ${word}` : word
+    if (measure(candidate, font, size) <= width) {
+      line = candidate
+      continue
+    }
+    if (line) {
       lines.push(line)
       line = ''
     }
+    if (measure(word, font, size) <= width) {
+      line = word
+      continue
+    }
     for (const char of word) {
-      if (line && font.widthOfTextAtSize(line + char, size) > width) {
+      if (line && measure(line + char, font, size) > width) {
         lines.push(line)
         line = ''
       }
       line += char
     }
-    line += ' '
   }
   if (line.trim()) lines.push(line.trimEnd())
   return lines.length ? lines : ['']
@@ -39,6 +50,21 @@ export async function createPaperPdf(
   pdf.registerFontkit(fontkit)
   const regular = await pdf.embedFont(fontBytes.regular, { subset: true })
   const bold = await pdf.embedFont(fontBytes.bold, { subset: true })
+  // Font shaping is expensive. Reuse exact measurements within this document;
+  // font, size and complete text remain part of the key, preserving kerning.
+  const measurements = new Map<PDFFont, Map<number, Map<string, number>>>()
+  const measure: MeasureText = (text, font, size) => {
+    let sizes = measurements.get(font)
+    if (!sizes) measurements.set(font, (sizes = new Map()))
+    let texts = sizes.get(size)
+    if (!texts) sizes.set(size, (texts = new Map()))
+    let width = texts.get(text)
+    if (width === undefined) {
+      width = font.widthOfTextAtSize(text, size)
+      texts.set(text, width)
+    }
+    return width
+  }
   const fontOf = (cell: PaperCell) => (cell.bold ? bold : regular)
   const usable = paper.width - paper.padding * 2
   const gap = regular.sizeAtHeight(2)
@@ -52,7 +78,7 @@ export async function createPaperPdf(
   }[] = []
   const addRow = (cells: PaperCell[], widths: number[], columnGap = 0) => {
     const lines = cells.map((c, i) =>
-      wrap(c.text, fontOf(c), c.size, widths[i]!),
+      wrap(c.text, fontOf(c), c.size, widths[i]!, measure),
     )
     const height =
       Math.max(...lines.map((line) => line.length)) *
@@ -80,9 +106,7 @@ export async function createPaperPdf(
               Math.max(
                 ...block.rows.map((r) => {
                   const c = r[i]
-                  return c
-                    ? fontOf(c).widthOfTextAtSize(c.text, c.size) + gap * 2
-                    : 0
+                  return c ? measure(c.text, fontOf(c), c.size) + gap * 2 : 0
                 }),
               ),
             ),
@@ -93,10 +117,7 @@ export async function createPaperPdf(
       const cells = block.cells
       const value = cells[1]
       const valueWidth = value
-        ? Math.min(
-            usable / 2,
-            fontOf(value).widthOfTextAtSize(value.text, value.size),
-          )
+        ? Math.min(usable / 2, measure(value.text, fontOf(value), value.size))
         : 0
       addRow(
         cells,
@@ -138,7 +159,7 @@ export async function createPaperPdf(
         const text = row.lines[column]![i]
         const width = row.widths[column]!
         if (text) {
-          const textWidth = fontOf(c).widthOfTextAtSize(text, c.size)
+          const textWidth = measure(text, fontOf(c), c.size)
           const align = column > 0 ? 'right' : c.align
           const offset =
             align === 'right'

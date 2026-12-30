@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test } from './helpers/artifactTest.js'
 import {
   completeBrowserOnboarding,
   createE2eHospital,
@@ -316,13 +316,20 @@ test.describe('Last Round PR #11 followups: Live, Viewer stock history, and word
 
       // #1: Cash payment AND dispensed drug appear (not "Nothing yet today", not 0)
       await expect(page.getByText(/Nothing yet today/i)).toHaveCount(0)
-      await expect(page.getByText('Cash: 2,500').first()).toBeVisible({
+      await expect(page.getByText(/Cashier: Cash 2,500 XAF/)).toBeVisible({
         timeout: 15_000,
       })
+      // Historical fixtures without an origin remain explicitly reviewable.
+      await page
+        .getByRole('button', {
+          name: /Review \d+ events without computer attribution/,
+        })
+        .click()
       // #8: Singular wording and product name
       await expect(
         page.getByText(/Gave out 1 Paracetamol 500 mg/i),
       ).toBeVisible({ timeout: 10_000 })
+      await page.getByRole('dialog').getByText('Close', { exact: true }).click()
       await expect(page.getByText(/1 open request\b/i).first()).toBeVisible()
 
       // Compare amount with Reports > Money

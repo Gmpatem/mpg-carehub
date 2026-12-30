@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/artifactTest.js'
 import {
   createE2eHospital,
   deleteE2eHospital,
@@ -11,6 +11,7 @@ import {
   takeDeposit,
   dischargePatient,
   addBillItem,
+  configureReceiptPrinter,
   goToPayment,
   itemSearchIn,
   newBillForNewPatient,
@@ -277,6 +278,7 @@ test.describe('Part A fixes', () => {
         (s) => s.username === 'cashier1',
       )!.password
       await loginAndSetup(page, code, 'cashier1', cashierPw, /Cashier/i)
+      await configureReceiptPrinter(page, code)
 
       const popup = await newBillForNewPatient(page, {
         name: 'Mary Tabi',

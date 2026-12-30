@@ -1,0 +1,14 @@
+ FAIL  src/db/cashier.test.ts > Stage 4 Step 2 local data invariants > upgrades a Stage 3 (Dexie v5) database with unsent ops to v6 without losing data and builds visit_totals
+AssertionError: expected 17 to be 16 // Object.is equality
+ FAIL  src/i18n/keysExist.test.ts > words on the screen > every text the code asks for by name exists
+AssertionError: expected [ …(3) ] to deeply equal []
+ FAIL  src/lib/cn.test.ts > cn > knows the measure toast-min
+AssertionError: expected 'h-1 h-toast-min' to be 'h-toast-min' // Object.is equality
+ FAIL  src/lib/paperPdf.test.ts > receipt PDF output > paginates long receipts instead of clipping items
+TestTimeoutError: Test timed out in 5000ms.
+ FAIL  src/components/shared/shared.test.tsx > Shared components review requirements > does not restart Toast or ScanResult timers on parent redraws and re-triggers identical scans
+AssertionError: expected "vi.fn()" to be called 1 times, but got 0 times
+ FAIL  src/components/shared/shared.test.tsx > Shared components review requirements > stacks up to 3 toasts, keeps failure toast until closed, and displays ScanResult independently
+ Test Files  5 failed | 75 passed (80)
+      Tests  6 failed | 459 passed (465)
+   Duration  87.71s (environment 42%, tests 24%, setup 16%, import 15%, transform 2%)

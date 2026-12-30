@@ -20,7 +20,7 @@ function loadScriptsEnv(): Record<string, string> {
 }
 
 const env = loadScriptsEnv()
-const SUPABASE_URL = (env.SUPABASE_URL || 'http://127.0.0.1:54321').replace(
+const SUPABASE_URL = (env.SUPABASE_URL || 'http://127.0.0.1:64321').replace(
   /\/+$/,
   '',
 )

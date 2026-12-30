@@ -93,15 +93,13 @@ export function BillingQueuePanel({
   useEffect(() => {
     const el = bodyContainerRef.current
     if (!el || typeof ResizeObserver === 'undefined') return
-    const update = () => {
-      const h = el.clientHeight
+    const ro = new ResizeObserver(([entry]) => {
+      const h = entry?.contentRect.height ?? 0
       if (h <= 0) return
       const row = el.querySelector<HTMLElement>('[role="listitem"]')
       const rowHeight = row?.offsetHeight || QUEUE_ROW_HEIGHT
       setRowsPerPage(Math.max(3, Math.floor(h / rowHeight)))
-    }
-    update()
-    const ro = new ResizeObserver(update)
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])

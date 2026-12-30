@@ -355,6 +355,19 @@ export function AppShell({
     },
   )
 
+  const headerContextValue = useMemo(
+    () => ({
+      hasAppHeader: true,
+      setHeader: setHeaderOverride,
+      openNotifications: () => {
+        setBellLoaded(true)
+        setBellOpen(true)
+      },
+      unreadCount: notificationsState.unreadCount,
+    }),
+    [setHeaderOverride, notificationsState.unreadCount],
+  )
+
   // Offline means that the last contact with the server failed. Until the first
   // contact, the browser is the only one who knows.
   const effectiveOnline = syncSnap.contactTried
@@ -1304,6 +1317,18 @@ export function AppShell({
         brand={brand}
         people={knownPeople}
         online={effectiveOnline}
+        onPersonSelected={(person) => {
+          // Load only public screen code while the person enters their PIN.
+          // Unlock still verifies the PIN and current staff permissions.
+          void readPersonDraft(normalizedCode, person.staff_id, '__route__')
+            .then((draft) => {
+              const savedPath =
+                typeof draft?.data?.path === 'string' ? draft.data.path : null
+              const { targetPath } = resolveStartTargetPath(person, savedPath)
+              return preloadMenuRoute(targetPath)
+            })
+            .catch(() => undefined)
+        }}
         onUnlocked={(person, savedRoutePath) =>
           enterAsPerson(person, savedRoutePath)
         }
@@ -1600,16 +1625,6 @@ export function AppShell({
           ),
         })
       : undefined
-
-  const headerContextValue = {
-    hasAppHeader: true,
-    setHeader: setHeaderOverride,
-    openNotifications: () => {
-      setBellLoaded(true)
-      setBellOpen(true)
-    },
-    unreadCount: notificationsState.unreadCount,
-  }
 
   return (
     <AppHeaderContext.Provider value={headerContextValue}>

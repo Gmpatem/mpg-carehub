@@ -1,6 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/artifactTest.js'
 import {
   completeBrowserOnboarding,
   createE2eHospital,
@@ -210,20 +210,25 @@ test.describe('New Layout end-to-end walkthrough and screenshots', () => {
         'Treasury 1',
         /Home/i,
       )
-      await expect(pTr.getByText(/Cash to receive/i)).toBeVisible({
+      await expect(pTr.getByText(/Cash waiting for you/i)).toBeVisible({
         timeout: 15_000,
       })
-      await expect(pTr.getByText(/Consultation General/i)).toBeVisible({
+      await pTr.getByRole('button', { name: /Pending price approval/ }).click()
+      await expect(
+        pTr.getByRole('dialog').getByText(/Consultation General/i),
+      ).toBeVisible({
         timeout: 20_000,
       })
       await pTr.screenshot({
         path: path.join(SHOTS_DIR, '05-treasurer-home-en.png'),
       })
       await pTr
-        .getByRole('button', { name: 'Yes', exact: true })
+        .getByRole('button', { name: 'Confirm prices', exact: true })
         .first()
         .click()
-      await expect(pTr.getByText(/Nothing waits for your yes/i)).toBeVisible({
+      await expect(
+        pTr.getByRole('button', { name: /Pending price approval/ }),
+      ).toHaveCount(0, {
         timeout: 15_000,
       })
 
@@ -259,7 +264,11 @@ test.describe('New Layout end-to-end walkthrough and screenshots', () => {
         path: path.join(SHOTS_DIR, '06-director-home-390px-en.png'),
         fullPage: true,
       })
-      await pDir.getByRole('button', { name: 'Undo', exact: true }).click()
+      await pDir.getByRole('button', { name: 'Review', exact: true }).click()
+      await pDir
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Undo', exact: true })
+        .click()
       await expect(pDir.getByText(/Nothing waits for your yes/i)).toBeVisible({
         timeout: 15_000,
       })

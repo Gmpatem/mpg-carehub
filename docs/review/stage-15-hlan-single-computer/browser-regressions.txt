@@ -1,0 +1,12 @@
+
+Running 5 tests using 1 worker
+
+(node:38468) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ok 1 [chromium] › tests\e2e\cashier-receipts.spec.ts:146:1 › PDFs download automatically, receipt retry never charges again, and paid/refunded walk-ins reject additions (18.0s)
+  ok 2 [chromium] › tests\e2e\cashier-receipts.spec.ts:266:1 › printer mode keeps an automatic PDF backup and works offline without repeating a payment (6.4s)
+  ok 3 [chromium] › tests\e2e\office-navigation.spec.ts:13:3 › admin: all menu groups toggle, including the active Administration group, and remember the choice (3.6s)
+  ok 4 [chromium] › tests\e2e\office-navigation.spec.ts:13:3 › treasurer: all menu groups toggle, including the active Administration group, and remember the choice (3.8s)
+  ok 5 [chromium] › tests\e2e\office-navigation.spec.ts:13:3 › accountant: all menu groups toggle, including the active Administration group, and remember the choice (3.8s)
+
+  5 passed (37.0s)

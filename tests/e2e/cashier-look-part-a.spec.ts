@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Page } from './helpers/artifactTest.js'
 import {
   completeBrowserOnboarding,
   createE2eHospital,
@@ -231,7 +231,16 @@ test.describe('Cashier look, part A: what the screen says is what the server hol
       ).toBeVisible()
 
       // 2: Undo gives back exactly the old role, and the person keeps working.
-      await pDir.getByRole('button', { name: 'Undo', exact: true }).click()
+      await openSettings(pDir, 'Staff')
+      await pDir.getByRole('tab', { name: /Requests/ }).click()
+      await pDir
+        .getByRole('row', { name: /Grace Ndi/ })
+        .getByRole('button', { name: 'Review decision' })
+        .click()
+      await pDir
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Undo', exact: true })
+        .click()
       await expect(
         pDir.getByText('Grace Ndi has the old role again.'),
       ).toBeVisible({ timeout: 15_000 })
@@ -257,7 +266,14 @@ test.describe('Cashier look, part A: what the screen says is what the server hol
       await expect(
         pDir.getByText('Change the role of Grace Ndi').first(),
       ).toBeVisible({ timeout: 20_000 })
-      await pDir.getByRole('button', { name: 'Yes', exact: true }).click()
+      await pDir
+        .getByRole('row', { name: /Grace Ndi/ })
+        .getByRole('button', { name: 'Review request' })
+        .click()
+      await pDir
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Approve', exact: true })
+        .click()
       await expect
         .poll(async () => (await rolesNow())?.roles.slice().sort(), {
           timeout: 15_000,

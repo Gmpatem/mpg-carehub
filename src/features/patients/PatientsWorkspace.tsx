@@ -164,6 +164,19 @@ export function PatientsWorkspace({
     [goTo, recordId],
   )
 
+  const changeQuery = useCallback((next: string) => {
+    setQuery(next)
+    if (!next.trim()) setLimit(PATIENTS_PAGE_SIZE)
+  }, [])
+  const showMore = useCallback(
+    () => setLimit((prev) => prev + PATIENTS_PAGE_SIZE),
+    [],
+  )
+  const openPatient = useCallback(
+    (id: string) => goTo(`patients/${id}`),
+    [goTo],
+  )
+
   const popupOpen = newPatient || editOpen
   useEffect(() => {
     if (!canUpdate || popupOpen) return
@@ -241,12 +254,9 @@ export function PatientsWorkspace({
             narrow={Boolean(recordId)}
             selectedId={recordId}
             canCreate={canUpdate}
-            onQueryChange={(next) => {
-              setQuery(next)
-              if (!next.trim()) setLimit(PATIENTS_PAGE_SIZE)
-            }}
-            onShowMore={() => setLimit((prev) => prev + PATIENTS_PAGE_SIZE)}
-            onOpen={(id) => goTo(`patients/${id}`)}
+            onQueryChange={changeQuery}
+            onShowMore={showMore}
+            onOpen={openPatient}
             onRegister={openNewPatient}
           />
         )}

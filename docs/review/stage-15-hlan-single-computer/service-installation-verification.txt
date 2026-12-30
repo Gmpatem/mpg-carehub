@@ -1,0 +1,51 @@
+=== 1. Windows Service Status & Least-Privilege Account ===
+
+Name      : CareHubLocalConnect
+State     : Running
+StartMode : Auto
+StartName : NT SERVICE\CareHubLocalConnect
+PathName  : "C:\Program Files\MPG CareHub\Local Connect\carehub-local-connect.exe" --service-name "CareHubLocalConnect" --config "C:\ProgramData\MPG CareHub\Local Connect\config.json"
+
+=== 2. Crash Recovery Policy ===
+[SC] QueryServiceConfig2 SUCCESS
+
+SERVICE_NAME: CareHubLocalConnect
+        RESET_PERIOD (in seconds)    : 86400
+        REBOOT_MESSAGE               :
+        COMMAND_LINE                 :
+        FAILURE_ACTIONS              : RESTART -- Delay = 5000 milliseconds.
+                                       RESTART -- Delay = 15000 milliseconds.
+                                       RESTART -- Delay = 60000 milliseconds.
+
+=== 3. Scoped Firewall Rules ===
+
+DisplayName                               Enabled Profile Direction Action
+-----------                               ------- ------- --------- ------
+MPG CareHub Local Connect LAN (TCP 47822)    True Private   Inbound  Allow
+
+=== 4. Data Directory ACLs ===
+C:\ProgramData\MPG CareHub\Local Connect NT SERVICE\CareHubLocalConnect:(OI)(CI)(M)
+                                         BUILTIN\Administrators:(OI)(CI)(F)
+                                         NT AUTHORITY\SYSTEM:(OI)(CI)(F)
+
+Successfully processed 1 files; Failed processing 0 files
+=== 5. Loopback /health ===
+{
+  "authorizedRemotePeerCount": 0,
+  "certFingerprint": "05dd7052186ba7767f3c8236fbd1b60b6b3e6ea5edd6d6d12f0928630e342580",
+  "deviceId": "3fa58bba-40fa-47c8-b849-94456a7be77d",
+  "hospitalFingerprint": "b7dfb05b215fbc71",
+  "inboxCount": 0,
+  "isPreferredCoordinator": true,
+  "isTransactionAuthority": false,
+  "lastLanTransactionAt": "",
+  "localNetworkInterfaceAvailable": true,
+  "protocolVersion": "1.0.0",
+  "publicKeyHex": "b618922746228cab4b7389a8268224a8705140bb1ec55e465dbe6147ee59c160",
+  "relayedOpsCount": 0,
+  "remoteCoordinatorId": "",
+  "remoteCoordinatorReachable": false,
+  "requiresLocalToken": true,
+  "service": "carehub-local-connect",
+  "uptimeSeconds": 3
+}

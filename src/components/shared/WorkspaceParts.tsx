@@ -1313,7 +1313,7 @@ export function WsTable({
               <th
                 key={col.key}
                 className={cn(
-                  'px-1 md:px-2 md:whitespace-nowrap',
+                  'px-1 wrap-anywhere hyphens-auto md:px-2',
                   list ? 'py-3' : 'py-2',
                   col.share && COLUMN_SHARE[col.share],
                   col.inset && 'pl-16 md:pl-16',

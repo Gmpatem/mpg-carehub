@@ -33,6 +33,8 @@ jobs:
         run: |
           pnpm supabase:start
           eval "$(pnpm exec supabase status -o env)"
+          : "${API_URL:?Supabase CLI did not report API_URL}"
+          echo "LOCAL_SUPABASE_API_URL=${API_URL}" >> "$GITHUB_ENV"
           {
             echo "VITE_SUPABASE_URL=${API_URL}"
             echo "VITE_SUPABASE_PUBLISHABLE_KEY=${PUBLISHABLE_KEY}"
@@ -57,7 +59,7 @@ jobs:
         run: |
           nohup pnpm supabase:functions > /tmp/supabase-functions.log 2>&1 &
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:54321/functions/v1/staff-admin || true)
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${LOCAL_SUPABASE_API_URL%/}/functions/v1/staff-admin" || true)
             if [ "$code" = "400" ] || [ "$code" = "401" ]; then
               echo "Edge functions ready ($code)"
               exit 0
@@ -70,16 +72,14 @@ jobs:
       - name: Run checks
         run: pnpm check
 
+      - name: Test local artifact redaction
+        run: python3 -m unittest discover -s tests/unit -p test_artifact_sanitizer.py
+
       - name: Run Playwright E2E tests
         run: pnpm test:e2e
 
-      - name: Upload Playwright report on failure
-        if: ${{ !cancelled() && failure() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
+      # Browser evidence stays on the test runner. The user explicitly declined
+      # uploading screenshots, reports and retry traces to GitHub artifacts.
 
   server-and-db:
     runs-on: ubuntu-latest
@@ -107,6 +107,8 @@ jobs:
         run: |
           pnpm supabase:start
           eval "$(pnpm exec supabase status -o env)"
+          : "${API_URL:?Supabase CLI did not report API_URL}"
+          echo "LOCAL_SUPABASE_API_URL=${API_URL}" >> "$GITHUB_ENV"
           {
             echo "SUPABASE_URL=${API_URL}"
             echo "PUBLIC_SUPABASE_URL=${API_URL}"
@@ -125,7 +127,7 @@ jobs:
         run: |
           nohup pnpm supabase:functions > /tmp/supabase-functions.log 2>&1 &
           for i in $(seq 1 30); do
-            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST http://127.0.0.1:54321/functions/v1/staff-admin || true)
+            code=$(curl -s -o /dev/null -w "%{http_code}" -X POST "${LOCAL_SUPABASE_API_URL%/}/functions/v1/staff-admin" || true)
             if [ "$code" = "400" ] || [ "$code" = "401" ]; then
               echo "Edge functions ready ($code)"
               exit 0

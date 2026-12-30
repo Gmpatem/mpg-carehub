@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs'
 import { PDFDocument } from 'pdf-lib'
-import { expect, test, type Download, type Page } from '@playwright/test'
+import {
+  expect,
+  test,
+  type Download,
+  type Page,
+} from './helpers/artifactTest.js'
 import {
   completeBrowserOnboarding,
   chooseLanguage,

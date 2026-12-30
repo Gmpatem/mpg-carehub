@@ -149,6 +149,42 @@ describe('Stage 2b Step 5: Receiving engine', () => {
     expect((await db.patients.get(pId))?.full_name).toBe('Converged Name')
   })
 
+  it('rolls back the whole incoming page when a later write batch fails', async () => {
+    const db = getHospitalDb('recv-test')
+    const sync = { last_seq: 0, data_version: 1, initial_download_done: true }
+    await db.device_settings.put({ key: 'sync', value: sync })
+    let attempted = 0
+    const failLater = () => {
+      attempted += 1
+      if (attempted === 151) throw new Error('later batch failed')
+    }
+    db.patients.hook('creating', failLater)
+    const changes = Array.from({ length: 301 }, (_, i) => ({
+      table: 'patients' as const,
+      seq: i + 1,
+      row: makePatientRow(
+        `incoming-${i}`,
+        i + 1,
+        `Patient ${i}`,
+      ) as unknown as Record<string, unknown>,
+    }))
+
+    await expect(
+      applyPullPage('recv-test', {
+        data_version: 1,
+        last_seq: 301,
+        next_seq: 301,
+        has_more: false,
+        server_time: '2026-12-24T09:00:00.000Z',
+        changes,
+      }),
+    ).rejects.toThrow('later batch failed')
+    db.patients.hook('creating').unsubscribe(failLater)
+    expect(attempted).toBe(151)
+    expect(await db.patients.count()).toBe(0)
+    expect((await db.device_settings.get('sync'))?.value).toEqual(sync)
+  })
+
   it('tracks first download cursor across pages and resumes from saved position after interruption', async () => {
     const db = getHospitalDb('recv-test')
     let callNum = 0
