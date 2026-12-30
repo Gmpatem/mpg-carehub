@@ -616,10 +616,7 @@ export function usePatientsPageList(
         })
       }
     }
-    const db = getHospitalDb(normalized)
-    // Keep patient rows and their pending marks in one consistent read snapshot.
-    // This also avoids opening a transaction for every step of a search.
-    void db.transaction('r', db.patients, db.pending_marks, run)
+    void run()
     return () => {
       cancelled = true
     }
@@ -643,13 +640,8 @@ export function usePatientsPageList(
     }
   }, [patientIdsKey])
 
-  const summaryIdsKey =
-    baseSnapshot?.resolvedQuery === query && patientIdsKey === settledIdsKey
-      ? settledIdsKey
-      : ''
-
   const summaries = useLiveQuery(async () => {
-    if (!valid || !summaryIdsKey) {
+    if (!valid || !settledIdsKey) {
       return {
         key: '',
         balanceByPatient: new Map<string, number>(),
@@ -657,10 +649,10 @@ export function usePatientsPageList(
       }
     }
     const db = getHospitalDb(normalized)
-    const ids = summaryIdsKey.split(',').filter(Boolean)
+    const ids = settledIdsKey.split(',').filter(Boolean)
     if (ids.length === 0) {
       return {
-        key: summaryIdsKey,
+        key: settledIdsKey,
         balanceByPatient: new Map<string, number>(),
         lastVisitByPatient: new Map<string, string>(),
       }
@@ -724,8 +716,8 @@ export function usePatientsPageList(
       }
     }
 
-    return { key: summaryIdsKey, balanceByPatient, lastVisitByPatient }
-  }, [normalized, valid, summaryIdsKey, remoteTick])
+    return { key: settledIdsKey, balanceByPatient, lastVisitByPatient }
+  }, [normalized, valid, settledIdsKey, remoteTick])
 
   const activeSummaries =
     summaries && summaries.key === patientIdsKey ? summaries : null
