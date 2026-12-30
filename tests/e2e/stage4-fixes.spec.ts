@@ -230,7 +230,8 @@ test.describe('Stage 4 PR #5 Review Fixes', () => {
       // Refund slip format check
       await openQueueBill(page, 'Receipt Check Patient')
       const history = page.getByRole('button', { name: /Payment history/ })
-      if ((await history.getAttribute('aria-expanded')) !== 'true') await history.click()
+      if ((await history.getAttribute('aria-expanded')) !== 'true')
+        await history.click()
       const firstPayment = page
         .locator('div')
         .filter({ has: page.getByText('C1-00001', { exact: true }) })

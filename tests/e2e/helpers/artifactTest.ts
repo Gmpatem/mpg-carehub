@@ -19,7 +19,7 @@ function protectScreenshots(page: Page) {
  * context, including contexts explicitly created for other staff members. */
 export const test = base.extend<{ protectArtifacts: void }>({
   protectArtifacts: [
-    async ({ browser }, use) => {
+    async ({ browser }, run) => {
       const newContext = browser.newContext.bind(browser)
       const owned = new Set<Awaited<ReturnType<typeof newContext>>>()
       browser.newContext = async (options) => {
@@ -29,7 +29,7 @@ export const test = base.extend<{ protectArtifacts: void }>({
         return context
       }
       try {
-        await use()
+        await run()
       } finally {
         // Closing contexts also stops outstanding sync before the next test.
         await Promise.all([...owned].map((context) => context.close()))

@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Browser, type Page } from './helpers/artifactTest.js'
+import {
+  expect,
+  test,
+  type Browser,
+  type Page,
+} from './helpers/artifactTest.js'
 import {
   addBillItem,
   billAction,
