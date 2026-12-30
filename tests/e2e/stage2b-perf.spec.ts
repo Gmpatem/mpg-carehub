@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { gzipSync } from 'node:zlib'
 import { expect, test } from './helpers/artifactTest.js'
@@ -14,7 +14,7 @@ import {
 test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', () => {
   test('initial JS bundle <= 300 KB gzipped and 4x-CPU timings pass on full sample hospital (~364k rows)', async ({
     browser,
-  }) => {
+  }, testInfo) => {
     test.setTimeout(600_000)
 
     // 1. Verify initial Lock Screen JS size <= 300 KB gzipped and lazy chunks are precached in sw.js
@@ -112,6 +112,19 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       // Engage 4x CPU throttling cleanly
       const cdp = await ctx.newCDPSession(page)
       await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+      const startProfile = async () => {
+        if (process.env.E2E_PROFILE !== '1') return
+        await cdp.send('Profiler.enable')
+        await cdp.send('Profiler.start')
+      }
+      const stopProfile = async (name: string) => {
+        if (process.env.E2E_PROFILE !== '1') return
+        const { profile } = await cdp.send('Profiler.stop')
+        writeFileSync(
+          testInfo.outputPath(`${name}.cpuprofile`),
+          JSON.stringify(profile),
+        )
+      }
 
       // Playwright's own search for a role reads the whole page again and again;
       // on the slowed processor that would be counted as the app's time.
@@ -210,6 +223,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
           { once: true },
         )
       })
+      await startProfile()
       await pinInput.press('7')
       await measured('__unlockMs')
       await expect(page.getByRole('heading', { name: 'Cashier' })).toBeVisible({
@@ -218,6 +232,8 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       const unlockMs = await page.evaluate(
         () => (window as unknown as { __unlockMs?: number }).__unlockMs ?? 9999,
       )
+
+      await stopProfile('unlock')
 
       // C) Screen switch in < 300 ms (Cashier -> Patients)
       await page.evaluate(() => {
@@ -297,6 +313,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
           { once: true },
         )
       })
+      await startProfile()
       await page.getByRole('button', { name: /Save patient/ }).click()
       await measured('__saveMs')
       await expect(
@@ -305,6 +322,8 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       const saveMs = await page.evaluate(
         () => (window as unknown as { __saveMs?: number }).__saveMs ?? 9999,
       )
+
+      await stopProfile('save')
 
       await expect(page.getByText('Waiting', { exact: true })).toHaveCount(0, {
         timeout: 30_000,
@@ -366,6 +385,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
       await page.waitForTimeout(250)
 
       // E) Receiving 1,000 changes never freezes page > 100 ms under 4x CPU
+      await startProfile()
       await page.evaluate(() => {
         const win = window as unknown as {
           __maxFrameGapMs: number
@@ -456,6 +476,7 @@ test.describe('Stage 2b Performance & bundle size checks (4x CPU throttling)', (
         return win.__maxFrameGapMs
       })
       await expect(page.getByText('Incoming 1k #999')).toBeVisible()
+      await stopProfile('incoming-1k')
 
       console.log(
         `[4x CPU FULL 364K] open=${openMs.toFixed(1)}ms (<3000) | unlock=${unlockMs.toFixed(1)}ms (<300) | save=${saveMs.toFixed(1)}ms (<200) | search=${searchMs.toFixed(1)}ms (<100) | nav=${screenSwitchMs.toFixed(1)}ms (<300) | maxFrame1k=${maxFrameGapMs.toFixed(1)}ms (<100)`,

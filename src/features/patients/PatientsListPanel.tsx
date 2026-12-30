@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { LoadingRows } from '@/components/shared/LoadingRows'
 import { Status } from '@/components/shared/Status'
@@ -38,7 +38,7 @@ export interface PatientsListPanelProps {
   onRegister: (name: string) => void
 }
 
-export function PatientsListPanel({
+export const PatientsListPanel = memo(function PatientsListPanel({
   snapshot,
   query,
   currency,
@@ -355,4 +355,4 @@ export function PatientsListPanel({
       ) : null}
     </WorkspacePanel>
   )
-}
+})

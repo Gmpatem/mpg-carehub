@@ -355,6 +355,19 @@ export function AppShell({
     },
   )
 
+  const headerContextValue = useMemo(
+    () => ({
+      hasAppHeader: true,
+      setHeader: setHeaderOverride,
+      openNotifications: () => {
+        setBellLoaded(true)
+        setBellOpen(true)
+      },
+      unreadCount: notificationsState.unreadCount,
+    }),
+    [setHeaderOverride, notificationsState.unreadCount],
+  )
+
   // Offline means that the last contact with the server failed. Until the first
   // contact, the browser is the only one who knows.
   const effectiveOnline = syncSnap.contactTried
@@ -1600,16 +1613,6 @@ export function AppShell({
           ),
         })
       : undefined
-
-  const headerContextValue = {
-    hasAppHeader: true,
-    setHeader: setHeaderOverride,
-    openNotifications: () => {
-      setBellLoaded(true)
-      setBellOpen(true)
-    },
-    unreadCount: notificationsState.unreadCount,
-  }
 
   return (
     <AppHeaderContext.Provider value={headerContextValue}>
