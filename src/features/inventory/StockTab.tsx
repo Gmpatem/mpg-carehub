@@ -210,6 +210,7 @@ export function StockTab({
                 key: 'open',
                 label: '',
                 align: 'center',
+                wideOnly: true,
                 render: () => <RowArrow />,
               },
             ]}

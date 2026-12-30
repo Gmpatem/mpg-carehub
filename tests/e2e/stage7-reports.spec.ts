@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
+import { receiveStock, sendToPharmacy } from './helpers/storeUi.js'
 import {
   createE2eHospital,
   deleteE2eHospital,
@@ -195,40 +196,18 @@ test.describe('Stage 7: Full multi-role path and Reports', () => {
         storeCred.password,
         /Stock/i,
       )
-      await storePage.getByRole('button', { name: 'Receive stock' }).click()
-      await storePage.getByRole('radio', { name: /Type by hand/i }).click()
-      await storePage.getByLabel('Supplier', { exact: true }).fill('Fako Med')
-      const recSearch = storePage.getByLabel('Add a product')
-      await recSearch.fill('Paracetamol')
-      await storePage
-        .getByRole('option', { name: /Paracetamol/i })
-        .first()
-        .click()
-      await storePage.getByLabel(/Paracetamol.*Quantity/i).fill('200')
-      await storePage.getByLabel(/Paracetamol.*Batch/i).fill('P701')
-      await storePage.getByLabel(/Paracetamol.*Expiry/i).fill('12/2027')
-      await storePage.getByRole('button', { name: 'Save delivery' }).click()
-      await expect(
-        storePage.getByRole('heading', { name: /^Stock$/i }),
-      ).toBeVisible({ timeout: 15_000 })
-
-      await storePage.getByRole('button', { name: 'Send out stock' }).click()
-      await storePage.getByRole('radio', { name: 'Pharmacy' }).click()
-      const sendSearch = storePage.getByLabel('Add a product')
-      await sendSearch.fill('Paracetamol')
-      await storePage
-        .getByRole('option', { name: /Paracetamol/i })
-        .first()
-        .click()
-      await storePage
-        .locator('table tbody tr')
-        .nth(0)
-        .getByRole('textbox')
-        .fill('80')
-      await storePage.getByRole('button', { name: 'Send to pharmacy' }).click()
-      await expect(
-        storePage.getByRole('heading', { name: /^Stock$/i }),
-      ).toBeVisible({ timeout: 15_000 })
+      await receiveStock(storePage, {
+        supplier: 'Fako Med',
+        lines: [
+          {
+            name: 'Paracetamol',
+            quantity: '200',
+            batch: 'P701',
+            expiry: '12/2027',
+          },
+        ],
+      })
+      await sendToPharmacy(storePage, [{ name: 'Paracetamol', quantity: '80' }])
 
       // Wait for store ops to reach server
       await expect

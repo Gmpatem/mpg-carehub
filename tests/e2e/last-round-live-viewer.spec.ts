@@ -337,7 +337,7 @@ test.describe('Last Round PR #11 followups: Live, Viewer stock history, and word
         { timeout: 10_000 },
       )
 
-      // #6: Product history as Viewer hides "Send out stock" and "Back to Stock" goes to Reports > Stock
+      // #6: Product history as Viewer hides "Send out" and closing it goes back to Reports > Stock
       await page.getByRole('link', { name: 'Stock', exact: true }).click()
       const stockSearch = page.getByRole('combobox').first()
       await expect(stockSearch).toBeVisible({ timeout: 10_000 })
@@ -350,10 +350,10 @@ test.describe('Last Round PR #11 followups: Live, Viewer stock history, and word
       await expect(
         page.getByRole('heading', { name: /Paracetamol 500 mg/i }),
       ).toBeVisible({ timeout: 15_000 })
-      await expect(
-        page.getByRole('button', { name: /Send out stock/i }),
-      ).toHaveCount(0)
-      await page.getByRole('button', { name: /Back to Stock/i }).click()
+      await expect(page.getByRole('button', { name: /Send out/i })).toHaveCount(
+        0,
+      )
+      await page.getByRole('button', { name: 'Close' }).last().click()
       await expect(page).toHaveURL(new RegExp(`/h/${code}/reports/stock$`))
     } finally {
       await ctx.close()

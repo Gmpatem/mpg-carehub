@@ -24,6 +24,7 @@ import {
 import { ProductSearch } from '@/features/inventory/ProductSearch'
 import { SendOutRows } from '@/features/inventory/SendOutRows'
 import { requestNumber } from '@/features/inventory/stockWords'
+import { formatInteger } from '@/lib/format'
 import type { Store } from '@/features/inventory/useStore'
 import {
   SEND_TARGETS,
@@ -110,8 +111,11 @@ export function SendOutPopup({
               : 'inventory:countLower.line',
             {
               name: r.name,
-              available: r.stock?.availableInDate ?? 0,
-              typed: r.quantity,
+              available: formatInteger(
+                r.stock?.availableInDate ?? 0,
+                store.lang,
+              ),
+              typed: formatInteger(r.quantity, store.lang),
             },
           ),
         )}
@@ -192,7 +196,7 @@ export function SendOutPopup({
               onClose()
             }}
           >
-            {t('common:actions.cancel')}
+            {t('inventory:cancel')}
           </Button>
           <Button
             type="button"

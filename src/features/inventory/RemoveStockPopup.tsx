@@ -21,6 +21,7 @@ import {
   productName,
   unitWords,
 } from '@/features/inventory/stockWords'
+import { formatInteger } from '@/lib/format'
 import type { Store } from '@/features/inventory/useStore'
 import { useSubmitLock } from '@/lib/useSubmitLock'
 import {
@@ -142,7 +143,13 @@ export function RemoveStockPopup({
         open
         onOpenChange={setAskShort}
         title={t('inventory:countLower.title')}
-        lines={[t('inventory:countLower.line', { name, available, typed })]}
+        lines={[
+          t('inventory:countLower.line', {
+            name,
+            available: formatInteger(available, store.lang),
+            typed: formatInteger(typed, store.lang),
+          }),
+        ]}
         body={t('inventory:remove.shortBody')}
         goBackLabel={t('inventory:countLower.goBack')}
         continueLabel={t('inventory:countLower.continue')}
@@ -169,7 +176,7 @@ export function RemoveStockPopup({
       footer={
         <>
           <Button type="button" variant="other" onClick={onClose}>
-            {t('common:actions.cancel')}
+            {t('inventory:cancel')}
           </Button>
           <Button
             type="button"

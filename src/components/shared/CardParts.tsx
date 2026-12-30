@@ -105,7 +105,7 @@ export function StepTrail({
             <span
               className={cn(
                 'text-item font-semibold',
-                now ? 'text-main-dark' : 'text-ink-quiet',
+                now ? 'text-main-dark' : 'text-ink-quiet max-sm:sr-only',
               )}
             >
               {step}
@@ -282,6 +282,8 @@ export interface CardTableColumn<T> {
   align?: 'right' | 'center'
   /** On a phone a row is a small card: this cell takes the full width of it. */
   full?: boolean
+  /** Left out on a phone, such as the arrow at the end of a row. */
+  wideOnly?: boolean
   render: (row: T) => React.ReactNode
 }
 
@@ -390,7 +392,9 @@ export function CardTable<T>({
                       at === 0 && 'md:pl-3.5',
                       at === columns.length - 1 && 'md:pr-4',
                       (at === 0 || col.full) && 'max-md:col-span-2',
-                      (content === null || content === undefined) &&
+                      (col.wideOnly ||
+                        content === null ||
+                        content === undefined) &&
                         'max-md:hidden',
                       !col.label && at > 0 && 'max-md:justify-self-end',
                       col.align === 'right'

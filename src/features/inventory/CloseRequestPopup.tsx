@@ -59,7 +59,7 @@ export function CloseRequestPopup({
       footer={
         <>
           <Button type="button" variant="other" onClick={onClose}>
-            {t('common:actions.cancel')}
+            {t('inventory:cancel')}
           </Button>
           <Button
             type="button"

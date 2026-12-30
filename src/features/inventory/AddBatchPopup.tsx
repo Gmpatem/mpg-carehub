@@ -119,7 +119,7 @@ export function AddBatchPopup({
       footer={
         <>
           <Button type="button" variant="other" onClick={onClose}>
-            {t('common:actions.cancel')}
+            {t('inventory:cancel')}
           </Button>
           <Button type="button" variant="main" onClick={add}>
             <SharedIcon name="plus" />

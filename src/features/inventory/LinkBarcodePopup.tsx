@@ -109,7 +109,7 @@ export function LinkBarcodePopup({
       footer={
         <>
           <Button type="button" variant="other" onClick={onClose}>
-            {t('common:actions.cancel')}
+            {t('inventory:cancel')}
           </Button>
           <Button
             type="button"

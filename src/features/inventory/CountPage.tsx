@@ -137,7 +137,7 @@ export function CountPage() {
                   leave()
                 }}
               >
-                {t('common:actions.cancel')}
+                {t('inventory:cancel')}
               </Button>
               <Button
                 type="button"

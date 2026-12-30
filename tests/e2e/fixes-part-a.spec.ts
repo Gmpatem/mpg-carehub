@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
+import { receiveStock, sendToPharmacy } from './helpers/storeUi.js'
 import {
   createE2eHospital,
   deleteE2eHospital,
@@ -137,69 +138,67 @@ test.describe('Part A fixes', () => {
       await loginAndSetup(page, code, 'store1', storePw, /Stock/i)
 
       // Receive 200 Albendazole and send 60 to pharmacy
-      await page.getByRole('button', { name: 'Receive stock' }).click()
-      await page.getByRole('radio', { name: /Type by hand/i }).click()
-      await page.getByLabel('Supplier', { exact: true }).fill('Fako')
-      const recSearch = page.getByLabel('Add a product')
-      await recSearch.fill('Albendazole')
-      await page
-        .getByRole('option', { name: /Albendazole/i })
-        .first()
-        .click()
-      await page.getByLabel(/Albendazole.*Quantity/i).fill('260')
-      await page.getByLabel(/Albendazole.*Batch/i).fill('AB10')
-      await page.getByLabel(/Albendazole.*Expiry/i).fill('08/2028')
-      await page.getByRole('button', { name: 'Save delivery' }).click()
-      await expect(page.getByRole('heading', { name: /^Stock$/i })).toBeVisible(
-        {
-          timeout: 15_000,
-        },
-      )
-
-      await page.getByRole('button', { name: 'Send out stock' }).click()
-      await page.getByRole('radio', { name: 'Pharmacy' }).click()
-      const sendSearch = page.getByLabel('Add a product')
-      await sendSearch.fill('Albendazole')
-      await page
-        .getByRole('option', { name: /Albendazole/i })
-        .first()
-        .click()
-      await page
-        .locator('table tbody tr')
-        .nth(0)
-        .getByRole('textbox')
-        .fill('60')
-      await page.getByRole('button', { name: 'Send to pharmacy' }).click()
-      await expect(page.getByRole('heading', { name: /^Stock$/i })).toBeVisible(
-        {
-          timeout: 15_000,
-        },
-      )
+      await receiveStock(page, {
+        supplier: 'Fako',
+        lines: [
+          {
+            name: 'Albendazole',
+            quantity: '260',
+            batch: 'AB10',
+            expiry: '08/2028',
+          },
+        ],
+      })
+      await sendToPharmacy(page, [{ name: 'Albendazole', quantity: '60' }])
 
       // Open Enter counts (from Stock notice for Ampicillin)
       await page.getByRole('button', { name: 'Enter counts' }).click()
       await expect(
-        page.getByRole('heading', { name: /Prices and stock/i }),
+        page.getByRole('heading', { name: 'Opening counts' }),
       ).toBeVisible({ timeout: 15_000 })
 
-      // Must show filters All and Count needed and line "1 still needs a count."
+      // Must show the filters and how many products still need a count
       await expect(
-        page.getByRole('radio', { name: /Count needed/i }),
+        page.getByRole('button', { name: 'Needs count' }),
       ).toBeVisible()
-      await expect(page.getByText(/1 still needs a count/i)).toBeVisible()
+      await expect(
+        page.getByText('1 product needs opening counts'),
+      ).toBeVisible()
+      await page.getByRole('button', { name: 'All', exact: true }).click()
 
       // Albendazole row must show 200 and 60 as plain text with NO editable input boxes
       const albRow = page.locator('table tbody tr', { hasText: 'Albendazole' })
       await expect(albRow).toBeVisible()
-      await expect(albRow.locator('td').nth(3)).toHaveText('200')
-      await expect(albRow.locator('td').nth(4)).toHaveText('60')
+      await expect(albRow.locator('td').nth(3)).toHaveText('200', {
+        useInnerText: true,
+      })
+      await expect(albRow.locator('td').nth(4)).toHaveText('60', {
+        useInnerText: true,
+      })
       await expect(albRow.getByRole('textbox')).toHaveCount(0)
 
-      // Ampicillin row must have Add expiry button and allow saving two batches
-      const ampRow = page.locator('table tbody tr', { hasText: 'Ampicillin' })
-      await expect(
-        ampRow.getByRole('button', { name: /Add expiry/i }),
-      ).toBeVisible()
+      // Ampicillin takes a second batch in a row of its own
+      const ampRows = page.locator('table tbody tr', { hasText: 'Ampicillin' })
+      await ampRows.getByLabel('Ampicillin 1 g Store').fill('20')
+      await page.getByRole('button', { name: 'Add expiry row' }).click()
+      await expect(ampRows).toHaveCount(2)
+      for (const [at, batch] of ['AM1', 'AM2'].entries()) {
+        await ampRows.nth(at).getByLabel('Ampicillin 1 g Store').fill('20')
+        await ampRows.nth(at).getByLabel('Ampicillin 1 g Batch').fill(batch)
+        await ampRows
+          .nth(at)
+          .getByLabel('Ampicillin 1 g Expiry')
+          .fill('09/2028')
+      }
+      for (const batch of ['AM1', 'AM2']) {
+        await ampRows
+          .filter({ has: page.getByRole('textbox') })
+          .first()
+          .getByRole('button', { name: 'Save Ampicillin 1 g' })
+          .click()
+        await expect(ampRows.filter({ hasText: batch })).toHaveCount(1)
+      }
+      await expect(ampRows.getByText('Saved')).toHaveCount(2)
     } finally {
       await ctx.close()
       await deleteE2eHospital(code)

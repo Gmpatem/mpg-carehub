@@ -1195,6 +1195,9 @@ export interface DeliveryLineEffective {
   unit_cost: number | null
   cost_unit_name: string | null
   cost_unit_size: number | null
+  /** The largest pack of the product, 1 when it has none. */
+  packName: string | null
+  packSize: number
 }
 
 export function useDeliveryDetail(code: string, documentId: string) {
@@ -1225,10 +1228,17 @@ export function useDeliveryDetail(code: string, documentId: string) {
 
     const productIds = Array.from(new Set(movs.map((m) => m.product_id)))
     const batchIds = Array.from(new Set(movs.map((m) => m.batch_id)))
-    const [productsRaw, batchesRaw] = await Promise.all([
+    const [productsRaw, batchesRaw, units] = await Promise.all([
       productIds.length > 0 ? db.products.bulkGet(productIds) : [],
       batchIds.length > 0 ? db.batches.bulkGet(batchIds) : [],
+      db.product_units.where('product_id').anyOf(productIds).toArray(),
     ])
+    const packOf = new Map<string, ProductUnitRecord>()
+    for (const u of units) {
+      if (u.active && u.size > (packOf.get(u.product_id)?.size ?? 1)) {
+        packOf.set(u.product_id, u)
+      }
+    }
     const prodById = new Map<string, ProductRecord>()
     for (const p of productsRaw) if (p) prodById.set(p.id, p)
     const batchById = new Map<string, BatchRecord>()
@@ -1257,6 +1267,8 @@ export function useDeliveryDetail(code: string, documentId: string) {
         unit_cost: m.unit_cost ?? b?.unit_cost ?? null,
         cost_unit_name: m.cost_unit_name ?? b?.cost_unit_name ?? null,
         cost_unit_size: m.cost_unit_size ?? b?.cost_unit_size ?? null,
+        packName: packOf.get(m.product_id)?.name ?? null,
+        packSize: packOf.get(m.product_id)?.size ?? 1,
       }
       if (m.document_id === doc.id) {
         existing.originalQty += m.quantity

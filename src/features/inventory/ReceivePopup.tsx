@@ -147,7 +147,7 @@ export function ReceivePopup({
               onClose()
             }}
           >
-            {t('common:actions.cancel')}
+            {t('inventory:cancel')}
           </Button>
           <Button
             type="button"

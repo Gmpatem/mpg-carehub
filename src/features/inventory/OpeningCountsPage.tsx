@@ -110,12 +110,10 @@ export function OpeningCountsPage() {
   )
   const visible = found.slice(0, limit)
   // A further expiry goes to the product somebody typed in last.
+  const open = visible.filter((r) => !(r.storeClosed && r.pharmacyClosed))
   const extraFor =
-    visible.find((r) => r.product.id === opening.lastProductId) ?? visible[0]
-  const mayAdd =
-    filter !== 'expiry' &&
-    extraFor !== undefined &&
-    !(extraFor.storeClosed && extraFor.pharmacyClosed)
+    open.find((r) => r.product.id === opening.lastProductId) ?? open[0]
+  const mayAdd = filter !== 'expiry' && extraFor !== undefined
 
   const field = (
     row: OpeningRow,

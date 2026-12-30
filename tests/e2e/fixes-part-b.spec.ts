@@ -391,12 +391,10 @@ test.describe('Part B flows', () => {
         timeout: 15_000,
       })
 
-      // 15 & 18: Storekeeper Receive stock in Scan mode (GS1 + merge 3 scans) and Type mode
+      // 15 & 18: Storekeeper receives by scan (GS1 + merge 3 scans) and types the rest
       await sPage.getByRole('button', { name: /Receive stock/i }).click()
-      await expect(
-        sPage.getByRole('heading', { name: /Receive stock/i }),
-      ).toBeVisible()
-      await sPage.getByRole('radio', { name: /Scan boxes/i }).click()
+      const receive = sPage.getByRole('dialog', { name: 'Receive stock' })
+      await expect(receive).toBeVisible()
       await simulateScan(sPage, `01${amoxBarcode}1729123110LOTX`)
       await expect(sPage.getByText(/From the scan/i).first()).toBeVisible({
         timeout: 10_000,
@@ -405,30 +403,19 @@ test.describe('Part B flows', () => {
       await simulateScan(sPage, `01${amoxBarcode}1729123110LOTX`)
       await sPage.waitForTimeout(600)
       await simulateScan(sPage, `01${amoxBarcode}1729123110LOTX`)
-      await expect(
-        sPage.getByLabel(/Amoxicillin 500 mg Quantity/i),
-      ).toHaveValue('3')
+      await expect(sPage.getByLabel(/Amoxicillin 500 mg Qty/i)).toHaveValue('3')
       await sPage.waitForTimeout(250)
       await sPage.screenshot({
         path: path.join(SHOTS_DIR, 'receive-stock-scan.png'),
         fullPage: true,
       })
-
-      await sPage.getByRole('radio', { name: /Type by hand/i }).click()
-      await sPage.waitForTimeout(250)
-      await sPage.screenshot({
-        path: path.join(SHOTS_DIR, 'receive-stock-type.png'),
-        fullPage: true,
-      })
       await sPage.getByLabel('Supplier', { exact: true }).fill('CENAME')
-      await sPage.getByLabel(/Supplier invoice/i).fill('INV-FIX-1')
+      await sPage.getByLabel('Invoice / reference').fill('INV-FIX-1')
       await sPage.getByRole('button', { name: /Save delivery/i }).click()
-      await expect(
-        sPage.getByRole('heading', { name: 'Stock', exact: true }),
-      ).toBeVisible()
+      await expect(receive).toBeHidden()
 
       // 17: Deliveries screen screenshot + Put it right (300 -> 100)
-      await sPage.getByRole('button', { name: /Deliveries/i }).click()
+      await sPage.getByRole('tab', { name: 'Deliveries' }).click()
       await expect(sPage.getByText('INV-FIX-1')).toBeVisible()
       await sPage.waitForTimeout(250)
       await sPage.screenshot({
@@ -436,14 +423,18 @@ test.describe('Part B flows', () => {
         fullPage: true,
       })
       await sPage.getByText('INV-FIX-1').first().click()
-      await sPage.getByRole('button', { name: /Put it right/i }).click()
-      const rightQtyInput = sPage.getByLabel(/Right quantity/i).first()
-      await rightQtyInput.fill('100')
-      await sPage.getByLabel(/Reason/i).fill('Supplier sent 1 box, not 3')
       await sPage
-        .getByRole('button', { name: /Save fix|Save/i })
+        .getByLabel(/Correct quantity/i)
         .first()
-        .click()
+        .fill('1')
+      await sPage
+        .getByLabel('Correction reason')
+        .fill('Supplier sent 1 box, not 3')
+      await sPage.getByRole('button', { name: 'Save correction' }).click()
+      await expect(sPage.getByText('Corrected', { exact: true })).toBeVisible({
+        timeout: 10_000,
+      })
+      await sPage.getByText('INV-FIX-1').first().click()
       await expect(sPage.getByText(/Supplier sent 1 box/i)).toBeVisible({
         timeout: 10_000,
       })

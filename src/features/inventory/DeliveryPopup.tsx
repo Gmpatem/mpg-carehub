@@ -31,18 +31,16 @@ import { packsToSmallest } from '@/rules/stock'
 import { deliveryPackSize } from '@/rules/stockDesk'
 import { recordStockFixDeliveryOp } from '@/sync/stockApply'
 
-/** A delivery line in the pack it was bought in. */
+/** A delivery line in the pack it was bought in, else in packs that come out even. */
 function inPacks(line: DeliveryLineEffective) {
   const size = deliveryPackSize(
     [line.originalQty, line.currentQty],
-    line.cost_unit_size,
+    line.cost_unit_size ?? line.packSize,
   )
+  const packName = line.cost_unit_name ?? line.packName
   return {
     size,
-    unitName:
-      size > 1 && line.cost_unit_name
-        ? line.cost_unit_name
-        : line.smallestUnitName,
+    unitName: size > 1 && packName ? packName : line.smallestUnitName,
     original: line.originalQty / size,
     current: line.currentQty / size,
   }
@@ -179,7 +177,7 @@ export function DeliveryPopup({
         mayFix ? (
           <>
             <Button type="button" variant="other" onClick={onClose}>
-              {t('common:actions.cancel')}
+              {t('inventory:cancel')}
             </Button>
             <Button
               type="button"

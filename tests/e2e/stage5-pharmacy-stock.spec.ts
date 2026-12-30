@@ -1,6 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
+import { receiveStock, sendToPharmacy } from './helpers/storeUi.js'
 import {
   createE2eHospital,
   deleteE2eHospital,
@@ -179,80 +180,42 @@ test.describe('Stage 5: Pharmacy and Stock main paths', () => {
       await loginAndSetup(storePage, code, 'store1', storePw, /Stock/i)
       await storePage.screenshot({ path: `${SCREENSHOT_DIR}/stock-list.png` })
 
-      await storePage.getByRole('button', { name: 'Receive stock' }).click()
-      await expect(
-        storePage.getByRole('heading', { name: 'Receive stock' }),
-      ).toBeVisible()
-      await storePage.getByRole('radio', { name: /Type by hand/i }).click()
-      await storePage
-        .getByLabel('Supplier', { exact: true })
-        .fill('Fako Medical')
-      await storePage
-        .getByLabel('Supplier invoice', { exact: true })
-        .fill('FMS-501')
-
-      const recSearch = storePage.getByLabel('Add a product')
-      await recSearch.fill('Paracetamol')
-      await storePage
-        .getByRole('option', { name: /Paracetamol/i })
-        .first()
-        .click()
-      await recSearch.fill('Amoxicillin')
-      await storePage
-        .getByRole('option', { name: /Amoxicillin/i })
-        .first()
-        .click()
-
-      await storePage.getByLabel(/Paracetamol.*Quantity/i).fill('100')
-      await storePage.getByLabel(/Paracetamol.*Batch/i).fill('PC501')
-      await storePage.getByLabel(/Paracetamol.*Expiry/i).fill('09/2028')
-      await storePage.getByLabel(/Amoxicillin.*Quantity/i).fill('60')
-      await storePage.getByLabel(/Amoxicillin.*Batch/i).fill('AM501')
-      await storePage.getByLabel(/Amoxicillin.*Expiry/i).fill('10/2028')
-      await storePage.screenshot({
-        path: `${SCREENSHOT_DIR}/stock-receive.png`,
-      })
-
-      await storePage.getByRole('button', { name: 'Save delivery' }).click()
-      await expect(
-        storePage.getByRole('heading', { name: /^Stock$/i }),
-      ).toBeVisible({ timeout: 15_000 })
+      await receiveStock(
+        storePage,
+        {
+          supplier: 'Fako Medical',
+          invoice: 'FMS-501',
+          lines: [
+            {
+              name: 'Paracetamol',
+              quantity: '100',
+              batch: 'PC501',
+              expiry: '09/2028',
+            },
+            {
+              name: 'Amoxicillin',
+              quantity: '60',
+              batch: 'AM501',
+              expiry: '10/2028',
+            },
+          ],
+        },
+        () =>
+          storePage.screenshot({ path: `${SCREENSHOT_DIR}/stock-receive.png` }),
+      )
 
       // Send out to pharmacy
-      await storePage.getByRole('button', { name: 'Send out stock' }).click()
-      await expect(
-        storePage.getByRole('heading', { name: 'Send out stock' }),
-      ).toBeVisible()
-      await storePage.getByRole('radio', { name: 'Pharmacy' }).click()
-      const sendSearch = storePage.getByLabel('Add a product')
-      await sendSearch.fill('Paracetamol')
-      await storePage
-        .getByRole('option', { name: /Paracetamol/i })
-        .first()
-        .click()
-      await sendSearch.fill('Amoxicillin')
-      await storePage
-        .getByRole('option', { name: /Amoxicillin/i })
-        .first()
-        .click()
-      await storePage
-        .locator('table tbody tr')
-        .nth(0)
-        .getByRole('textbox')
-        .fill('40')
-      await storePage
-        .locator('table tbody tr')
-        .nth(1)
-        .getByRole('textbox')
-        .fill('20')
-      await storePage.screenshot({
-        path: `${SCREENSHOT_DIR}/stock-send-out.png`,
-      })
-
-      await storePage.getByRole('button', { name: 'Send to pharmacy' }).click()
-      await expect(
-        storePage.getByRole('heading', { name: /^Stock$/i }),
-      ).toBeVisible({ timeout: 15_000 })
+      await sendToPharmacy(
+        storePage,
+        [
+          { name: 'Paracetamol', quantity: '40' },
+          { name: 'Amoxicillin', quantity: '20' },
+        ],
+        () =>
+          storePage.screenshot({
+            path: `${SCREENSHOT_DIR}/stock-send-out.png`,
+          }),
+      )
 
       // Wait for server stock levels to sync
       await expect

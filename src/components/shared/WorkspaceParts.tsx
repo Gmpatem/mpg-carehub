@@ -469,7 +469,7 @@ export function WsPlainSelect<T extends string = string>({
             ? cn(
                 'w-full min-w-0 border-field-edge bg-surface px-3 font-normal text-ink [&>span]:truncate',
                 row
-                  ? 'min-h-control-sm px-2.5 text-item'
+                  ? 'min-h-control-sm px-2.5 text-item max-xl:gap-1 max-xl:px-2'
                   : flat
                     ? 'min-h-control text-item'
                     : compact

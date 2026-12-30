@@ -443,7 +443,7 @@ test.describe('PR #12 fixes verification', () => {
       expect(recvBox).not.toBeNull()
       expect((recvBox?.x ?? 0) + (recvBox?.width ?? 0)).toBeLessThanOrEqual(392)
       const cardBoxes = await pStore
-        .locator('[data-slot="table-body"] tr')
+        .locator('tbody tr')
         .evaluateAll((els) => els.map((e) => e.getBoundingClientRect()))
       if (cardBoxes.length >= 2) {
         expect(cardBoxes[1].top).toBeGreaterThanOrEqual(cardBoxes[0].bottom - 1)
