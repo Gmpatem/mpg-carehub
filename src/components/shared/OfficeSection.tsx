@@ -19,6 +19,7 @@ export function OfficeSection({
 }) {
   return (
     <section
+      data-slot={card ? 'section-card' : 'office-section'}
       className={cn(
         'flex min-w-0 flex-col gap-3',
         card && 'rounded-md border border-line bg-surface p-4',
